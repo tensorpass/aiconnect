@@ -9,7 +9,8 @@
 // the old connection is closed once its requests settle, so its event stream does not stay open.
 
 import { Client, SdkHttpError, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import type { ToolDefinition, ToolSource } from './types.ts';
+import { toolError } from './toolError.ts';
+import type { ToolCallOptions, ToolDefinition, ToolSource } from './types.ts';
 
 // The fetch the client sends its requests with, called with the server's address and the request.
 export type McpFetch = (url: string | URL, init?: RequestInit) => Promise<Response>;
@@ -65,7 +66,6 @@ export class McpToolSource implements ToolSource {
   private readonly clientName: string;
   private readonly fetch: McpFetch | undefined;
   private connection: Promise<Connection> | null = null;
-  private definitions: Promise<ToolDefinition[]> | null = null;
 
   constructor(url: string | URL, clientName = 'aiconnect', options: McpToolSourceOptions = {}) {
     this.url = new URL(url, globalThis.location?.href);
@@ -73,8 +73,7 @@ export class McpToolSource implements ToolSource {
     this.fetch = options.fetch;
   }
 
-  // The connection and the catalog are kept once read. A failed attempt is forgotten, so the next
-  // call asks the server again.
+  // The connection is kept once made. A failed attempt is forgotten, so the next call asks the server again.
   private connected(): Promise<Connection> {
     this.connection ??= this.connect().catch((error: unknown) => {
       this.connection = null;
@@ -120,15 +119,9 @@ export class McpToolSource implements ToolSource {
     }
   }
 
-  listTools(): Promise<ToolDefinition[]> {
-    this.definitions ??= this.readTools().catch((error: unknown) => {
-      this.definitions = null;
-      throw error;
-    });
-    return this.definitions;
-  }
-
-  private async readTools(): Promise<ToolDefinition[]> {
+  // The catalog is read at each call, on the kept connection. The server lists the tools of the caller's level,
+  // so a visitor who signs in sees the tools of their account at the next question, which reads it once.
+  async listTools(): Promise<ToolDefinition[]> {
     const { tools } = await this.request((client) => client.listTools());
     return tools.map((tool) => ({
       name: tool.name,
@@ -137,12 +130,13 @@ export class McpToolSource implements ToolSource {
     }));
   }
 
-  async callTool(name: string, args: Record<string, unknown>): Promise<string> {
-    const result = await this.request((client) => client.callTool({ name, arguments: args }));
+  // A stopped answer aborts the call's request, which rejects at once in place of the client's timeout.
+  async callTool(name: string, args: Record<string, unknown>, { signal }: ToolCallOptions = {}): Promise<string> {
+    const result = await this.request((client) => client.callTool({ name, arguments: args }, { signal }));
     const text = (result.content as TextContent[])
       .filter((part) => part.type === 'text')
       .map((part) => part.text)
       .join('\n');
-    return result.isError ? `Tool error: ${text}` : text;
+    return result.isError ? toolError(text) : text;
   }
 }

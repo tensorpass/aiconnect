@@ -149,6 +149,51 @@ test('tool calls of an answer cut at its token limit do not run, and the answer 
   assert.deepEqual(ran, []);
 });
 
+// A session that gives whole answers in turn, each with its own finish reason.
+function answeredSession(responses: ChatResponse[]): ProviderSession {
+  return { providerId: 'test', model: 'test', chat: async () => responses.shift()! };
+}
+
+function ended(content: string, finishReason: ChatResponse['finishReason'], toolCalls?: ToolCall[]): ChatResponse {
+  return { message: { role: 'assistant', content, ...(toolCalls ? { toolCalls } : {}) }, finishReason, model: 'test' };
+}
+
+const INTERRUPTED = { name: 'WalletRequestError', status: 502, code: 'answer_interrupted' };
+
+test('an answer that ends without text, cut by its token limit, filtered or blank, stops as interrupted', async () => {
+  for (const [content, reason] of [['', 'length'], ['', 'contentFilter'], [' \n', 'stop']] as const) {
+    const session = answeredSession([ended(content, reason)]);
+    await assert.rejects(runConversation({ session, tools, messages: [{ role: 'user', content: 'x' }] }), {
+      ...INTERRUPTED, message: `The answer ended without any text, with the finish reason ${reason}`,
+    });
+  }
+  const filtered = answeredSession([ended('', 'toolCalls', [SEARCH]), ended('', 'contentFilter')]);
+  await assert.rejects(runConversation({ session: filtered, tools, messages: [{ role: 'user', content: 'x' }] }),
+    INTERRUPTED);
+});
+
+test('an answer that ends normally with no text once its tools ran keeps the tools\' results', async () => {
+  const session = answeredSession([ended('', 'toolCalls', [SEARCH]), ended('', 'stop')]);
+  const added = await runConversation({ session, tools, messages: [{ role: 'user', content: 'x' }] });
+  assert.deepEqual(added.map((message) => message.role), ['assistant', 'tool', 'assistant']);
+  assert.equal(finalAnswer(added)?.content, '');
+});
+
+test('an answer the visitor stopped before its text ends without an error', async () => {
+  const controller = new AbortController();
+  const session: ProviderSession = {
+    providerId: 'test',
+    model: 'test',
+    chat: async () => {
+      controller.abort();
+      return ended('', 'stop');
+    },
+  };
+  const { signal } = controller;
+  const added = await runConversation({ session, messages: [{ role: 'user', content: 'x' }], signal });
+  assert.deepEqual(added, [{ role: 'assistant', content: '' }]);
+});
+
 test('one answer runs its share of tools, and the calls past it get a tool error', async () => {
   const ran: string[] = [];
   const watched: ToolSource = {
@@ -180,6 +225,38 @@ test('a conversation stopped after the model answered runs no tool', async () =>
     session: stopping, tools: watched, signal: controller.signal, messages: [{ role: 'user', content: 'x' }],
   }), (error) => (error as Error).name === 'AbortError');
   assert.deepEqual(ran, []);
+});
+
+test('stopping a conversation while a tool hangs ends it at once, with no tool result', async () => {
+  const controller = new AbortController();
+  const results: string[] = [];
+  let received: AbortSignal | undefined;
+  const hanging: ToolSource = { ...tools, callTool: (_name, _args, options) => {
+    received = options?.signal;
+    queueMicrotask(() => controller.abort());
+    return new Promise<string>(() => {});
+  } };
+  const session = scriptedSession([{ role: 'assistant', content: '', toolCalls: [SEARCH] }]);
+  await assert.rejects(runConversation({
+    session, tools: hanging, signal: controller.signal, messages: [{ role: 'user', content: 'x' }],
+    onToolResult: (_call, result) => results.push(result),
+  }), (error) => (error as Error).name === 'AbortError');
+  assert.equal(received?.aborted, true);
+  assert.deepEqual(results, []);
+  assert.equal(session.requests.length, 1);
+});
+
+test('a tool that rejects because the conversation stopped ends it, with no tool error', async () => {
+  const controller = new AbortController();
+  const cancelled: ToolSource = { ...tools, callTool: (_name, _args, options) => new Promise<string>((_, reject) => {
+    options?.signal?.addEventListener('abort', () => reject(new Error('request cancelled')));
+    controller.abort();
+  }) };
+  const session = scriptedSession([{ role: 'assistant', content: '', toolCalls: [SEARCH] }]);
+  await assert.rejects(runConversation({
+    session, tools: cancelled, signal: controller.signal, messages: [{ role: 'user', content: 'x' }],
+  }), (error) => (error as Error).name === 'AbortError');
+  assert.equal(session.requests.length, 1);
 });
 
 // A session that streams its scripted answers piece by piece, and stops when its signal is aborted, as

@@ -10,6 +10,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { McpServer as ModernMcpServer, createMcpHandler } from '@modelcontextprotocol/server';
 import { McpToolSource } from './mcpToolSource.ts';
+import { runConversation } from './toolLoop.ts';
+import type { ChatRequest, ProviderSession } from './types.ts';
 
 // A site's MCP server that fails its first request, as a server still starting does.
 function serverFailingOnce() {
@@ -89,6 +91,17 @@ function serverWithSessions() {
   return { http, restart: () => sessions.clear(), sessions };
 }
 
+// A server whose tool never answers, as a tool stuck on a slow backend does.
+function serverWithHangingTool() {
+  return createServer(async (request, response) => {
+    const server = new McpServer({ name: 'bookshop', version: '1.0.0' });
+    server.registerTool('search', { description: 'Search the catalog' }, () => new Promise<never>(() => {}));
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    await server.connect(transport);
+    await transport.handleRequest(request, response);
+  });
+}
+
 async function listening(http: Server, context: { after: (fn: () => void) => void }): Promise<string> {
   http.listen(0, '127.0.0.1');
   context.after(() => {
@@ -122,6 +135,42 @@ test('a source given a fetch sends the site\'s login with each request', async (
   });
   assert.deepEqual((await signedIn.listTools()).map((tool) => tool.name), ['search', 'list_my_orders']);
   assert.deepEqual((await new McpToolSource(url).listTools()).map((tool) => tool.name), ['search']);
+});
+
+// A session that answers each question in text and keeps the tools each request offered.
+function answeringSession(): ProviderSession & { offered: string[][] } {
+  const offered: string[][] = [];
+  return {
+    providerId: 'test',
+    model: 'test',
+    offered,
+    chat: async (request: ChatRequest) => {
+      offered.push((request.tools ?? []).map((tool) => tool.name));
+      return { message: { role: 'assistant', content: 'Here.' }, finishReason: 'stop', model: 'test' };
+    },
+  };
+}
+
+test('a question after the visitor signs in is offered the tools of their account', async (context) => {
+  let signedIn = false;
+  let lists = 0;
+  const source = new McpToolSource(await listening(serverWithAccountTool(), context), 'bookshop', {
+    fetch: (input, init) => {
+      lists += String(init?.body).includes('"tools/list"') ? 1 : 0;
+      const headers = new Headers(init?.headers);
+      if (signedIn) {
+        headers.set('authorization', 'Bearer session-token');
+      }
+      return fetch(input, { ...init, headers });
+    },
+  });
+  const session = answeringSession();
+  const ask = () => runConversation({ session, tools: source, messages: [{ role: 'user', content: 'my orders' }] });
+  await ask();
+  signedIn = true;
+  await ask();
+  assert.deepEqual(session.offered, [['search'], ['search', 'list_my_orders']]);
+  assert.equal(lists, 2);
 });
 
 test('a call after the server ended the session opens a new one and goes through', async (context) => {
@@ -183,4 +232,14 @@ test('a 404 from a server that holds no session is not sent again', async (conte
   await source.listTools();
   await assert.rejects(source.callTool('search', {}), { status: 404 });
   assert.equal(calls, 1);
+});
+
+// Without the signal, the call would wait for the client's timeout of 60 seconds, past this test's own.
+test('a call whose signal aborts rejects at once', { timeout: 10_000 }, async (context) => {
+  const source = new McpToolSource(await listening(serverWithHangingTool(), context));
+  await source.listTools();
+  const controller = new AbortController();
+  const call = source.callTool('search', {}, { signal: controller.signal });
+  setTimeout(() => controller.abort(), 50);
+  await assert.rejects(call, /aborted/);
 });
