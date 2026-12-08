@@ -111,6 +111,8 @@ const until = (changes: ConnectionState[], status: string) => new Promise<Connec
   check();
 });
 
+const stateIn = (popup: { location: { href: string } }) => new URL(popup.location.href).searchParams.get('state');
+
 test('TensorPass comes first with a site key, and OpenRouter is offered to every site', () => {
   installBrowser({ href: `${ORIGIN}/books` });
   assert.deepEqual(source().web.ids, ['tensorpass', 'openrouter']);
@@ -185,7 +187,32 @@ test('a blocked popup signs in through the page itself, which finishes the sign 
   assert.deepEqual(store.read(), { account: 'openrouter', key: 'sk-or-1' });
   await returned.web.signOut();
   assert.equal(store.read(), null);
-  assert.equal(returned.web.state().status, 'noWallet');
+  const signedOut = returned.web.state();
+  const activeKey = signedOut.status === 'noWallet' ? signedOut.activeKey : undefined;
+  assert.equal(activeKey?.account, 'openrouter');
+  assert.match(activeKey?.url ?? '', /^https:\/\/openrouter\.ai\/keys\/[\da-f]{64}$/);
+});
+
+test('a new sign in clears the key page, and a TensorPass sign out revokes its token with no key page', async () => {
+  const browser = installBrowser({ href: `${ORIGIN}/` });
+  const calls: string[] = [];
+  const fetch: HttpFetch = (url, init) => {
+    calls.push(url);
+    return exchangeFetch(url, init);
+  };
+  const store = new WebAccountStore(mapStorage());
+  store.save({ account: 'openrouter', key: 'sk-or-1' });
+  const page = source(store, fetch);
+  await page.web.signOut();
+  assert.equal(calls.length, 0);
+  assert.equal(page.web.state().status === 'noWallet' && page.web.state().activeKey?.account, 'openrouter');
+
+  await page.web.signIn('tensorpass');
+  browser.deliver({ type: 'aiconnect:sign-in', state: stateIn(browser.popups[0]), code: 'code-1' }, ORIGIN);
+  await until(page.changes, 'connected');
+  await page.web.signOut();
+  assert.deepEqual(page.web.state(), { status: 'noWallet' });
+  assert.equal(calls.at(-1), 'https://gateway.test/oauth/revoke');
 });
 
 test('a page whose address carries a state this tab never started is no sign in', () => {
@@ -291,8 +318,6 @@ function slowFirstExchange() {
   };
   return { first, fetch };
 }
-
-const stateIn = (popup: { location: { href: string } }) => new URL(popup.location.href).searchParams.get('state');
 
 test('a sign in cancelled during its code exchange saves nothing, and the next one connects', async () => {
   const browser = installBrowser({ href: `${ORIGIN}/` });

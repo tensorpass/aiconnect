@@ -3,6 +3,7 @@
 // the popup straight back to the site with a code, the code becomes a credential, and the chat streams a tool
 // call and then an answer built from the demo's catalog.
 
+import { createHash } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import type { BrowserContext, Page, Route } from '@playwright/test';
 
@@ -125,6 +126,8 @@ test('OpenRouter signs in through its popup, answers with a tool call, and signs
   expect(authorize.searchParams.get('code_challenge')).toMatch(/^[A-Za-z0-9_-]{43}$/);
   expect(authorize.searchParams.get('callback_url')).toBe('http://localhost:4615/callback.html');
   expect(authorize.searchParams.get('state')).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  expect(authorize.searchParams.get('key_label')).toBe('localhost:4615');
+  expect(authorize.searchParams.get('expiration')).toBe('30-days');
 
   await askForABook(page);
   expect(played.chats[0].authorization).toBe('Bearer sk-or-v1-played');
@@ -134,6 +137,14 @@ test('OpenRouter signs in through its popup, answers with a tool call, and signs
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('button', { name: 'Connect your AI' })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('aiconnect:web-account'))).toBeNull();
+
+  // OpenRouter's key keeps working after the sign out, so the connect window links to its page.
+  await page.getByRole('button', { name: 'Connect your AI' }).click();
+  await expect(page.getByText('You signed out of this site. Your OpenRouter key works until you delete it.'))
+    .toBeVisible();
+  const keyHash = createHash('sha256').update('sk-or-v1-played').digest('hex');
+  await expect(page.getByRole('link', { name: 'Delete the key on OpenRouter' }))
+    .toHaveAttribute('href', `https://openrouter.ai/keys/${keyHash}`);
 });
 
 test('with a site key, the TensorPass plan comes first and answers through the gateway', async ({ page, context }) => {
