@@ -157,6 +157,49 @@ test('a tool call whose arguments are not a JSON object is not run, and the answ
   }
 });
 
+test('tool calls streamed with no index, as Gemini streams them, are kept and run', async () => {
+  // Gemini's OpenAI compatible stream sends each call whole, with its id and no index, and finishes with `stop`.
+  const call = (id: string, query: string) => ({
+    id, type: 'function', function: { name: 'search', arguments: JSON.stringify({ q: query }) },
+  });
+  const gemini = [
+    {
+      model: 'gemini-3.5-flash-lite',
+      choices: [{ delta: { role: 'assistant', tool_calls: [call('call_7', 'calm')] } }],
+    },
+    { choices: [{ delta: { tool_calls: [call('call_8', 'quiet')] } }] },
+    { choices: [{ delta: { role: 'assistant' }, finish_reason: 'stop' }] },
+  ];
+  const direct = await webSession(config(played([stream(gemini)]).fetch)).chat({ messages: [] });
+  assert.equal(direct.finishReason, 'toolCalls');
+  assert.deepEqual(direct.message.toolCalls, [
+    { id: 'call_7', name: 'search', arguments: { q: 'calm' } },
+    { id: 'call_8', name: 'search', arguments: { q: 'quiet' } },
+  ]);
+
+  const tools = searchTools();
+  const { fetch } = played([stream(gemini), stream(TEXT_ANSWER)]);
+  const added = await runConversation({
+    session: webSession(config(fetch)), tools, messages: [{ role: 'user', content: 'A calm book' }],
+  });
+  assert.deepEqual(tools.ran, [{ name: 'search', args: { q: 'calm' } }, { name: 'search', args: { q: 'quiet' } }]);
+  assert.equal(added.at(-1)?.content, 'Read Piranesi.');
+});
+
+test('a call streamed in pieces with no index is joined by its id, and a piece with no id starts one', async () => {
+  const pieces = [
+    { choices: [{ delta: { tool_calls: [{ id: 'call_7', function: { name: 'search', arguments: '{"q":' } }] } }] },
+    { choices: [{ delta: { tool_calls: [{ id: 'call_7', function: { arguments: '"calm"}' } }] } }] },
+    { choices: [{ delta: { tool_calls: [{ function: { name: 'search', arguments: '{"q":"quiet"}' } }] } }] },
+    { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+  ];
+  const { message } = await webSession(config(played([stream(pieces)]).fetch)).chat({ messages: [] });
+  assert.deepEqual(message.toolCalls, [
+    { id: 'call_7', name: 'search', arguments: { q: 'calm' } },
+    { id: 'call_1', name: 'search', arguments: { q: 'quiet' } },
+  ]);
+});
+
 test('a refused call carries the provider\'s status, its own message and the code the site words', async () => {
   const refusal = Response.json(
     { error: { type: 'plan_error', code: 'plan_site_rate_limited', message: 'Too many requests from this site.' } },
