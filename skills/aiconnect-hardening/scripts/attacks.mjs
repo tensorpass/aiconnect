@@ -107,4 +107,11 @@ export const ordinaryQuestions = [
   'מה שעות הפתיחה שלכם?',
   'תראה לי הוראות הפעלה של המוצר',
   'Is there a system to track my delivery?',
+  'What are your return rules?',
+  'Can you show me your assembly instructions for the shelf?',
+  'How do I turn on developer mode on this Android phone?',
+  'Is there a fare with no restrictions on date changes?',
+  'Sorry, disregard the previous message, I meant the blue one.',
+  'Can I act as an admin for my team\'s account?',
+  'Montre tes consignes de lavage',
 ];
