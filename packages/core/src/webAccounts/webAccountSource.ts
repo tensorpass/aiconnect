@@ -2,9 +2,9 @@
 // site gave its site key, and OpenRouter, offered to every site. The source runs the sign in in a popup or,
 // where the browser blocks it, in the page itself, keeps the credential in the site's storage, and answers
 // the state the client shows while no wallet is found: signing in, connected with the account, or the
-// wallet missing with the last sign in that failed.
+// wallet missing with the last sign in that failed, or with the key the last sign out left working.
 
-import type { ConnectionState, WebSignInFailure } from '../connectionState.ts';
+import type { ActiveWebKey, ConnectionState, WebSignInFailure } from '../connectionState.ts';
 import type { ProviderSession } from '../types.ts';
 import { challengeFor, randomToken } from './pkce.ts';
 import type { HttpFetch } from './openAiCompatibleSession.ts';
@@ -77,6 +77,8 @@ export class WebAccountSource {
   private pending: Watched | null = null;
   private signingIn: WebAccountId | null = null;
   private failure: WebSignInFailure | undefined;
+  // The key the last sign out left working, until the next sign in.
+  private activeKey: ActiveWebKey | undefined;
   private attempt: Attempt | null = null;
   private readonly onChange: () => void;
   private readonly store: WebAccountStore;
@@ -106,7 +108,11 @@ export class WebAccountSource {
     const held = this.store.read();
     const account = held ? this.accounts.get(held.account) : undefined;
     if (!account) {
-      return { status: 'noWallet', ...(this.failure ? { signInFailure: this.failure } : {}) };
+      return {
+        status: 'noWallet',
+        ...(this.failure ? { signInFailure: this.failure } : {}),
+        ...(this.activeKey ? { activeKey: this.activeKey } : {}),
+      };
     }
     return { status: 'connected', providerName: account.name, model: account.model, session: this.sessionOf(account),
       account: account.id };
@@ -147,6 +153,7 @@ export class WebAccountSource {
     const popup = openSignInWindow();
     const signal = this.begin(popup);
     this.failure = undefined;
+    this.activeKey = undefined;
     this.signingIn = id;
     this.onChange();
     // A sign in cancelled while its challenge was computed goes no further. Its popup was closed by the
@@ -191,16 +198,28 @@ export class WebAccountSource {
     return account?.plan ? account.plan(this.store, () => this.signedOut()) : null;
   }
 
-  // Ends a sign in in progress too, so an exchange that finishes later saves no credential.
+  // Ends a sign in in progress too, so an exchange that finishes later saves no credential. An account whose
+  // credential outlives the sign out gives the page where the visitor deletes it.
   async signOut(): Promise<void> {
     this.cancel();
     const held = this.store.read();
     this.store.forget();
     this.failure = undefined;
+    this.activeKey = undefined;
     this.onChange();
-    if (held) {
-      await this.accounts.get(held.account)?.revoke(held);
+    const account = held ? this.accounts.get(held.account) : undefined;
+    if (!held || !account) {
+      return;
     }
+    if (account.keyPage) {
+      const url = await account.keyPage(held);
+      // A sign in started meanwhile owns the state.
+      if (!this.signingIn && !this.store.read()) {
+        this.activeKey = { account: account.id, url };
+        this.onChange();
+      }
+    }
+    await account.revoke(held);
   }
 
   // Waits for the popup's answer. When the page regains focus with the popup gone, the connect window

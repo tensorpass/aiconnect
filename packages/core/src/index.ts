@@ -10,7 +10,7 @@ export {
 } from './chatContent.ts';
 export type { InlineData } from './chatContent.ts';
 export { AiConnect } from './client.ts';
-export type { AiConnectOptions, ConnectionState, SdkOptions, WebSignInFailure } from './client.ts';
+export type { ActiveWebKey, AiConnectOptions, ConnectionState, SdkOptions, WebSignInFailure } from './client.ts';
 export { DICTATION_SAMPLE_RATE } from './dictation.ts';
 export type {
   Dictation, DictationEvent, DictationRequest, DictationSession, DictationStart,

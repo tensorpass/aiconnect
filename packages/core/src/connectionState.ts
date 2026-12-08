@@ -15,9 +15,16 @@ export interface WebSignInFailure {
   message: string;
 }
 
+// A key the sign out could not end, which keeps working until the visitor deletes it at `url`: OpenRouter's,
+// whose keys only the visitor's own account deletes.
+export interface ActiveWebKey {
+  account: WebAccountId;
+  url: string;
+}
+
 export type ConnectionState =
   | { status: 'checking' }
-  | { status: 'noWallet'; signInFailure?: WebSignInFailure }
+  | { status: 'noWallet'; signInFailure?: WebSignInFailure; activeKey?: ActiveWebKey }
   | { status: 'disconnected' }
   | { status: 'connecting' }
   | { status: 'signingIn'; account: WebAccountId }

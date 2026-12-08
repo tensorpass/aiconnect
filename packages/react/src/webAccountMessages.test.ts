@@ -6,8 +6,10 @@ import { builtInWebMessages, withAccount } from './webAccountMessages.ts';
 test('every language of the connect window words the web accounts, with the account named where it belongs', () => {
   assert.deepEqual(Object.keys(builtInWebMessages), Object.keys(builtInMessages));
   for (const [locale, copy] of Object.entries(builtInWebMessages)) {
-    for (const named of [copy.signInWith, copy.signingInTitle, ...Object.values(copy.failures)]) {
-      assert.ok(named.includes('{account}'), `${locale}: ${named}`);
+    const named = [copy.signInWith, copy.signingInTitle, ...Object.values(copy.failures), copy.activeKey.text,
+      copy.activeKey.link];
+    for (const message of named) {
+      assert.ok(message.includes('{account}'), `${locale}: ${message}`);
     }
     assert.deepEqual(Object.keys(copy.answers), ['tensorpass', 'openrouter']);
     assert.ok(copy.answers.openrouter.includes('OpenRouter') && copy.answers.tensorpass.includes('TensorPass'));

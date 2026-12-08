@@ -1,7 +1,7 @@
 // The copy of the web accounts in each built in language: the sign ins a visitor without the wallet is
-// offered, the step while the sign in window is open, why a sign in did not go through, and the account
-// that answers once signed in. `{account}` stands for the account's name, such as OpenRouter. A site
-// passes `webMessages` to the provider to word them its own way.
+// offered, the step while the sign in window is open, why a sign in did not go through, the account
+// that answers once signed in, and the key a sign out leaves working. `{account}` stands for the account's
+// name, such as OpenRouter. A site passes `webMessages` to the provider to word them its own way.
 
 import type { WebAccountId, WebSignInFailure } from '@tensorpass/aiconnect';
 import type { Locale } from './pickerMessages.ts';
@@ -17,6 +17,9 @@ export interface WebAccountMessages {
   storedText: string;
   signOut: string;
   failures: Record<WebSignInFailure['reason'], string>;
+  // After a sign out that leaves the account's key working, as OpenRouter's does: what is left to do, and
+  // the link to the key's page on the account.
+  activeKey: { text: string; link: string };
   // The chat's offer to subscribe when the TensorPass account has no plan. `{plan}` stands for the plan's
   // name and `{price}` for its monthly price.
   plan: PlanOfferMessages;
@@ -46,6 +49,10 @@ const en: WebAccountMessages = {
     failed: '{account} did not finish the sign in. Try again.',
     expired: 'The sign in to {account} took too long. Try again.',
   },
+  activeKey: {
+    text: 'You signed out of this site. Your {account} key works until you delete it.',
+    link: 'Delete the key on {account}',
+  },
   plan: {
     title: 'Your TensorPass account has no plan yet',
     text: 'Choose a plan to get the answer here. Your question is kept and answered once the plan is active.',
@@ -70,6 +77,10 @@ const fr: WebAccountMessages = {
     declined: 'Vous avez annulé la connexion à {account}.',
     failed: '{account} n\'a pas terminé la connexion. Réessayez.',
     expired: 'La connexion à {account} a pris trop de temps. Réessayez.',
+  },
+  activeKey: {
+    text: 'Vous êtes déconnecté de ce site. Votre clé {account} fonctionne jusqu\'à ce que vous la supprimiez.',
+    link: 'Supprimer la clé sur {account}',
   },
   plan: {
     title: 'Votre compte TensorPass n\'a pas encore d\'abonnement',
@@ -97,6 +108,10 @@ const he: WebAccountMessages = {
     failed: '{account} לא השלים את ההתחברות. נסו שוב.',
     expired: 'ההתחברות ל {account} ארכה זמן רב מדי. נסו שוב.',
   },
+  activeKey: {
+    text: 'התנתקתם מהאתר הזה. המפתח שלכם ב {account} פועל עד שתמחקו אותו.',
+    link: 'מחיקת המפתח ב {account}',
+  },
   plan: {
     title: 'לחשבון TensorPass שלכם עדיין אין מנוי',
     text: 'בחרו מנוי כדי לקבל את התשובה כאן. השאלה שלכם נשמרת ותיענה ברגע שהמנוי פעיל.',
@@ -122,6 +137,10 @@ const ar: WebAccountMessages = {
     failed: 'لم يُكمل {account} تسجيل الدخول. أعد المحاولة.',
     expired: 'استغرق تسجيل الدخول إلى {account} وقتًا طويلًا. أعد المحاولة.',
   },
+  activeKey: {
+    text: 'لقد سجّلت الخروج من هذا الموقع. يظل مفتاحك في {account} يعمل إلى أن تحذفه.',
+    link: 'حذف المفتاح في {account}',
+  },
   plan: {
     title: 'لا يملك حسابك في TensorPass اشتراكًا بعد',
     text: 'اختر اشتراكًا لتحصل على الإجابة هنا. سؤالك محفوظ وستتم الإجابة عنه فور تفعيل الاشتراك.',
@@ -145,6 +164,10 @@ const zh: WebAccountMessages = {
     declined: '你取消了 {account} 登录。',
     failed: '{account} 未能完成登录。请重试。',
     expired: '{account} 登录耗时过长。请重试。',
+  },
+  activeKey: {
+    text: '你已退出这个网站。你的 {account} 密钥在你删除之前仍然有效。',
+    link: '在 {account} 上删除密钥',
   },
   plan: {
     title: '你的 TensorPass 账户还没有订阅',
