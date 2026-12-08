@@ -95,17 +95,47 @@ Read the project's `package.json`. If it depends on `openai`, `@anthropic-ai/sdk
 5. For an interface the modules do not cover, build it on `useAiChat` and `useAiConnect` instead.
 
    ```tsx
+   import { useState } from 'react';
+   import type { FormEvent } from 'react';
    import { McpToolSource } from '@tensorpass/aiconnect';
    import { useAiChat, useAiConnect } from '@tensorpass/aiconnect-react';
 
+   const SYSTEM = 'You answer questions about this site. Always search the site before answering.';
    const tools = new McpToolSource('/api/mcp', 'My site');
 
    export function Chat() {
-     const { state, openPicker } = useAiConnect();
-     const { turns, send, busy, error, connected } = useAiChat({ system: SYSTEM, tools });
-     // Render turns: each has the question, the streamed answer and every tool call with its result.
+     const { openPicker } = useAiConnect();
+     const { turns, send, stop, busy, error, connected } = useAiChat({ system: SYSTEM, tools });
+     const [question, setQuestion] = useState('');
+
+     const ask = (event: FormEvent<HTMLFormElement>) => {
+       event.preventDefault();
+       void send(question);
+       setQuestion('');
+     };
+
+     if (!connected) {
+       return <button type="button" onClick={openPicker}>Connect your AI</button>;
+     }
+     return (
+       <section>
+         {turns.map((turn, index) => (
+           <article key={index}>
+             <p><strong>{turn.question}</strong></p>
+             <p>{turn.answer}</p>
+           </article>
+         ))}
+         {error ? <p role="alert">{error}</p> : null}
+         <form onSubmit={ask}>
+           <input value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask a question" />
+           {busy ? <button type="button" onClick={stop}>Stop</button> : <button type="submit">Send</button>}
+         </form>
+       </section>
+     );
    }
    ```
+
+   Each turn holds the question, the answer as Markdown while it streams, and in `turn.tools` every tool call with its result, for the site's own cards.
 
    `openPicker` shows the connect window, which offers a visitor without the wallet its install and the web sign ins. `send` does not queue questions: disable the send button while `busy` is true.
 
