@@ -89,6 +89,17 @@ function serverWithSessions() {
   return { http, restart: () => sessions.clear(), sessions };
 }
 
+// A server whose tool never answers, as a tool stuck on a slow backend does.
+function serverWithHangingTool() {
+  return createServer(async (request, response) => {
+    const server = new McpServer({ name: 'bookshop', version: '1.0.0' });
+    server.registerTool('search', { description: 'Search the catalog' }, () => new Promise<never>(() => {}));
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    await server.connect(transport);
+    await transport.handleRequest(request, response);
+  });
+}
+
 async function listening(http: Server, context: { after: (fn: () => void) => void }): Promise<string> {
   http.listen(0, '127.0.0.1');
   context.after(() => {
@@ -183,4 +194,14 @@ test('a 404 from a server that holds no session is not sent again', async (conte
   await source.listTools();
   await assert.rejects(source.callTool('search', {}), { status: 404 });
   assert.equal(calls, 1);
+});
+
+// Without the signal, the call would wait for the client's timeout of 60 seconds, past this test's own.
+test('a call whose signal aborts rejects at once', { timeout: 10_000 }, async (context) => {
+  const source = new McpToolSource(await listening(serverWithHangingTool(), context));
+  await source.listTools();
+  const controller = new AbortController();
+  const call = source.callTool('search', {}, { signal: controller.signal });
+  setTimeout(() => controller.abort(), 50);
+  await assert.rejects(call, /aborted/);
 });

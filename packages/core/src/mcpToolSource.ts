@@ -9,7 +9,7 @@
 // the old connection is closed once its requests settle, so its event stream does not stay open.
 
 import { Client, SdkHttpError, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import type { ToolDefinition, ToolSource } from './types.ts';
+import type { ToolCallOptions, ToolDefinition, ToolSource } from './types.ts';
 
 // The fetch the client sends its requests with, called with the server's address and the request.
 export type McpFetch = (url: string | URL, init?: RequestInit) => Promise<Response>;
@@ -137,8 +137,9 @@ export class McpToolSource implements ToolSource {
     }));
   }
 
-  async callTool(name: string, args: Record<string, unknown>): Promise<string> {
-    const result = await this.request((client) => client.callTool({ name, arguments: args }));
+  // A stopped answer aborts the call's request, which rejects at once in place of the client's timeout.
+  async callTool(name: string, args: Record<string, unknown>, { signal }: ToolCallOptions = {}): Promise<string> {
+    const result = await this.request((client) => client.callTool({ name, arguments: args }, { signal }));
     const text = (result.content as TextContent[])
       .filter((part) => part.type === 'text')
       .map((part) => part.text)

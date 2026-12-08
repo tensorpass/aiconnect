@@ -45,7 +45,7 @@ function mcpTools(url: string): ToolSource {
         throw toolsFailed(error);
       }
     },
-    callTool: async (name, args) => (await connected()).callTool(name, args),
+    callTool: async (name, args, options) => (await connected()).callTool(name, args, options),
   };
 }
 

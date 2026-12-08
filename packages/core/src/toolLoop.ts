@@ -145,12 +145,29 @@ function refuseCutToolCalls({ message, finishReason }: ChatResponse): void {
   }
 }
 
-async function runToolCall(tools: ToolSource, call: ToolCall, hooks: ConversationHooks): Promise<ChatMessage> {
+// The tool's answer, or the run's stop as soon as the visitor stops the answer. A source that ignores the
+// signal keeps its request running, and its late answer is dropped.
+function untilStopped<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) {
+    return work;
+  }
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    signal.addEventListener('abort', stop, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+}
+
+// Runs one call with the run's signal. A failing tool answers the model with a tool error, while a stopped
+// run ends the conversation, so Stop does not wait for a tool that hangs.
+async function runToolCall(tools: ToolSource, call: ToolCall, run: ConversationRun): Promise<ChatMessage> {
+  const { options: hooks, signal } = run;
   hooks.onToolCall?.(call);
   let content: string;
   try {
-    content = await tools.callTool(call.name, call.arguments);
+    content = await untilStopped(tools.callTool(call.name, call.arguments, { signal }), signal);
   } catch (error) {
+    signal?.throwIfAborted();
     content = `Tool error: ${error instanceof Error ? error.message : String(error)}`;
   }
   hooks.onToolResult?.(call, content);
@@ -191,7 +208,7 @@ async function answerToolCalls(run: ConversationRun, calls: ToolCall[], tools: O
     ran += 1;
     // A refused call never reaches `onToolCall`, so the page opens no paragraph for it, and nor does the guard.
     run.watch?.toolCalled();
-    const result = await runToolCall(tools.source, call, options);
+    const result = await runToolCall(tools.source, call, run);
     options.guard?.remember([result]);
     results.push(result);
   }
