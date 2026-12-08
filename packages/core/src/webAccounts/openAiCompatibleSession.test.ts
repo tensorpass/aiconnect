@@ -200,6 +200,14 @@ test('a call streamed in pieces with no index is joined by its id, and a piece w
   ]);
 });
 
+test('a model the provider does not offer is refused with the code the site words for it', async () => {
+  const refusal = Response.json({ error: { code: 404, message: 'No endpoints found for vendor/retired.' } },
+    { status: 404 });
+  await assert.rejects(webSession(config(played([refusal]).fetch)).chat({ messages: [] }), {
+    status: 404, message: 'OpenRouter: No endpoints found for vendor/retired.', code: 'model_unavailable',
+  });
+});
+
 test('a refused call carries the provider\'s status, its own message and the code the site words', async () => {
   const refusal = Response.json(
     { error: { type: 'plan_error', code: 'plan_site_rate_limited', message: 'Too many requests from this site.' } },

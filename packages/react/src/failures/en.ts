@@ -10,6 +10,7 @@ export const enFailures: FailureMessages = {
     plan_level_not_included: 'Your TensorPass plan does not include this level of intelligence. Pick another level '
       + 'in {wallet}, or move up to a larger plan.',
     account_signed_out: '{account} signed you out. Sign in to {account} again in {wallet}, then try again.',
+    account_key_invalid: 'Your {account} API key was refused. Replace it in {wallet}, then try again.',
     account_no_credit: 'Your {account} account has no credit left. Add credit with {account}, or choose another '
       + 'account in {wallet}.',
     account_limit: '{account} has reached its usage limit for now. Try again later, or choose another account in '
@@ -18,6 +19,7 @@ export const enFailures: FailureMessages = {
       + 'fewer files.',
     provider_down: '{account} is not answering right now. Try again in a moment.',
     provider_unreachable: '{account} could not be reached. Check your internet connection, then try again.',
+    model_unavailable: '{account} does not offer this model. Choose another model for this site in {wallet}.',
     provider_refused: '{account} could not answer this question. Try again, or choose another account in {wallet}.',
     answer_interrupted: 'The answer stopped before the end. Ask again to get the whole answer.',
     site_busy: 'This site is asking too many questions at once. Wait a moment, then try again.',
@@ -57,6 +59,8 @@ export const enFailures: FailureMessages = {
     account_no_credit: 'Your {account} account has no credit left. Add credit with {account}, or connect another '
       + 'account.',
     account_limit: '{account} has reached its usage limit for now. Try again later.',
+    model_unavailable: '{account} does not offer the model this site uses. Connect another account, or try again '
+      + 'later.',
     provider_refused: '{account} could not answer this question. Try again in a moment.',
     dictation_unavailable: '{account} cannot take dictation. Type your question instead.',
   },

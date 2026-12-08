@@ -10,16 +10,18 @@ export const WALLET_FAILURE_CODES = [
   'plan_inactive',
   'plan_budget_spent',
   'plan_level_not_included',
-  // The account that answers: its sign in was refused, it has no credit left, it reached its provider's limit
-  // for now, or the conversation is longer than its model reads.
+  // The account that answers: its sign in was refused, its API key was refused, it has no credit left, it reached
+  // its provider's limit for now, or the conversation is longer than its model reads.
   'account_signed_out',
+  'account_key_invalid',
   'account_no_credit',
   'account_limit',
   'conversation_too_long',
-  // The account's provider: it fails, cannot be reached, refused the request for another reason, or stopped
-  // in the middle of the answer.
+  // The account's provider: it fails, cannot be reached, does not offer the model, refused the request for
+  // another reason, or stopped in the middle of the answer.
   'provider_down',
   'provider_unreachable',
+  'model_unavailable',
   'provider_refused',
   'answer_interrupted',
   // The room the wallet gives each site: chats running at once and asked in a minute, the tokens of a day,
@@ -85,7 +87,8 @@ export function failureCodeOf(error: unknown): WalletFailureCode | null {
 }
 
 // The codes the plan gateway and the providers give their refusals that name a failure more precisely than
-// its status.
+// its status. A 400 covers many refusals, so only a code tells an invalid key from other bad requests: OpenAI's
+// `invalid_api_key`, which providers that copy its codes give too, and Google's reason `API_KEY_INVALID`.
 const PROVIDER_CODES: Record<string, WalletFailureCode> = {
   plan_inactive: 'plan_inactive',
   plan_budget_spent: 'plan_budget_spent',
@@ -97,9 +100,14 @@ const PROVIDER_CODES: Record<string, WalletFailureCode> = {
   plan_service_unavailable: 'provider_down',
   insufficient_quota: 'account_no_credit',
   context_length_exceeded: 'conversation_too_long',
+  invalid_api_key: 'account_key_invalid',
+  API_KEY_INVALID: 'account_key_invalid',
+  model_not_found: 'model_unavailable',
 };
 
 const PAYMENT_REQUIRED = 402;
+// A chat endpoint's address is fixed, so what it does not find is the model: an unknown or retired one.
+const NOT_FOUND = 404;
 const TOO_LARGE = 413;
 
 /**
@@ -118,6 +126,9 @@ export function refusalCodeOf(status: number | undefined, providerCode?: string)
   }
   if (status === PAYMENT_REQUIRED) {
     return 'account_no_credit';
+  }
+  if (status === NOT_FOUND) {
+    return 'model_unavailable';
   }
   if (status === TOO_LARGE) {
     return 'conversation_too_long';

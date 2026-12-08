@@ -32,9 +32,18 @@ test('an account\'s refusal is named by its provider\'s code, then its status', 
   const byStatus: [number | undefined, string][] = [
     [undefined, 'provider_unreachable'], [401, 'account_signed_out'], [403, 'account_signed_out'],
     [402, 'account_no_credit'], [413, 'conversation_too_long'], [429, 'account_limit'], [503, 'provider_down'],
-    [404, 'provider_refused'],
+    [404, 'model_unavailable'], [400, 'provider_refused'],
   ];
   for (const [status, code] of byStatus) {
     assert.equal(refusalCodeOf(status), code);
   }
+});
+
+test('an invalid key is told from other bad requests by its code, and a model not found by its status', () => {
+  assert.equal(refusalCodeOf(401, 'invalid_api_key'), 'account_key_invalid');
+  assert.equal(refusalCodeOf(400, 'API_KEY_INVALID'), 'account_key_invalid');
+  // Gemini's OpenAI compatible endpoint gives every bad request, an invalid key among them, this one code.
+  assert.equal(refusalCodeOf(400, 'INVALID_ARGUMENT'), 'provider_refused');
+  assert.equal(refusalCodeOf(404, 'model_not_found'), 'model_unavailable');
+  assert.equal(refusalCodeOf(404, 'NOT_FOUND'), 'model_unavailable');
 });

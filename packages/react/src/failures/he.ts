@@ -10,12 +10,14 @@ export const heFailures: FailureMessages = {
     plan_level_not_included: 'המסלול שלכם ב TensorPass אינו כולל את רמת הבינה הזו. בחרו רמה אחרת בתוך {wallet}, או '
       + 'עברו למסלול גדול יותר.',
     account_signed_out: '{account} ניתק אתכם. התחברו שוב ל {account} בתוך {wallet}, ואז נסו שוב.',
+    account_key_invalid: '{account} דחה את מפתח הגישה שלכם. החליפו אותו בתוך {wallet}, ואז נסו שוב.',
     account_no_credit: 'בחשבון {account} שלכם לא נשאר קרדיט. הוסיפו קרדיט אצל {account}, או בחרו חשבון אחר בתוך '
       + '{wallet}.',
     account_limit: '{account} הגיע למגבלת השימוש שלו כרגע. נסו שוב מאוחר יותר, או בחרו חשבון אחר בתוך {wallet}.',
     conversation_too_long: 'השיחה הזו ארוכה ממה ש {account} יכול לקרוא. התחילו שיחה חדשה, או שלחו פחות קבצים.',
     provider_down: '{account} לא עונה כרגע. נסו שוב בעוד רגע.',
     provider_unreachable: 'אין חיבור אל {account}. בדקו את החיבור לאינטרנט, ואז נסו שוב.',
+    model_unavailable: '{account} לא מציע את המודל הזה. בחרו מודל אחר לאתר הזה בתוך {wallet}.',
     provider_refused: '{account} לא הצליח לענות על השאלה הזו. נסו שוב, או בחרו חשבון אחר בתוך {wallet}.',
     answer_interrupted: 'התשובה נעצרה לפני הסוף. שאלו שוב כדי לקבל את התשובה המלאה.',
     site_busy: 'האתר הזה שואל יותר מדי שאלות בבת אחת. המתינו רגע, ואז נסו שוב.',
@@ -52,6 +54,7 @@ export const heFailures: FailureMessages = {
     account_signed_out: '{account} ניתק אתכם. חברו שוב את הבינה המלאכותית כדי להתחבר.',
     account_no_credit: 'בחשבון {account} שלכם לא נשאר קרדיט. הוסיפו קרדיט אצל {account}, או חברו חשבון אחר.',
     account_limit: '{account} הגיע למגבלת השימוש שלו כרגע. נסו שוב מאוחר יותר.',
+    model_unavailable: '{account} לא מציע את המודל שהאתר הזה משתמש בו. חברו חשבון אחר, או נסו שוב מאוחר יותר.',
     provider_refused: '{account} לא הצליח לענות על השאלה הזו. נסו שוב בעוד רגע.',
     dictation_unavailable: '{account} לא מקבל הכתבה. הקלידו את השאלה במקום זאת.',
   },

@@ -12,7 +12,8 @@ const failure = (code: WalletFailureCode, status = 403) => new WalletRequestErro
 // The failures an account signed in on the page can meet, which name no wallet.
 const WEB_CODES: WalletFailureCode[] = [
   'plan_inactive', 'plan_budget_spent', 'plan_level_not_included', 'account_signed_out', 'account_no_credit',
-  'account_limit', 'conversation_too_long', 'provider_down', 'provider_unreachable', 'provider_refused',
+  'account_limit', 'conversation_too_long', 'provider_down', 'provider_unreachable', 'model_unavailable',
+  'provider_refused',
   'answer_interrupted', 'site_busy', 'site_not_connected', 'site_tools_failed', 'dictation_unavailable',
 ];
 

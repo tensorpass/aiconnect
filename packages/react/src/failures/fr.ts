@@ -11,6 +11,7 @@ export const frFailures: FailureMessages = {
     plan_level_not_included: 'Votre forfait TensorPass ne comprend pas ce niveau d\'intelligence. Choisissez un '
       + 'autre niveau dans {wallet}, ou passez à un forfait supérieur.',
     account_signed_out: '{account} vous a déconnecté. Reconnectez-vous à {account} dans {wallet}, puis réessayez.',
+    account_key_invalid: 'Votre clé d\'API {account} a été refusée. Remplacez-la dans {wallet}, puis réessayez.',
     account_no_credit: 'Votre compte {account} n\'a plus de crédit. Ajoutez du crédit chez {account}, ou choisissez '
       + 'un autre compte dans {wallet}.',
     account_limit: '{account} a atteint sa limite d\'utilisation pour le moment. Réessayez plus tard, ou choisissez '
@@ -19,6 +20,7 @@ export const frFailures: FailureMessages = {
       + 'nouvelle conversation, ou envoyez moins de fichiers.',
     provider_down: '{account} ne répond pas pour le moment. Réessayez dans un instant.',
     provider_unreachable: '{account} est injoignable. Vérifiez votre connexion internet, puis réessayez.',
+    model_unavailable: '{account} ne propose pas ce modèle. Choisissez un autre modèle pour ce site dans {wallet}.',
     provider_refused: '{account} n\'a pas pu répondre à cette question. Réessayez, ou choisissez un autre compte '
       + 'dans {wallet}.',
     answer_interrupted: 'La réponse s\'est arrêtée avant la fin. Posez la question de nouveau pour obtenir la '
@@ -62,6 +64,8 @@ export const frFailures: FailureMessages = {
     account_no_credit: 'Votre compte {account} n\'a plus de crédit. Ajoutez du crédit chez {account}, ou connectez un '
       + 'autre compte.',
     account_limit: '{account} a atteint sa limite d\'utilisation pour le moment. Réessayez plus tard.',
+    model_unavailable: '{account} ne propose pas le modèle qu\'utilise ce site. Connectez un autre compte, ou '
+      + 'réessayez plus tard.',
     provider_refused: '{account} n\'a pas pu répondre à cette question. Réessayez dans un instant.',
     dictation_unavailable: '{account} ne prend pas la dictée. Tapez plutôt votre question.',
   },

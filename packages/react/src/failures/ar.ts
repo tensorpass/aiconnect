@@ -10,6 +10,7 @@ export const arFailures: FailureMessages = {
     plan_level_not_included: 'لا تشمل خطة TensorPass الخاصة بك هذا المستوى من الذكاء. اختر مستوى آخر في {wallet}، '
       + 'أو انتقل إلى خطة أكبر.',
     account_signed_out: 'سجّل {account} خروجك. سجّل الدخول إلى {account} مرة أخرى في {wallet}، ثم حاول مرة أخرى.',
+    account_key_invalid: 'رفض {account} مفتاح الوصول الخاص بك. استبدله في {wallet}، ثم حاول مرة أخرى.',
     account_no_credit: 'لم يبقَ رصيد في حساب {account} الخاص بك. أضف رصيدًا لدى {account}، أو اختر حسابًا آخر في '
       + '{wallet}.',
     account_limit: '{account} بلغ حد الاستخدام في الوقت الحالي. حاول مرة أخرى لاحقًا، أو اختر حسابًا آخر في '
@@ -17,6 +18,7 @@ export const arFailures: FailureMessages = {
     conversation_too_long: 'هذه المحادثة أطول مما يستطيع {account} قراءته. ابدأ محادثة جديدة، أو أرسل ملفات أقل.',
     provider_down: '{account} لا يجيب الآن. حاول مرة أخرى بعد قليل.',
     provider_unreachable: 'تعذّر الوصول إلى {account}. تحقّق من اتصالك بالإنترنت، ثم حاول مرة أخرى.',
+    model_unavailable: 'لا يوفّر {account} هذا النموذج. اختر نموذجًا آخر لهذا الموقع في {wallet}.',
     provider_refused: 'لم يتمكّن {account} من الإجابة عن هذا السؤال. حاول مرة أخرى، أو اختر حسابًا آخر في {wallet}.',
     answer_interrupted: 'توقفت الإجابة قبل نهايتها. اسأل مرة أخرى للحصول على الإجابة كاملة.',
     site_busy: 'يطرح هذا الموقع أسئلة كثيرة في وقت واحد. انتظر قليلًا، ثم حاول مرة أخرى.',
@@ -53,6 +55,7 @@ export const arFailures: FailureMessages = {
     account_signed_out: 'سجّل {account} خروجك. اربط الذكاء الاصطناعي الخاص بك مرة أخرى لتسجيل الدخول.',
     account_no_credit: 'لم يبقَ رصيد في حساب {account} الخاص بك. أضف رصيدًا لدى {account}، أو اربط حسابًا آخر.',
     account_limit: '{account} بلغ حد الاستخدام في الوقت الحالي. حاول مرة أخرى لاحقًا.',
+    model_unavailable: 'لا يوفّر {account} النموذج الذي يستخدمه هذا الموقع. اربط حسابًا آخر، أو حاول مرة أخرى لاحقًا.',
     provider_refused: 'لم يتمكّن {account} من الإجابة عن هذا السؤال. حاول مرة أخرى بعد قليل.',
     dictation_unavailable: 'لا يقبل {account} الإملاء. اكتب سؤالك بدلًا من ذلك.',
   },
