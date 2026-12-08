@@ -2,7 +2,7 @@
 // into the wallet's chat format, and writing the wallet's answer back the way the provider's own
 // servers write it, streamed or whole, with errors in the provider's shape.
 
-import { inlineData, isTextFile, PDF_TYPE } from '../chatContent.ts';
+import { dataUrl, inlineData, isTextFile, PDF_TYPE } from '../chatContent.ts';
 import { parseToolArguments } from '../toolArguments.ts';
 import type { ChatRequest, ChatResponse, ContentPart, FilePart, JsonSchema } from '../types.ts';
 import { WalletRequestError } from '../walletProvider.ts';
@@ -58,16 +58,17 @@ export function unsupported(what: string): WalletRequestError {
   return new WalletRequestError(`AI Wallet does not take ${what}`, 400);
 }
 
-// A file an SDK attached as a `data:` URL: a PDF or a text file, the files the chat format carries.
+// A file an SDK attached as a `data:` URL: a PDF or a text file, the files the chat format carries. Its URL goes on
+// without the media type's parameters, which declared UTF-8 or nothing the chat format reads.
 export function filePart(url: string | undefined, name: string | undefined): FilePart {
   const inline = url ? inlineData(url) : null;
-  if (!url || !inline) {
+  if (!inline) {
     throw unsupported('files given by address or by id');
   }
   if (inline.mediaType !== PDF_TYPE && !isTextFile(inline.mediaType)) {
     throw unsupported(`${inline.mediaType} files`);
   }
-  return { type: 'file', url, name: name || 'attachment' };
+  return { type: 'file', url: dataUrl(inline), name: name || 'attachment' };
 }
 
 // A single text stays a string; images, files or several parts stay parts.
