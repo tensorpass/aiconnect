@@ -35,6 +35,8 @@ test('OpenRouter\'s sign in carries the callback and the challenge, and its code
   assert.equal(url.searchParams.get('callback_url'), AUTHORIZE.redirectUri);
   assert.equal(url.searchParams.get('code_challenge'), AUTHORIZE.challenge);
   assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(url.searchParams.get('key_label'), 'shop.example');
+  assert.equal(url.searchParams.get('expiration'), '30-days');
   const credential = await account.exchange({ code: 'code-1', verifier: 'v-1', redirectUri: AUTHORIZE.redirectUri });
   assert.deepEqual(credential, { account: 'openrouter', key: 'sk-or-v1-abc' });
   assert.equal(calls[0].url, 'https://openrouter.ai/api/v1/auth/keys');
@@ -46,6 +48,16 @@ test('an OpenRouter code it refuses fails the exchange with its message', async 
   await assert.rejects(openRouterAccount('m', { fetch }).exchange({ code: 'x', verifier: 'v', redirectUri: 'r' }), {
     message: 'Invalid code',
   });
+});
+
+test('an OpenRouter key\'s page is named by the SHA-256 of the key, which its sign out leaves active', async () => {
+  const { fetch, calls } = played(() => Response.json({}));
+  const account = openRouterAccount('m', { fetch });
+  // The SHA-256 of `abc` in lowercase hexadecimal, from FIPS 180-2's test vectors.
+  assert.equal(await account.keyPage?.({ account: 'openrouter', key: 'abc' }),
+    'https://openrouter.ai/keys/ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+  await account.revoke({ account: 'openrouter', key: 'abc' });
+  assert.equal(calls.length, 0);
 });
 
 const PLAN = { gateway: 'https://gateway.test', siteKey: 'tpk_site', level: 'smart' as const };

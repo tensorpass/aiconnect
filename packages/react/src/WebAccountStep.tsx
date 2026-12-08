@@ -1,10 +1,10 @@
 // The web accounts in the connect window and in the modules' connection step: the sign ins offered to a
 // visitor without the wallet, under the install step and a separator line, with why the last one did not go
-// through; the step while the sign in window is open, with Cancel; and, once signed in, the account that
-// answers, where its sign in lives, and Sign out.
+// through or the key the last sign out left working; the step while the sign in window is open, with Cancel;
+// and, once signed in, the account that answers, where its sign in lives, and Sign out.
 
 import { WEB_ACCOUNT_NAMES } from '@tensorpass/aiconnect';
-import type { WebAccountId } from '@tensorpass/aiconnect';
+import type { ActiveWebKey, WebAccountId } from '@tensorpass/aiconnect';
 import { OPENROUTER_ICON } from '@tensorpass/aiconnect-design/provider-marks';
 import { useAiConnect } from './AiConnectProvider.tsx';
 import { BrandMark } from './BrandMark.tsx';
@@ -24,9 +24,25 @@ function AccountMark({ account }: { account: WebAccountId }) {
   return <span className="aic-web-mark" aria-hidden="true" style={{ mask, WebkitMask: mask }} />;
 }
 
+// After a sign out that left the account's key working: what is left to do, with the key's page on the
+// account, in a new tab.
+function ActiveKeyNote({ activeKey }: { activeKey: ActiveWebKey }) {
+  const { webMessages } = useAiConnect();
+  const name = WEB_ACCOUNT_NAMES[activeKey.account];
+  return (
+    <p className="aic-web-note" role="status">
+      {withAccount(webMessages.activeKey.text, name)}{' '}
+      <a href={activeKey.url} target="_blank" rel="noopener noreferrer">
+        {withAccount(webMessages.activeKey.link, name)}
+      </a>
+    </p>
+  );
+}
+
 export function WebSignIns({ placement }: { placement: Placement }) {
   const { client, state, webMessages } = useAiConnect();
   const failure = state.status === 'noWallet' ? state.signInFailure : undefined;
+  const activeKey = state.status === 'noWallet' ? state.activeKey : undefined;
   return (
     <div className="aic-web" data-placement={placement}>
       <p className="aic-web-separator">{webMessages.offerTitle}</p>
@@ -41,6 +57,7 @@ export function WebSignIns({ placement }: { placement: Placement }) {
           {withAccount(webMessages.failures[failure.reason], WEB_ACCOUNT_NAMES[failure.account])}
         </p>
       ) : null}
+      {activeKey ? <ActiveKeyNote activeKey={activeKey} /> : null}
     </div>
   );
 }

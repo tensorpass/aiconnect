@@ -142,6 +142,23 @@ svg.aic-web-mark {
   line-height: 1.4;
 }
 
+/* After a sign out that left the account's key working, the note with the link to the key's page. */
+.aic-web-note {
+  margin: 2px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--aic-ground);
+  color: var(--aic-ink);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.aic-web-note a {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
 .aic-account-sign-out {
   flex: none;
   margin-inline-start: auto;
