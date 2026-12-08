@@ -1,14 +1,14 @@
 ---
 name: aiconnect-integrate
-description: Add AI Connect to a website so its AI features run on each visitor's own AI plan (ChatGPT, Claude, Gemini and others) through the AI Wallet browser extension, or on the visitor's OpenRouter or TensorPass account without it, with no API key on the server and no inference bill. Sets up the site's public TensorPass site key through the account MCP server at plan.tensorpass.app. Use when adding an AI chat, an AI mode or an assistant to a React, Next.js or plain JavaScript site with AI Connect, when moving a site that already uses the OpenAI SDK, the Anthropic SDK, Google Gen AI, the Vercel AI SDK, LangChain, LlamaIndex or Mastra onto the visitor's own AI, or when the user mentions AI Connect, AI Wallet, AiConnectProvider, AiChatPanel, AiChatPopup, AiChatInline, AiChatPage, AiSearch, aiconnect-chat, useAiChat, McpToolSource or aiconnect.fetch.
+description: Add AI Connect to a website so its AI features run on each visitor's own AI plan (ChatGPT, Claude, Gemini and others) through the AI Wallet browser extension or the TensorPass app, or on the visitor's OpenRouter or TensorPass account without them, with no API key on the server and no inference bill. Sets up the site's public TensorPass site key through the account MCP server at plan.tensorpass.app. Use when adding an AI chat, an AI mode or an assistant to a React, Next.js or plain JavaScript site with AI Connect, when moving a site that already uses the OpenAI SDK, the Anthropic SDK, Google Gen AI, the Vercel AI SDK, LangChain, LlamaIndex or Mastra onto the visitor's own AI, or when the user mentions AI Connect, AI Wallet, AiConnectProvider, AiChatPanel, AiChatPopup, AiChatInline, AiChatPage, AiSearch, aiconnect-chat, useAiChat, McpToolSource or aiconnect.fetch.
 metadata:
   author: TensorPass
-  version: "0.4.16"
+  version: "0.4.17"
 ---
 
 # Add AI Connect to a site
 
-AI Connect lets a site's AI features answer on the visitor's own AI account. A visitor with the AI Wallet extension keeps their accounts there: the site sends its chat to the wallet, which answers with the visitor's AI, and the site receives no key. A visitor without the extension signs in with OpenRouter, or with the TensorPass plan when the site has a site key, in a popup the page opens; the page then calls that provider itself with a credential kept in the site's `localStorage`. On both paths the site pays no inference. The site describes what it can do as tools on an MCP server, and the visitor's model calls them.
+AI Connect lets a site's AI features answer on the visitor's own AI account. A visitor with the AI Wallet extension, or with the TensorPass app on an iPhone or an iPad, keeps their accounts there: the site sends its chat to the wallet, which answers with the visitor's AI, and the site receives no key. A visitor without either signs in with OpenRouter, or with the TensorPass plan when the site has a site key, in a popup the page opens; the page then calls that provider itself with a credential kept in the site's `localStorage`. On both paths the site pays no inference. The site describes what it can do as tools on an MCP server, and the visitor's model calls them.
 
 The full docs are on this site at `/docs`, with a Markdown copy of every page at the same address followed by `.md`, and an index at `/llms.txt`.
 
@@ -178,7 +178,7 @@ Read the project's `package.json`. If it depends on `openai`, `@anthropic-ai/sdk
 Without React, load the modules as Web Components with one script tag, then write the elements where they go. Each element reads the tools from the site's MCP server.
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@tensorpass/aiconnect-elements@0.1.15/dist/aiconnect-elements.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorpass/aiconnect-elements@0.1/dist/aiconnect-elements.js" defer></script>
 
 <aiconnect-chat variant="popup" mcp="/api/mcp"
   system="You recommend books from this site's catalog. Always search the catalog before recommending."

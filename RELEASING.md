@@ -17,13 +17,25 @@ npm trust github @tensorpass/aiconnect-elements --repo tensorpass/aiconnect --fi
 
 ## Version and validate
 
-1. Update the root, demo and four package versions, their internal dependency versions, and `package-lock.json` together. Published versions cannot be replaced.
+1. Update the root, demo and four package versions, their internal dependency versions, the `version` of each `mcp-registry/*.server.json` record, and `package-lock.json` together. Published versions cannot be replaced. `npm run release:check` stops at a record whose version differs from the root's.
 2. Run `npm ci`, `npm audit --audit-level=high`, `npm run lint`, `npm run typecheck`, `npm run build`, `npm test` and `npm run release:check`.
 3. Check the packed packages in a fresh consumer, including the `aiconnect` CLI, Node imports, React and the Web Components bundles.
 4. Commit and push to `main`, and wait for CI to pass. A manual run of `publish.yml` on `main` also validates without publishing.
+5. Publish the version's entry in the changelog at https://tensorpass.app/docs/changelog, under a heading `## <version>, <date>`. The GitHub Release takes its notes from there.
 
 ## Publish
 
 Tag the checked commit as `v<version>` and push that tag. `publish.yml` verifies the tag, versions, metadata, packed files and tests before publishing design, core, React and elements in order, with provenance. Inspect the workflow and npm registry to confirm all four packages arrived.
+
+Once the packages are published, the job `github-release` of `publish.yml` creates the tag's GitHub Release. `scripts/release-notes.mjs` reads the version's section from https://tensorpass.app/docs/changelog.md, and the job runs:
+
+```bash
+node scripts/release-notes.mjs <version> > release-notes.md
+gh release create v<version> --verify-tag --title v<version> --notes-file release-notes.md
+```
+
+When the changelog has no section for the version, that job fails and npm keeps the packages. Publish the entry, then rerun the failed job from the workflow run's page, or run the two commands above from a clone with `gh` signed in.
+
+The same tag runs `mcp-registry.yml`, which publishes `io.github.tensorpass/aiconnect-docs` and `io.github.tensorpass/tensorpass-account` to the MCP Registry under the tag's version.
 
 Version 0.1.0 was first published manually. Version 0.1.1 adds repository metadata and the automated release setup; provenance applies to versions published through the workflow.

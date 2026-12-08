@@ -1,7 +1,7 @@
 // Verify the metadata and files npm will publish, rather than the workspace's source tree alone.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 
 const PACKAGES = ['design', 'core', 'react', 'elements'];
 const REPOSITORY = 'git+https://github.com/tensorpass/aiconnect.git';
@@ -49,6 +49,18 @@ function checkMetadata({ manifest, folder, version }) {
   }
 }
 
+// The MCP Registry records carry the release's version, which mcp-registry.yml writes again from the tag it
+// publishes, so the files in the repository name the version of the latest release.
+async function checkRegistryRecords(version) {
+  const files = (await readdir('mcp-registry')).filter((file) => file.endsWith('.server.json'));
+  assert(files.length > 0, 'mcp-registry: no server.json record');
+  for (const file of files) {
+    const record = await readJson(`mcp-registry/${file}`);
+    assert.equal(record.version, version, `mcp-registry/${file}: version differs from root`);
+    console.log(`${record.name}@${record.version}: registry record checked`);
+  }
+}
+
 const root = await readJson('package.json');
 assert.equal(root.private, true, 'The workspace root must never be published');
 if (process.env.GITHUB_REF?.startsWith('refs/tags/')) {
@@ -59,3 +71,4 @@ for (const folder of PACKAGES) {
   checkMetadata({ manifest, folder, version: root.version });
   checkPackedFiles(manifest);
 }
+await checkRegistryRecords(root.version);

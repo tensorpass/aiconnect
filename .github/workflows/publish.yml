@@ -1,3 +1,5 @@
+# Each release tag publishes the four packages to npm with provenance, after the same checks as CI, then creates the
+# tag's GitHub Release. A manual run from main runs the checks and publishes nothing.
 name: Publish npm packages
 
 on:
@@ -47,3 +49,27 @@ jobs:
           npm publish --workspace @tensorpass/aiconnect --provenance
           npm publish --workspace @tensorpass/aiconnect-react --provenance
           npm publish --workspace @tensorpass/aiconnect-elements --provenance
+
+  # Once the four packages are on npm, the tag gets its GitHub Release, with the notes of its version taken from the
+  # changelog at https://tensorpass.app/docs/changelog. A changelog without that version stops this job alone, and a
+  # rerun of the job creates the release once the entry is published.
+  github-release:
+    needs: release
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          node scripts/release-notes.mjs "${TAG#v}" > release-notes.md
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file release-notes.md

@@ -4,14 +4,17 @@
 [![Licence](https://img.shields.io/github/license/tensorpass/aiconnect)](LICENSE)
 [![Chrome Web Store](https://img.shields.io/chrome-web-store/v/gkmgamdkmlidbjfmheeghkcjdofdafge?label=Chrome%20Web%20Store)](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge)
 [![Firefox Add-ons](https://img.shields.io/amo/v/ai-wallet?label=Firefox%20Add-ons)](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/)
+[![App Store](https://img.shields.io/itunes/v/6840627315?label=App%20Store)](https://apps.apple.com/app/tensorpass/id6840627315)
+[![CI](https://github.com/tensorpass/aiconnect/actions/workflows/ci.yml/badge.svg)](https://github.com/tensorpass/aiconnect/actions/workflows/ci.yml)
+[![npm downloads](https://img.shields.io/npm/dm/@tensorpass/aiconnect)](https://www.npmjs.com/package/@tensorpass/aiconnect)
 
 **Add an AI chat to your website that answers on each visitor's own ChatGPT, Claude or Gemini plan. Your site pays nothing per answer and holds no provider key.**
 
-[Try it live](https://tensorpass.app) · [Docs](https://tensorpass.app/docs) · [AI Wallet for Chrome](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge) · [AI Wallet for Firefox](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/)
+[Try it live](https://tensorpass.app) · [Docs](https://tensorpass.app/docs) · [AI Wallet for Chrome](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge) · [AI Wallet for Firefox](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/) · [TensorPass for iPhone and iPad](https://apps.apple.com/app/tensorpass/id6840627315)
 
 ## Try it in one minute
 
-1. Add AI Wallet to your browser from the [Chrome Web Store](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge) (Chrome, Edge, Brave, Opera) or [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/).
+1. Add AI Wallet to your browser from the [Chrome Web Store](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge) (Chrome, Edge, Brave, Opera) or [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/). On an iPhone or an iPad, install the [TensorPass app](https://apps.apple.com/app/tensorpass/id6840627315) from the App Store, which adds AI Wallet to Safari.
 2. Connect an AI account in the wallet: ChatGPT, Claude, Gemini, Grok, OpenRouter, an API key, or TensorPass's own plan.
 3. Open https://tensorpass.app and ask the chat a question. The answer runs on your account and reads the docs through the site's MCP server.
 
@@ -30,7 +33,9 @@ If you like this SDK, don't hesitate to add a [star on GitHub](https://github.co
 
 ## What AI Connect is
 
-AI Connect is the open source SDK of [TensorPass](https://tensorpass.app) that lets the AI features of a website run on the AI account each visitor already pays for. The visitor holds a ChatGPT, Claude, Gemini, Grok or OpenRouter account, or an API key, in AI Wallet, a browser extension. Each request from your site goes through the wallet to the provider, signed with the visitor's own account. The inference costs your site nothing. Your site needs no provider key, and the visitor's credentials stay in the wallet.
+AI Connect is the open source SDK of [TensorPass](https://tensorpass.app) that lets the AI features of a website run on the AI account each visitor already pays for. The visitor holds a ChatGPT, Claude, Gemini, Grok or OpenRouter account, or an API key, in AI Wallet: a browser extension on a computer, and the [TensorPass app](https://apps.apple.com/app/tensorpass/id6840627315) on an iPhone or an iPad, which adds the extension to Safari and has a browser of its own. Each request from your site goes through the wallet to the provider, signed with the visitor's own account. The inference costs your site nothing. Your site needs no provider key, and the visitor's credentials stay in the wallet.
+
+The TensorPass app 0.2.0, on the App Store since 8 December 2026, also runs a person's own agents on the same accounts. An agent answers on the account its owner picks, or on Auto, which picks the account with the most usage left, and its schedules run only once the owner turns them on in Settings.
 
 The full documentation lives at [tensorpass.app/docs](https://tensorpass.app/docs).
 
@@ -49,7 +54,7 @@ A request from your page goes from the SDK to the wallet, then to the provider, 
 ```mermaid
 sequenceDiagram
     participant Page as Your page (SDK)
-    participant Wallet as AI Wallet (extension)
+    participant Wallet as AI Wallet (extension or app)
     participant Provider as Visitor's AI provider
     participant MCP as Your MCP server
     Page->>Wallet: connect()
@@ -80,7 +85,7 @@ The SDK is four packages under the `@tensorpass` scope, plus a demo, a WordPress
 | Package | What it gives your site |
 | --- | --- |
 | `@tensorpass/aiconnect` | `AiConnect`, the connection to the visitor's AI through the wallet. `AiConnect.fetch` and `sdkOptions`, which let the AI SDK you already use answer through the wallet. `runConversation`, the loop that runs your tools. `McpToolSource`, your tools read from your MCP server. The guards that run on every conversation. |
-| `@tensorpass/aiconnect-react` | `AiConnectProvider`, the connect window, `useAiConnect`, `useAiChat`, and the interface modules `AiChatPanel`, `AiChatPopup`, `AiChatInline`, `AiChatPage` and `AiSearch`. |
+| `@tensorpass/aiconnect-react` | `AiConnectProvider`, the connect window, `useAiConnect`, `useAiChat`, and the interface modules `AiChatPanel`, `AiChatPopup`, `AiChatInline`, `AiChatPage` and `AiSearch`. Since 0.1.16, `@tensorpass/aiconnect-react/parts` gives the parts the modules draw a conversation with, such as the question box, a turn's answer and its tool calls, to a host that draws a conversation in its own pages with no `AiConnect` client. |
 | `@tensorpass/aiconnect-elements` | The interface modules as Web Components, `<aiconnect-chat>` and `<aiconnect-search>`, in one script for sites without React, and a loader of 8 KB that loads that script when the visitor reaches for the chat. |
 | `@tensorpass/aiconnect-design` | The `--aic-*` CSS tokens in light and dark, the TensorPass mark, the providers' marks and the key card colours shared by the wallet and the website. |
 | `apps/demo` | A bookshop playground on port 4605, with every module at `?module=panel`, `popup`, `inline`, `page` or `search`, and the Web Components at `/elements.html`. |
@@ -97,7 +102,7 @@ npm install @tensorpass/aiconnect @tensorpass/aiconnect-react
 
 `@tensorpass/aiconnect-react` depends on `@tensorpass/aiconnect-design`, so you do not install the tokens yourself. React 19 or later is needed for the React package.
 
-To try a page, you need a desktop Chrome, Edge, Brave, Opera or Firefox with AI Wallet installed and one account connected. AI Wallet is on the [Chrome Web Store](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge) and on [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/), and the [AI Wallet page](https://tensorpass.app/wallet) names the store for each browser.
+To try a page, you need one account connected in AI Wallet, either in a desktop Chrome, Edge, Brave, Opera or Firefox, or on an iPhone or an iPad with the TensorPass app, in Safari or in the app's own browser. AI Wallet is on the [Chrome Web Store](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge) and on [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/), the TensorPass app is on the [App Store](https://apps.apple.com/app/tensorpass/id6840627315), and the [AI Wallet page](https://tensorpass.app/wallet) names the store for each browser.
 
 ## Quickstart with React
 
@@ -340,7 +345,7 @@ The interface modules are ready made AI interfaces that connect to the visitor's
 | A full page AI mode | `AiChatPage` | `<aiconnect-chat variant="page">` |
 | A search bar that answers | `AiSearch` | `<aiconnect-search>` |
 
-Each module streams the answer and shows each tool call while it runs. A web address in the answer becomes a link labelled with its host and path, and the guards check it as they check every link. The header names the account and the model that answer. A Stop button ends an answer early, and the install and connect steps appear until the visitor's AI is connected. A question asked before the connection stays on screen and goes out once the wallet connects the site.
+Each module streams the answer and shows each tool call while it runs. A web address in the answer becomes a link labelled with its host and path, and the guards check it as they check every link. The header names the account and the model that answer. Since 0.1.11, a fenced code block in an answer is drawn as a monospaced block with its language and a Copy code button, and it scrolls sideways inside the module. A Stop button ends an answer early, and the install and connect steps appear until the visitor's AI is connected. A question asked before the connection stays on screen and goes out once the wallet connects the site.
 
 On a screen up to 640 pixels wide, the side panel and the popup take the whole screen. While they are open there, the page behind them holds its scroll and its position, so a swipe on the module leaves the page in place, and the module sits on the part of the screen the keyboard leaves visible. On a touch screen, opening a module focuses the module itself, and the keyboard opens when the visitor taps the question box. On a wider screen, the page beside the panel and the popup stays usable. The full page mode holds the page's scroll on every screen. A site needs no scroll lock of its own around them.
 
@@ -409,7 +414,7 @@ AI Wallet holds the accounts and translates one chat format to each provider's A
 
 The [providers page](https://tensorpass.app/docs/providers) gives each account's default model, its model list and how its sign in finishes. A missing provider can be proposed with the [connector form](https://tensorpass.app/connectors/propose).
 
-AI Wallet runs in desktop Chrome, Edge, Brave and Opera from the [Chrome Web Store](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge), and in desktop Firefox from [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/). A Safari version is planned. In Safari on a Mac, the install button reads "Add to Safari". On an iPhone, the wallet comes with the AI Wallet app, and the connect window reads the device from `client.walletRoute`: Safari offers the app, and Chrome, Firefox or Edge offer to open the page in Safari (iOS 17 and later, through `x-safari-https://`) or in the app's own browser (through `https://tensorpass.app/open?url=` and the page's address). In Safari, on a Mac as on an iPhone, a line under the button tells a visitor who already added the wallet to click AI Wallet in Safari's toolbar and choose Always Allow on Every Website among Safari's own options, since Safari runs an extension only on the sites the visitor allowed. On Android, Chrome, Samsung Internet, Edge, Opera, Brave and the other Chromium browsers offer Use TensorPass, which calls `client.handOverToApp()`: the page makes a session of its tab and an ECDH P-256 key pair with WebCrypto and opens the TensorPass app through an intent address, or its Google Play listing when the app is missing. Back in the browser, the page reaches the app on the phone's loopback (ports 47760 to 47769) over a WebSocket whose frames are numbered and sealed with AES-GCM, and the SDK uses the wallet the app answers with as it uses `window.aiwallet`, with `host: 'local'`, again after a reload while the app keeps the session. A module's TensorPass credit stays on such a page, and is left out only inside the app's own browser, whose wallet says `host: 'app'`. Firefox for Android adds the wallet from Firefox Add-ons, and a web view inside another app keeps the AI Wallet page.
+AI Wallet runs in desktop Chrome, Edge, Brave and Opera from the [Chrome Web Store](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge), and in desktop Firefox from [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/). Since 2 December 2026, Safari on an iPhone or an iPad runs it through the [TensorPass app](https://apps.apple.com/app/tensorpass/id6840627315), whose own browser gives its pages `window.aiwallet` too. The Mac App Store offers the app's iPad build 0.2.0, marked Designed for iPad, and the Mac app 0.1.10 was in App Store review on 8 December 2026. In Safari on a Mac, the install button reads "Add to Safari". On an iPhone, the wallet comes with the TensorPass app, and the connect window reads the device from `client.walletRoute`: Safari offers the app, and Chrome, Firefox or Edge offer to open the page in Safari (iOS 17 and later, through `x-safari-https://`) or in the app's own browser (through `https://tensorpass.app/open?url=` and the page's address). In Safari, on a Mac as on an iPhone, a line under the button tells a visitor who already added the wallet to click AI Wallet in Safari's toolbar and choose Always Allow on Every Website among Safari's own options, since Safari runs an extension only on the sites the visitor allowed. On Android, Chrome, Samsung Internet, Edge, Opera, Brave and the other Chromium browsers offer Use TensorPass, which calls `client.handOverToApp()`: the page makes a session of its tab and an ECDH P-256 key pair with WebCrypto and opens the TensorPass app through an intent address, or its Google Play listing when the app is missing. Back in the browser, the page reaches the app on the phone's loopback (ports 47760 to 47769) over a WebSocket whose frames are numbered and sealed with AES-GCM, and the SDK uses the wallet the app answers with as it uses `window.aiwallet`, with `host: 'local'`, again after a reload while the app keeps the session. A module's TensorPass credit stays on such a page, and is left out only inside the app's own browser, whose wallet says `host: 'app'`. Firefox for Android adds the wallet from Firefox Add-ons, and a web view inside another app keeps the AI Wallet page.
 
 ## Security and privacy model
 
@@ -421,7 +426,7 @@ With AI Connect, the credentials stay inside the wallet. A site talks to the wal
 
 A site has no method to read the visitor's credentials, the list of accounts in the wallet, the other approved sites or another site's conversations. The provider of the visitor's account receives the conversation, since the answer runs on that account. Your MCP server receives the arguments of each tool call.
 
-The wallet keeps the accounts in a vault encrypted on the visitor's computer, unlocked with a password, and asks the visitor before each new site uses them.
+The wallet keeps the accounts in a vault encrypted on the visitor's computer or phone, unlocked with a password, and asks the visitor before each new site uses them.
 
 A web account, which a visitor without the wallet signs in to on the page, works another way: its credential is kept in the site's `localStorage`, where the site's scripts can read it, and the page calls OpenRouter or TensorPass's gateway itself. A TensorPass token from a site lasts 15 minutes, answers chats only and only from that site's origin, and the visitor removes the site's access from their TensorPass account page.
 
@@ -439,7 +444,7 @@ The wallet protocol defines the `window.aiwallet` object a wallet places in each
 | Where the provider key lives | On your server | In the visitor's encrypted wallet |
 | Rate limits | One key shared by every visitor | Each visitor's own limits |
 | Model choice | Your code picks it | The visitor picks it in the wallet |
-| Visitors who can use the feature | Every visitor | Visitors with AI Wallet and an AI account, or with an OpenRouter account or a TensorPass plan they sign in to on the page |
+| Visitors who can use the feature | Every visitor | Visitors with AI Wallet or the TensorPass app and an AI account, or with an OpenRouter account or a TensorPass plan they sign in to on the page |
 | Your tools | Called from your server | Served over MCP, called from the page |
 
 ## Frequently asked questions
@@ -458,7 +463,7 @@ AI Wallet supports ChatGPT, Claude, Gemini, Grok, Muse, GLM, Qwen, MiniMax, Kimi
 
 ### What does a visitor without AI Wallet see?
 
-The modules show an install step with a button named after the visitor's browser, such as "Add to Chrome", which opens the AI Wallet page, and under it the sign ins of the web accounts: TensorPass when the site passes its site key, and OpenRouter. A question typed before the install or the sign in stays on screen and goes out once the visitor is connected.
+The modules show an install step with a button named after the visitor's browser, such as "Add to Chrome", which opens the AI Wallet page, or the TensorPass app on a phone, and under it the sign ins of the web accounts: TensorPass when the site passes its site key, and OpenRouter. A question typed before the install or the sign in stays on screen and goes out once the visitor is connected.
 
 ### What if a visitor has no AI account at all?
 
@@ -474,7 +479,7 @@ A module needs tools only if your AI feature reads your site's data. Give the mo
 
 ### Which browsers does AI Wallet support?
 
-Desktop Chrome, Edge, Brave and Opera run the same build from the Chrome Web Store, and desktop Firefox runs its own build from Firefox Add-ons. A Safari version is planned.
+Desktop Chrome, Edge, Brave and Opera run the same build from the Chrome Web Store, and desktop Firefox runs its own build from Firefox Add-ons. Safari on an iPhone or an iPad runs it through the [TensorPass app](https://apps.apple.com/app/tensorpass/id6840627315) since 2 December 2026, and the app's own browser runs it too. The Mac App Store offers the app's iPad build. On Android, the TensorPass app 0.2.1 has been in Google Play's review since 7 December 2026.
 
 ### Who sees the conversation?
 
@@ -482,7 +487,7 @@ Your page builds the conversation and receives the answers. The visitor's provid
 
 ### Is AI Connect open source?
 
-The SDK in this repository is open source under the Apache License, Version 2.0. AI Wallet, the extension, is proprietary software of TensorPass in its own repository.
+The SDK in this repository is open source under the Apache License, Version 2.0. AI Wallet and the TensorPass app are proprietary software of TensorPass, in their own repository.
 
 ### Are the packages on npm?
 
