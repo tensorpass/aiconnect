@@ -11,7 +11,7 @@ import type { AnswerContext } from './answerGuard.ts';
 import { attachmentEnvelope, newSalt, systemPrompt, toolResultEnvelope } from './envelopes.ts';
 import { compilePatterns } from './policy.ts';
 import type { AnswerStop, AnswerVerdict, GuardPolicy, QuestionStop, QuestionVerdict } from './policy.ts';
-import { validateContent } from './questionGuard.ts';
+import { compileQuestionPatterns, validateContent } from './questionGuard.ts';
 
 export interface ChatGuard {
   readonly salt: string;
@@ -48,6 +48,9 @@ const STREAM_OVERLAP = 2048;
 // The marks of the answer already read, checked instead of the whole prefix on every delta: the guard trusts
 // a caller that appends to the answer it showed before, as `runConversation` does.
 const STREAM_SAMPLE = 64;
+// The longest line whose start is read again: the start holds a reference definition or an HTML tag that
+// crosses the boundary. A longer line is read from the start of its word instead.
+const STREAM_LINE_LIMIT = 4096;
 const NOT_SPACE = /\S/;
 
 // A visitor's message with each attached text file as text in its envelope. A PDF and an image reach the
@@ -158,6 +161,14 @@ class AnswerReading {
     while (from > 0 && NOT_SPACE.test(answer[from - 1])) {
       from -= 1;
     }
+    // A reference definition, a Markdown image or an HTML tag starts at its line; a short line is read from
+    // its start, while a long one is left to the word's start so a single-line answer stays linear.
+    if (from > 0) {
+      const lineStart = answer.lastIndexOf('\n', from - 1) + 1;
+      if (from - lineStart <= STREAM_LINE_LIMIT) {
+        from = lineStart;
+      }
+    }
     // The policy patterns still read the whole answer: a site's pattern may span any distance.
     const verdict = validateAnswerSince(answer, this.context(true), from);
     if (verdict.ok) {
@@ -180,6 +191,7 @@ class AnswerReading {
 export function createChatGuard(policy: GuardPolicy = {}): ChatGuard {
   // Read once here, so a pattern that is not a valid regular expression fails when the chat starts.
   compilePatterns([...policy.denyPatterns ?? [], ...policy.withholdPatterns ?? []]);
+  compileQuestionPatterns(policy.questionPatterns);
   const salt = newSalt();
   const reading = new AnswerReading(salt, policy);
   return {

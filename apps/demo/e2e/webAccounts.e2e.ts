@@ -1,7 +1,8 @@
 // A visitor without AI Wallet signs in on the page: OpenRouter, offered to every site, and the TensorPass plan,
 // offered with a site key. OpenRouter and TensorPass's gateway are played by the test: each sign in page sends
 // the popup straight back to the site with a code, the code becomes a credential, and the chat streams a tool
-// call and then an answer built from the demo's catalog.
+// call and then an answer built from the demo's catalog. Once a sign in closes the connect window, the focus goes
+// to the control that took the connect button's place.
 
 import { createHash } from 'node:crypto';
 import { expect, test } from '@playwright/test';
@@ -26,7 +27,7 @@ const stream = (events: unknown[]) => events.map((event) => `data: ${JSON.string
   + 'data: [DONE]\n\n';
 
 const TOOL_CALL = [{ choices: [{ delta: { tool_calls: [{
-  index: 0, id: 'call_1', function: { name: 'search_books', arguments: '{"query":"calm"}' },
+  index: 0, id: 'call_1', function: { name: 'search_books', arguments: '{"mood":"calm"}' },
 }] }, finish_reason: 'tool_calls' }] }];
 const ANSWER = [
   { model: 'played/model', choices: [{ delta: { content: 'Try Piranesi, ' } }] },
@@ -109,7 +110,7 @@ async function signIn(page: Page, account: string, offered: string[]) {
 async function askForABook(page: Page) {
   await page.getByPlaceholder('A calm book for tonight').fill('A calm book for tonight');
   await page.getByRole('button', { name: 'Ask' }).click();
-  await expect(page.locator('.tool')).toContainText('search_books({"query":"calm"})');
+  await expect(page.locator('.tool')).toContainText('search_books({"mood":"calm"})');
   await expect(page.locator('.answer')).toHaveText('Try Piranesi, a calm and strange book.');
 }
 
@@ -186,4 +187,17 @@ test('a popup a provider page cut from its opener still hands the sign in back a
   const { popup } = await signIn(page, 'OpenRouter', ['OpenRouter']);
   await popup.waitForEvent('close');
   await expect(page.getByText('Connected with OpenRouter (openrouter/auto)')).toBeVisible();
+});
+
+// The connection removes the connect button that opened the window, and the demo puts its connection line in
+// that place, so the focus goes to the line's Sign out button.
+test('once a sign in connects the site, the focus goes to the control that took the connect button\'s place', async ({
+  page, context,
+}) => {
+  await playOpenRouter(context, { signIns: [], chats: [] });
+  await page.goto('/');
+  const { dialog, popup } = await signIn(page, 'OpenRouter', ['OpenRouter']);
+  await popup.waitForEvent('close');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeFocused();
 });

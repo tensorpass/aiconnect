@@ -1,4 +1,4 @@
-// The answer as it streams: its light Markdown drawn as paragraphs, headings, lists and code blocks,
+// The answer as it streams: its light Markdown drawn as paragraphs, headings, lists, code blocks and dividers,
 // with the cyan caret at the end of the text while more is coming. Only the links the conversation's guards
 // allow are drawn, and those to other sites open in a new tab. A safe answer that replaced what a guard
 // stopped is marked, for the site's styles.
@@ -21,7 +21,7 @@ function Run({ run }: { run: InlineRun }) {
       const external = !onSite(run.href);
       return (
         <a href={run.href} target={external ? '_blank' : undefined} rel={external ? 'noreferrer' : undefined}>
-          {run.text}
+          <Runs runs={run.runs} caret={null} />
         </a>
       );
     }
@@ -37,6 +37,9 @@ function Runs({ runs, caret }: { runs: InlineRun[]; caret: ReactNode }) {
 function Block({ block, caret }: { block: AnswerBlock; caret: ReactNode }) {
   if (block.kind === 'code') {
     return <AnswerCode language={block.language} text={block.text} caret={caret} />;
+  }
+  if (block.kind === 'rule') {
+    return <><hr />{caret}</>;
   }
   if (block.kind === 'list') {
     // Each item takes the direction of its own words, and its number or bullet stands at its start: on the

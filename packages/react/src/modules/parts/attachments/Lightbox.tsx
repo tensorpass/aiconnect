@@ -5,6 +5,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { useModuleCopy } from '../../../ModuleCopyContext.ts';
+import { isImeKey } from '../../inputMethod.ts';
+import { useFocusReturn } from '../../useFocusReturn.ts';
 import { useFocusTrap } from '../../useFocusTrap.ts';
 import { BackIcon, CloseIcon, ForwardIcon } from '../icons.tsx';
 
@@ -30,16 +32,13 @@ export function Lightbox({ images, start, onClose }: LightboxProps) {
   const layer = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   useFocusTrap(layer, true);
-  useEffect(() => {
-    const root = layer.current?.getRootNode() as Document | ShadowRoot | undefined;
-    const opener = root?.activeElement instanceof HTMLElement ? root.activeElement : null;
-    closeButton.current?.focus();
-    return () => opener?.focus();
-  }, []);
+  // Reads the chip that opened the lightbox before the close button takes the focus.
+  useFocusReturn(layer);
+  useEffect(() => closeButton.current?.focus(), []);
   const move = (step: number) => setIndex((current) => (current + step + images.length) % images.length);
   const onKeyDown = (event: KeyboardEvent) => {
     const forward = forwardKey(moduleMessages.dir);
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && !isImeKey(event.nativeEvent)) {
       // The lightbox closes alone, and the module stays open under it.
       event.stopPropagation();
       event.nativeEvent.stopImmediatePropagation();

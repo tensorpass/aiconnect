@@ -1,0 +1,373 @@
+// The addresses the answer's raw HTML makes the browser load or link to. The modules never render raw HTML,
+// but a site that draws the answer with its own Markdown or HTML renderer may, and that renderer hands every
+// tag of the answer to the browser, which follows each address of each tag.
+//
+// The answer is read as the HTML spec's tokenizer reads it in its data state (HTML, 13.2.5): tags, attributes
+// quoted, single quoted or unquoted, comments, bogus comments and doctypes, with each attribute's character
+// references decoded. One reading is the browser's own as long as the tokenizer stays in its data state. It
+// leaves it only after a start tag such as <style>, <title> or <textarea>, whose content it reads as text in an
+// HTML element and as markup in an SVG or MathML one, and at a CDATA section, read as text in SVG or MathML and
+// as a bogus comment in HTML. Which way the browser goes depends on the tree being built, which no guard can
+// predict from the answer alone, so the two readings must agree: the content of such an element may hold no `<`
+// before its end tag, and a CDATA section's first `>` must be the one closing it. An answer where they disagree
+// is unreadable and stops. A regex patchwork was the other way: it reads each attribute in isolation, so a tag
+// written inside another's value, or after a Markdown link it took for a destination, went unseen.
+//
+// Code blocks are read too. A site's Markdown renderer escapes the HTML of a code span or fence, but whether a
+// run of backticks opens one depends on that renderer: CommonMark leaves the backticks inside an HTML block as
+// written, and renderers count runs of backticks differently. The guard already reads web addresses and images
+// inside code, and an answer showing HTML with an address outside the site stops as one that links to it.
+
+import { decodeCharacterReferences } from './characterReferences.ts';
+import { cssAddresses } from './cssAddresses.ts';
+
+export interface Finding {
+  // An address to judge as a link, an image, or HTML whose addresses the guard cannot read.
+  kind: 'address' | 'image' | 'unreadable';
+  value: string;
+  // The index of the character that closes it, or the answer's length while it is still being written.
+  end: number;
+}
+
+// The attributes whose value the browser loads or links to, on any element: a name that is no URL attribute
+// on one element, such as `data` on a <div>, holds a value that resolves as a path of the site and passes.
+const URL_ATTRIBUTES = new Set([
+  'action', 'background', 'cite', 'classid', 'code', 'codebase', 'data', 'dynsrc', 'formaction', 'href', 'icon',
+  'longdesc', 'lowsrc', 'manifest', 'poster', 'profile', 'src', 'usemap', 'xlink:href', 'xml:base',
+]);
+// The attributes that hold a list of addresses, separated by spaces or, for an applet's archive, commas.
+const LIST_ATTRIBUTES = new Set(['archive', 'attributionsrc', 'ping']);
+const SRCSET_ATTRIBUTES = new Set(['imagesrcset', 'srcset']);
+// SVG animations write a value into another attribute, an <a>'s href among them.
+const ANIMATIONS = new Set(['animate', 'animatemotion', 'animatetransform', 'set']);
+const ANIMATED_VALUES = new Set(['by', 'from', 'to', 'values']);
+const IMAGES = new Set(['image', 'img']);
+// The elements after whose start tag the tokenizer leaves its data state in an HTML element.
+const RAW_TEXT = new Set(['iframe', 'noembed', 'noframes', 'noscript', 'plaintext', 'style', 'textarea', 'title',
+  'xmp']);
+// An event handler and a script run code, which can send the conversation to any address it builds.
+const EVENT_HANDLER = /^on./;
+
+interface Attribute {
+  name: string;
+  value: string;
+  nameEnd: number;
+  // The index of the quote, space or `>` that closes the value.
+  end: number;
+  next: number;
+}
+
+interface Tag {
+  name: string;
+  nameEnd: number;
+  attributes: Attribute[];
+  // The index after its `>`, or the answer's length when it has none yet.
+  end: number;
+  closed: boolean;
+}
+
+const isSpace = (character: string | undefined) => character === ' ' || character === '\n' || character === '\t'
+  || character === '\f' || character === '\r';
+const isLetter = (character: string | undefined) => character !== undefined && /^[a-z]$/i.test(character);
+// The tokenizer lowers ASCII letters only.
+const asciiLower = (text: string) => text.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+
+function skipSpaces(text: string, from: number): number {
+  let at = from;
+  while (isSpace(text[at])) {
+    at += 1;
+  }
+  return at;
+}
+
+// The value after an attribute's `=`, from `from`, the spaces after the `=` skipped.
+function attributeValue(text: string, from: number): Pick<Attribute, 'value' | 'end' | 'next'> {
+  const quote = text[from];
+  if (quote === '"' || quote === '\'') {
+    const close = text.indexOf(quote, from + 1);
+    const end = close === -1 ? text.length : close;
+    return { value: text.slice(from + 1, end), end, next: Math.min(end + 1, text.length) };
+  }
+  if (quote === '>') {
+    return { value: '', end: from, next: from };
+  }
+  let end = from;
+  while (end < text.length && !isSpace(text[end]) && text[end] !== '>') {
+    end += 1;
+  }
+  return { value: text.slice(from, end), end, next: end };
+}
+
+// The attribute whose name starts at `from`. Its first character, even `=`, belongs to its name.
+function readAttribute(text: string, from: number): Attribute {
+  let nameEnd = from + 1;
+  while (nameEnd < text.length && !isSpace(text[nameEnd]) && !'/>='.includes(text[nameEnd])) {
+    nameEnd += 1;
+  }
+  const name = asciiLower(text.slice(from, nameEnd));
+  const equals = skipSpaces(text, nameEnd);
+  if (text[equals] !== '=') {
+    return { name, value: '', nameEnd, end: nameEnd, next: equals };
+  }
+  const value = attributeValue(text, skipSpaces(text, equals + 1));
+  return { name, nameEnd, ...value, value: decodeCharacterReferences(value.value) };
+}
+
+// The tag whose name starts at `from`, read to its `>`.
+function readTag(text: string, from: number): Tag {
+  let at = from;
+  while (at < text.length && !isSpace(text[at]) && text[at] !== '/' && text[at] !== '>') {
+    at += 1;
+  }
+  const tag: Tag = { name: asciiLower(text.slice(from, at)), nameEnd: at, attributes: [], end: text.length,
+    closed: false };
+  for (at = skipSpaces(text, at); at < text.length; at = skipSpaces(text, at)) {
+    if (text[at] === '>') {
+      return { ...tag, end: at + 1, closed: true };
+    }
+    if (text[at] === '/') {
+      at += 1;
+      continue;
+    }
+    const attribute = readAttribute(text, at);
+    tag.attributes.push(attribute);
+    at = attribute.next;
+  }
+  return tag;
+}
+
+// The addresses of a srcset, one from each candidate, read as the HTML spec parses a srcset attribute: an
+// address ends at a space, and its descriptors run to a comma outside parentheses.
+function srcsetAddresses(value: string): string[] {
+  const addresses: string[] = [];
+  let at = 0;
+  for (;;) {
+    while (isSpace(value[at]) || value[at] === ',') {
+      at += 1;
+    }
+    if (at >= value.length) {
+      return addresses;
+    }
+    const start = at;
+    while (at < value.length && !isSpace(value[at])) {
+      at += 1;
+    }
+    let end = at;
+    while (end > start && value[end - 1] === ',') {
+      end -= 1;
+    }
+    addresses.push(value.slice(start, end));
+    if (end === at) {
+      at = descriptorsEnd(value, at);
+    }
+  }
+}
+
+function descriptorsEnd(value: string, from: number): number {
+  let inParentheses = false;
+  for (let at = from; at < value.length; at += 1) {
+    if (inParentheses) {
+      inParentheses = value[at] !== ')';
+    } else if (value[at] === '(') {
+      inParentheses = true;
+    } else if (value[at] === ',') {
+      return at + 1;
+    }
+  }
+  return value.length;
+}
+
+// The address a <meta> refresh goes to, as the HTML spec reads its content (the shared declarative refresh
+// steps): a delay, then `url=` and the address, or the address alone, quoted or not. Every <meta> content is read
+// so, whatever its http-equiv, and the step that refuses a character other than `;`, `,` or a space after the
+// delay is left out, so the reading covers every refresh a browser could make of it.
+export function refreshTarget(content: string): string | null {
+  let at = skipSpaces(content, 0);
+  if (!/^[\d.]$/.test(content[at] ?? '')) {
+    return null;
+  }
+  while (/^[\d.]$/.test(content[at] ?? '')) {
+    at += 1;
+  }
+  at = skipSpaces(content, at);
+  at = skipSpaces(content, content[at] === ';' || content[at] === ',' ? at + 1 : at);
+  return at < content.length ? refreshAddress(content, at) : null;
+}
+
+// The address of a refresh from `from`: after `url=` when the content says it, and as written when it starts with
+// `u` without the rest of `url=`, as the spec's steps then parse the whole remainder.
+function refreshAddress(content: string, from: number): string {
+  if (!/^u$/i.test(content[from])) {
+    return quotedAddress(content, from);
+  }
+  if (!/^r$/i.test(content[from + 1] ?? '') || !/^l$/i.test(content[from + 2] ?? '')) {
+    return content.slice(from);
+  }
+  const equals = skipSpaces(content, from + 3);
+  return content[equals] === '=' ? quotedAddress(content, skipSpaces(content, equals + 1)) : content.slice(from);
+}
+
+// An address from `from`, cut at its closing quote when it opens with one.
+function quotedAddress(content: string, from: number): string {
+  const quote = content[from];
+  if (quote !== '"' && quote !== '\'') {
+    return content.slice(from);
+  }
+  const close = content.indexOf(quote, from + 1);
+  return content.slice(from + 1, close === -1 ? content.length : close);
+}
+
+// The addresses an attribute's value gives, by what the attribute does.
+function attributeAddresses(tag: string, { name, value }: Attribute): string[] {
+  if (SRCSET_ATTRIBUTES.has(name)) {
+    return srcsetAddresses(value);
+  }
+  if (LIST_ATTRIBUTES.has(name)) {
+    return [value, ...value.split(/[\t\n\f\r ,]+/)].filter(Boolean);
+  }
+  if (URL_ATTRIBUTES.has(name)) {
+    return [value];
+  }
+  if (tag === 'meta' && name === 'content') {
+    return [refreshTarget(value)].filter((address) => address !== null);
+  }
+  if (ANIMATIONS.has(tag) && ANIMATED_VALUES.has(name)) {
+    return value.split(';');
+  }
+  return [];
+}
+
+interface Reading {
+  text: string;
+  findings: Finding[];
+  // A frame's srcdoc is read once: a srcdoc inside it is unreadable.
+  inFrame: boolean;
+}
+
+// What one attribute of a start tag gives: an event handler is unreadable, a srcdoc is read as a page of its
+// own, a style is CSS, and any value may hold a url(), as an SVG fill or filter does.
+function attributeFindings(reading: Reading, tag: string, attribute: Attribute): Finding[] {
+  const { name, value, end } = attribute;
+  if (EVENT_HANDLER.test(name)) {
+    return [{ kind: 'unreadable', value: name, end: attribute.nameEnd }];
+  }
+  if (name === 'srcdoc') {
+    return reading.inFrame
+      ? [{ kind: 'unreadable', value: name, end }]
+      : htmlFindings(value, true).map((finding) => ({ ...finding, end }));
+  }
+  // Only a style gives strings, and a url() of another attribute needs its parenthesis.
+  const css = name === 'style' || value.includes('(') ? cssAddresses(value, name === 'style') : [];
+  return [...attributeAddresses(tag, attribute), ...css.map((address) => address.value)]
+    .map((address) => ({ kind: 'address', value: address, end }));
+}
+
+function tagFindings(reading: Reading, tag: Tag): Finding[] {
+  const findings: Finding[] = [];
+  if (IMAGES.has(tag.name)) {
+    findings.push({ kind: 'image', value: `<${tag.name}>`, end: tag.nameEnd });
+  }
+  if (tag.name === 'script') {
+    findings.push({ kind: 'unreadable', value: '<script>', end: tag.nameEnd });
+  }
+  return [...findings, ...tag.attributes.flatMap((attribute) => attributeFindings(reading, tag.name, attribute))];
+}
+
+// Whether the `<` at `at` starts the end tag that closes a raw text element, so its content held no markup in
+// either reading. While the answer streams, a `<` that may still become that end tag waits.
+function closesRawText(text: string, at: number, name: string): boolean {
+  const closing = `</${name}`;
+  const written = asciiLower(text.slice(at, at + closing.length));
+  if (at + closing.length >= text.length) {
+    return closing.startsWith(written);
+  }
+  const after = text[at + closing.length];
+  return written === closing && (isSpace(after) || after === '/' || after === '>');
+}
+
+// Reads the content of a raw text element whose start tag ends at `tag.end`, and returns where the reading goes
+// on: the `<` of its end tag, or the end of the answer.
+function rawTextEnd(reading: Reading, tag: Tag): number {
+  const { text, findings } = reading;
+  const close = text.indexOf('<', tag.end);
+  const contentEnd = close === -1 ? text.length : close;
+  if (tag.name === 'style') {
+    const css = cssAddresses(text.slice(tag.end, contentEnd));
+    findings.push(...css.map(({ value, end }): Finding => ({ kind: 'address', value, end: tag.end + end })));
+  }
+  if (close === -1 || (tag.name !== 'plaintext' && closesRawText(text, close, tag.name))) {
+    return contentEnd;
+  }
+  findings.push({ kind: 'unreadable', value: `<${tag.name}>`, end: close });
+  return text.length;
+}
+
+// Where a comment that opens at `from`, after its `<!--`, ends, as the tokenizer's comment states end it:
+// at once on `>` or `->`, else at the first `-->` or `--!>`.
+function commentEnd(text: string, from: number): number {
+  if (text[from] === '>' || text.startsWith('->', from)) {
+    return from + (text[from] === '>' ? 1 : 2);
+  }
+  for (let dashes = text.indexOf('--', from); dashes !== -1; dashes = text.indexOf('--', dashes + 1)) {
+    if (text[dashes + 2] === '>' || text.startsWith('!>', dashes + 2)) {
+      return dashes + (text[dashes + 2] === '>' ? 3 : 4);
+    }
+  }
+  return text.length;
+}
+
+const bogusCommentEnd = (text: string, from: number) => {
+  const close = text.indexOf('>', from);
+  return close === -1 ? text.length : close + 1;
+};
+
+// Where the markup declaration at `at`, a `<!`, ends. A CDATA section is a bogus comment in HTML, which ends at
+// its first `>`, and text in SVG or MathML, which ends at `]]>`: the two must end at the same `>`.
+function declarationEnd(reading: Reading, at: number): number {
+  const { text } = reading;
+  if (text.startsWith('<!--', at)) {
+    return commentEnd(text, at + 4);
+  }
+  const close = text.indexOf('>', at);
+  if (text.startsWith('[CDATA[', at + 2) && close !== -1 && !text.startsWith(']]>', close - 2)) {
+    reading.findings.push({ kind: 'unreadable', value: '<![CDATA[', end: close });
+  }
+  return close === -1 ? text.length : close + 1;
+}
+
+// Reads the markup that starts with the `<` at `at`, and returns where the data state goes on.
+function markupEnd(reading: Reading, at: number): number {
+  const { text } = reading;
+  const next = text[at + 1];
+  if (isLetter(next)) {
+    const tag = readTag(text, at + 1);
+    reading.findings.push(...tagFindings(reading, tag));
+    return tag.closed && RAW_TEXT.has(tag.name) ? rawTextEnd(reading, tag) : tag.end;
+  }
+  if (next === '/') {
+    const after = text[at + 2];
+    if (isLetter(after)) {
+      return readTag(text, at + 2).end;
+    }
+    return after === undefined || after === '>' ? Math.min(at + 3, text.length) : bogusCommentEnd(text, at + 2);
+  }
+  if (next === '!') {
+    return declarationEnd(reading, at);
+  }
+  return next === '?' ? bogusCommentEnd(text, at + 2) : at + 1;
+}
+
+// What the answer's HTML loads or links to, read once from its start. The reading stops at the first
+// unreadable piece, which stops the answer.
+export function htmlFindings(text: string, inFrame = false): Finding[] {
+  const reading: Reading = { text, findings: [], inFrame };
+  let read = 0;
+  for (let at = text.indexOf('<'); at !== -1; at = text.indexOf('<', markupEnd(reading, at))) {
+    for (; read < reading.findings.length; read += 1) {
+      if (reading.findings[read].kind === 'unreadable') {
+        return reading.findings;
+      }
+    }
+  }
+  return reading.findings;
+}

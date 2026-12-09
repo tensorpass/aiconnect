@@ -1,6 +1,7 @@
 // The page behind a module that covers the screen: the full page mode always, the panel and the popup on a
 // phone. While the module covers it, the page holds its scroll, so a swipe on the module's header or past
 // the end of its conversation leaves the page and the browser's address bar in place under the module.
+// Every covering module of the document shares one hold of the page, which the last of them to close gives back.
 // The module also follows the visual viewport, the part of the page the keyboard leaves visible, so the
 // question box stays in view once the keyboard opens.
 
@@ -22,12 +23,34 @@ export interface ScrollingView {
   removeEventListener: (type: 'scroll', listener: () => void) => void;
 }
 
+// The hold every covering module of a document shares: how many modules hold the page, and the release of the
+// first lock, which saved the site's inline values and the visitor's position. It lives on the document itself,
+// under a key of the global symbol registry, so that every copy of this code on one page shares it: the React
+// package a site bundles and the elements script beside it each carry their own copy, and a hold kept in a
+// module variable would let one copy save the hidden overflow the other had set. A copy that changes this shape
+// takes a new key.
+const PAGE_HOLD = Symbol.for('@tensorpass/aiconnect-react/pageHold/1');
+
+interface PageHold {
+  holders: number;
+  release: () => void;
+}
+
+type HoldingDocument = { [PAGE_HOLD]?: PageHold };
+
+// The page a lock holds: the document that keeps the shared hold, its root's inline style and its window.
+export interface LockablePage {
+  document: object;
+  style: LockableStyle;
+  view: ScrollingView;
+}
+
 // Holds the page's scroll and returns the release. Hidden overflow stops the visitor's swipes, and no
 // overscroll keeps the address bar and the pull to refresh still. A scroll the page's own code or the
 // browser makes meanwhile, such as a site's scrollBy or a pan towards a focused field, is put back at
 // once, since hidden overflow leaves those possible. The release gives back the inline values the
 // site had set and the visitor's scroll position.
-export function lockPageScroll(style: LockableStyle, view: ScrollingView): () => void {
+function holdPage(style: LockableStyle, view: ScrollingView): () => void {
   const previous = { overflow: style.overflow, overscrollBehavior: style.overscrollBehavior };
   const { scrollX, scrollY } = view;
   // Instant, so a site's smooth scrolling never shows the page sliding back.
@@ -47,12 +70,28 @@ export function lockPageScroll(style: LockableStyle, view: ScrollingView): () =>
   };
 }
 
+// One module's lock on the page. The first lock of the document holds the page, the others count themselves
+// in, and the last release, in whatever order the modules close, gives the page back as the first lock found it.
+export function lockPageScroll({ document, style, view }: LockablePage): () => void {
+  const owner = document as HoldingDocument;
+  const held = owner[PAGE_HOLD] ?? { holders: 0, release: holdPage(style, view) };
+  owner[PAGE_HOLD] = held;
+  held.holders += 1;
+  return () => {
+    held.holders -= 1;
+    if (held.holders === 0) {
+      delete owner[PAGE_HOLD];
+      held.release();
+    }
+  };
+}
+
 export function useScrollLock(enabled: boolean) {
   useEffect(() => {
     if (!enabled) {
       return undefined;
     }
-    return lockPageScroll(document.documentElement.style, window);
+    return lockPageScroll({ document, style: document.documentElement.style, view: window });
   }, [enabled]);
 }
 

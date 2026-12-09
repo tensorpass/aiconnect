@@ -8,6 +8,7 @@ import type { ChangeEvent, ClipboardEvent, FormEvent, KeyboardEvent, RefObject }
 import type { Dictation, ReadableParts } from '@tensorpass/aiconnect';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import { useModuleCopy } from '../../ModuleCopyContext.ts';
+import { isImeKey } from '../inputMethod.ts';
 import { AttachButton } from './attachments/AttachButton.tsx';
 import { ComposerAttachments } from './attachments/AttachmentRows.tsx';
 import type { Attachments } from './attachments/useAttachments.ts';
@@ -90,7 +91,8 @@ function useQuestionText({ busy, onSend, fieldRef, attachments }: QuestionTextOp
       submit();
     },
     onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => {
-      if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+      // Shift and Enter add a line, and an input method's Enter confirms the word being written.
+      if (event.key === 'Enter' && !event.shiftKey && !isImeKey(event.nativeEvent)) {
         event.preventDefault();
         submit();
       }
@@ -142,8 +144,8 @@ export function Composer(props: ComposerProps) {
           <>
             {attachments?.policy ? <AttachButton policy={attachments.policy} onFiles={attachments.add} /> : null}
             <textarea ref={fieldRef} className="aic-field-input" name="question" rows={1} dir={fieldDirection}
-              value={question.text} placeholder={placeholder} aria-label={placeholder} onKeyDown={question.onKeyDown}
-              onChange={question.onChange} onPaste={pasteHandler(attachments)} />
+              enterKeyHint="send" value={question.text} placeholder={placeholder} aria-label={placeholder}
+              onKeyDown={question.onKeyDown} onChange={question.onChange} onPaste={pasteHandler(attachments)} />
             {voiceOn && !busy ? <MicButton onClick={() => void voice.start()} /> : null}
             {busy ? <StopButton onStop={onStop} /> : (
               <button type="submit" className="aic-send" disabled={!question.canSend} aria-label={moduleMessages.send}

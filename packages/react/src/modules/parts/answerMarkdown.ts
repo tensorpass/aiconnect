@@ -1,11 +1,14 @@
 // The answer's text as the blocks a module draws: paragraphs, headings, bulleted or numbered lists,
-// each made of inline runs (plain, bold, italic, code, link), and fenced code blocks. Models write light
-// Markdown even when asked for plain text, so the module shows it as formatting. A mark the stream has
-// not closed yet stays plain text until its closing half arrives, while a code block shows the lines
-// received so far as soon as its fence opens. An image is never drawn, since it would
+// each made of inline runs (plain, bold, italic, code, link), fenced code blocks and dividers. Models write
+// light Markdown even when asked for plain text, so the module shows it as formatting. A line of three
+// dashes, asterisks or underscores or more, spaced or not, is the divider a model writes between sections,
+// and a line of `=` or `-` right under a paragraph turns that paragraph into a heading, as CommonMark reads
+// both. A mark the stream has not closed yet stays plain text until its closing half arrives, while a code
+// block shows the lines received so far as soon as its fence opens. An image is never drawn, since it would
 // load by itself: its description stays as text. A bare web address becomes a link labelled with its
-// host and path, and a link inside bold or italic text stays a link. A link the conversation's guards
-// do not allow stays as its words.
+// host and path, and a link inside bold or italic text stays a link. A link's words show their bold, italic
+// and code, and a link or an address inside them stays text. A link the conversation's guards do not allow
+// stays as its words.
 
 import { leadsToSitePage } from '@tensorpass/aiconnect';
 
@@ -14,38 +17,65 @@ export type InlineRun =
   | { kind: 'strong'; runs: InlineRun[] }
   | { kind: 'em'; runs: InlineRun[] }
   | { kind: 'code'; text: string }
-  | { kind: 'link'; text: string; href: string };
+  | { kind: 'link'; runs: InlineRun[]; href: string };
 
 export type AnswerBlock =
   | { kind: 'paragraph'; runs: InlineRun[] }
   | { kind: 'heading'; runs: InlineRun[] }
   | { kind: 'list'; ordered: boolean; start?: number; items: InlineRun[][] }
-  | { kind: 'code'; language: string; text: string };
+  | { kind: 'code'; language: string; text: string }
+  | { kind: 'rule' };
 
 // A bare address ends before a space, a closing bracket, a quote or an asterisk, and never on the
-// punctuation that closes a sentence: the same address the answer guard reads (LINK_TARGET in core). Its
+// punctuation that closes a sentence: the same address the answer guard reads (WEB_ADDRESS in core). Its
 // parentheses come in pairs, as in Wikipedia's `/wiki/Mercury_(planet)`, so a closing parenthesis with no
 // opening one ends it. The address is read in pieces that each end on a letter or a pair, so the pair is
 // tried as the address's end before its opening parenthesis is.
 const ADDRESS_PAIR = String.raw`\([^\s()\]>"'\x60*]*\)`;
 const BARE_ADDRESS = String.raw`(?:[^\s()\]>"'\x60*]*(?:${ADDRESS_PAIR}|[^\s)\]>"'\x60*.,;:!?]))+`;
-// A link's address holds its parentheses in pairs too, and the first one left unpaired closes the link.
-const LINK_DESTINATION = String.raw`(?:[^()\s]|\([^()\s]*\)|\()+`;
-const INLINE = new RegExp([
-  String.raw`\*\*([^*\n]+)\*\*`,
-  String.raw`\x60([^\x60\n]+)\x60`,
-  String.raw`!\[([^\]\n]*)\]\(${LINK_DESTINATION}\)`,
-  String.raw`\[([^\]\n]+)\]\((${LINK_DESTINATION})\)`,
-  String.raw`\b((?:https?:\/\/|www\.)${BARE_ADDRESS})`,
-  String.raw`\*([^*\s][^*\n]*?)\*`,
-].join('|'), 'gi');
+// A link's destination is read as the answer guard reads it (MARKDOWN_DESTINATION in core's answerGuard.ts), so
+// the module draws no address the guard did not check: no space and no `>`, its parentheses in pairs, an
+// unpaired opening one kept and an unpaired closing one ending it. `(?=(…))\k<…>` takes the guard's whole
+// destination and stops the regex from trying a shorter one: when a title followed the address, the shorter
+// `Mercury_(planet` was taken, with the pair's closing parenthesis read as the link's end. In angle brackets,
+// as CommonMark allows, the brackets are not part of the destination, and a destination without them never
+// starts with `<`. A CommonMark title in double quotes, single quotes or parentheses may follow it after a
+// space and is not shown. An image reads the same spellings, so an image with a title stays its description.
+// The destination ends before a `](`, where the guard reads on and stops any answer whose destination holds
+// one, so the module draws a link only where the two readings are the same. Read past it, each `[x](` of a
+// run such as `[x](y[x](y…` read the destination to the run's end, 98 ms for a line of 16,000 characters.
+const LINK_DESTINATION = String.raw`(?:[^()\s>\]]|\](?!\()|\([^()\s>]*\)|\()+`;
+const LINK_TITLE = String.raw`(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?`;
+const ANGLED_HREF = String.raw`<(?=(?<angled>${LINK_DESTINATION})>)\k<angled>>`;
+const BARE_HREF = String.raw`(?!<)(?=(?<bare>${LINK_DESTINATION}))\k<bare>`;
+const IMAGE_SOURCE = String.raw`(?:<${LINK_DESTINATION}>|(?!<)${LINK_DESTINATION})`;
+const linkTail = (destination: string) => String.raw`\]\(\s*${destination}${LINK_TITLE}\s*\)`;
+// The marks of a line, each read where it starts: bold, code, an image, a link, a bare address and italic, in
+// that order where two may start at one position, as one alternation of them would read the line.
+const STRONG = /\*\*([^*\n]+)\*\*/y;
+const CODE = /\x60([^\x60\n]+)\x60/y;
+const IMAGE_TAIL = new RegExp(linkTail(IMAGE_SOURCE), 'y');
+const LINK_TAIL = new RegExp(linkTail(`(?:${ANGLED_HREF}|${BARE_HREF})`), 'y');
+const ADDRESS = new RegExp(String.raw`\b((?:https?:\/\/|www\.)${BARE_ADDRESS})`, 'iy');
+const EM = /\*([^*\s][^*\n]*?)\*/y;
+const LABEL_END = /[\]\n]/g;
+const MARK_STARTS = new Set(['*', '\x60', '!', '[', 'h', 'H', 'w', 'W']);
 const BULLET = /^\s*[-*•]\s+(.*)$/;
 const NUMBERED = /^\s*(\d+)[.)]\s+(.*)$/;
 const HEADING = /^\s*#{1,6}\s+(.*)$/;
+// A divider, as CommonMark reads one (a thematic break): three or more of the same mark, with spaces between
+// them or not, indented by three spaces at most. It is read before a list item, since `* * *` and `- - -`
+// start as bullets.
+const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+// A line of `=` or of `-` with no space between them, right under a paragraph, makes that paragraph a
+// heading (a setext heading in CommonMark). It is read before the divider, since CommonMark gives `---`
+// under a paragraph to the heading.
+const UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/;
 // A fence of three backticks or tildes or more opens a code block, the first word after it naming the
 // code's language. A backtick fence's line holds no other backtick, as in CommonMark.
 const FENCE = /^([ \t]*)(\x60{3,}|~{3,})(.*)$/;
 const PARTIAL_FENCE = /^[ \t]*(\x60{1,2}|~{1,2})$/;
+const PARTIAL_RULE = /^ {0,3}([-*_])(?:[ \t]*\1)?[ \t]*$/;
 const WEB_OR_MAIL = /^(https?:\/\/|mailto:)/i;
 const SCHEME = /^https?:\/\//i;
 const LABEL_LENGTH = 40;
@@ -69,43 +99,134 @@ function addressLabel(href: string): string {
 
 function addressRun(address: string): InlineRun {
   const href = SCHEME.test(address) ? address : `https://${address}`;
-  return URL.canParse(href) ? { kind: 'link', text: addressLabel(href), href } : { kind: 'text', text: address };
+  return URL.canParse(href)
+    ? { kind: 'link', runs: [{ kind: 'text', text: addressLabel(href) }], href }
+    : { kind: 'text', text: address };
 }
 
-function markRun(match: RegExpExecArray): InlineRun {
-  const [whole, strong, code, imageText, linkText, href, address, em] = match;
-  if (strong !== undefined) {
-    return { kind: 'strong', runs: inlineRuns(strong) };
-  }
-  if (code !== undefined) {
-    return { kind: 'code', text: code };
-  }
-  if (imageText !== undefined) {
-    return { kind: 'text', text: imageText };
-  }
-  if (linkText !== undefined) {
-    return opensSafely(href) ? { kind: 'link', text: linkText, href } : { kind: 'text', text: whole };
-  }
-  if (address !== undefined) {
-    return addressRun(address);
-  }
-  return { kind: 'em', runs: inlineRuns(em) };
+// A line as it is read: the end of the label read last, and the tail of a link or an image read at each `]`.
+// Every `[` before one `]` has its label end there and shares its tail, so the line reads each once. Read from
+// each `[`, a run of `[` read to the same `]` from each, 121 ms for a line of 16,000. `inLink` marks a link's
+// words, where a link or a bare address stays as written, since a link holds no link.
+interface LineReading {
+  text: string;
+  inLink: boolean;
+  labelEnd: number;
+  linkTails: Map<number, RegExpExecArray | null>;
+  imageTails: Map<number, RegExpExecArray | null>;
 }
 
-export function inlineRuns(text: string): InlineRun[] {
+interface Mark {
+  end: number;
+  run: InlineRun;
+}
+
+function matchAt(pattern: RegExp, text: string, at: number): RegExpExecArray | null {
+  pattern.lastIndex = at;
+  return pattern.exec(text);
+}
+
+// The first `]` or line break at or after `from`, which ends a label that starts before it. A line asks with
+// growing positions, so each stretch is searched once.
+function labelEnd(reading: LineReading, from: number): number {
+  if (from > reading.labelEnd) {
+    reading.labelEnd = matchAt(LABEL_END, reading.text, from)?.index ?? reading.text.length;
+  }
+  return reading.labelEnd;
+}
+
+function tailAt(reading: LineReading, kind: 'link' | 'image', at: number): RegExpExecArray | null {
+  const tails = kind === 'link' ? reading.linkTails : reading.imageTails;
+  if (!tails.has(at)) {
+    tails.set(at, matchAt(kind === 'link' ? LINK_TAIL : IMAGE_TAIL, reading.text, at));
+  }
+  return tails.get(at) ?? null;
+}
+
+// A link from the `[` at `at`. One the guards would not open stays as its whole text.
+function linkAt(reading: LineReading, at: number): Mark | null {
+  const close = labelEnd(reading, at + 1);
+  const tail = close > at + 1 ? tailAt(reading, 'link', close) : null;
+  if (!tail) {
+    return null;
+  }
+  const end = close + tail[0].length;
+  const href = tail.groups?.angled ?? tail.groups?.bare ?? '';
+  const text = reading.text.slice(at + 1, close);
+  const run: InlineRun = opensSafely(href)
+    ? { kind: 'link', runs: readRuns(text, true), href }
+    : { kind: 'text', text: reading.text.slice(at, end) };
+  return { end, run };
+}
+
+// An image from the `!` at `at`, which stays its description.
+function imageAt(reading: LineReading, at: number): Mark | null {
+  if (reading.text[at + 1] !== '[') {
+    return null;
+  }
+  const close = labelEnd(reading, at + 2);
+  const tail = tailAt(reading, 'image', close);
+  return tail ? { end: close + tail[0].length, run: { kind: 'text', text: reading.text.slice(at + 2, close) } } : null;
+}
+
+// Bold, code or italic from the `*` or backtick at `at`. Bold and italic words are read with the line's
+// `inLink`, so bold words inside a link's words hold no link either.
+function delimitedAt({ text, inLink }: LineReading, at: number): Mark | null {
+  const strong = matchAt(STRONG, text, at);
+  if (strong) {
+    return { end: at + strong[0].length, run: { kind: 'strong', runs: readRuns(strong[1], inLink) } };
+  }
+  const code = matchAt(CODE, text, at);
+  if (code) {
+    return { end: at + code[0].length, run: { kind: 'code', text: code[1] } };
+  }
+  const em = matchAt(EM, text, at);
+  return em ? { end: at + em[0].length, run: { kind: 'em', runs: readRuns(em[1], inLink) } } : null;
+}
+
+function markAt(reading: LineReading, at: number): Mark | null {
+  const { text, inLink } = reading;
+  if (text[at] === '!') {
+    return imageAt(reading, at);
+  }
+  if (text[at] === '[') {
+    return inLink ? null : linkAt(reading, at);
+  }
+  if (text[at] === '*' || text[at] === '\x60') {
+    return delimitedAt(reading, at);
+  }
+  if (inLink) {
+    return null;
+  }
+  const address = matchAt(ADDRESS, text, at);
+  return address ? { end: at + address[0].length, run: addressRun(address[1]) } : null;
+}
+
+function readRuns(text: string, inLink: boolean): InlineRun[] {
+  const reading: LineReading = { text, inLink, labelEnd: -1, linkTails: new Map(), imageTails: new Map() };
   const runs: InlineRun[] = [];
   let cursor = 0;
-  for (const match of text.matchAll(INLINE)) {
-    if (match.index > cursor) {
-      runs.push({ kind: 'text', text: text.slice(cursor, match.index) });
+  for (let at = 0; at < text.length; at += 1) {
+    const mark = MARK_STARTS.has(text[at]) ? markAt(reading, at) : null;
+    if (!mark) {
+      continue;
     }
-    runs.push(markRun(match));
-    cursor = match.index + match[0].length;
+    if (at > cursor) {
+      runs.push({ kind: 'text', text: text.slice(cursor, at) });
+    }
+    runs.push(mark.run);
+    cursor = mark.end;
+    at = mark.end - 1;
   }
   if (cursor < text.length) {
     runs.push({ kind: 'text', text: text.slice(cursor) });
   }
   return runs;
+}
+
+// The runs of one line of the answer.
+export function inlineRuns(text: string): InlineRun[] {
+  return readRuns(text, false);
 }
 
 interface ListItemLine {
@@ -123,19 +244,35 @@ function listItem(line: string): ListItemLine | null {
   return numbered ? { ordered: true, number: Number(numbered[1]), text: numbered[2] } : null;
 }
 
-// Adds a line to the blocks read so far: a list item joins the list above it, a heading stands
-// alone, and other lines join the paragraph above them until a blank line ends it. A numbered list
-// keeps the number of its first item, so the steps a code block splits go on counting.
+// Adds a list item to the list above it when that list has the same kind, else starts a list. A numbered
+// list keeps the number of its first item, so the steps a code block splits go on counting.
+function addListItem(blocks: AnswerBlock[], item: ListItemLine): void {
+  const last = blocks.at(-1);
+  if (last?.kind === 'list' && last.ordered === item.ordered) {
+    last.items.push(inlineRuns(item.text));
+    return;
+  }
+  const start = item.ordered ? { start: item.number } : {};
+  blocks.push({ kind: 'list', ordered: item.ordered, ...start, items: [inlineRuns(item.text)] });
+}
+
+// Adds a line to the blocks read so far: an underline turns the paragraph right above it into a heading,
+// a list item joins the list above it, a heading and a divider stand alone, and other lines join the
+// paragraph above them until a blank line ends it.
 function addLine(blocks: AnswerBlock[], line: string, afterBlank: boolean): void {
   const last = blocks.at(-1);
+  const inParagraph = last?.kind === 'paragraph' && !afterBlank;
+  if (inParagraph && UNDERLINE.test(line)) {
+    blocks[blocks.length - 1] = { kind: 'heading', runs: last.runs };
+    return;
+  }
+  if (RULE.test(line)) {
+    blocks.push({ kind: 'rule' });
+    return;
+  }
   const item = listItem(line);
   if (item) {
-    if (last?.kind === 'list' && last.ordered === item.ordered) {
-      last.items.push(inlineRuns(item.text));
-    } else {
-      const start = item.ordered ? { start: item.number } : {};
-      blocks.push({ kind: 'list', ordered: item.ordered, ...start, items: [inlineRuns(item.text)] });
-    }
+    addListItem(blocks, item);
     return;
   }
   const heading = HEADING.exec(line);
@@ -143,7 +280,7 @@ function addLine(blocks: AnswerBlock[], line: string, afterBlank: boolean): void
     blocks.push({ kind: 'heading', runs: inlineRuns(heading[1]) });
     return;
   }
-  if (last?.kind === 'paragraph' && !afterBlank) {
+  if (inParagraph) {
     last.runs.push({ kind: 'text', text: '\n' }, ...inlineRuns(line));
     return;
   }
@@ -151,16 +288,17 @@ function addLine(blocks: AnswerBlock[], line: string, afterBlank: boolean): void
 }
 
 // The blocks with every link the guards do not allow turned back into its words, inside bold and
-// italic text too.
+// italic text too. The words keep their own bold, italic and code. A link's words go through the same check,
+// so the result holds whatever reading made the blocks.
 export function keepAllowedLinks(blocks: AnswerBlock[], allowed: (href: string) => boolean): AnswerBlock[] {
-  const runs = (items: InlineRun[]): InlineRun[] => items.map((run): InlineRun => {
-    if (run.kind === 'strong' || run.kind === 'em') {
-      return { ...run, runs: runs(run.runs) };
+  const runs = (items: InlineRun[]): InlineRun[] => items.flatMap((run): InlineRun[] => {
+    if (run.kind === 'strong' || run.kind === 'em' || (run.kind === 'link' && allowed(run.href))) {
+      return [{ ...run, runs: runs(run.runs) }];
     }
-    return run.kind === 'link' && !allowed(run.href) ? { kind: 'text', text: run.text } : run;
+    return run.kind === 'link' ? runs(run.runs) : [run];
   });
   return blocks.map((block) => {
-    if (block.kind === 'code') {
+    if (block.kind === 'code' || block.kind === 'rule') {
       return block;
     }
     return block.kind === 'list' ? { ...block, items: block.items.map(runs) } : { ...block, runs: runs(block.runs) };
@@ -205,10 +343,12 @@ function addCodeLine(code: OpenCode, line: string): OpenCode | null {
 }
 
 // The blocks of an answer. While it streams, a last line that may be the start of a fence (one or two
-// backticks or tildes) waits for the next piece, so the visitor never sees the marks themselves.
+// backticks or tildes) or of a divider or a heading's underline (one or two dashes, asterisks or
+// underscores) waits for the next piece, so the visitor never sees the marks themselves.
 export function answerBlocks(text: string, streaming = false): AnswerBlock[] {
   const lines = text.split('\n');
-  if (streaming && PARTIAL_FENCE.test(lines.at(-1) ?? '')) {
+  const last = lines.at(-1) ?? '';
+  if (streaming && (PARTIAL_FENCE.test(last) || PARTIAL_RULE.test(last))) {
     lines.pop();
   }
   const blocks: AnswerBlock[] = [];

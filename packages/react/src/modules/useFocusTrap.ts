@@ -1,16 +1,18 @@
-// Keeps the Tab key inside a layer while it is open, such as the full page mode or the lightbox of a
-// question's images: Tab on the last control goes to the first, and Shift and Tab on the first goes to the
-// last.
+// Keeps the Tab key inside a layer while it is open, such as the full page mode, the lightbox of a question's
+// images or the connect window: Tab on the last control goes to the first, and Shift and Tab on the first goes
+// to the last. A layer that took the focus itself on open, as the connect window's card does, sends Shift and
+// Tab to its last control too, where the browser would leave the layer.
 
 import { useEffect } from 'react';
 import type { RefObject } from 'react';
 
-const FOCUSABLE = 'a[href], button:not([disabled]):not([tabindex="-1"]), textarea, input:not([tabindex="-1"]), '
-  + '[tabindex]:not([tabindex="-1"])';
+// The controls Tab reaches, which useFocusReturn.ts also reads.
+export const FOCUSABLE = 'a[href], button:not([disabled]):not([tabindex="-1"]), textarea, '
+  + 'input:not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])';
 
-// The element with focus, read from the layer's own root so it works inside a shadow root too.
-function activeElement(layer: HTMLElement): Element | null {
-  return (layer.getRootNode() as Document | ShadowRoot).activeElement;
+// The element with focus, read from the node's own root so it works inside a shadow root too.
+export function activeElement(node: Node): Element | null {
+  return (node.getRootNode() as Document | ShadowRoot).activeElement;
 }
 
 export function useFocusTrap(layerRef: RefObject<HTMLElement | null>, enabled: boolean) {
@@ -25,7 +27,8 @@ export function useFocusTrap(layerRef: RefObject<HTMLElement | null>, enabled: b
         return;
       }
       const edge = event.shiftKey ? focusable[0] : focusable[focusable.length - 1];
-      if (activeElement(layer) === edge) {
+      const active = activeElement(layer);
+      if (active === edge || (event.shiftKey && active === layer)) {
         event.preventDefault();
         (event.shiftKey ? focusable[focusable.length - 1] : focusable[0]).focus();
       }

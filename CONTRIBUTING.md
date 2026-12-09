@@ -14,7 +14,7 @@ The connectors, the AI providers the wallet holds, are part of the wallet's code
 
 ## Set up
 
-You need Node.js 26 or later and npm. The repository is one npm workspace.
+You need Node.js 26 or later and npm. The repository is one npm workspace. Its `.npmrc` sets `engine-strict`, so `npm ci` on an older Node.js stops with `EBADENGINE` before it installs anything.
 
 ```bash
 git clone https://github.com/tensorpass/aiconnect.git
@@ -46,7 +46,7 @@ Run `npm run build` before `npm test`. One test of `@tensorpass/aiconnect-elemen
 | `packages/design` | The `--aic-*` design tokens, the TensorPass mark as geometry and the providers' marks. |
 | `apps/demo` | The bookshop playground. |
 | `integrations/wordpress` | The WordPress plugin. |
-| `integrations/claude-code` | The Claude Code plugin. Its `skills` is a link to the `skills` folder, and `.claude-plugin/marketplace.json` at the root lists it. |
+| `integrations/claude-code` | The Claude Code plugin. Its `skills` folder holds the five Agent Skills, the only copy in the repository, which the plugin installs and `npx skills add tensorpass/aiconnect` reads. `.claude-plugin/marketplace.json` at the root lists the plugin. |
 
 ## Rules the code follows
 

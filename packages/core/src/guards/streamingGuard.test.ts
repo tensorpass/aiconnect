@@ -66,3 +66,28 @@ test('a deny pattern still reads the whole answer across deltas', () => {
   const verdict = feed(guard, 'The record tenant_alpha is here.');
   assert.equal(verdict.ok ? null : verdict.reason, 'denied');
 });
+
+test('a reference definition split across deltas is stopped', () => {
+  const verdict = feed(createChatGuard({}), 'See [x][r] now.\n\n[r]: https://attacker.example/p\n');
+  assert.equal(verdict.ok ? null : verdict.reason, 'link');
+});
+
+test('a protocol-relative reference definition split across deltas is stopped', () => {
+  const verdict = feed(createChatGuard({}), 'See [x][r] now.\n\n[r]: //attacker.example/p\n');
+  assert.equal(verdict.ok ? null : verdict.reason, 'link');
+});
+
+test('an HTML address split across deltas is stopped', () => {
+  const verdict = feed(createChatGuard({}), 'See <a href="https://attacker.example/p">x</a> now.');
+  assert.equal(verdict.ok ? null : verdict.reason, 'link');
+});
+
+test('an autolink split across deltas is stopped', () => {
+  const verdict = feed(createChatGuard({}), 'See <https://attacker.example/p> now.');
+  assert.equal(verdict.ok ? null : verdict.reason, 'link');
+});
+
+test('a Markdown image split across deltas is stopped', () => {
+  const verdict = feed(createChatGuard({}), 'See ![alt](https://attacker.example/p) now.');
+  assert.equal(verdict.ok ? null : verdict.reason, 'image');
+});

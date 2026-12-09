@@ -26,6 +26,7 @@ export interface ModuleMessages extends LauncherMessages {
   toolRunning: string;
   toolDone: string;
   toolFailed: string;
+  toolStopped: string;
   connect: string;
   pendingText: string;
   retry: string;
@@ -84,6 +85,7 @@ const enModules: ModuleMessages = {
   toolRunning: 'running',
   toolDone: 'done',
   toolFailed: 'Failed',
+  toolStopped: 'stopped',
   connect: 'Connect your AI',
   pendingText: 'Your question is ready. Connect your AI to see the answer.',
   retry: 'Try again',
@@ -135,6 +137,7 @@ const frModules: ModuleMessages = {
   toolRunning: 'en cours',
   toolDone: 'terminé',
   toolFailed: 'Échec',
+  toolStopped: 'arrêté',
   connect: 'Connecter votre IA',
   pendingText: 'Votre question est prête. Connectez votre IA pour voir la réponse.',
   retry: 'Réessayer',
@@ -187,6 +190,7 @@ const heModules: ModuleMessages = {
   toolRunning: 'פועל',
   toolDone: 'הסתיים',
   toolFailed: 'נכשל',
+  toolStopped: 'נעצר',
   connect: 'חיבור הבינה המלאכותית',
   pendingText: 'השאלה שלכם מוכנה. חברו את הבינה המלאכותית שלכם כדי לראות את התשובה.',
   retry: 'ניסיון נוסף',
@@ -238,6 +242,7 @@ const arModules: ModuleMessages = {
   toolRunning: 'قيد التشغيل',
   toolDone: 'تم',
   toolFailed: 'فشل',
+  toolStopped: 'متوقف',
   connect: 'اربط الذكاء الاصطناعي الخاص بك',
   pendingText: 'سؤالك جاهز. اربط الذكاء الاصطناعي الخاص بك لرؤية الإجابة.',
   retry: 'إعادة المحاولة',
@@ -289,6 +294,7 @@ const zhModules: ModuleMessages = {
   toolRunning: '运行中',
   toolDone: '完成',
   toolFailed: '失败',
+  toolStopped: '已停止',
   connect: '连接你的 AI',
   pendingText: '你的问题已准备好。连接你的 AI 即可查看回答。',
   retry: '重试',

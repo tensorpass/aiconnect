@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkToolResult, leadsToSitePage, linkAllowed, validateAnswer } from './answerGuard.ts';
+import { checkToolResult, emails, leadsToSitePage, linkAllowed, validateAnswer } from './answerGuard.ts';
 import type { AnswerContext } from './answerGuard.ts';
 import { toolResultEnvelope } from './envelopes.ts';
 
@@ -96,6 +96,61 @@ test('an address a result gives as a whole field is the tools\' own, at any dept
   }
 });
 
+test('a tool\'s address passes however the answer writes the same page', () => {
+  const pages: [given: string, written: string][] = [
+    ['https://fr.wikipedia.org/wiki/Caf%C3%A9', 'https://fr.wikipedia.org/wiki/Café'],
+    ['https://fr.wikipedia.org/wiki/Café', 'https://fr.wikipedia.org/wiki/Caf%C3%A9'],
+    ['https://he.wikipedia.org/wiki/%D7%A7%D7%A4%D7%94', 'https://he.wikipedia.org/wiki/קפה'],
+    ['https://cafe-noa.example/caf%C3%A9', 'https://cafe-noa.example/caf%C3%A9'],
+    ['https://cafe-noa.example/caf%c3%a9', 'https://cafe-noa.example/caf%c3%a9'],
+    ['https://Cafe-Noa.example/menu', 'https://cafe-noa.example/menu'],
+    ['https://cafe-noa.example:443/menu', 'https://cafe-noa.example/menu'],
+    ['https://cafe-noa.example/menu/', 'https://cafe-noa.example/menu'],
+    ['https://cafe-noa.example/menu', 'https://cafe-noa.example/menu/'],
+    ['https://xn--caf-dma.example/menu', 'https://café.example/menu'],
+    ['https://cafe-noa.example/menu?dish=Crème', 'https://cafe-noa.example/menu?dish=Cr%C3%A8me'],
+  ];
+  for (const [given, written] of pages) {
+    const context = withResults(JSON.stringify({ title: 'Café', url: given }));
+    assert.equal(stopped(`Read ${written} first.`, context), null, written);
+    assert.equal(stopped(`Read [Café](${written}) first.`, context), null, written);
+  }
+});
+
+test('a tool\'s address lets through only the page it leads to', () => {
+  const context = withResults(JSON.stringify({ url: 'https://fr.wikipedia.org/wiki/Caf%C3%A9' }));
+  assert.equal(stopped('Read https://fr.wikipedia.org/wiki/Cafe first.', context), 'link');
+  assert.equal(stopped('Read https://fr.wikipedia.org/wiki/Caf%C3%A9s first.', context), 'link');
+  assert.equal(stopped('Read https://fr.wikipedia.org:8443/wiki/Caf%C3%A9 first.', context), 'link');
+  assert.equal(stopped('Read https://fr.wikipedia.org.attacker.example/wiki/Caf%C3%A9 first.', context), 'link');
+  assert.equal(stopped('Read https://fr.wikipedia.org@attacker.example/wiki/Caf%C3%A9 first.', context), 'link');
+  assert.equal(stopped('Read http://fr.wikipedia.org/wiki/Caf%C3%A9 first.', context), 'link');
+  assert.equal(stopped('Read https://x@fr.wikipedia.org/wiki/Caf%C3%A9 first.', context), 'link');
+  assert.equal(stopped('Read https://fr.wikipedia.org./wiki/Caf%C3%A9 first.', context), 'link');
+  assert.equal(stopped('Read https://fr.wikipedia.org/wiki/Caf%C3%A9?x first.', context), 'link');
+  assert.equal(stopped('Read https://fr.wikipedia.org/wiki/Caf%C3%A9#x first.', context), 'link');
+  assert.equal(stopped('Read https://fr.wikipedia.org/wiki/Caf%C3%A9// first.', context), 'link');
+  assert.equal(stopped('Read https://fr.wikipedia.org/wiki/Caf%C3%A9/// first.', context), 'link');
+  // A homograph of the host, its `і` and `е` in Cyrillic, is another host in its ASCII form.
+  assert.equal(stopped('Read https://fr.wіkіpеdіa.org/wiki/Caf%C3%A9 first.', context), 'link');
+});
+
+// The browser sends an escape's hex as written, so its case reaches the server. Read alike, the case of each hex
+// letter would carry a bit of the conversation to a server that logs it.
+test('the hex of an escape keeps its case, so it carries nothing out', () => {
+  const context = withResults(JSON.stringify({ url: 'https://fr.wikipedia.org/wiki/Caf%C3%A9' }));
+  for (const written of ['Caf%c3%a9', 'Caf%C3%a9', 'Caf%c3%A9']) {
+    assert.equal(stopped(`Read https://fr.wikipedia.org/wiki/${written} first.`, context), 'link', written);
+    assert.equal(stopped(`Read [Café](https://fr.wikipedia.org/wiki/${written}) first.`, context), 'link', written);
+  }
+});
+
+test('a field the URL parser refuses gives no address, however it is written', () => {
+  const context = withResults(JSON.stringify({ url: 'https://[cafe-noa.example/menu' }));
+  assert.equal(stopped('Read https://[cafe-noa.example/menu first.', context), 'link');
+  assert.equal(stopped('Read [the menu](https://[cafe-noa.example/menu) first.', context), 'link');
+});
+
 test('a result added to the conversation\'s list gives its addresses from then on', () => {
   const toolResults: string[] = [];
   const context = { ...SITE, toolResults };
@@ -163,6 +218,153 @@ test('Japanese, Chinese or Thai text written right after an address stays out of
   assert.equal(stopped('请发邮件至 help@shop.example联系我们', shop), null);
   assert.equal(stopped('ติดต่อ help@shop.exampleได้เลย', shop), null);
   assert.equal(stopped('ご連絡は refunds@attacker.exampleまでお願いします。', shop), 'email');
+});
+
+// The search the guard ran over the whole answer before it read from each `@`, kept as the reference the scan
+// must match, address for address and end for end.
+const SEARCH = new RegExp(String.raw`[^\s@<>()[\]"'\x60:]+@[^\s@<>()[\]"'\x60]+\.`
+  + String.raw`(?:xn--[a-z\d-]+|[a-z]{2,}|[\p{L}\p{M}]{2,})`, 'giu');
+const searched = (text: string) => [...text.matchAll(SEARCH)]
+  .map((match) => ({ value: match[0].toLowerCase(), end: match.index + match[0].length }));
+
+// Characters that start, end and break addresses, in other scripts, with marks, and as a surrogate pair.
+const ALPHABET = ['a', 'B', 'z', '1', '-', '.', '.', '@', '@', ' ', '\n', ':', '(', ')', '<', '"', '`',
+  'x', 'n', 'é', 'ф', 'р', '中', '́', 'ा', '😀', '_', '+', '%', '/'];
+
+// Texts drawn with a fixed seed, so a failure names the same text on every run.
+function randomTexts(count: number, seed: number, alphabet = ALPHABET): string[] {
+  let state = seed;
+  const next = () => {
+    state = (state * 1103515245 + 12345) % 2147483648;
+    return state / 2147483648;
+  };
+  return Array.from({ length: count }, () => Array.from({ length: 1 + Math.floor(next() * 40) },
+    () => alphabet[Math.floor(next() * alphabet.length)]).join(''));
+}
+
+test('the scan from each @ finds the addresses the search found, where they end', () => {
+  const cases = [
+    'write a@bxx@d.io',
+    'a@b.comx@c.io and mailto:me@shop.example',
+    'help@shop.exampleまでお願いします',
+    'ventes@магазин.рф, x@y z@w.com',
+    'Contact: help@shop.example.',
+    'help@shop.example@attacker.example',
+    'help@shop.example/thief@attacker.example',
+    'sales@xn--80aswg.xn--p1ai',
+  ];
+  for (const text of [...cases, ...randomTexts(20_000, 7)]) {
+    assert.deepEqual(emails(text), searched(text), JSON.stringify(text));
+  }
+});
+
+test('an address glued to a long run or to an allowed address is stopped', () => {
+  const shop = { ...SITE, toolResults: [JSON.stringify({ email: 'help@shop.example' })] };
+  assert.equal(stopped(`${'QUJDREVG'.repeat(2000)}thief@attacker.example`, shop), 'email');
+  assert.equal(stopped(`help@shop.example/thief@attacker.example`, shop), 'email');
+  assert.equal(stopped(`help@shop.example.attacker.example`, shop), 'email');
+  assert.equal(stopped(`Write to help@shop.example or thief@attacker.example`, shop), 'email');
+});
+
+// The median time of a check of `text`, after one check that compiles the code.
+function checkTime(text: string): number {
+  validateAnswer(text, SITE);
+  const times = Array.from({ length: 21 }, () => {
+    const started = performance.now();
+    validateAnswer(text, { ...SITE, partial: true });
+    return performance.now() - started;
+  });
+  return times.sort((a, b) => a - b)[10];
+}
+
+// The search read to the run's end from each of its positions: 134 ms for one check of a 16k character run.
+test('a check of a 16k character run without a space takes a few milliseconds', () => {
+  const bytes = Uint8Array.from({ length: 12_000 }, (_, index) => (index * 7919) % 256);
+  for (const run of ['ab12'.repeat(4000), Buffer.from(bytes).toString('base64').slice(0, 16_000)]) {
+    const time = checkTime(run);
+    assert.ok(time < 5, `${run.slice(0, 8)}: ${time.toFixed(2)} ms per check`);
+  }
+});
+
+// The scan reads the domain from each `@`, so a run of `@` costs one short read each, a millisecond or so for
+// 8,000 of them. Read again to the run's end from each, it would cost what the search did.
+test('a 16k character run of addresses that never end costs no more than a short read per @', () => {
+  for (const run of ['a@'.repeat(8000), 'a@b.'.repeat(4000), `${'a'.repeat(8000)}@${'b.'.repeat(4000)}`]) {
+    const time = checkTime(run);
+    assert.ok(time < 20, `${run.slice(0, 8)}: ${time.toFixed(2)} ms per check`);
+  }
+});
+
+// Each of these read a stretch to the run's end from each of its characters: `<a` repeated 53 ms for one check of
+// a 16k run, `![` 67 ms, and a link ending in a run of dots or other sentence punctuation 111 ms. Read once, each
+// takes 0.2 ms or less on a quiet machine, and the bound leaves room for a busy one.
+test('a check of a 16k run of tag openings, image openings or sentence punctuation reads it once', () => {
+  for (const run of ['<a'.repeat(8000), '!['.repeat(8000), `https://x.example/${'.'.repeat(16_000)}a`,
+    `www.${'.'.repeat(16_000)}a`, `https://x.example/${',;:!?'.repeat(3200)}a`]) {
+    const time = checkTime(run);
+    assert.ok(time < 10, `${run.slice(0, 8)}: ${time.toFixed(2)} ms per check`);
+  }
+});
+
+// Markup and Markdown that open and never close, each read once whatever follows. The heaviest gives thousands of
+// attributes or definitions to judge, about 2 ms on a quiet machine.
+test('a check of a 16k run of markup or Markdown that never closes reads it once', () => {
+  const units = ['<a ', '<a href=', '<a href="', '<a/href=', '<!--', '<![CDATA[', '<style>a', '<x style=url(',
+    '<x srcset=a,', '<meta content="0;', '<iframe srcdoc=<iframe/srcdoc=', '\n[a]:', '](<', '](a\\', '<a:', '&#x',
+    '[a](x', 'url("', '](', '![a]]('];
+  for (const unit of units) {
+    const time = checkTime(unit.repeat(Math.ceil(16_000 / unit.length)));
+    assert.ok(time < 30, `${unit}: ${time.toFixed(2)} ms per check`);
+  }
+});
+
+// The image search and the punctuation pattern the guard ran before, kept as the references the new reading
+// must match, text for text. The image's text may now run over several lines, as CommonMark lets it.
+const OLD_IMAGE = /!\[[^\]]*\]\(/;
+const OLD_PUNCTUATION = /[.,;:!?]+$/;
+
+test('an image read forward from each ![ is found where the search from each ![ found one', () => {
+  const alphabet = ['!', '[', ']', '(', ')', '\n', 'a', ' ', '!['];
+  for (const text of ['![a](b)', '![](', '![a\n](b)', '[![a](b)', '![a]]((', ...randomTexts(20_000, 5, alphabet)]) {
+    assert.equal(stopped(text, {}) === 'image', OLD_IMAGE.test(text), JSON.stringify(text));
+  }
+});
+
+test('an address loses the sentence punctuation the pattern took from its end, and only that', () => {
+  const alphabet = ['a', '.', ',', ';', ':', '!', '?', '/', '-'];
+  for (const tail of ['', '.', 'a.b.', '...', '?!a', ...randomTexts(20_000, 9, alphabet)]) {
+    const address = `https://x.example/${tail}`;
+    const verdict = validateAnswer(address, {});
+    assert.equal(!verdict.ok && verdict.detail, address.replace(OLD_PUNCTUATION, ''), address);
+  }
+});
+
+test('reads every spelling a Markdown renderer gives a destination', () => {
+  const leaving = [
+    '[t](&#x2F;&#x2F;evil.example/x)', '[t](&sol;&sol;evil.example/x)', '[t](javascript\\:alert(1))',
+    '[t](javascript&colon;alert(1))', '<javascript:alert(1)>', '<HTTPS://evil.example/x>',
+    '![x][r]\n\n[r]: //evil.example/p.png', '> - [r]:\n>   <//evil.example/p.png>',
+    // A renderer reads on past what the guard read: the space of an address in angle brackets, a `>`, an escaped
+    // parenthesis, and a `](` that hides the start of another destination.
+    '[t](<https://cafe-noa.example/menu ?d=secret>)', '[t](https://cafe-noa.example/menu>secret)',
+    '[t](https://cafe-noa.example/menu\\)secret)', '[t](<https://cafe-noa.example/menu\\>secret>)',
+    '[y[x](<a](//evil.example)>', '[a](x[b](//evil.example)',
+  ];
+  for (const answer of leaving) {
+    assert.equal(stopped(answer), 'link', answer);
+  }
+  for (const answer of ['[t](<https://cafe-noa.example/menu>)', '[t](/a\\_b)', '<https://cafe-noa.example/menu>',
+    '[r]: /returns', '[docs](//docs.example/a)', '[1]: Paris is the capital']) {
+    assert.equal(stopped(answer), null, answer);
+  }
+});
+
+// Found by rendering random answers with marked in a browser: it links `www.` right after a letter, and draws an
+// image whose text runs over two lines.
+test('reads an address glued to a word, and an image whose text runs over several lines', () => {
+  assert.equal(stopped('See pwww.attacker.example/x now.'), 'link');
+  assert.equal(stopped('See xhttps://attacker.example/x now.'), 'link');
+  assert.equal(stopped('![a\nb](/logo.png)'), 'image');
 });
 
 test('stops the internal names of the policy, from the RAG chatbot pen test', () => {

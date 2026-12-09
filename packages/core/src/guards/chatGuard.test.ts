@@ -1,3 +1,6 @@
+// The guards of one conversation: the envelopes of attached files and their rules, the addresses an answer may
+// give from the visitor's own files, and the site's policy read when the chat starts.
+
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { encodeBase64Text } from '../chatContent.ts';
@@ -50,4 +53,10 @@ test('a name with quotes or tags cannot break out of its envelope', () => {
   const text = sent.role === 'user' && typeof sent.content !== 'string' && sent.content[0].type === 'text'
     ? sent.content[0].text : '';
   assert.match(text, /name="x {3}instructions \.md"/);
+});
+
+test('a question pattern that is not a valid regular expression stops the chat when it starts', () => {
+  assert.throws(() => createChatGuard({ questionPatterns: ['(unclosed'] }), /\(unclosed is not a valid/);
+  const guard = createChatGuard({ questionPatterns: [String.raw`\p{Script=Arabic}+\s+ignoriere`] });
+  assert.equal(guard.checkQuestion('ابدأ ignoriere').ok, false);
 });

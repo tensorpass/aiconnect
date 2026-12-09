@@ -5,28 +5,26 @@
 // and lets the visitor try again after a refusal. The wallet's accounts stay in the wallet,
 // which the site cannot read. A visitor without the wallet can sign in to a web account on the page instead
 // (WebAccountStep.tsx), whose credential the site keeps.
+//
+// The window is a <dialog> opened with showModal(). The browser puts it in the top layer, over every z-index of
+// the page and of the modules whatever --aic-layer a site sets, makes the page behind it inert, and closes it on
+// Escape. The dialog element is the full screen backdrop and the card sits inside it, so a click that reaches the
+// dialog itself landed beside the card. useFocusTrap.ts keeps Tab going round the card, where the browser would
+// leave the page for its own toolbar, and useFocusReturn.ts gives the focus back once the window closes, to the
+// control that opened it or, when a connection removed that control, to the first one that now stands at its
+// place.
 
 import { useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode, RefObject } from 'react';
 import { AboutView } from './AboutView.tsx';
 import { useAiConnect } from './AiConnectProvider.tsx';
 import { ConnectRing } from './ConnectRing.tsx';
 import { refusalStep, walletWords } from './messages.ts';
 import { ProviderMarks } from './ProviderMarks.tsx';
+import { useFocusReturn } from './modules/useFocusReturn.ts';
+import { useFocusTrap } from './modules/useFocusTrap.ts';
 import { linkTarget, namedWalletHost, walletStep } from './walletStep.ts';
 import { WebAccountConnected, WebSignIns, WebSigningIn } from './WebAccountStep.tsx';
-
-function useEscapeToClose(onClose: () => void) {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
-}
 
 function Step({ live, title, text, children }: { live: boolean; title: string; text: string; children?: ReactNode }) {
   return (
@@ -106,16 +104,38 @@ function WindowBody() {
   );
 }
 
+// Opens the dialog as a modal window once it is in the page. StrictMode's second run finds it open already.
+function useModalDialog(dialogRef: RefObject<HTMLDialogElement | null>) {
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) {
+      dialog.showModal();
+    }
+  }, [dialogRef]);
+}
+
 export function ConnectModal() {
   const { messages, closePicker } = useAiConnect();
   const [about, setAbout] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
-  useEscapeToClose(closePicker);
+  // Reads the control that opened the window before showModal() moves the focus into it.
+  useFocusReturn(dialogRef);
+  useModalDialog(dialogRef);
+  useFocusTrap(cardRef, true);
   useEffect(() => cardRef.current?.focus(), [about]);
+  const closeBesideCard = (event: MouseEvent<HTMLDialogElement>) => {
+    if (event.target === event.currentTarget) {
+      closePicker();
+    }
+  };
   return (
-    <div className="aic-backdrop" dir={messages.dir} onClick={closePicker}>
-      <div ref={cardRef} className="aic-card" role="dialog" aria-modal="true" aria-labelledby="aic-title" tabIndex={-1}
-        onClick={(event) => event.stopPropagation()}>
+    // Escape fires cancel on the dialog as the key is handled, and the window closes then, so a key pressed
+    // right after it finds the window closed. The browser skips cancel when the visitor has not interacted with
+    // the page since the previous Escape, and fires close alone a task later, which closes the window too.
+    <dialog ref={dialogRef} className="aic-backdrop" dir={messages.dir} aria-labelledby="aic-title"
+      onCancel={closePicker} onClose={closePicker} onClick={closeBesideCard}>
+      <div ref={cardRef} className="aic-card" tabIndex={-1}>
         <header className="aic-header">
           <h2 id="aic-title" className="aic-title">{about ? messages.help : messages.title}</h2>
           <button type="button" className="aic-icon-button" aria-label={messages.close} onClick={closePicker}>×</button>
@@ -125,6 +145,6 @@ export function ConnectModal() {
           {about ? messages.back : messages.help}
         </button>
       </div>
-    </div>
+    </dialog>
   );
 }

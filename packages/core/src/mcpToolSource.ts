@@ -2,15 +2,17 @@
 // Claude or ChatGPT, so one tool catalog serves the in page AI mode and the provider apps. The client
 // asks the server which protocol revision it serves: a server of the 2026-07-28 revision, such as a
 // Mastra `MCPServer`, answers in it, and a server of the 2025 revisions gets the 2025 handshake.
-// A request from the page carries the site's cookies, so a site whose login is a cookie needs no
-// option. A site whose login is a token the page sends itself, such as `Authorization: Bearer`,
-// passes `fetch`, which adds it to each request. A server that ended the session the client holds, as a
+// A request from the page carries the site's cookies, and a site whose login is a token the page sends
+// itself, such as `Authorization: Bearer`, passes `fetch`, which adds it to each request. A site whose
+// visitor signs in or out without a new page calls `authorizationChanged`, so a tool list the server
+// let the client keep is read again for the new login. A server that ended the session the client holds, as a
 // restarted server does, gets a new one: the request it refused is sent once more in that session, and
 // the old connection is closed once its requests settle, so its event stream does not stay open.
 
 import { Client, SdkHttpError, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { toolResultText } from './mcpToolResult.ts';
 import { toolError } from './toolError.ts';
-import type { ToolCallOptions, ToolDefinition, ToolSource } from './types.ts';
+import type { ToolCallOptions, ToolDefinition, ToolListOptions, ToolSource } from './types.ts';
 
 // The fetch the client sends its requests with, called with the server's address and the request.
 export type McpFetch = (url: string | URL, init?: RequestInit) => Promise<Response>;
@@ -56,16 +58,14 @@ function endConnection(connection: Connection): void {
   closeIfDone(connection);
 }
 
-interface TextContent {
-  type: string;
-  text?: string;
-}
-
 export class McpToolSource implements ToolSource {
   private readonly url: URL;
   private readonly clientName: string;
   private readonly fetch: McpFetch | undefined;
   private connection: Promise<Connection> | null = null;
+  // The count of the visitor's sign ins and sign outs the site reported, and the one the last list was read in.
+  private authorization = 0;
+  private listedFor = 0;
 
   constructor(url: string | URL, clientName = 'aiconnect', options: McpToolSourceOptions = {}) {
     this.url = new URL(url, globalThis.location?.href);
@@ -119,10 +119,25 @@ export class McpToolSource implements ToolSource {
     }
   }
 
-  // The catalog is read at each call, on the kept connection. The server lists the tools of the caller's level,
-  // so a visitor who signs in sees the tools of their account at the next question, which reads it once.
-  async listTools(): Promise<ToolDefinition[]> {
-    const { tools } = await this.request((client) => client.listTools());
+  // Says the visitor signed in or out on the site, so the next reading of the catalog asks the server again. A
+  // server of the 2026-07-28 revision may give its list a cache lifetime, and the client then answers from its cache
+  // without a request. The site's cookie, or the token its own `fetch` adds, is out of the client's sight, so the
+  // client would keep the list of the previous login until that lifetime ends. The MCP specification forbids a
+  // private entry to serve another authorization, and only the site knows when its login changed.
+  authorizationChanged(): void {
+    this.authorization += 1;
+  }
+
+  // The catalog is read at each question, on the kept connection. The server lists the tools of the caller's level.
+  // A server that sets no cache lifetime is asked each time. One that sets a lifetime is answered from the client's
+  // cache while it lasts and the login stays the same; the first reading after `authorizationChanged` asks it again
+  // and stores the new list. A reading that fails leaves that refresh to the next one. A stopped answer aborts the
+  // request for the list. The connection is shared by every call, so its handshake runs on.
+  async listTools({ signal }: ToolListOptions = {}): Promise<ToolDefinition[]> {
+    const authorization = this.authorization;
+    const cacheMode = authorization === this.listedFor ? 'use' : 'refresh';
+    const { tools } = await this.request((client) => client.listTools(undefined, { signal, cacheMode }));
+    this.listedFor = authorization;
     return tools.map((tool) => ({
       name: tool.name,
       description: tool.description ?? '',
@@ -130,13 +145,11 @@ export class McpToolSource implements ToolSource {
     }));
   }
 
-  // A stopped answer aborts the call's request, which rejects at once in place of the client's timeout.
+  // A stopped answer aborts the call's request, which rejects at once in place of the client's timeout. Every block
+  // of the result reaches the model as text (see mcpToolResult.ts), and a result marked as an error stays a tool error.
   async callTool(name: string, args: Record<string, unknown>, { signal }: ToolCallOptions = {}): Promise<string> {
     const result = await this.request((client) => client.callTool({ name, arguments: args }, { signal }));
-    const text = (result.content as TextContent[])
-      .filter((part) => part.type === 'text')
-      .map((part) => part.text)
-      .join('\n');
+    const text = toolResultText(result);
     return result.isError ? toolError(text) : text;
   }
 }

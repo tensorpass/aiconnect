@@ -29,18 +29,35 @@
   40% { stroke: var(--aic-cyan); }
 }
 
+/* The connect window's <dialog>, which showModal() puts in the top layer, is the full screen backdrop itself:
+   these rules undo the browser's own sizing, border and colours of a dialog, and its ::backdrop stays clear. */
 .aic-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 1000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
   padding: 16px;
+  color: var(--aic-ink);
   background: var(--aic-backdrop);
   backdrop-filter: blur(8px);
   font-family: var(--aic-font);
   animation: aic-fade-in 200ms ease-out;
+}
+
+/* The flex layout applies to the open dialog alone, so the browser's own rule hides the dialog once Escape
+   has closed it. */
+.aic-backdrop[open] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.aic-backdrop::backdrop {
+  background: transparent;
 }
 
 .aic-card {

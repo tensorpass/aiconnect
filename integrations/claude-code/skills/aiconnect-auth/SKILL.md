@@ -1,6 +1,6 @@
 ---
 name: aiconnect-auth
-description: Harden a website's login before its MCP server serves signed in or staff tools to the visitor's own AI through AI Connect, and move live users to it without logging them out. Covers access tokens kept in localStorage, refresh tokens stored in clear, never rotated or checked apart from their expiry, sessions with no revocation, roles trusted from the browser, cookies without SameSite and routes open to cross site posts, and how the MCP route reads the session for each level of tools. Use before adding tools on a visitor's own data or a back office to an AI Connect MCP server, when reviewing or fixing a site's login, sessions, JWT, refresh tokens, logout or roles, or when the user mentions session security, token storage, refresh rotation, CSRF, Better Auth or McpToolSource's fetch option.
+description: Harden a website's login before its MCP server serves signed in or staff tools to the visitor's own AI through AI Connect, and move live users to it without logging them out. Covers access tokens kept in localStorage, refresh tokens stored in clear, never rotated or checked apart from their expiry, sessions with no revocation, roles trusted from the browser, cookies without SameSite and routes open to cross site posts, and how the MCP route reads the session for each level of tools. Use before adding tools on a visitor's own data or a back office to an AI Connect MCP server, when reviewing or fixing a site's login, sessions, JWT, refresh tokens, logout or roles, or when the user mentions session security, token storage, refresh rotation, CSRF, Better Auth, McpToolSource's fetch option or its authorizationChanged method.
 metadata:
   author: TensorPass
   version: "0.1.2"
@@ -117,9 +117,21 @@ The page reads the site's MCP server on its own origin, so its requests carry th
    });
    ```
 
-4. A tool that acts returns a proposal the page shows as a card; the user's click sends it through the site's own route,
+4. A server that gives `tools/list` a cache lifetime (`cacheHints: { 'tools/list': { ttlMs, cacheScope: 'private' } }`)
+   lets `McpToolSource` reuse the list for that lifetime, and the source cannot see the cookie or the token that
+   changed. Where the page's login and logout finish without loading a new page, call
+   `tools.authorizationChanged()` right after them, so the next question reads the tools of the new level.
+
+   ```ts
+   async function signIn(credentials: Credentials) {
+     await postSignIn(credentials); // the site's own sign in
+     tools.authorizationChanged();
+   }
+   ```
+
+5. A tool that acts returns a proposal the page shows as a card; the user's click sends it through the site's own route,
    with that route's checks.
-5. Staff tools return records to the staff member's own AI account. Return fields by name, mask emails and phone
+6. Staff tools return records to the staff member's own AI account. Return fields by name, mask emails and phone
    numbers, and keep out of the server any tool on health data, payments or people who never asked to be contacted.
 
 ## 5. Migrate live users

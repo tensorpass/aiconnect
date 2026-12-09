@@ -32,7 +32,7 @@ export function TurnBody({ turn, live, stopped, view, linkAllowed, attachments }
   const results = view.renderToolResults?.(turn, { attachments });
   return (
     <>
-      <ToolActivityList tools={turn.tools} labels={view.toolLabels} />
+      <ToolActivityList tools={turn.tools} labels={view.toolLabels} live={live} />
       {live && !turn.answer && !toolRunning ? (
         <p className="aic-thinking"><WaveIcon size={16} className="aic-live-arcs" />{moduleMessages.thinking}</p>
       ) : null}

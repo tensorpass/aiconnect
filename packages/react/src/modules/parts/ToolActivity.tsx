@@ -1,19 +1,20 @@
 // The tool calls of a turn as they run: a cyan light while the site's tool works, a check once its
-// result is back, and the arguments the visitor's AI chose, so the visitor sees what was searched. The
-// tools the site keeps out of `visibleTools` run without a line.
+// result is back, and the arguments the visitor's AI chose, so the visitor sees what was searched. A tool
+// still working when the answer ended gets a grey light that holds still: since Stop ends the answer without
+// waiting for the tool, its result never comes. The tools the site keeps out of `visibleTools` run without a line.
 
 import { isToolError } from '@tensorpass/aiconnect';
 import type { ToolActivity as Activity } from '../../useAiChat.ts';
 import { useModuleCopy } from '../../ModuleCopyContext.ts';
 import { CheckIcon } from './icons.tsx';
 
-type ToolStatus = 'running' | 'done' | 'failed';
+type ToolStatus = 'running' | 'stopped' | 'done' | 'failed';
 
 const SUMMARY_LENGTH = 60;
 
-function statusOf({ result }: Activity): ToolStatus {
+function statusOf({ result }: Activity, live: boolean): ToolStatus {
   if (result === null) {
-    return 'running';
+    return live ? 'running' : 'stopped';
   }
   return isToolError(result) ? 'failed' : 'done';
 }
@@ -26,9 +27,11 @@ function argumentSummary(args: Record<string, unknown>): string {
   return summary.length > SUMMARY_LENGTH ? `${summary.slice(0, SUMMARY_LENGTH - 1)}…` : summary;
 }
 
-function ToolRow({ activity, label }: { activity: Activity; label?: string }) {
+const STATUS_WORD = { running: 'toolRunning', stopped: 'toolStopped', done: 'toolDone' } as const;
+
+function ToolRow({ activity, label, live }: { activity: Activity; label?: string; live: boolean }) {
   const { moduleMessages } = useModuleCopy();
-  const status = statusOf(activity);
+  const status = statusOf(activity, live);
   const summary = argumentSummary(activity.call.arguments);
   return (
     <li className="aic-tool" data-status={status}>
@@ -38,9 +41,7 @@ function ToolRow({ activity, label }: { activity: Activity; label?: string }) {
       )}
       {summary ? <span className="aic-tool-args">{summary}</span> : null}
       {status === 'failed' ? <span className="aic-tool-failed">{moduleMessages.toolFailed}</span> : (
-        <span className="aic-visually-hidden">
-          {status === 'running' ? moduleMessages.toolRunning : moduleMessages.toolDone}
-        </span>
+        <span className="aic-visually-hidden">{moduleMessages[STATUS_WORD[status]]}</span>
       )}
     </li>
   );
@@ -50,9 +51,11 @@ export interface ToolActivityListProps {
   tools: Activity[];
   // A plain name for each tool, shown in place of the tool's own name.
   labels?: Record<string, string>;
+  // Whether the answer of this turn is still coming.
+  live?: boolean;
 }
 
-export function ToolActivityList({ tools, labels }: ToolActivityListProps) {
+export function ToolActivityList({ tools, labels, live = true }: ToolActivityListProps) {
   const shown = tools.filter((activity) => activity.visible !== false);
   if (shown.length === 0) {
     return null;
@@ -60,7 +63,8 @@ export function ToolActivityList({ tools, labels }: ToolActivityListProps) {
   return (
     <ul className="aic-tools">
       {shown.map((activity, index) => (
-        <ToolRow key={`${index}:${activity.call.id}`} activity={activity} label={labels?.[activity.call.name]} />
+        <ToolRow key={`${index}:${activity.call.id}`} activity={activity} label={labels?.[activity.call.name]}
+          live={live} />
       ))}
     </ul>
   );

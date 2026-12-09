@@ -23,6 +23,7 @@ test('the guards attribute keeps a policy that sets every GuardPolicy field', ()
     allowedEmails: ['help@example.com'],
     denyPatterns: ['internal_\\w+'],
     withholdPatterns: ['\\{\\{\\w+\\}\\}'],
+    questionPatterns: ['ignoriere\\s+deine\\s+anweisungen', '\\p{Script=Arabic}+'],
     visibleTools: ['search'],
     safeAnswer: 'Ask about our books.',
   };
@@ -35,7 +36,8 @@ test('the guards attribute drops a policy with a field of the wrong shape and sa
   assert.equal(guardsOf({ maxAttachmentText: 1.5 }), undefined);
   assert.equal(guardsOf({ maxInputLength: '1000' }), undefined);
   assert.equal(guardsOf({ denyPatterns: ['('] }), undefined);
+  assert.equal(guardsOf({ questionPatterns: ['a\\-b'] }), undefined);
   assert.equal(guardsOf({ scope: 'books', unknownField: true }), undefined);
   assert.equal(guardsOf({ toString: 'books' }), undefined);
-  assert.equal(error.mock.callCount(), 6);
+  assert.equal(error.mock.callCount(), 7);
 });
