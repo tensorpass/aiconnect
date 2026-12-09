@@ -1,8 +1,9 @@
 # Every push and merge request: the audit of the installed dependencies, which stops the job at an advisory
 # rated high or critical, lint, types, the build and the unit tests. The build comes before the unit tests,
 # since the loader's size test bundles the stylesheet that the build of @tensorpass/aiconnect-react writes.
-# A second job builds and tests on Windows, where npm runs the package scripts in cmd.exe, so a script that
-# calls a Unix command such as rm or cp fails there.
+# A second job builds, tests and runs the release checks on Windows, where npm runs the package scripts in
+# cmd.exe, so a script that calls a Unix command such as rm or cp fails there, and where npm is npm.cmd, which
+# Node starts only through a shell.
 # The wallet's end to end tests run in the wallet's repository, against the demo of this one. The job reads
 # the repository and writes nothing to it. Each action is pinned to the commit of a release, since a tag can
 # be moved to other code after a review.
@@ -51,4 +52,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - run: npm run release:check
+      - run: npm run release:smoke
       - run: npm test

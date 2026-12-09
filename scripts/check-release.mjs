@@ -1,7 +1,7 @@
 // Verify the metadata and files npm will publish, rather than the workspace's source tree alone.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
+import { runNpm } from './npmCommand.mjs';
 
 const PACKAGES = ['design', 'core', 'react', 'elements'];
 const REPOSITORY = 'git+https://github.com/tensorpass/aiconnect.git';
@@ -18,7 +18,7 @@ function exportPaths(value) {
 }
 
 function checkPackedFiles(manifest) {
-  const [pack] = JSON.parse(execFileSync('npm', [
+  const [pack] = JSON.parse(runNpm([
     'pack', '--dry-run', '--json', '--ignore-scripts', '--workspace', manifest.name,
   ], { encoding: 'utf8' }));
   const files = new Set(pack.files.map(({ path }) => path));
