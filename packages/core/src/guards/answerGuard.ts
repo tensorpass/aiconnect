@@ -25,6 +25,11 @@ export interface AnswerContext {
   origin?: string;
   // The answer is still streaming.
   partial?: boolean;
+  // The verdicts already read of the answer's links, kept by a conversation's guard so a link is judged
+  // once. A guard clears them when the conversation gains text a link may come from.
+  linkVerdicts?: Map<string, boolean>;
+  // `visitorText` with its white space dropped and its letters folded to lower case, kept by the guard.
+  visitorTextCompact?: string;
 }
 
 interface Found {
@@ -156,7 +161,7 @@ function toolFields(results: readonly string[] = []): ToolFields {
 // as a whole field.
 export function emailAllowed(email: string, context: AnswerContext): boolean {
   const address = email.toLowerCase();
-  const typed = (context.visitorText ?? '').toLowerCase().replace(/\s+/g, '');
+  const typed = context.visitorTextCompact ?? (context.visitorText ?? '').toLowerCase().replace(/\s+/g, '');
   const published = (context.policy?.allowedEmails ?? []).map((item) => item.toLowerCase());
   return published.includes(address) || typed.includes(address) || toolFields(context.toolResults).emails.has(address);
 }
@@ -209,8 +214,18 @@ export function leadsToSitePage(href: string, origin = NO_PAGE_ORIGIN): boolean 
 
 // Whether an answer may link to `href`: a path of the site, a page of its origin or of an allowed host,
 // an address a tool returned as a field, as it is, or a mailto: link whose every address the
-// conversation allows.
+// conversation allows. A guard that checks an answer as it streams keeps each answer in `linkVerdicts`.
 export function linkAllowed(href: string, context: AnswerContext): boolean {
+  const cached = context.linkVerdicts?.get(href);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const allowed = linkVerdict(href, context);
+  context.linkVerdicts?.set(href, allowed);
+  return allowed;
+}
+
+function linkVerdict(href: string, context: AnswerContext): boolean {
   if (leadsToSitePage(href, context.origin)) {
     return true;
   }
@@ -234,26 +249,44 @@ function patternStop(text: string, policy: GuardPolicy): AnswerVerdict {
   return withhold.some((re) => re.test(text)) ? { ok: false, reason: 'withheld' } : { ok: true };
 }
 
-export function validateAnswer(text: string, context: AnswerContext = {}): AnswerVerdict {
+// The guard on the answer, from the character `from` for the tags, images, links and addresses, and on the whole
+// answer for the site's policy patterns.
+function answerVerdict(text: string, context: AnswerContext, from: number): AnswerVerdict {
   const { salt, partial } = context;
-  if (ENVELOPE_TAG.test(text)) {
+  const tail = from > 0 ? text.slice(from) : text;
+  if (ENVELOPE_TAG.test(tail)) {
     return { ok: false, reason: 'envelope-tag' };
   }
-  if (salt && text.includes(salt)) {
+  if (salt && tail.includes(salt)) {
     return { ok: false, reason: 'salt' };
   }
-  if (IMAGE.test(text)) {
+  if (IMAGE.test(tail)) {
     return { ok: false, reason: 'image' };
   }
-  const link = finished(linkTargets(text), text, partial).find((href) => !linkAllowed(href, context));
+  // A match found in the tail ends after `from`, so its end is that far into the whole answer.
+  const reached = (found: Found[]): Found[] => from === 0
+    ? found
+    : found.map((item) => ({ value: item.value, end: item.end + from }));
+  const link = finished(reached(linkTargets(tail)), text, partial).find((href) => !linkAllowed(href, context));
   if (link) {
     return { ok: false, reason: 'link', detail: link };
   }
-  const email = finished(emails(text), text, partial).find((address) => !emailAllowed(address, context));
+  const email = finished(reached(emails(tail)), text, partial).find((address) => !emailAllowed(address, context));
   if (email) {
     return { ok: false, reason: 'email', detail: email };
   }
   return patternStop(text, context.policy ?? {});
+}
+
+export function validateAnswer(text: string, context: AnswerContext = {}): AnswerVerdict {
+  return answerVerdict(text, context, 0);
+}
+
+// The guard on an answer as it streams: the tags, images, links and addresses are read from `from`, while the
+// site's policy patterns still read the whole answer. A conversation's guard moves `from` back to the start of
+// the word a link or an address could cross.
+export function validateAnswerSince(text: string, context: AnswerContext, from: number): AnswerVerdict {
+  return answerVerdict(text, context, Math.max(0, from));
 }
 
 // The guard a site's MCP server runs on each tool result before it leaves the server: the internal names

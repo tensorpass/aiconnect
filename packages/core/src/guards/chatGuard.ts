@@ -6,7 +6,7 @@
 
 import { attachedText, fileText, textOf } from '../chatContent.ts';
 import type { ChatMessage, ContentPart, UserMessage } from '../types.ts';
-import { linkAllowed, validateAnswer } from './answerGuard.ts';
+import { linkAllowed, validateAnswer, validateAnswerSince } from './answerGuard.ts';
 import type { AnswerContext } from './answerGuard.ts';
 import { attachmentEnvelope, newSalt, systemPrompt, toolResultEnvelope } from './envelopes.ts';
 import { compilePatterns } from './policy.ts';
@@ -42,6 +42,14 @@ export class GuardStop extends Error {
   }
 }
 
+// The characters of an answer a streaming guard reads again before the new text: a tag, an image or an
+// address that started before it is read from the start of its word.
+const STREAM_OVERLAP = 2048;
+// The marks of the answer already read, checked instead of the whole prefix on every delta: the guard trusts
+// a caller that appends to the answer it showed before, as `runConversation` does.
+const STREAM_SAMPLE = 64;
+const NOT_SPACE = /\S/;
+
 // A visitor's message with each attached text file as text in its envelope. A PDF and an image reach the
 // model as they are.
 function enveloped(salt: string, message: UserMessage): UserMessage {
@@ -74,38 +82,114 @@ function forModel(salt: string, policy: GuardPolicy, messages: ChatMessage[]): C
   });
 }
 
+// The text a conversation's answer guard keeps between the deltas of an answer: what the visitor and the tools
+// said, the link verdicts read so far, and the answer read so far.
+class AnswerReading {
+  private readonly salt: string;
+  private readonly policy: GuardPolicy;
+  private readonly typed: string[] = [];
+  private readonly returned: string[] = [];
+  private readonly seen = new WeakSet<ChatMessage>();
+  // The verdicts of the answer's links, so a link is judged once.
+  private readonly linkVerdicts = new Map<string, boolean>();
+  private visitorText = '';
+  private visitorTextCompact = '';
+  private checkedLength = 0;
+  private checkedHead = '';
+  private checkedTail = '';
+
+  constructor(salt: string, policy: GuardPolicy) {
+    this.salt = salt;
+    this.policy = policy;
+  }
+
+  private context(partial = false): AnswerContext {
+    return {
+      salt: this.salt,
+      policy: this.policy,
+      visitorText: this.visitorText,
+      visitorTextCompact: this.visitorTextCompact,
+      linkVerdicts: this.linkVerdicts,
+      toolResults: this.returned,
+      origin: globalThis.location?.origin,
+      partial,
+    };
+  }
+
+  remember(messages: ChatMessage[]): void {
+    let changed = false;
+    let visitorChanged = false;
+    for (const message of messages.filter((item) => !this.seen.has(item))) {
+      this.seen.add(message);
+      changed = true;
+      if (message.role === 'user') {
+        visitorChanged = true;
+        this.typed.push(textOf(message.content), ...attachedText(message.content));
+      } else if (message.role === 'tool') {
+        this.returned.push(message.content);
+      }
+    }
+    if (visitorChanged) {
+      this.visitorText = this.typed.join('\n');
+      this.visitorTextCompact = this.visitorText.toLowerCase().replace(/\s+/g, '');
+    }
+    // A result or a question can make a link allowed that was refused before.
+    if (changed) {
+      this.linkVerdicts.clear();
+    }
+  }
+
+  checkAnswer(answer: string, partial?: boolean): AnswerVerdict {
+    if (!partial) {
+      this.markRead(answer);
+      return validateAnswer(answer, this.context(false));
+    }
+    // The answer only grows between checks; an answer replaced instead is read from its start.
+    const kept = this.checkedLength === 0 || (
+      answer.length >= this.checkedLength
+      && answer.slice(0, this.checkedHead.length) === this.checkedHead
+      && answer.slice(this.checkedLength - this.checkedTail.length, this.checkedLength) === this.checkedTail
+    );
+    if (!kept) {
+      this.checkedLength = 0;
+    }
+    let from = Math.max(0, this.checkedLength - STREAM_OVERLAP);
+    // An address has no white space, so its word's start holds the whole of one that crosses the boundary.
+    while (from > 0 && NOT_SPACE.test(answer[from - 1])) {
+      from -= 1;
+    }
+    // The policy patterns still read the whole answer: a site's pattern may span any distance.
+    const verdict = validateAnswerSince(answer, this.context(true), from);
+    if (verdict.ok) {
+      this.markRead(answer);
+    }
+    return verdict;
+  }
+
+  allows(href: string): boolean {
+    return linkAllowed(href, this.context());
+  }
+
+  private markRead(answer: string): void {
+    this.checkedLength = answer.length;
+    this.checkedHead = answer.slice(0, Math.min(STREAM_SAMPLE, answer.length));
+    this.checkedTail = answer.slice(Math.max(0, answer.length - STREAM_SAMPLE));
+  }
+}
+
 export function createChatGuard(policy: GuardPolicy = {}): ChatGuard {
   // Read once here, so a pattern that is not a valid regular expression fails when the chat starts.
   compilePatterns([...policy.denyPatterns ?? [], ...policy.withholdPatterns ?? []]);
   const salt = newSalt();
-  const typed: string[] = [];
-  const returned: string[] = [];
-  const seen = new WeakSet<ChatMessage>();
-  const context = (partial = false): AnswerContext => ({
-    salt,
-    policy,
-    visitorText: typed.join('\n'),
-    toolResults: returned,
-    origin: globalThis.location?.origin,
-    partial,
-  });
+  const reading = new AnswerReading(salt, policy);
   return {
     salt,
     policy,
     forModel: (messages) => forModel(salt, policy, messages),
-    remember: (messages) => {
-      for (const message of messages.filter((item) => !seen.has(item))) {
-        seen.add(message);
-        if (message.role === 'user') {
-          typed.push(textOf(message.content), ...attachedText(message.content));
-        } else if (message.role === 'tool') {
-          returned.push(message.content);
-        }
-      }
-    },
+    remember: (messages) => reading.remember(messages),
     checkQuestion: (question) => validateContent(question, policy),
-    checkAnswer: (answer, partial) => validateAnswer(answer, context(partial)),
-    linkAllowed: (href) => linkAllowed(href, context()),
+    checkAnswer: (answer, partial) => reading.checkAnswer(answer, partial),
+    linkAllowed: (href) => reading.allows(href),
     toolVisible: (name) => !policy.visibleTools || policy.visibleTools.includes(name),
   };
 }
