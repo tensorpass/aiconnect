@@ -316,8 +316,8 @@ test('a check of a 16k run of markup or Markdown that never closes takes a few m
 });
 
 // The image search and the punctuation pattern the guard ran before, kept as the references the new reading
-// must match, text for text.
-const OLD_IMAGE = /!\[[^\]\n]*\]\(/;
+// must match, text for text. The image's text may now run over several lines, as CommonMark lets it.
+const OLD_IMAGE = /!\[[^\]]*\]\(/;
 const OLD_PUNCTUATION = /[.,;:!?]+$/;
 
 test('an image read back from each ]( is found where the search from each ![ found one', () => {
@@ -354,6 +354,14 @@ test('reads every spelling a Markdown renderer gives a destination', () => {
     '[r]: /returns', '[docs](//docs.example/a)', '[1]: Paris is the capital']) {
     assert.equal(stopped(answer), null, answer);
   }
+});
+
+// Found by rendering random answers with marked in a browser: it links `www.` right after a letter, and draws an
+// image whose text runs over two lines.
+test('reads an address glued to a word, and an image whose text runs over several lines', () => {
+  assert.equal(stopped('See pwww.attacker.example/x now.'), 'link');
+  assert.equal(stopped('See xhttps://attacker.example/x now.'), 'link');
+  assert.equal(stopped('![a\nb](/logo.png)'), 'image');
 });
 
 test('stops the internal names of the policy, from the RAG chatbot pen test', () => {

@@ -43,10 +43,11 @@ interface Found {
 }
 
 const ENVELOPE_TAG = /<\/?\s*(?:instructions?|tool-result|attachment|steering)-/i;
-// A Markdown image, found at the `](` that closes its text. Matched from its `![`, the search read to the next `]`
-// from each `![` of a run, so a check of a run of 8,000 cost 56 ms. Read back from each `](`, the stretches read
-// end at the `]` before, so they never overlap. An image tag of the answer's HTML is read with its HTML.
-const IMAGE = /(?<=!\[[^\]\n]*)\]\(/;
+// A Markdown image, found at the `](` that closes its text, which may run over several lines, as CommonMark lets
+// it. Matched from its `![`, the search read to the next `]` from each `![` of a run, so a check of a run of 8,000
+// cost 56 ms. Read back from each `](`, the stretches read end at the `]` before, so they never overlap. An image
+// tag of the answer's HTML is read with its HTML.
+const IMAGE = /(?<=!\[[^\]]*)\]\(/;
 // An address's last label is a to z letters, letters in any script, as `.рф` and `.中国`, with the marks some
 // scripts write them with, as `.भारत`, or that label in its ASCII form, as `.xn--p1ai`. Read as a to z alone, an
 // address at such a domain went unseen, and the ASCII form was cut to `.xn`, so a tool's own address no longer
@@ -77,8 +78,9 @@ const REFERENCE_DEFINITION = new RegExp(String.raw`^[\t >*+\-\d.)]*\[(?:\\.|[^\\
 const AUTOLINK = /<([a-z][a-z\d+.-]{1,31}:[^\s<>]*)>/gi;
 // Web addresses are read in their own pass over the whole answer. A link's destination can run past a
 // pair, as `[notes]((1)https://attacker.example/x` does, and it would hide the address written after it
-// from a single pass, while a renderer of the site's own still draws that address as a link.
-const WEB_ADDRESS = new RegExp(String.raw`\b(https?:\/\/${BARE_ADDRESS})|\b(www\.${BARE_ADDRESS})`, 'gi');
+// from a single pass, while a renderer of the site's own still draws that address as a link. An address is read
+// wherever it starts, right after a letter too, since a renderer such as marked links `www.` there.
+const WEB_ADDRESS = new RegExp(String.raw`(https?:\/\/${BARE_ADDRESS})|(www\.${BARE_ADDRESS})`, 'gi');
 // Stands for the page's origin where the guard runs without a page, such as a site's server.
 const NO_PAGE_ORIGIN = 'https://page.invalid';
 // A backslash before ASCII punctuation, which CommonMark reads as that character alone.
