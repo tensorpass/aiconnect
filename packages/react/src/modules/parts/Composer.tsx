@@ -8,6 +8,7 @@ import type { ChangeEvent, ClipboardEvent, FormEvent, KeyboardEvent, RefObject }
 import type { Dictation, ReadableParts } from '@tensorpass/aiconnect';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import { useModuleCopy } from '../../ModuleCopyContext.ts';
+import { isImeKey } from '../inputMethod.ts';
 import { AttachButton } from './attachments/AttachButton.tsx';
 import { ComposerAttachments } from './attachments/AttachmentRows.tsx';
 import type { Attachments } from './attachments/useAttachments.ts';
@@ -90,7 +91,8 @@ function useQuestionText({ busy, onSend, fieldRef, attachments }: QuestionTextOp
       submit();
     },
     onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => {
-      if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+      // Shift and Enter add a line, and an input method's Enter confirms the word being written.
+      if (event.key === 'Enter' && !event.shiftKey && !isImeKey(event.nativeEvent)) {
         event.preventDefault();
         submit();
       }

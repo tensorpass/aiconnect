@@ -6,6 +6,7 @@
 import { useId, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { useAiConnect } from '../AiConnectProvider.tsx';
+import { isImeKey } from './inputMethod.ts';
 import { AccountBadge } from './parts/AccountBadge.tsx';
 import { StopButton } from './parts/Composer.tsx';
 import { DictationBar } from './parts/dictation/DictationBar.tsx';
@@ -77,7 +78,8 @@ function useSearchBar(chat: ModuleChat) {
     }
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Escape' && text) {
+    // An input method's Escape drops the word being written, and the bar keeps the rest.
+    if (event.key === 'Escape' && text && !isImeKey(event.nativeEvent)) {
       event.preventDefault();
       clear();
     }
