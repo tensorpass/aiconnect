@@ -214,7 +214,7 @@ With the Web Components, one script tag adds every module to a page, and no buil
   suggestions='["A calm book for tonight", "Something funny"]'></aiconnect-search>
 ```
 
-Host `packages/elements/dist/aiconnect-elements.js` with your site's files. Measured on the build of 9 December 2026, the script weighs about 870 KB, 246 KB with gzip. A page with a tight script budget can load `aiconnect-loader.js` first. This file, under 10 KB and about 4 KB with gzip, draws the chat's button and loads the full script when the visitor points at the button or presses it. The [Web Components guide](https://tensorpass.app/docs/modules/web-components) lists every attribute.
+Host `packages/elements/dist/aiconnect-elements.js` with your site's files. In 0.1.19 the script weighs about 900 KB, 254 KB with gzip. A page with a tight script budget can load `aiconnect-loader.js` first. This file, under 10 KB and about 4 KB with gzip, draws the chat's button and loads the full script when the visitor points at the button or presses it. The [Web Components guide](https://tensorpass.app/docs/modules/web-components) lists every attribute.
 
 A page built with plain JavaScript and a bundler can use `AiConnect` and `runConversation` without React. The [JavaScript quickstart](https://tensorpass.app/docs/quickstart/javascript) shows how to build the connect button and the chat yourself.
 
