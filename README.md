@@ -95,7 +95,7 @@ The SDK is four packages under the `@tensorpass` scope, plus a demo, an example,
 | `apps/demo` | A bookshop playground on port 4605, with every module at `?module=panel`, `popup`, `inline`, `page` or `search`, and the Web Components at `/elements.html`. |
 | `examples/web-components` | A plain HTML page with a chat and a bookshop MCP server, which opens in StackBlitz. |
 | `integrations/wordpress` | The WordPress plugin: the chat as a block and a shortcode, and the site's posts served as an MCP server. |
-| `integrations/claude-code` | The Claude Code plugin: the five skills of `skills` and the two TensorPass MCP servers. |
+| `integrations/claude-code` | The Claude Code plugin: the five skills in its `skills` folder and the two TensorPass MCP servers. |
 
 ## Install AI Connect
 
@@ -310,7 +310,7 @@ The tool loop of `useAiChat` and `runConversation` calls the tools the model ask
 
 ## Skills for coding agents
 
-The `skills` folder holds five [Agent Skills](https://agentskills.io/specification) for Claude Code, Cursor, Codex, Gemini CLI and any agent that reads skills:
+The `integrations/claude-code/skills` folder holds five [Agent Skills](https://agentskills.io/specification) for Claude Code, Cursor, Codex, Gemini CLI and any agent that reads skills:
 
 | Skill | Use it to |
 | --- | --- |
