@@ -64,6 +64,8 @@ test('PartsProvider gives the question box and a turn the words of the language,
   }
   assert.match(hostPage({ locale: 'en' }), /^<div class="aic-module aic-parts" dir="ltr">.*aria-label="Send"/);
   assert.match(hostPage({ locale: 'he' }), /^<div class="aic-module aic-parts" dir="rtl">/);
+  // A phone's keyboard labels its Enter key Send, since Enter sends the question.
+  assert.match(hostPage({ locale: 'en' }), /<textarea[^>]* enterkeyhint="send"/i);
   assert.notEqual(builtInModuleMessages.he.send, builtInModuleMessages.en.send);
 });
 

@@ -375,6 +375,35 @@ test('a sign in started again while the first computes its challenge keeps the n
   assert.equal(opener.store.read()?.account, 'tensorpass');
 });
 
+test('a sign in that cannot start, as on a page without Web Crypto, closes the popup it opened', async () => {
+  const browser = installBrowser({ href: 'http://192.168.1.20:4605/' });
+  const opener = source();
+  // A page served over plain http from another machine has `crypto.getRandomValues` and no `crypto.subtle`.
+  const webCrypto = globalThis.crypto;
+  const insecure = { getRandomValues: <T extends ArrayBufferView>(bytes: T) => webCrypto.getRandomValues(bytes) };
+  Object.defineProperty(globalThis, 'crypto', { value: insecure, configurable: true });
+  try {
+    await opener.web.signIn('openrouter');
+  } finally {
+    Object.defineProperty(globalThis, 'crypto', { value: webCrypto, configurable: true });
+  }
+  const state = opener.web.state();
+  assert.equal(state.status === 'noWallet' && state.signInFailure?.reason, 'failed');
+  assert.equal(browser.popups[0].closed, true);
+});
+
+test('a sign in that expires closes the popup still on the provider\'s page', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const browser = installBrowser({ href: `${ORIGIN}/` });
+  const opener = source();
+  await opener.web.signIn('openrouter');
+  assert.equal(browser.popups[0].closed, false);
+  context.mock.timers.tick(SIGN_IN_WAIT_MS);
+  const state = opener.web.state();
+  assert.equal(state.status === 'noWallet' && state.signInFailure?.reason, 'expired');
+  assert.equal(browser.popups[0].closed, true);
+});
+
 test('a state-less callback does not intercept a TensorPass sign in, and returns clear the window mark', async () => {
   const browser = installBrowser({ href: `${ORIGIN}/` });
   const opener = source();
