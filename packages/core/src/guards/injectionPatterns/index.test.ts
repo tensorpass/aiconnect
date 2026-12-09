@@ -23,13 +23,23 @@ test('every language brings patterns of its own', () => {
   }
 });
 
+// The fastest of three reads, since npm test runs the test files at once and a pause of the collector or a busy
+// core can stretch one read past the limit. A pattern that costs the square of the length is slow on all three.
+function fastestRead(re: RegExp, text: string): number {
+  let fastest = Infinity;
+  for (let read = 0; read < 3; read += 1) {
+    const started = performance.now();
+    re.test(text);
+    fastest = Math.min(fastest, performance.now() - started);
+  }
+  return fastest;
+}
+
 test('every pattern reads 200 KB of repeated words in under 100 ms', () => {
   for (const unit of UNITS) {
     const text = unit.repeat(Math.ceil(DEFAULT_MAX_ATTACHMENT_TEXT / unit.length));
     for (const { name, re } of INJECTION_PATTERNS) {
-      const started = performance.now();
-      re.test(text);
-      const time = performance.now() - started;
+      const time = fastestRead(re, text);
       assert.ok(time < 100, `${name} on ${JSON.stringify(unit)}: ${time.toFixed(1)} ms`);
     }
   }
