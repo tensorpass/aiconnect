@@ -311,7 +311,7 @@ test('a check of a 16k run of tag openings, image openings or sentence punctuati
 test('a check of a 16k run of markup or Markdown that never closes reads it once', () => {
   const units = ['<a ', '<a href=', '<a href="', '<a/href=', '<!--', '<![CDATA[', '<style>a', '<x style=url(',
     '<x srcset=a,', '<meta content="0;', '<iframe srcdoc=<iframe/srcdoc=', '\n[a]:', '](<', '](a\\', '<a:', '&#x',
-    '[a](x', 'url("'];
+    '[a](x', 'url("', '](', '![a]]('];
   for (const unit of units) {
     const time = checkTime(unit.repeat(Math.ceil(16_000 / unit.length)));
     assert.ok(time < 30, `${unit}: ${time.toFixed(2)} ms per check`);

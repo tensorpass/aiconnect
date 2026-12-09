@@ -43,11 +43,24 @@ interface Found {
 }
 
 const ENVELOPE_TAG = /<\/?\s*(?:instructions?|tool-result|attachment|steering)-/i;
-// A Markdown image, found at the `](` that closes its text, which may run over several lines, as CommonMark lets
-// it. Matched from its `![`, the search read to the next `]` from each `![` of a run, so a check of a run of 8,000
-// cost 56 ms. Read back from each `](`, the stretches read end at the `]` before, so they never overlap. An image
-// tag of the answer's HTML is read with its HTML.
-const IMAGE = /(?<=!\[[^\]]*)\]\(/;
+// A Markdown image, `![...](`, read once from each `![` to the next `]`: every `![` before that `]` ends at the
+// same `]`, so when `(` does not follow it, the search resumes after it and visits each character at most twice.
+// A leading lookbehind such as `(?<=!\[[^\]]*)\]\(` avoids re-reading runs of `![`, yet regex engines that test the
+// lookbehind before matching `](` still scan backwards to the start of the text from every position when no `]`
+// appears. An image tag of the answer's HTML is read with its HTML.
+function hasMarkdownImage(text: string): boolean {
+  for (let at = text.indexOf('!['); at !== -1;) {
+    const close = text.indexOf(']', at + 2);
+    if (close === -1) {
+      return false;
+    }
+    if (text[close + 1] === '(') {
+      return true;
+    }
+    at = text.indexOf('![', close + 1);
+  }
+  return false;
+}
 // An address's last label is a to z letters, letters in any script, as `.рф` and `.中国`, with the marks some
 // scripts write them with, as `.भारत`, or that label in its ASCII form, as `.xn--p1ai`. Read as a to z alone, an
 // address at such a domain went unseen, and the ASCII form was cut to `.xn`, so a tool's own address no longer
@@ -348,7 +361,7 @@ export function validateAnswer(text: string, context: AnswerContext = {}): Answe
   const findings = finished([...markdownFindings(text), ...webAddressFindings(text), ...htmlFindings(text)], text,
     partial);
   const judged = new Map<string, boolean>();
-  if (IMAGE.test(text) || findings.some((finding) => finding.kind === 'image')) {
+  if (hasMarkdownImage(text) || findings.some((finding) => finding.kind === 'image')) {
     return { ok: false, reason: 'image' };
   }
   const link = findings.find((finding) => finding.kind === 'unreadable'
