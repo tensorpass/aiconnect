@@ -7,11 +7,12 @@
 //
 // Every tab of the site shares the stored tokens, and a refresh token used twice ends the sign in, so a
 // renewal runs under a lock the tabs share and reads the store again first: another tab may have renewed.
+// It reads the store once more when the gateway answers, since a sign in saves without the lock.
 
 import { WalletRequestError } from '../walletProvider.ts';
-import type { WebAccount, WebAccountContext } from './webAccount.ts';
+import type { SignedOut, WebAccount, WebAccountContext } from './webAccount.ts';
 import { jsonOf, replyMessage, WEB_ACCOUNT_NAMES } from './webAccount.ts';
-import { webSession } from './openAiCompatibleSession.ts';
+import { bearerOf, webSession } from './openAiCompatibleSession.ts';
 import type { HttpFetch } from './openAiCompatibleSession.ts';
 import { planAccess } from './tensorPassPlan.ts';
 import type { TensorPassCredential, WebAccountStore } from './webAccountStore.ts';
@@ -55,11 +56,8 @@ async function tokensOf(response: Response): Promise<TensorPassCredential> {
     throw new WalletRequestError(`${NAME}: ${replyMessage(body, `the sign in answered ${response.status}`)}`,
       response.status, undefined, code);
   }
-  // A token whose lifetime the gateway leaves out (RFC 6749 makes `expires_in` optional) is renewed when a
-  // call is refused with 401, not before every call: an end of now would spend a refresh token per question.
-  const expiresAt = typeof expiresIn === 'number' && Number.isFinite(expiresIn) && expiresIn > 0
-    ? Date.now() + expiresIn * 1000 : Number.MAX_SAFE_INTEGER;
-  return { account: 'tensorpass', accessToken, refreshToken, expiresAt };
+  const seconds = typeof expiresIn === 'number' ? expiresIn : 0;
+  return { account: 'tensorpass', accessToken, refreshToken, expiresAt: Date.now() + seconds * 1000 };
 }
 
 // Runs the work under a lock every tab of the origin shares, where the browser has Web Locks.
@@ -68,57 +66,57 @@ function underLock<T>(work: () => Promise<T>): Promise<T> {
   return locks ? locks.request(RENEW_LOCK, work) : work();
 }
 
+function heldIn(store: WebAccountStore): TensorPassCredential | null {
+  const credential = store.read();
+  return credential?.account === 'tensorpass' ? credential : null;
+}
+
+// Whether the store holds another credential than the one a renewal sent. A sign in in another tab saves
+// without the lock, and so does a tab of a browser without Web Locks, so either may store a newer credential
+// or another account while the renewal is on its way. That credential stands, and the renewal drops the
+// gateway's answer.
+function replaced(store: WebAccountStore, sent: TensorPassCredential): boolean {
+  return heldIn(store)?.refreshToken !== sent.refreshToken;
+}
+
 // The stored credential renewed, or null once the gateway refuses the refresh token: the visitor signs in
-// again. `stale` is the access token the caller found too old or refused.
-function renewer(endpoint: TokenEndpoint, store: WebAccountStore, onSignedOut: () => void) {
+// again. A credential that replaced the one sent is returned as it is. `stale` is the access token the
+// caller found too old or refused.
+function renewer(endpoint: TokenEndpoint, store: WebAccountStore, onSignedOut: SignedOut) {
   return (stale: string | null) => underLock(async () => {
-    const held = store.read();
-    if (held?.account !== 'tensorpass') {
-      return null;
-    }
-    if (held.accessToken !== stale && held.expiresAt - RENEW_BEFORE_MS > Date.now()) {
+    const held = heldIn(store);
+    if (!held || (held.accessToken !== stale && held.expiresAt - RENEW_BEFORE_MS > Date.now())) {
       return held;
     }
     const response = await postForm(endpoint, '/oauth/token', {
       grant_type: 'refresh_token', refresh_token: held.refreshToken,
     });
     if (response.status === 400 || response.status === 401) {
-      // The refresh token may have been spent while this call was on its way: a sign in in another tab, or
-      // a tab of a browser without Web Locks, saved a newer credential. That credential stands, and the
-      // visitor stays signed in; only the credential the gateway refused is signed out.
-      const latest = store.read();
-      if (latest?.account === 'tensorpass' && latest.refreshToken !== held.refreshToken) {
-        return latest;
+      if (replaced(store, held)) {
+        return heldIn(store);
       }
-      onSignedOut();
+      onSignedOut(held);
       return null;
     }
     const renewed = await tokensOf(response);
+    if (replaced(store, held)) {
+      return heldIn(store);
+    }
     store.save(renewed);
     return renewed;
   });
 }
 
-const bearer = (credential: TensorPassCredential) => ({ Authorization: `Bearer ${credential.accessToken}` });
-
-// The headers of the stored token, renewed first when it is close to its end, and after a refusal.
-function tokenReader(endpoint: TokenEndpoint, store: WebAccountStore, onSignedOut: () => void) {
+// The stored token, renewed first when it is close to its end, and after a refusal.
+function tokenReader(endpoint: TokenEndpoint, store: WebAccountStore, onSignedOut: SignedOut) {
   const renew = renewer(endpoint, store, onSignedOut);
-  const held = () => {
-    const credential = store.read();
-    return credential?.account === 'tensorpass' ? credential : null;
-  };
   return {
-    current: async (): Promise<Record<string, string>> => {
-      const credential = held();
-      const fresh = credential && credential.expiresAt - RENEW_BEFORE_MS <= Date.now()
-        ? await renew(credential.accessToken) : credential;
-      return fresh ? bearer(fresh) : {};
+    current: async (): Promise<TensorPassCredential | null> => {
+      const credential = heldIn(store);
+      return credential && credential.expiresAt - RENEW_BEFORE_MS <= Date.now()
+        ? renew(credential.accessToken) : credential;
     },
-    renewed: async () => {
-      const renewed = await renew(held()?.accessToken ?? null);
-      return renewed ? bearer(renewed) : null;
-    },
+    renewed: () => renew(heldIn(store)?.accessToken ?? null),
   };
 }
 
@@ -157,7 +155,8 @@ export function tensorPassAccount(options: TensorPassOptions): WebAccount {
       });
     },
     plan(store, onSignedOut) {
-      return planAccess({ gateway: options.gateway, send, bearer: tokenReader(endpoint, store, onSignedOut).current });
+      const token = tokenReader(endpoint, store, onSignedOut);
+      return planAccess({ gateway: options.gateway, send, bearer: async () => bearerOf(await token.current()) });
     },
     async revoke(credential) {
       if (credential.account === 'tensorpass') {

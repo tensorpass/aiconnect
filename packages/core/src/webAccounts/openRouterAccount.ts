@@ -70,9 +70,9 @@ export function openRouterAccount(model: string, context: WebAccountContext = {}
         endpoint: CHAT_URL,
         headers: siteHeaders(),
         fetch: context.fetch,
-        credential: async (): Promise<Record<string, string>> => {
+        credential: async () => {
           const held = store.read();
-          return held?.account === 'openrouter' ? { Authorization: `Bearer ${held.key}` } : {};
+          return held?.account === 'openrouter' ? held : null;
         },
         renew: async () => null,
         onRefused: onSignedOut,

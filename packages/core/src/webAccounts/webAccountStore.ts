@@ -46,6 +46,12 @@ function credentialOf(value: unknown): WebCredential | null {
   return null;
 }
 
+// What tells one sign in from another: an OpenRouter key, or a TensorPass refresh token, which each renewal
+// replaces.
+function identityOf(credential: WebCredential): string {
+  return credential.account === 'openrouter' ? `openrouter:${credential.key}` : `tensorpass:${credential.refreshToken}`;
+}
+
 function parsed(raw: string): WebCredential | null {
   try {
     return credentialOf(JSON.parse(raw));
@@ -108,6 +114,16 @@ export class WebAccountStore {
       this.storage?.removeItem(WEB_ACCOUNT_KEY);
     } catch {
       // Nothing was stored.
+    }
+  }
+
+  // Forgets the credential a provider refused while it is still the one stored. Every tab of the site
+  // shares the entry, so another tab may have renewed it or signed in to another account since this page
+  // read it, and that credential stays.
+  forgetRefused(refused: WebCredential): void {
+    const held = this.read();
+    if (held && identityOf(held) === identityOf(refused)) {
+      this.forget();
     }
   }
 }
