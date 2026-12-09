@@ -39,11 +39,13 @@ const IMAGE = /!\[[^\]\n]*\]\(|<img\b/i;
 // scripts write them with, as `.भारत`, or that label in its ASCII form, as `.xn--p1ai`. Read as a to z alone, an
 // address at such a domain went unseen, and the ASCII form was cut to `.xn`, so a tool's own address no longer
 // matched. The a to z label is tried before any script, so Japanese, Chinese or Thai text written right after an
-// address, as in `help@shop.exampleまでお願いします`, stays out of it. One source makes both regexes.
-const EMAIL_SOURCE = String.raw`[^\s@<>()[\]"'\x60:]+@[^\s@<>()[\]"'\x60]+\.`
-  + String.raw`(?:xn--[a-z\d-]+|[a-z]{2,}|[\p{L}\p{M}]{2,})`;
-const EMAIL = new RegExp(EMAIL_SOURCE, 'giu');
-const WHOLE_EMAIL = new RegExp(`^${EMAIL_SOURCE}$`, 'iu');
+// address, as in `help@shop.exampleまでお願いします`, stays out of it. One source makes the whole address and
+// its two parts.
+const EMAIL_NAME_CHARACTER_SOURCE = String.raw`[^\s@<>()[\]"'\x60:]`;
+const EMAIL_DOMAIN_SOURCE = String.raw`@[^\s@<>()[\]"'\x60]+\.(?:xn--[a-z\d-]+|[a-z]{2,}|[\p{L}\p{M}]{2,})`;
+const WHOLE_EMAIL = new RegExp(`^${EMAIL_NAME_CHARACTER_SOURCE}+${EMAIL_DOMAIN_SOURCE}$`, 'iu');
+const EMAIL_NAME_CHARACTER = new RegExp(EMAIL_NAME_CHARACTER_SOURCE, 'u');
+const EMAIL_DOMAIN = new RegExp(EMAIL_DOMAIN_SOURCE, 'iuy');
 // An address holds its parentheses in pairs, as Wikipedia's `/wiki/Mercury_(planet)` does, so a closing
 // parenthesis with no opening one before it ends the address, as the one closing a Markdown link or an
 // aside does. Cut at the first one, a tool's own address would no longer match the field that gave it.
@@ -95,11 +97,29 @@ function linkTargets(text: string): Found[] {
   return [...links, ...addresses];
 }
 
-function emails(text: string): Found[] {
-  return [...text.matchAll(EMAIL)].map((match) => ({
-    value: match[0].toLowerCase(),
-    end: match.index + match[0].length,
-  }));
+// The email addresses of the answer, in lower case, read from each `@`. A search for the whole address
+// tried each position of a run without a space, such as a base64 block, and read to the run's end from
+// each, so one check of a 16k character run took over 100 ms and a streamed 8k block took seconds. From
+// each `@`, the name is read back to the previous `@`, the previous address's end or a character no name
+// holds, and the domain forward to the next `@` or a character no domain holds, so each stretch between
+// two `@` is read from its two ends only and the cost grows with the answer's length. The addresses found
+// and where they end are those of the search, which the tests run beside this scan.
+export function emails(text: string): Found[] {
+  const found: Found[] = [];
+  let end = 0;
+  for (let at = text.indexOf('@'); at !== -1; at = text.indexOf('@', at + 1)) {
+    let start = at;
+    while (start > end && EMAIL_NAME_CHARACTER.test(text[start - 1])) {
+      start -= 1;
+    }
+    EMAIL_DOMAIN.lastIndex = at;
+    const domain = start < at ? EMAIL_DOMAIN.exec(text) : null;
+    if (domain) {
+      end = at + domain[0].length;
+      found.push({ value: text.slice(start, end).toLowerCase(), end });
+    }
+  }
+  return found;
 }
 
 // An address as the browser resolves it before it sends the request, so two ways of writing one page compare
