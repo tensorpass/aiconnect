@@ -3,7 +3,9 @@
 // sits on the visual viewport and the focus goes to the module, so the keyboard stays closed until the
 // visitor taps the question box. Closing gives the page back its scroll and its position. On a screen 820
 // pixels wide the page beside the module still scrolls and the focus goes to the question box. The window
-// is 600 pixels tall there, since the bookshop fits a taller one without scrolling.
+// is 600 pixels tall there, since the bookshop fits a taller one without scrolling. With the elements script
+// beside the React modules, a popup of the script and the React panel share the page's hold, so closing the
+// panel first leaves the page held under the popup until the popup closes.
 
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
@@ -88,4 +90,41 @@ test.describe('on a screen of 820 pixels', () => {
       expect(await scrollPageBy(page, 300)).toBeGreaterThan(before);
     });
   }
+});
+
+// The React package of the playground and the elements script each carry their own copy of the lock, and the
+// visitor closes the React panel before the elements popup opened over it. Both copies share the page's hold.
+test.describe('on a phone of 360 pixels with the elements script beside the React modules', () => {
+  test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
+
+  test('the page stays held until the module closed last closes, though it opened last', async ({ page }) => {
+    await page.goto('/?module=panel');
+    await page.evaluate(() => {
+      const popup = document.createElement('aiconnect-chat');
+      popup.setAttribute('variant', 'popup');
+      document.body.append(popup);
+      const script = document.createElement('script');
+      script.src = '/aiconnect-elements.js';
+      document.head.append(script);
+    });
+    const panel = page.locator('.aic-panel');
+    const popup = page.locator('aiconnect-chat .aic-popup');
+    const held = await scrollPageBy(page, 60);
+    await page.locator('.aic-launcher').click();
+    await expect(panel).toBeVisible();
+    // The panel covers the popup's button, so the click is sent to the button itself.
+    await page.locator('aiconnect-chat .aic-fab').dispatchEvent('click');
+    await expect(popup).toBeVisible();
+
+    await panel.getByRole('button', { name: 'Close' }).dispatchEvent('click');
+    await expect(panel).toBeHidden();
+    expect(await rootStyle(page)).toEqual({ overflow: 'hidden', overscrollBehavior: 'none' });
+    expect(await scrollPageBy(page, 300)).toBe(held);
+
+    await popup.getByRole('button', { name: 'Close' }).click();
+    await expect(popup).toBeHidden();
+    expect(await rootStyle(page)).toEqual({ overflow: '', overscrollBehavior: '' });
+    expect(await settledScrollY(page)).toBe(held);
+    expect(await scrollPageBy(page, 300)).toBeGreaterThan(held);
+  });
 });

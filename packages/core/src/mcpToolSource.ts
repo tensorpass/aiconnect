@@ -10,6 +10,7 @@
 // the old connection is closed once its requests settle, so its event stream does not stay open.
 
 import { Client, SdkHttpError, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { toolResultText } from './mcpToolResult.ts';
 import { toolError } from './toolError.ts';
 import type { ToolCallOptions, ToolDefinition, ToolListOptions, ToolSource } from './types.ts';
 
@@ -55,11 +56,6 @@ function endConnection(connection: Connection): void {
   }
   connection.ended = true;
   closeIfDone(connection);
-}
-
-interface TextContent {
-  type: string;
-  text?: string;
 }
 
 export class McpToolSource implements ToolSource {
@@ -149,13 +145,11 @@ export class McpToolSource implements ToolSource {
     }));
   }
 
-  // A stopped answer aborts the call's request, which rejects at once in place of the client's timeout.
+  // A stopped answer aborts the call's request, which rejects at once in place of the client's timeout. Every block
+  // of the result reaches the model as text (see mcpToolResult.ts), and a result marked as an error stays a tool error.
   async callTool(name: string, args: Record<string, unknown>, { signal }: ToolCallOptions = {}): Promise<string> {
     const result = await this.request((client) => client.callTool({ name, arguments: args }, { signal }));
-    const text = (result.content as TextContent[])
-      .filter((part) => part.type === 'text')
-      .map((part) => part.text)
-      .join('\n');
+    const text = toolResultText(result);
     return result.isError ? toolError(text) : text;
   }
 }

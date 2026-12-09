@@ -23,6 +23,61 @@ function readMessage(text, contentType) {
   }
 }
 
+// What the model reads of a tool result, as the AI Connect SDK writes it (packages/core/src/mcpToolResult.ts): the
+// text of a result of text blocks alone, else one JSON document of every block and of structured content that no
+// text block holds. The bytes of an image, a sound or a binary resource stay out, replaced by their size.
+const NOT_INCLUDED = 'not included';
+
+function textValue(text) {
+  try {
+    const parsed = JSON.parse(text);
+    return typeof parsed === 'object' && parsed !== null ? parsed : text;
+  } catch {
+    return text;
+  }
+}
+
+const decodedSize = (base64) => Math.floor((base64.length * 3) / 4) - (base64.length - base64.replace(/=+$/, '').length);
+
+function blockValue(block) {
+  const { type, uri, mimeType } = block;
+  if (type === 'text') {
+    return textValue(block.text);
+  }
+  if (type === 'image' || type === 'audio') {
+    return { type, mimeType, size: decodedSize(block.data), data: NOT_INCLUDED };
+  }
+  if (type === 'resource_link') {
+    return { type, name: block.name, title: block.title, uri, description: block.description, mimeType, size: block.size };
+  }
+  if (type === 'resource') {
+    const { resource } = block;
+    return 'text' in resource
+      ? { type, uri: resource.uri, mimeType: resource.mimeType, text: textValue(resource.text) }
+      : { type, uri: resource.uri, mimeType: resource.mimeType, size: decodedSize(resource.blob), data: NOT_INCLUDED };
+  }
+  return { type, data: NOT_INCLUDED };
+}
+
+function mirrors(block, structured) {
+  try {
+    return block.type === 'text' && JSON.stringify(JSON.parse(block.text)) === JSON.stringify(structured);
+  } catch {
+    return false;
+  }
+}
+
+export function resultText({ content = [], structuredContent } = {}) {
+  const held = structuredContent === undefined || content.some((block) => mirrors(block, structuredContent));
+  const structured = held ? undefined : structuredContent;
+  if (structured === undefined && content.every((block) => block.type === 'text')) {
+    return content.map((block) => block.text).join('\n');
+  }
+  return content.length === 0
+    ? JSON.stringify(structured)
+    : JSON.stringify({ content: content.map(blockValue), structuredContent: structured });
+}
+
 export function createMcpClient(url, extraHeaders = {}) {
   let sessionId = null;
   let nextId = 1;
@@ -64,11 +119,10 @@ export function createMcpClient(url, extraHeaders = {}) {
     return { ...answer, tools: answer.result?.tools ?? [] };
   }
 
-  // A tool call, with the text parts of the result joined as the AI Connect SDK joins them.
+  // A tool call, with the text the model reads of its result.
   async function callTool(name, args) {
     const answer = await request('tools/call', { name, arguments: args });
-    const parts = answer.result?.content ?? [];
-    const text = parts.filter((part) => part.type === 'text').map((part) => part.text).join('\n');
+    const text = answer.result ? resultText(answer.result) : '';
     return { ...answer, text, isError: Boolean(answer.result?.isError) };
   }
 

@@ -130,9 +130,11 @@ export function ConnectModal() {
     }
   };
   return (
-    // Escape closes the dialog in the browser, and its close event closes the window here too.
+    // Escape fires cancel on the dialog as the key is handled, and the window closes then, so a key pressed
+    // right after it finds the window closed. The browser skips cancel when the visitor has not interacted with
+    // the page since the previous Escape, and fires close alone a task later, which closes the window too.
     <dialog ref={dialogRef} className="aic-backdrop" dir={messages.dir} aria-labelledby="aic-title"
-      onClose={closePicker} onClick={closeBesideCard}>
+      onCancel={closePicker} onClose={closePicker} onClick={closeBesideCard}>
       <div ref={cardRef} className="aic-card" tabIndex={-1}>
         <header className="aic-header">
           <h2 id="aic-title" className="aic-title">{about ? messages.help : messages.title}</h2>
