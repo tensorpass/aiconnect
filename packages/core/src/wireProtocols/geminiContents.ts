@@ -82,7 +82,8 @@ const GOOGLE_STATUSES: Record<number, string> = {
 };
 
 // Gemini's OpenAPI style schema as JSON Schema: lower case types, `nullable` as a null type, and
-// no `propertyOrdering`, which other providers refuse.
+// no `propertyOrdering`, which other providers refuse. A nullable enum lists null among its values too,
+// since JSON Schema checks `enum` apart from `type` and would refuse the null the type allows.
 function jsonSchemaOf(schema: JsonSchema): JsonSchema {
   const converted: JsonSchema = { ...schema };
   delete converted.propertyOrdering;
@@ -90,6 +91,9 @@ function jsonSchemaOf(schema: JsonSchema): JsonSchema {
   if (typeof schema.type === 'string') {
     const type = schema.type.toLowerCase();
     converted.type = schema.nullable ? [type, 'null'] : type;
+  }
+  if (schema.nullable && Array.isArray(schema.enum) && !schema.enum.includes(null)) {
+    converted.enum = [...schema.enum, null];
   }
   if (schema.properties) {
     const properties = Object.entries(schema.properties as Record<string, JsonSchema>);
@@ -196,6 +200,13 @@ function readTools(tools: GenerateBody['tools']): ToolDefinition[] | undefined {
   });
 }
 
+// `allowedFunctionNames` limits the calls the model may make to those functions, so the model is offered only
+// them: the shared tool choice can name one tool, not several.
+function allowedTools(tools: ToolDefinition[] | undefined, config: GenerateBody['toolConfig']) {
+  const names = config?.functionCallingConfig?.allowedFunctionNames ?? [];
+  return tools && names.length ? tools.filter((tool) => names.includes(tool.name)) : tools;
+}
+
 function readToolChoice(config: GenerateBody['toolConfig']): ToolChoice | undefined {
   const calling = config?.functionCallingConfig;
   const names = calling?.allowedFunctionNames ?? [];
@@ -217,7 +228,7 @@ function read(raw: Record<string, unknown>, url: URL): WireRequest {
   return {
     request: {
       messages: readMessages(body),
-      tools: readTools(body.tools),
+      tools: allowedTools(readTools(body.tools), body.toolConfig),
       options: {
         maxTokens: generation.maxOutputTokens,
         temperature: generation.temperature,
