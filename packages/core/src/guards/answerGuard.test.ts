@@ -295,23 +295,26 @@ test('a 16k character run of addresses that never end costs no more than a short
   }
 });
 
-// Each of these read a stretch to the run's end from each of its characters: `<a` repeated 52 ms for one check of
-// a 16k run, `![` 56 ms, and a link ending in a run of dots or other sentence punctuation 114 ms.
-test('a check of a 16k run of tag openings, image openings or sentence punctuation takes a few milliseconds', () => {
-  for (const run of ['<a'.repeat(8000), '<a '.repeat(5334), '!['.repeat(8000), `https://x.example/${'.'.repeat(16_000)}a`,
+// Each of these read a stretch to the run's end from each of its characters: `<a` repeated 53 ms for one check of
+// a 16k run, `![` 67 ms, and a link ending in a run of dots or other sentence punctuation 111 ms. Read once, each
+// takes 0.2 ms or less on a quiet machine, and the bound leaves room for a busy one.
+test('a check of a 16k run of tag openings, image openings or sentence punctuation reads it once', () => {
+  for (const run of ['<a'.repeat(8000), '!['.repeat(8000), `https://x.example/${'.'.repeat(16_000)}a`,
     `www.${'.'.repeat(16_000)}a`, `https://x.example/${',;:!?'.repeat(3200)}a`]) {
     const time = checkTime(run);
-    assert.ok(time < 5, `${run.slice(0, 8)}: ${time.toFixed(2)} ms per check`);
+    assert.ok(time < 10, `${run.slice(0, 8)}: ${time.toFixed(2)} ms per check`);
   }
 });
 
-// Markup and Markdown that open and never close, each read once whatever follows.
-test('a check of a 16k run of markup or Markdown that never closes takes a few milliseconds', () => {
-  const units = ['<a href=', '<a href="', '<a/href=', '<!--', '<![CDATA[', '<style>a', '<x style=url(', '<x srcset=a,',
-    '<meta content="0;', '<iframe srcdoc=<iframe/srcdoc=', '\n[a]:', '](<', '](a\\', '<a:', '&#x', '[a](x', 'url("'];
+// Markup and Markdown that open and never close, each read once whatever follows. The heaviest gives thousands of
+// attributes or definitions to judge, about 2 ms on a quiet machine.
+test('a check of a 16k run of markup or Markdown that never closes reads it once', () => {
+  const units = ['<a ', '<a href=', '<a href="', '<a/href=', '<!--', '<![CDATA[', '<style>a', '<x style=url(',
+    '<x srcset=a,', '<meta content="0;', '<iframe srcdoc=<iframe/srcdoc=', '\n[a]:', '](<', '](a\\', '<a:', '&#x',
+    '[a](x', 'url("'];
   for (const unit of units) {
     const time = checkTime(unit.repeat(Math.ceil(16_000 / unit.length)));
-    assert.ok(time < 10, `${unit}: ${time.toFixed(2)} ms per check`);
+    assert.ok(time < 30, `${unit}: ${time.toFixed(2)} ms per check`);
   }
 });
 

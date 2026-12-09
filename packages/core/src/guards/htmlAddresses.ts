@@ -256,8 +256,10 @@ function attributeFindings(reading: Reading, tag: string, attribute: Attribute):
       ? [{ kind: 'unreadable', value: name, end }]
       : htmlFindings(value, true).map((finding) => ({ ...finding, end }));
   }
-  const css = cssAddresses(value, name === 'style').map((address) => address.value);
-  return [...attributeAddresses(tag, attribute), ...css].map((address) => ({ kind: 'address', value: address, end }));
+  // Only a style gives strings, and a url() of another attribute needs its parenthesis.
+  const css = name === 'style' || value.includes('(') ? cssAddresses(value, name === 'style') : [];
+  return [...attributeAddresses(tag, attribute), ...css.map((address) => address.value)]
+    .map((address) => ({ kind: 'address', value: address, end }));
 }
 
 function tagFindings(reading: Reading, tag: Tag): Finding[] {

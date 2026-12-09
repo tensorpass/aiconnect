@@ -386,11 +386,12 @@ function readTime(text: string): number {
   return times.sort((a, b) => a - b)[10];
 }
 
-// Read from each opening, each of these read to the same far end again: 121 ms for 16,000 [, 163 ms for
-// ![a]( and 98 ms for [a]( repeated over a line of 16,000 characters.
-test('a line of 16,000 characters of marks that never close takes a few milliseconds', () => {
+// Read from each opening, each of these read to the same far end again: 126 ms for 16,000 [, 195 ms for
+// ![a]( and 110 ms for [a]( repeated over a line of 16,000 characters. Read once, each takes under 1 ms on a quiet
+// machine, and the bound leaves room for a busy one.
+test('a line of 16,000 characters of marks that never close is read once', () => {
   for (const unit of ['[', '![', '[a](', '![a](', '[a](x', '![a](x', '[a](<', '[a](x((', '[a](x "', '**a', '*a']) {
     const time = readTime(unit.repeat(Math.ceil(16_000 / unit.length)));
-    assert.ok(time < 10, `${unit}: ${time.toFixed(2)} ms per reading`);
+    assert.ok(time < 20, `${unit}: ${time.toFixed(2)} ms per reading`);
   }
 });
