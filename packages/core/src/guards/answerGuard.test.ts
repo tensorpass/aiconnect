@@ -311,7 +311,7 @@ test('a check of a 16k run of tag openings, image openings or sentence punctuati
 test('a check of a 16k run of markup or Markdown that never closes reads it once', () => {
   const units = ['<a ', '<a href=', '<a href="', '<a/href=', '<!--', '<![CDATA[', '<style>a', '<x style=url(',
     '<x srcset=a,', '<meta content="0;', '<iframe srcdoc=<iframe/srcdoc=', '\n[a]:', '](<', '](a\\', '<a:', '&#x',
-    '[a](x', 'url("'];
+    '[a](x', 'url("', '](', '![a]]('];
   for (const unit of units) {
     const time = checkTime(unit.repeat(Math.ceil(16_000 / unit.length)));
     assert.ok(time < 30, `${unit}: ${time.toFixed(2)} ms per check`);
@@ -323,7 +323,7 @@ test('a check of a 16k run of markup or Markdown that never closes reads it once
 const OLD_IMAGE = /!\[[^\]]*\]\(/;
 const OLD_PUNCTUATION = /[.,;:!?]+$/;
 
-test('an image read back from each ]( is found where the search from each ![ found one', () => {
+test('an image read forward from each ![ is found where the search from each ![ found one', () => {
   const alphabet = ['!', '[', ']', '(', ')', '\n', 'a', ' ', '!['];
   for (const text of ['![a](b)', '![](', '![a\n](b)', '[![a](b)', '![a]]((', ...randomTexts(20_000, 5, alphabet)]) {
     assert.equal(stopped(text, {}) === 'image', OLD_IMAGE.test(text), JSON.stringify(text));
