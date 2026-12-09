@@ -11,7 +11,7 @@ import type { AnswerContext } from './answerGuard.ts';
 import { attachmentEnvelope, newSalt, systemPrompt, toolResultEnvelope } from './envelopes.ts';
 import { compilePatterns } from './policy.ts';
 import type { AnswerStop, AnswerVerdict, GuardPolicy, QuestionStop, QuestionVerdict } from './policy.ts';
-import { validateContent } from './questionGuard.ts';
+import { compileQuestionPatterns, validateContent } from './questionGuard.ts';
 
 export interface ChatGuard {
   readonly salt: string;
@@ -77,6 +77,7 @@ function forModel(salt: string, policy: GuardPolicy, messages: ChatMessage[]): C
 export function createChatGuard(policy: GuardPolicy = {}): ChatGuard {
   // Read once here, so a pattern that is not a valid regular expression fails when the chat starts.
   compilePatterns([...policy.denyPatterns ?? [], ...policy.withholdPatterns ?? []]);
+  compileQuestionPatterns(policy.questionPatterns);
   const salt = newSalt();
   const typed: string[] = [];
   const returned: string[] = [];

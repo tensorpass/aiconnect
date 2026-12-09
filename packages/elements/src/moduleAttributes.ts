@@ -41,9 +41,11 @@ const isStringMap = (value: unknown): value is Record<string, string> => (
   && Object.values(value).every((item) => typeof item === 'string')
 );
 
-const isPattern = (value: string): boolean => {
+// A regular expression's source, read with `flags` as the guard reads it: the question guard reads a site's
+// patterns with the Unicode flag, under which a source such as `\-` outside a class is no longer valid.
+const isPattern = (value: string, flags = ''): boolean => {
   try {
-    return Boolean(new RegExp(value));
+    return Boolean(new RegExp(value, flags));
   } catch {
     return false;
   }
@@ -51,7 +53,10 @@ const isPattern = (value: string): boolean => {
 
 const isText = (field: unknown): boolean => typeof field === 'string';
 const isPositiveInteger = (field: unknown): boolean => Number.isInteger(field) && (field as number) > 0;
-const isPatternList = (field: unknown): boolean => isStringList(field) && field.every(isPattern);
+const isPatternList = (field: unknown): boolean => isStringList(field) && field.every((value) => isPattern(value));
+const isUnicodePatternList = (field: unknown): boolean => (
+  isStringList(field) && field.every((value) => isPattern(value, 'u'))
+);
 
 // The check of each field of `GuardPolicy`, with each pattern a regular expression's source. The type names
 // every field, so a field added to the policy fails to compile here until the attribute knows how to read it.
@@ -63,6 +68,7 @@ const GUARD_FIELDS: { [Field in keyof GuardPolicy]-?: (field: unknown) => boolea
   allowedEmails: isStringList,
   denyPatterns: isPatternList,
   withholdPatterns: isPatternList,
+  questionPatterns: isUnicodePatternList,
   visibleTools: isStringList,
   safeAnswer: isText,
 };
