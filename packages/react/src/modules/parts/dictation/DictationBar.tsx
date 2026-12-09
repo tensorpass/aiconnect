@@ -4,6 +4,7 @@
 
 import type { KeyboardEvent } from 'react';
 import { useModuleCopy } from '../../../ModuleCopyContext.ts';
+import { isImeKey } from '../../inputMethod.ts';
 import { CheckIcon, CloseIcon } from '../icons.tsx';
 import { WAVE_BARS } from './useDictation.ts';
 import type { DictationState } from './useDictation.ts';
@@ -30,7 +31,7 @@ export function DictationBar({ dictation }: { dictation: DictationState }) {
   const { moduleMessages } = useModuleCopy();
   const transcribing = dictation.status === 'transcribing';
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && !isImeKey(event.nativeEvent)) {
       event.stopPropagation();
       event.nativeEvent.stopImmediatePropagation();
       dictation.cancel();
