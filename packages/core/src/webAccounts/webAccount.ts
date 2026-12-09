@@ -24,6 +24,8 @@ export interface CodeExchange {
   signal?: AbortSignal;
 }
 
+export type SignedOut = (refused: WebCredential) => void;
+
 export interface WebAccount {
   id: WebAccountId;
   // The account's name as the connect window and the chat show it.
@@ -31,10 +33,10 @@ export interface WebAccount {
   model: string;
   authorizeUrl(request: AuthorizeRequest): string;
   exchange(request: CodeExchange): Promise<WebCredential>;
-  // `onSignedOut` runs when the credential stops opening the account.
-  session(store: WebAccountStore, onSignedOut: () => void): ProviderSession;
+  // `onSignedOut` runs with the credential that stopped opening the account.
+  session(store: WebAccountStore, onSignedOut: SignedOut): ProviderSession;
   // The plan of an account that sells one, TensorPass's, for the chat's offer to subscribe.
-  plan?(store: WebAccountStore, onSignedOut: () => void): PlanAccess;
+  plan?(store: WebAccountStore, onSignedOut: SignedOut): PlanAccess;
   revoke(credential: WebCredential): Promise<void>;
   // Where the visitor deletes a credential that `revoke` cannot end, for an account whose credential keeps
   // working after the sign out.

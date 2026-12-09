@@ -64,6 +64,8 @@ test('PartsProvider gives the question box and a turn the words of the language,
   }
   assert.match(hostPage({ locale: 'en' }), /^<div class="aic-module aic-parts" dir="ltr">.*aria-label="Send"/);
   assert.match(hostPage({ locale: 'he' }), /^<div class="aic-module aic-parts" dir="rtl">/);
+  // A phone's keyboard labels its Enter key Send, since Enter sends the question.
+  assert.match(hostPage({ locale: 'en' }), /<textarea[^>]* enterkeyhint="send"/i);
   assert.notEqual(builtInModuleMessages.he.send, builtInModuleMessages.en.send);
 });
 
@@ -121,6 +123,16 @@ test('a divider in the answer is drawn as a line, with the caret after it while 
   assert.match(draw(false), /<p>Shipping takes 3 days\.<\/p><hr\/><p>Returns are free\.<\/p><hr\/><\/div>/);
   assert.doesNotMatch(draw(false), /---|\* \*|<ul>/);
   assert.match(draw(true), /<hr\/><span class="aic-caret" aria-hidden="true"><\/span><\/div>/);
+});
+
+test('a link drawn in the answer shows its bold and code, not their marks', () => {
+  const text = 'Read [**Piranesi**](https://example.com/p) or [\x60npm i\x60](https://example.com/n).';
+  const page = renderToStaticMarkup(createElement(parts.PartsProvider, {
+    children: createElement(parts.AnswerText, { text, streaming: false, linkAllowed: () => true }),
+  }));
+  assert.match(page, /<a href="https:\/\/example\.com\/p"[^>]*><strong>Piranesi<\/strong><\/a>/);
+  assert.match(page, /<a href="https:\/\/example\.com\/n"[^>]*><code>npm i<\/code><\/a>/);
+  assert.doesNotMatch(page, /\*\*|\x60/);
 });
 
 test('the entry exports the parts a host draws, and nothing else at run time', () => {

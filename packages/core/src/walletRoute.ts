@@ -33,8 +33,10 @@ const IOS_DEVICE = /\b(iPhone|iPad|iPod)\b/;
 // reports no touch point and an iPad reports five, so the route treats more than one touch point as an iPad.
 const MAC = /\bMacintosh\b/;
 const IOS_VERSION = /\bOS (\d+)_\d+/;
-// Other iPhone browsers and in app browsers add these tokens to Safari's own user agent.
-const OTHER_IOS_BROWSER = /\b(CriOS|FxiOS|EdgiOS|OPiOS|OPT|GSA|DuckDuckGo|Ddg|YaBrowser|Brave|Focus)\//;
+// Other iPhone browsers and in app browsers add these tokens to Safari's own user agent. Brave's default
+// user agent on iOS, since brave-core #33953 of February 2026, is Safari's with ` Brave` appended and no
+// version after the name, which a `Brave/` token would miss.
+const OTHER_IOS_BROWSER = /\b(CriOS|FxiOS|EdgiOS|OPiOS|OPT|GSA|DuckDuckGo|Ddg|YaBrowser|Focus)\/|\bBrave\b/;
 
 // The route sorts Android's browsers into these four kinds.
 export type AndroidBrowser = 'chromium' | 'firefox' | 'webview' | 'other';
@@ -79,15 +81,17 @@ interface IosBrowser {
  * `iosBrowserOf` returns the browser of an iPhone or an iPad from its user agent. An iPad in desktop mode sends
  * the user agent of a Mac, and the function returns its browser when the screen reports more than one touch
  * point. On any other device the function returns null. A Mac's user agent carries a frozen `Mac OS X 10_15_7`
- * and no iPadOS version, so the function gives such an iPad the version 0.
+ * and no iPadOS version, so the function gives such an iPad the version 0. `brave` is Brave's own
+ * `navigator.brave`. When it is true, the function reports a browser other than Safari, since Brave's masked
+ * user agent, a debug override, is Safari's exact one.
  */
-export function iosBrowserOf(userAgent: string, touchPoints = 0): IosBrowser | null {
+export function iosBrowserOf(userAgent: string, touchPoints = 0, brave = false): IosBrowser | null {
   const ipadAsMac = MAC.test(userAgent) && touchPoints > 1;
   if (!IOS_DEVICE.test(userAgent) && !ipadAsMac) {
     return null;
   }
   const version = ipadAsMac ? 0 : Number(IOS_VERSION.exec(userAgent)?.[1] ?? 0);
-  const safari = /\bVersion\/[\d.]+.*\bSafari\//.test(userAgent) && !OTHER_IOS_BROWSER.test(userAgent);
+  const safari = !brave && /\bVersion\/[\d.]+.*\bSafari\//.test(userAgent) && !OTHER_IOS_BROWSER.test(userAgent);
   return { safari, version };
 }
 
@@ -116,7 +120,7 @@ export function walletRouteOf(signals: BrowserSignals, pageUrl: string): WalletR
   if (android) {
     return androidRoute(android);
   }
-  const ios = iosBrowserOf(signals.userAgent, signals.touchPoints);
+  const ios = iosBrowserOf(signals.userAgent, signals.touchPoints, signals.brave);
   if (!ios) {
     const browser = browserOf(signals);
     return { kind: 'install', browser, url: walletInstallUrl(browser) };

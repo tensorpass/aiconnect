@@ -57,3 +57,13 @@ test('a browser that refuses storage keeps the credential for the page alone', (
   none.save(PLAN);
   assert.deepEqual(none.read(), PLAN);
 });
+
+test('a refused credential is forgotten only while it is the one stored', () => {
+  const store = new WebAccountStore(mapStorage());
+  store.save({ account: 'openrouter', key: 'sk-or-1' });
+  store.forgetRefused(PLAN);
+  assert.deepEqual(store.read(), { account: 'openrouter', key: 'sk-or-1' });
+  store.save({ ...PLAN, accessToken: 'tpp-2', expiresAt: 9 });
+  store.forgetRefused(PLAN);
+  assert.equal(store.read(), null);
+});

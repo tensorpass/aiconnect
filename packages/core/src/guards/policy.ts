@@ -22,6 +22,12 @@ export interface GuardPolicy {
   // Content the site does not hand out, such as a template with placeholders to fill in. Read as
   // `denyPatterns` is.
   withholdPatterns?: (string | RegExp)[];
+  // Injection patterns of the site's own, which the question guard reads after its built in ones, such as
+  // patterns for a language the guard does not read. A string is read as a regular expression, without regard
+  // to case and with the Unicode flag, so `\p{L}` names a letter of any script. The question and the patterns
+  // are both read with the Arabic, Persian and Urdu forms of kaf, yeh and heh as one letter, so a pattern
+  // typed on one keyboard matches a question typed on another.
+  questionPatterns?: (string | RegExp)[];
   // The tools whose activity the interface shows. Every tool shows when it is left out.
   visibleTools?: string[];
   // Shown in place of a question or an answer a guard stopped. The modules show their own words in the
@@ -44,16 +50,16 @@ export type QuestionVerdict = { ok: true } | { ok: false; reason: QuestionStop; 
 
 export type AnswerVerdict = { ok: true } | { ok: false; reason: AnswerStop; detail?: string };
 
-// The patterns of a policy as regular expressions. A string that is not a valid regular expression
-// throws, naming it, since a pattern the guard cannot read would let its names through.
-export function compilePatterns(patterns: (string | RegExp)[] = []): RegExp[] {
+// The patterns of a policy as regular expressions, a string with `flags`. A string that is not a valid
+// regular expression throws, naming it, since a pattern the guard cannot read would let its names through.
+export function compilePatterns(patterns: (string | RegExp)[] = [], flags = 'i'): RegExp[] {
   return patterns.map((pattern) => {
     // A global or sticky expression keeps its position between tests, so it is read without those flags.
     if (pattern instanceof RegExp) {
       return new RegExp(pattern.source, pattern.flags.replace(/[gy]/g, ''));
     }
     try {
-      return new RegExp(pattern, 'i');
+      return new RegExp(pattern, flags);
     } catch {
       throw new Error(`The guard pattern ${pattern} is not a valid regular expression.`);
     }

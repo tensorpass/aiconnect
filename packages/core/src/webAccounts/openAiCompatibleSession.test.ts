@@ -4,6 +4,7 @@ import { runConversation } from '../toolLoop.ts';
 import type { ChatStart, ToolSource } from '../types.ts';
 import { webSession } from './openAiCompatibleSession.ts';
 import type { HttpFetch, WebSessionConfig } from './openAiCompatibleSession.ts';
+import type { WebCredential } from './webAccountStore.ts';
 
 interface Call {
   url: string;
@@ -34,7 +35,7 @@ function config(fetch: HttpFetch, overrides: Partial<WebSessionConfig> = {}): We
     providerName: 'OpenRouter',
     model: 'openrouter/auto',
     endpoint: 'https://openrouter.test/v1/chat/completions',
-    credential: async () => ({ Authorization: 'Bearer key-1' }),
+    credential: async () => ({ account: 'openrouter', key: 'key-1' }),
     renew: async () => null,
     onRefused: () => undefined,
     fetch,
@@ -220,21 +221,19 @@ test('a refused call carries the provider\'s status, its own message and the cod
   });
 });
 
-test('a 401 renews the credential once, and a second 401 signs the visitor out', async () => {
+test('a 401 renews the credential once, and a second 401 signs the visitor out of the refused key', async () => {
   const unauthorized = () => Response.json({ error: { message: 'This plan token is not valid.' } }, { status: 401 });
   const renewed = played([unauthorized(), stream(TEXT_ANSWER)]);
-  const response = await webSession(config(renewed.fetch, { renew: async () => ({ Authorization: 'Bearer key-2' }) }))
-    .chat({ messages: [] });
+  const renew = async (): Promise<WebCredential> => ({ account: 'openrouter', key: 'key-2' });
+  const response = await webSession(config(renewed.fetch, { renew })).chat({ messages: [] });
   assert.equal(response.message.content, 'Read Piranesi.');
   assert.equal(renewed.calls[1].headers.get('authorization'), 'Bearer key-2');
 
-  let refused = 0;
+  const refused: WebCredential[] = [];
   const dead = played([unauthorized()]);
-  await assert.rejects(webSession(config(dead.fetch, { onRefused: () => (refused += 1) })).chat({ messages: [] }), {
-    status: 401,
-    message: 'OpenRouter: This plan token is not valid.',
-  });
-  assert.equal(refused, 1);
+  await assert.rejects(webSession(config(dead.fetch, { onRefused: (credential) => refused.push(credential) }))
+    .chat({ messages: [] }), { status: 401, message: 'OpenRouter: This plan token is not valid.' });
+  assert.deepEqual(refused, [{ account: 'openrouter', key: 'key-1' }]);
   assert.equal(dead.calls.length, 1);
 });
 

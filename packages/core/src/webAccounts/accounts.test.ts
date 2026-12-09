@@ -4,6 +4,7 @@ import type { HttpFetch } from './openAiCompatibleSession.ts';
 import { openRouterAccount } from './openRouterAccount.ts';
 import { tensorPassAccount } from './tensorPassAccount.ts';
 import { WebAccountStore } from './webAccountStore.ts';
+import type { WebCredential } from './webAccountStore.ts';
 
 interface Call {
   url: string;
@@ -115,6 +116,60 @@ test('a refresh token the gateway refuses signs the visitor out, and sign out re
   await account.revoke(held);
   assert.equal(calls.at(-1)?.url, 'https://gateway.test/oauth/revoke');
   assert.deepEqual(form(calls.at(-1)!), { client_id: 'tpk_site', token: 'tpr-1' });
+});
+
+test('a refresh token another tab spent while the renewal was on its way keeps the visitor signed in', async () => {
+  const store = new WebAccountStore(null);
+  const { fetch, calls } = played((call) => {
+    if (call.url.endsWith('/oauth/token')) {
+      // Another tab, or a sign in in another tab, saved a newer credential, and the gateway refuses tpr-1.
+      store.save({ account: 'tensorpass', accessToken: 'tpp-2', refreshToken: 'tpr-2',
+        expiresAt: Date.now() + 900_000 });
+      return Response.json({ error: 'invalid_grant' }, { status: 400 });
+    }
+    return chatStream();
+  });
+  store.save({ account: 'tensorpass', accessToken: 'tpp-1', refreshToken: 'tpr-1', expiresAt: Date.now() + 10_000 });
+  const session = tensorPassAccount({ ...PLAN, fetch }).session(store, () => assert.fail('signed out'));
+  const response = await session.chat({ messages: [{ role: 'user', content: 'Hello' }] });
+  assert.equal(response.message.content, 'Hi');
+  assert.equal(form(calls[0]).refresh_token, 'tpr-1');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].headers.get('authorization'), 'Bearer tpp-2');
+  assert.equal(store.read()?.account === 'tensorpass' && store.read()?.refreshToken, 'tpr-2');
+});
+
+test('a refused refresh token that is still the one stored signs the visitor out of it', async () => {
+  const { fetch } = played(() => Response.json({ error: 'invalid_grant' }, { status: 400 }));
+  const store = new WebAccountStore(null);
+  const held = {
+    account: 'tensorpass' as const, accessToken: 'tpp-1', refreshToken: 'tpr-1', expiresAt: Date.now() + 10_000,
+  };
+  store.save(held);
+  const refused: WebCredential[] = [];
+  const access = tensorPassAccount({ ...PLAN, fetch }).plan!(store, (credential) => refused.push(credential));
+  await assert.rejects(access.subscription());
+  assert.deepEqual(refused, [held]);
+});
+
+test('a renewal that lands after a sign in in another tab keeps the newer credential', async () => {
+  const store = new WebAccountStore(null);
+  const newer = {
+    account: 'tensorpass' as const, accessToken: 'tpp-9', refreshToken: 'tpr-9', expiresAt: Date.now() + 900_000,
+  };
+  const { fetch, calls } = played((call) => {
+    if (call.url.endsWith('/oauth/token')) {
+      // A sign in in another tab saves without the renewal's lock, while tpr-1 is on its way.
+      store.save(newer);
+      return Response.json({ access_token: 'tpp-2', refresh_token: 'tpr-2', expires_in: 900 });
+    }
+    return chatStream();
+  });
+  store.save({ account: 'tensorpass', accessToken: 'tpp-1', refreshToken: 'tpr-1', expiresAt: Date.now() + 10_000 });
+  const session = tensorPassAccount({ ...PLAN, fetch }).session(store, () => assert.fail('signed out'));
+  await session.chat({ messages: [{ role: 'user', content: 'Hello' }] });
+  assert.equal(calls[1].headers.get('authorization'), 'Bearer tpp-9');
+  assert.deepEqual(store.read(), newer);
 });
 
 test('a TensorPass account without a plan reads the plans and the billing page with its web token', async () => {

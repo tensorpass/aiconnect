@@ -6,6 +6,7 @@
 import type { ReactNode, RefObject } from 'react';
 import { attachmentsOn } from '@tensorpass/aiconnect/attachments';
 import { useAiConnect } from '../../AiConnectProvider.tsx';
+import { pointsByTouch } from '../mediaQuery.ts';
 import type { AiModuleProps } from '../types.ts';
 import { AccountBadge } from './AccountBadge.tsx';
 import { DropZone } from './attachments/DropZone.tsx';
@@ -32,9 +33,17 @@ function RoundButton({ label, onClick, children }: { label: string; onClick: () 
   );
 }
 
-function FrameHeader({ chat, title, titleId, onClose }: Omit<ChatFrameProps, 'module' | 'fieldRef'>) {
+function FrameHeader({ chat, title, titleId, onClose, fieldRef }: Omit<ChatFrameProps, 'module'>) {
   const { moduleMessages } = useAiConnect();
   const started = chat.turns.length > 0 || Boolean(chat.pendingQuestion);
+  // New chat takes its own button out of the header, so the focus moves to the question box. On a touch
+  // screen the box stays unfocused, since focusing it there opens the keyboard before the visitor asks.
+  const reset = () => {
+    chat.reset();
+    if (!pointsByTouch()) {
+      fieldRef.current?.focus();
+    }
+  };
   return (
     <header className="aic-head">
       <div className="aic-head-text">
@@ -42,7 +51,7 @@ function FrameHeader({ chat, title, titleId, onClose }: Omit<ChatFrameProps, 'mo
         <AccountBadge live={chat.busy} />
       </div>
       {started ? (
-        <RoundButton label={moduleMessages.newChat} onClick={chat.reset}><NewChatIcon /></RoundButton>
+        <RoundButton label={moduleMessages.newChat} onClick={reset}><NewChatIcon /></RoundButton>
       ) : null}
       {onClose ? <RoundButton label={moduleMessages.close} onClick={onClose}><CloseIcon /></RoundButton> : null}
     </header>
@@ -57,7 +66,7 @@ export function ChatFrame({ module, chat, fieldRef, ...header }: ChatFrameProps)
   return (
     <ModuleAnalytics.Provider value={module.analytics}>
       <DropZone policy={attachments.policy} onFiles={attachments.add}>
-        <FrameHeader chat={chat} {...header} />
+        <FrameHeader chat={chat} fieldRef={fieldRef} {...header} />
         <Conversation chat={chat} intro={module.intro ?? moduleMessages.intro} suggestions={module.suggestions}
           toolLabels={module.toolLabels} renderToolResults={module.renderToolResults} />
         <Composer busy={chat.busy} placeholder={module.placeholder ?? moduleMessages.placeholder} onSend={chat.ask}

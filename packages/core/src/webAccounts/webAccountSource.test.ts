@@ -215,6 +215,27 @@ test('a new sign in clears the key page, and a TensorPass sign out revokes its t
   assert.equal(calls.at(-1), 'https://gateway.test/oauth/revoke');
 });
 
+test('a TensorPass renewal refused after another tab stored an OpenRouter key keeps that key', async () => {
+  const store = new WebAccountStore(mapStorage());
+  const key = { account: 'openrouter' as const, key: 'sk-or-9' };
+  const gateway: HttpFetch = async (url) => {
+    if (url.endsWith('/oauth/token')) {
+      // The visitor signed in to OpenRouter in another tab while tpr-1 was on its way, and the gateway refuses it.
+      store.save(key);
+      return Response.json({ error: 'invalid_grant' }, { status: 400 });
+    }
+    return Response.json({ error: { message: 'This plan token is not valid.' } }, { status: 401 });
+  };
+  store.save({ account: 'tensorpass', accessToken: 'tpp-1', refreshToken: 'tpr-1', expiresAt: Date.now() });
+  const page = source(store, gateway);
+  const state = page.web.state();
+  assert.ok(state.status === 'connected');
+  await assert.rejects(state.session.chat({ messages: [] }), { status: 401 });
+  assert.deepEqual(store.read(), key);
+  const after = page.web.state();
+  assert.equal(after.status === 'connected' && after.account, 'openrouter');
+});
+
 test('a page whose address carries a state this tab never started is no sign in', () => {
   installBrowser({ href: `${ORIGIN}/?code=c&state=stranger` });
   const page = source();
@@ -373,6 +394,35 @@ test('a sign in started again while the first computes its challenge keeps the n
   browser.deliver({ type: 'aiconnect:sign-in', state: stateIn(popup), code: 'code-2' }, ORIGIN);
   await until(opener.changes, 'connected');
   assert.equal(opener.store.read()?.account, 'tensorpass');
+});
+
+test('a sign in that cannot start, as on a page without Web Crypto, closes the popup it opened', async () => {
+  const browser = installBrowser({ href: 'http://192.168.1.20:4605/' });
+  const opener = source();
+  // A page served over plain http from another machine has `crypto.getRandomValues` and no `crypto.subtle`.
+  const webCrypto = globalThis.crypto;
+  const insecure = { getRandomValues: <T extends ArrayBufferView>(bytes: T) => webCrypto.getRandomValues(bytes) };
+  Object.defineProperty(globalThis, 'crypto', { value: insecure, configurable: true });
+  try {
+    await opener.web.signIn('openrouter');
+  } finally {
+    Object.defineProperty(globalThis, 'crypto', { value: webCrypto, configurable: true });
+  }
+  const state = opener.web.state();
+  assert.equal(state.status === 'noWallet' && state.signInFailure?.reason, 'failed');
+  assert.equal(browser.popups[0].closed, true);
+});
+
+test('a sign in that expires closes the popup still on the provider\'s page', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const browser = installBrowser({ href: `${ORIGIN}/` });
+  const opener = source();
+  await opener.web.signIn('openrouter');
+  assert.equal(browser.popups[0].closed, false);
+  context.mock.timers.tick(SIGN_IN_WAIT_MS);
+  const state = opener.web.state();
+  assert.equal(state.status === 'noWallet' && state.signInFailure?.reason, 'expired');
+  assert.equal(browser.popups[0].closed, true);
 });
 
 test('a state-less callback does not intercept a TensorPass sign in, and returns clear the window mark', async () => {
