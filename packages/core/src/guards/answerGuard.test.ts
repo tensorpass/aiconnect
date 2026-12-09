@@ -323,7 +323,7 @@ test('a check of a 16k run of markup or Markdown that never closes reads it once
 const OLD_IMAGE = /!\[[^\]]*\]\(/;
 const OLD_PUNCTUATION = /[.,;:!?]+$/;
 
-test('an image read back from each ]( is found where the search from each ![ found one', () => {
+test('an image read forward from each ![ is found where the search from each ![ found one', () => {
   const alphabet = ['!', '[', ']', '(', ')', '\n', 'a', ' ', '!['];
   for (const text of ['![a](b)', '![](', '![a\n](b)', '[![a](b)', '![a]]((', ...randomTexts(20_000, 5, alphabet)]) {
     assert.equal(stopped(text, {}) === 'image', OLD_IMAGE.test(text), JSON.stringify(text));

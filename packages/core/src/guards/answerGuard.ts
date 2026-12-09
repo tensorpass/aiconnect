@@ -43,11 +43,14 @@ interface Found {
 }
 
 const ENVELOPE_TAG = /<\/?\s*(?:instructions?|tool-result|attachment|steering)-/i;
-// A Markdown image, `![...](`, read once from each `![` to the next `]`: every `![` before that `]` ends at the
-// same `]`, so when `(` does not follow it, the search resumes after it and visits each character at most twice.
-// A leading lookbehind such as `(?<=!\[[^\]]*)\]\(` avoids re-reading runs of `![`, yet regex engines that test the
-// lookbehind before matching `](` still scan backwards to the start of the text from every position when no `]`
-// appears. An image tag of the answer's HTML is read with its HTML.
+// A Markdown image, `![...](`, whose text may run over several lines, as CommonMark lets it. It is read once from
+// each `![` to the next `]`: every `![` before that `]` ends at the same `]`, so when `(` does not follow it, the
+// search resumes after it and visits each character at most twice. The lookbehind `(?<=!\[[^\]]*)\]\(` it replaces
+// costs under 1 ms at 256 KB in V8, but JavaScriptCore, the engine of Safari and of every iOS browser, tests the
+// lookbehind at each position before `](` and reads back to the text's start from there: one check of 16 KB of
+// prose took 890 ms. The guard checks the whole text received so far at every streamed piece (toolLoop.ts), so a
+// 4 KB answer streamed in 4 character pieces spent about 20 s in that pattern, and 4 ms with this scan. An image
+// tag of the answer's HTML is read with its HTML.
 function hasMarkdownImage(text: string): boolean {
   for (let at = text.indexOf('!['); at !== -1;) {
     const close = text.indexOf(']', at + 2);
