@@ -3,7 +3,7 @@
 // events the wallet sends. The account names who answers before the first text or the result, a refused
 // call becomes a `WalletRequestError` with the provider's status, its own message for the site's developer
 // and the code the site words for the visitor (failures.ts), and a call refused with 401 renews the
-// credential once where the account can, then signs the visitor out.
+// credential once where the account can, then signs the visitor out of the credential it refused.
 
 import { refusalCodeOf } from '../failures.ts';
 import type { ChatRequest, ChatResponse, ProviderSession } from '../types.ts';
@@ -11,7 +11,7 @@ import { WalletRequestError } from '../walletProvider.ts';
 import { AnswerAssembly, requestBody } from './openAiWire.ts';
 import type { Chunk } from './openAiWire.ts';
 import { serverSentEvents } from './serverSentEvents.ts';
-import type { WebAccountId } from './webAccountStore.ts';
+import type { WebAccountId, WebCredential } from './webAccountStore.ts';
 
 export type HttpFetch = (input: string, init: RequestInit) => Promise<Response>;
 
@@ -20,12 +20,13 @@ export interface WebSessionConfig {
   providerName: string;
   model: string;
   endpoint: string;
-  // The headers that carry the credential, read for each call.
-  credential: () => Promise<Record<string, string>>;
+  // The credential a call carries, read for each call, or null while the store holds none of this account.
+  credential: () => Promise<WebCredential | null>;
   // A new credential after a 401, or null where the account has none to renew.
-  renew: () => Promise<Record<string, string> | null>;
-  // The credential no longer opens the account: the visitor is signed out.
-  onRefused: () => void;
+  renew: () => Promise<WebCredential | null>;
+  // The credential no longer opens the account: the visitor is signed out of it. The page only knows which
+  // credential the provider refused, and another tab may have stored a newer one meanwhile.
+  onRefused: (refused: WebCredential) => void;
   headers?: Record<string, string>;
   fetch?: HttpFetch;
 }
@@ -55,6 +56,14 @@ async function refusalOf(config: WebSessionConfig, response: Response): Promise<
 // The status of a provider the page could not reach.
 const UNREACHABLE_STATUS = 502;
 
+// The header that carries a credential to its provider: an OpenRouter key or a TensorPass plan token.
+export function bearerOf(credential: WebCredential | null): Record<string, string> {
+  if (!credential) {
+    return {};
+  }
+  return { Authorization: `Bearer ${credential.account === 'openrouter' ? credential.key : credential.accessToken}` };
+}
+
 // A call that reaches no provider, as on a network failure, fails with its code; a call the page stopped
 // keeps its abort.
 async function send(
@@ -79,16 +88,18 @@ async function send(
 }
 
 async function answered(config: WebSessionConfig, request: ChatRequest): Promise<Response> {
-  let response = await send(config, await config.credential(), request);
+  let sent = await config.credential();
+  let response = await send(config, bearerOf(sent), request);
   if (response.status === 401) {
     const renewed = await config.renew();
     if (renewed) {
       await response.body?.cancel().catch(() => undefined);
-      response = await send(config, renewed, request);
+      sent = renewed;
+      response = await send(config, bearerOf(sent), request);
     }
   }
-  if (response.status === 401) {
-    config.onRefused();
+  if (response.status === 401 && sent) {
+    config.onRefused(sent);
   }
   if (!response.ok) {
     throw await refusalOf(config, response);

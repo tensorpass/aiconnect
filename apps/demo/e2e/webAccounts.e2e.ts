@@ -27,7 +27,7 @@ const stream = (events: unknown[]) => events.map((event) => `data: ${JSON.string
   + 'data: [DONE]\n\n';
 
 const TOOL_CALL = [{ choices: [{ delta: { tool_calls: [{
-  index: 0, id: 'call_1', function: { name: 'search_books', arguments: '{"query":"calm"}' },
+  index: 0, id: 'call_1', function: { name: 'search_books', arguments: '{"mood":"calm"}' },
 }] }, finish_reason: 'tool_calls' }] }];
 const ANSWER = [
   { model: 'played/model', choices: [{ delta: { content: 'Try Piranesi, ' } }] },
@@ -110,7 +110,7 @@ async function signIn(page: Page, account: string, offered: string[]) {
 async function askForABook(page: Page) {
   await page.getByPlaceholder('A calm book for tonight').fill('A calm book for tonight');
   await page.getByRole('button', { name: 'Ask' }).click();
-  await expect(page.locator('.tool')).toContainText('search_books({"query":"calm"})');
+  await expect(page.locator('.tool')).toContainText('search_books({"mood":"calm"})');
   await expect(page.locator('.answer')).toHaveText('Try Piranesi, a calm and strange book.');
 }
 

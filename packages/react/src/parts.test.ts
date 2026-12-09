@@ -125,6 +125,16 @@ test('a divider in the answer is drawn as a line, with the caret after it while 
   assert.match(draw(true), /<hr\/><span class="aic-caret" aria-hidden="true"><\/span><\/div>/);
 });
 
+test('a link drawn in the answer shows its bold and code, not their marks', () => {
+  const text = 'Read [**Piranesi**](https://example.com/p) or [\x60npm i\x60](https://example.com/n).';
+  const page = renderToStaticMarkup(createElement(parts.PartsProvider, {
+    children: createElement(parts.AnswerText, { text, streaming: false, linkAllowed: () => true }),
+  }));
+  assert.match(page, /<a href="https:\/\/example\.com\/p"[^>]*><strong>Piranesi<\/strong><\/a>/);
+  assert.match(page, /<a href="https:\/\/example\.com\/n"[^>]*><code>npm i<\/code><\/a>/);
+  assert.doesNotMatch(page, /\*\*|\x60/);
+});
+
 test('the entry exports the parts a host draws, and nothing else at run time', () => {
   assert.deepEqual(Object.keys(parts).sort(), [
     'AnswerText', 'AttachButton', 'AttachmentChip', 'Composer', 'ComposerAttachments', 'DropZone', 'Lightbox',

@@ -19,7 +19,7 @@ import type { PlanLevel } from './tensorPassAccount.ts';
 import type { PlanAccess } from './tensorPassPlan.ts';
 import type { WebAccount } from './webAccount.ts';
 import { WEB_ACCOUNT_KEY, WebAccountStore } from './webAccountStore.ts';
-import type { WebAccountId } from './webAccountStore.ts';
+import type { WebAccountId, WebCredential } from './webAccountStore.ts';
 
 export interface WebAccountOptions {
   // The site's public key from TensorPass, which offers the TensorPass plan's sign in.
@@ -195,7 +195,7 @@ export class WebAccountSource {
   planAccess(): PlanAccess | null {
     const held = this.store.read();
     const account = held ? this.accounts.get(held.account) : undefined;
-    return account?.plan ? account.plan(this.store, () => this.signedOut()) : null;
+    return account?.plan ? account.plan(this.store, (refused) => this.signedOut(refused)) : null;
   }
 
   // Ends a sign in in progress too, so an exchange that finishes later saves no credential. An account whose
@@ -297,9 +297,10 @@ export class WebAccountSource {
     }
   }
 
-  // The credential stopped opening its account: the visitor signs in again.
-  private signedOut(): void {
-    this.store.forget();
+  // The credential stopped opening its account: the visitor signs in again. A credential another tab
+  // stored meanwhile stays.
+  private signedOut(refused: WebCredential): void {
+    this.store.forgetRefused(refused);
     this.onChange();
   }
 
@@ -324,7 +325,7 @@ export class WebAccountSource {
   private sessionOf(account: WebAccount): ProviderSession {
     let session = this.sessions.get(account.id);
     if (!session) {
-      session = account.session(this.store, () => this.signedOut());
+      session = account.session(this.store, (refused) => this.signedOut(refused));
       this.sessions.set(account.id, session);
     }
     return session;

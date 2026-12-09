@@ -21,7 +21,7 @@ function Run({ run }: { run: InlineRun }) {
       const external = !onSite(run.href);
       return (
         <a href={run.href} target={external ? '_blank' : undefined} rel={external ? 'noreferrer' : undefined}>
-          {run.text}
+          <Runs runs={run.runs} caret={null} />
         </a>
       );
     }

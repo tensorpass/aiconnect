@@ -215,6 +215,27 @@ test('a new sign in clears the key page, and a TensorPass sign out revokes its t
   assert.equal(calls.at(-1), 'https://gateway.test/oauth/revoke');
 });
 
+test('a TensorPass renewal refused after another tab stored an OpenRouter key keeps that key', async () => {
+  const store = new WebAccountStore(mapStorage());
+  const key = { account: 'openrouter' as const, key: 'sk-or-9' };
+  const gateway: HttpFetch = async (url) => {
+    if (url.endsWith('/oauth/token')) {
+      // The visitor signed in to OpenRouter in another tab while tpr-1 was on its way, and the gateway refuses it.
+      store.save(key);
+      return Response.json({ error: 'invalid_grant' }, { status: 400 });
+    }
+    return Response.json({ error: { message: 'This plan token is not valid.' } }, { status: 401 });
+  };
+  store.save({ account: 'tensorpass', accessToken: 'tpp-1', refreshToken: 'tpr-1', expiresAt: Date.now() });
+  const page = source(store, gateway);
+  const state = page.web.state();
+  assert.ok(state.status === 'connected');
+  await assert.rejects(state.session.chat({ messages: [] }), { status: 401 });
+  assert.deepEqual(store.read(), key);
+  const after = page.web.state();
+  assert.equal(after.status === 'connected' && after.account, 'openrouter');
+});
+
 test('a page whose address carries a state this tab never started is no sign in', () => {
   installBrowser({ href: `${ORIGIN}/?code=c&state=stranger` });
   const page = source();

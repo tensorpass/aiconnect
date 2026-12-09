@@ -8,6 +8,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { useAiConnect } from '../AiConnectProvider.tsx';
 import { COVERS_SCREEN, pointsByTouch, useMediaQuery } from './mediaQuery.ts';
+import { isImeKey } from './inputMethod.ts';
 import { useCoveringLayer } from './pageLock.ts';
 import type { AiOverlayProps } from './types.ts';
 
@@ -37,7 +38,8 @@ function useEscape(open: boolean, close: () => void) {
       return undefined;
     }
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      // An input method's Escape drops the word being written in the question box.
+      if (event.key === 'Escape' && !isImeKey(event)) {
         close();
       }
     };

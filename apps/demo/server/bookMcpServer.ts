@@ -10,7 +10,10 @@ import { BOOK_TOOLS, SEARCH_BOOKS, searchBooks } from '../src/bookCatalog.ts';
 
 function bookServer(): Server {
   const server = new Server({ name: 'bookshop', version: '0.1.0' }, { capabilities: { tools: {} } });
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: BOOK_TOOLS }));
+  // The SDK's ToolDefinition carries no MCP annotations. readOnlyHint tells an MCP client that the search only
+  // reads the catalog, so the client may run it without asking the visitor first.
+  const tools = BOOK_TOOLS.map((tool) => ({ ...tool, annotations: { readOnlyHint: tool.name === SEARCH_BOOKS } }));
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     if (params.name !== SEARCH_BOOKS) {
       return { isError: true, content: [{ type: 'text', text: `Unknown tool ${params.name}` }] };
