@@ -117,6 +117,51 @@ test('a refresh token the gateway refuses signs the visitor out, and sign out re
   assert.deepEqual(form(calls.at(-1)!), { client_id: 'tpk_site', token: 'tpr-1' });
 });
 
+test('a refresh token another tab spent while the renewal was on its way keeps the visitor signed in', async () => {
+  const store = new WebAccountStore(null);
+  const { fetch, calls } = played((call) => {
+    if (call.url.endsWith('/oauth/token')) {
+      // Another tab, or a sign in in another tab, saved a newer credential, and the gateway refuses tpr-1.
+      store.save({ account: 'tensorpass', accessToken: 'tpp-2', refreshToken: 'tpr-2',
+        expiresAt: Date.now() + 900_000 });
+      return Response.json({ error: 'invalid_grant' }, { status: 400 });
+    }
+    return chatStream();
+  });
+  store.save({ account: 'tensorpass', accessToken: 'tpp-1', refreshToken: 'tpr-1', expiresAt: Date.now() + 10_000 });
+  const session = tensorPassAccount({ ...PLAN, fetch }).session(store, () => assert.fail('signed out'));
+  const response = await session.chat({ messages: [{ role: 'user', content: 'Hello' }] });
+  assert.equal(response.message.content, 'Hi');
+  assert.equal(form(calls[0]).refresh_token, 'tpr-1');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].headers.get('authorization'), 'Bearer tpp-2');
+  assert.equal(store.read()?.account === 'tensorpass' && store.read()?.refreshToken, 'tpr-2');
+});
+
+test('a refused refresh token that is still the one stored signs the visitor out', async () => {
+  const { fetch } = played(() => Response.json({ error: 'invalid_grant' }, { status: 400 }));
+  const store = new WebAccountStore(null);
+  store.save({ account: 'tensorpass', accessToken: 'tpp-1', refreshToken: 'tpr-1', expiresAt: Date.now() + 10_000 });
+  let signedOut = 0;
+  const access = tensorPassAccount({ ...PLAN, fetch }).plan!(store, () => (signedOut += 1));
+  await assert.rejects(access.subscription());
+  assert.equal(signedOut, 1);
+});
+
+test('a TensorPass token without expires_in is renewed on a 401, not before every call', async () => {
+  const { fetch, calls } = played((call) => (call.url.endsWith('/oauth/token')
+    ? Response.json({ access_token: 'tpp-1', refresh_token: 'tpr-1' })
+    : chatStream()));
+  const store = new WebAccountStore(null);
+  const account = tensorPassAccount({ ...PLAN, fetch });
+  store.save(await account.exchange({ code: 'code-1', verifier: 'v-1', redirectUri: AUTHORIZE.redirectUri }));
+  const session = account.session(store, () => assert.fail('signed out'));
+  await session.chat({ messages: [{ role: 'user', content: 'One' }] });
+  await session.chat({ messages: [{ role: 'user', content: 'Two' }] });
+  assert.deepEqual(calls.map((call) => new URL(call.url).pathname),
+    ['/oauth/token', '/v1/chat/completions', '/v1/chat/completions']);
+});
+
 test('a TensorPass account without a plan reads the plans and the billing page with its web token', async () => {
   const plans = [{ id: 'pro', name: 'Pro', levels: ['quick', 'smart'], price: { amount: 2000, currency: 'usd' } }];
   const gateway = played((call) => {

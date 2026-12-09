@@ -55,8 +55,11 @@ async function tokensOf(response: Response): Promise<TensorPassCredential> {
     throw new WalletRequestError(`${NAME}: ${replyMessage(body, `the sign in answered ${response.status}`)}`,
       response.status, undefined, code);
   }
-  const seconds = typeof expiresIn === 'number' ? expiresIn : 0;
-  return { account: 'tensorpass', accessToken, refreshToken, expiresAt: Date.now() + seconds * 1000 };
+  // A token whose lifetime the gateway leaves out (RFC 6749 makes `expires_in` optional) is renewed when a
+  // call is refused with 401, not before every call: an end of now would spend a refresh token per question.
+  const expiresAt = typeof expiresIn === 'number' && Number.isFinite(expiresIn) && expiresIn > 0
+    ? Date.now() + expiresIn * 1000 : Number.MAX_SAFE_INTEGER;
+  return { account: 'tensorpass', accessToken, refreshToken, expiresAt };
 }
 
 // Runs the work under a lock every tab of the origin shares, where the browser has Web Locks.
@@ -80,6 +83,13 @@ function renewer(endpoint: TokenEndpoint, store: WebAccountStore, onSignedOut: (
       grant_type: 'refresh_token', refresh_token: held.refreshToken,
     });
     if (response.status === 400 || response.status === 401) {
+      // The refresh token may have been spent while this call was on its way: a sign in in another tab, or
+      // a tab of a browser without Web Locks, saved a newer credential. That credential stands, and the
+      // visitor stays signed in; only the credential the gateway refused is signed out.
+      const latest = store.read();
+      if (latest?.account === 'tensorpass' && latest.refreshToken !== held.refreshToken) {
+        return latest;
+      }
       onSignedOut();
       return null;
     }
