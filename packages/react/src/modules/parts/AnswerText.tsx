@@ -3,11 +3,12 @@
 // allow are drawn, and those to other sites open in a new tab. A safe answer that replaced what a guard
 // stopped is marked, for the site's styles.
 
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { answerBlocks, keepAllowedLinks, onSite } from './answerMarkdown.ts';
 import type { AnswerBlock, InlineRun } from './answerMarkdown.ts';
 import { AnswerCode } from './AnswerCode.tsx';
+import { DrawAfter } from './drawCoalescer.ts';
 
 function Run({ run }: { run: InlineRun }) {
   switch (run.kind) {
@@ -60,10 +61,27 @@ export interface AnswerTextProps {
   blocked?: boolean;
 }
 
+// The longest the drawn answer waits for the next parse while it streams: the text is drawn about every
+// 80 ms in place of once per token, and the whole answer is drawn at once when the stream ends.
+function useDrawnText(text: string, streaming: boolean): string {
+  const [drawn, setDrawn] = useState(text);
+  const [coalescer] = useState(() => new DrawAfter(setDrawn));
+  useEffect(() => {
+    if (streaming) {
+      coalescer.push(text);
+    } else {
+      coalescer.cancel();
+    }
+  }, [coalescer, text, streaming]);
+  useEffect(() => () => coalescer.cancel(), [coalescer]);
+  return streaming ? drawn : text;
+}
+
 export function AnswerText({ text, streaming, linkAllowed, blocked }: AnswerTextProps) {
+  const drawn = useDrawnText(text, streaming);
   const blocks = useMemo(
-    () => keepAllowedLinks(answerBlocks(text, streaming), linkAllowed),
-    [text, streaming, linkAllowed],
+    () => keepAllowedLinks(answerBlocks(drawn, streaming), linkAllowed),
+    [drawn, streaming, linkAllowed],
   );
   if (blocks.length === 0) {
     return null;
