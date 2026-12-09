@@ -17,7 +17,10 @@ export const BOOK_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        mood: { type: 'string', description: 'One mood word, such as calm, funny or adventurous' },
+        mood: {
+          type: 'string',
+          description: `One of the catalog's mood words: ${[...new Set(BOOKS.flatMap((book) => book.mood))].join(', ')}`,
+        },
         maxPages: { type: 'number' },
       },
     },

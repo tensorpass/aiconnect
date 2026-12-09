@@ -26,34 +26,39 @@ export type AnswerBlock =
   | { kind: 'rule' };
 
 // A bare address ends before a space, a closing bracket, a quote or an asterisk, and never on the
-// punctuation that closes a sentence: the same address the answer guard reads (LINK_TARGET in core). Its
+// punctuation that closes a sentence: the same address the answer guard reads (WEB_ADDRESS in core). Its
 // parentheses come in pairs, as in Wikipedia's `/wiki/Mercury_(planet)`, so a closing parenthesis with no
 // opening one ends it. The address is read in pieces that each end on a letter or a pair, so the pair is
 // tried as the address's end before its opening parenthesis is.
 const ADDRESS_PAIR = String.raw`\([^\s()\]>"'\x60*]*\)`;
 const BARE_ADDRESS = String.raw`(?:[^\s()\]>"'\x60*]*(?:${ADDRESS_PAIR}|[^\s)\]>"'\x60*.,;:!?]))+`;
-// A link's destination is read as the answer guard reads it (LINK_TARGET in core's answerGuard.ts), so the
-// module draws no address the guard did not check: no space and no `>`, its parentheses in pairs, an
+// A link's destination is read as the answer guard reads it (MARKDOWN_DESTINATION in core's answerGuard.ts), so
+// the module draws no address the guard did not check: no space and no `>`, its parentheses in pairs, an
 // unpaired opening one kept and an unpaired closing one ending it. `(?=(…))\k<…>` takes the guard's whole
 // destination and stops the regex from trying a shorter one: when a title followed the address, the shorter
 // `Mercury_(planet` was taken, with the pair's closing parenthesis read as the link's end. In angle brackets,
 // as CommonMark allows, the brackets are not part of the destination, and a destination without them never
 // starts with `<`. A CommonMark title in double quotes, single quotes or parentheses may follow it after a
 // space and is not shown. An image reads the same spellings, so an image with a title stays its description.
-const LINK_DESTINATION = String.raw`(?:[^()\s>]|\([^()\s>]*\)|\()+`;
+// The destination ends before a `](`, where the guard reads on and stops any answer whose destination holds
+// one, so the module draws a link only where the two readings are the same. Read past it, each `[x](` of a
+// run such as `[x](y[x](y…` read the destination to the run's end, 98 ms for a line of 16,000 characters.
+const LINK_DESTINATION = String.raw`(?:[^()\s>\]]|\](?!\()|\([^()\s>]*\)|\()+`;
 const LINK_TITLE = String.raw`(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?`;
 const ANGLED_HREF = String.raw`<(?=(?<angled>${LINK_DESTINATION})>)\k<angled>>`;
 const BARE_HREF = String.raw`(?!<)(?=(?<bare>${LINK_DESTINATION}))\k<bare>`;
 const IMAGE_SOURCE = String.raw`(?:<${LINK_DESTINATION}>|(?!<)${LINK_DESTINATION})`;
-const linkTail = (destination: string) => String.raw`\(\s*${destination}${LINK_TITLE}\s*\)`;
-const INLINE = new RegExp([
-  String.raw`\*\*([^*\n]+)\*\*`,
-  String.raw`\x60([^\x60\n]+)\x60`,
-  String.raw`!\[([^\]\n]*)\]${linkTail(IMAGE_SOURCE)}`,
-  String.raw`\[([^\]\n]+)\]${linkTail(`(?:${ANGLED_HREF}|${BARE_HREF})`)}`,
-  String.raw`\b((?:https?:\/\/|www\.)${BARE_ADDRESS})`,
-  String.raw`\*([^*\s][^*\n]*?)\*`,
-].join('|'), 'gi');
+const linkTail = (destination: string) => String.raw`\]\(\s*${destination}${LINK_TITLE}\s*\)`;
+// The marks of a line, each read where it starts: bold, code, an image, a link, a bare address and italic, in
+// that order where two may start at one position, as one alternation of them would read the line.
+const STRONG = /\*\*([^*\n]+)\*\*/y;
+const CODE = /\x60([^\x60\n]+)\x60/y;
+const IMAGE_TAIL = new RegExp(linkTail(IMAGE_SOURCE), 'y');
+const LINK_TAIL = new RegExp(linkTail(`(?:${ANGLED_HREF}|${BARE_HREF})`), 'y');
+const ADDRESS = new RegExp(String.raw`\b((?:https?:\/\/|www\.)${BARE_ADDRESS})`, 'iy');
+const EM = /\*([^*\s][^*\n]*?)\*/y;
+const LABEL_END = /[\]\n]/g;
+const MARK_STARTS = new Set(['*', '\x60', '!', '[', 'h', 'H', 'w', 'W']);
 const BULLET = /^\s*[-*•]\s+(.*)$/;
 const NUMBERED = /^\s*(\d+)[.)]\s+(.*)$/;
 const HEADING = /^\s*#{1,6}\s+(.*)$/;
@@ -96,36 +101,112 @@ function addressRun(address: string): InlineRun {
   return URL.canParse(href) ? { kind: 'link', text: addressLabel(href), href } : { kind: 'text', text: address };
 }
 
-function markRun(match: RegExpExecArray): InlineRun {
-  const [whole, strong, code, imageText, linkText, angledHref, bareHref, address, em] = match;
-  if (strong !== undefined) {
-    return { kind: 'strong', runs: inlineRuns(strong) };
+// A line as it is read: the end of the label read last, and the tail of a link or an image read at each `]`.
+// Every `[` before one `]` has its label end there and shares its tail, so the line reads each once. Read from
+// each `[`, a run of `[` read to the same `]` from each, 121 ms for a line of 16,000.
+interface LineReading {
+  text: string;
+  labelEnd: number;
+  linkTails: Map<number, RegExpExecArray | null>;
+  imageTails: Map<number, RegExpExecArray | null>;
+}
+
+interface Mark {
+  end: number;
+  run: InlineRun;
+}
+
+function matchAt(pattern: RegExp, text: string, at: number): RegExpExecArray | null {
+  pattern.lastIndex = at;
+  return pattern.exec(text);
+}
+
+// The first `]` or line break at or after `from`, which ends a label that starts before it. A line asks with
+// growing positions, so each stretch is searched once.
+function labelEnd(reading: LineReading, from: number): number {
+  if (from > reading.labelEnd) {
+    reading.labelEnd = matchAt(LABEL_END, reading.text, from)?.index ?? reading.text.length;
   }
-  if (code !== undefined) {
-    return { kind: 'code', text: code };
+  return reading.labelEnd;
+}
+
+function tailAt(reading: LineReading, kind: 'link' | 'image', at: number): RegExpExecArray | null {
+  const tails = kind === 'link' ? reading.linkTails : reading.imageTails;
+  if (!tails.has(at)) {
+    tails.set(at, matchAt(kind === 'link' ? LINK_TAIL : IMAGE_TAIL, reading.text, at));
   }
-  if (imageText !== undefined) {
-    return { kind: 'text', text: imageText };
+  return tails.get(at) ?? null;
+}
+
+// A link from the `[` at `at`. One the guards would not open stays as its whole text.
+function linkAt(reading: LineReading, at: number): Mark | null {
+  const close = labelEnd(reading, at + 1);
+  const tail = close > at + 1 ? tailAt(reading, 'link', close) : null;
+  if (!tail) {
+    return null;
   }
-  if (linkText !== undefined) {
-    const href = angledHref ?? bareHref;
-    return opensSafely(href) ? { kind: 'link', text: linkText, href } : { kind: 'text', text: whole };
+  const end = close + tail[0].length;
+  const href = tail.groups?.angled ?? tail.groups?.bare ?? '';
+  const text = reading.text.slice(at + 1, close);
+  const run: InlineRun = opensSafely(href)
+    ? { kind: 'link', text, href }
+    : { kind: 'text', text: reading.text.slice(at, end) };
+  return { end, run };
+}
+
+// An image from the `!` at `at`, which stays its description.
+function imageAt(reading: LineReading, at: number): Mark | null {
+  if (reading.text[at + 1] !== '[') {
+    return null;
   }
-  if (address !== undefined) {
-    return addressRun(address);
+  const close = labelEnd(reading, at + 2);
+  const tail = tailAt(reading, 'image', close);
+  return tail ? { end: close + tail[0].length, run: { kind: 'text', text: reading.text.slice(at + 2, close) } } : null;
+}
+
+function delimitedAt(text: string, at: number): Mark | null {
+  const strong = matchAt(STRONG, text, at);
+  if (strong) {
+    return { end: at + strong[0].length, run: { kind: 'strong', runs: inlineRuns(strong[1]) } };
   }
-  return { kind: 'em', runs: inlineRuns(em) };
+  const code = matchAt(CODE, text, at);
+  if (code) {
+    return { end: at + code[0].length, run: { kind: 'code', text: code[1] } };
+  }
+  const em = matchAt(EM, text, at);
+  return em ? { end: at + em[0].length, run: { kind: 'em', runs: inlineRuns(em[1]) } } : null;
+}
+
+function markAt(reading: LineReading, at: number): Mark | null {
+  const { text } = reading;
+  if (text[at] === '!') {
+    return imageAt(reading, at);
+  }
+  if (text[at] === '[') {
+    return linkAt(reading, at);
+  }
+  if (text[at] === '*' || text[at] === '\x60') {
+    return delimitedAt(text, at);
+  }
+  const address = matchAt(ADDRESS, text, at);
+  return address ? { end: at + address[0].length, run: addressRun(address[1]) } : null;
 }
 
 export function inlineRuns(text: string): InlineRun[] {
+  const reading: LineReading = { text, labelEnd: -1, linkTails: new Map(), imageTails: new Map() };
   const runs: InlineRun[] = [];
   let cursor = 0;
-  for (const match of text.matchAll(INLINE)) {
-    if (match.index > cursor) {
-      runs.push({ kind: 'text', text: text.slice(cursor, match.index) });
+  for (let at = 0; at < text.length; at += 1) {
+    const mark = MARK_STARTS.has(text[at]) ? markAt(reading, at) : null;
+    if (!mark) {
+      continue;
     }
-    runs.push(markRun(match));
-    cursor = match.index + match[0].length;
+    if (at > cursor) {
+      runs.push({ kind: 'text', text: text.slice(cursor, at) });
+    }
+    runs.push(mark.run);
+    cursor = mark.end;
+    at = mark.end - 1;
   }
   if (cursor < text.length) {
     runs.push({ kind: 'text', text: text.slice(cursor) });

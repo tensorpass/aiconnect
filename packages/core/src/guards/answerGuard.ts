@@ -10,7 +10,16 @@
 // as the browser resolves them, so the answer may write the same page another way. While the answer streams,
 // a link or an address still being written is left for the next check, so a host is judged once it is complete.
 // Every address is read with the URL parser, which resolves it as the browser does on a click.
+//
+// The links are read as a site's own renderer would draw them, since a site may render the answer with its own
+// Markdown or HTML renderer: Markdown links, images, reference definitions and autolinks with every spelling a
+// renderer gives their destination, bare web addresses, and the addresses of the answer's raw HTML, which
+// htmlAddresses.ts reads. Each pattern reads a stretch of the answer once, so a check costs time in proportion
+// to the answer's length, which matters since the guard runs on every streamed piece.
 
+import { decodeCharacterReferences } from './characterReferences.ts';
+import { htmlFindings } from './htmlAddresses.ts';
+import type { Finding } from './htmlAddresses.ts';
 import { compilePatterns } from './policy.ts';
 import type { AnswerVerdict, GuardPolicy } from './policy.ts';
 
@@ -34,7 +43,11 @@ interface Found {
 }
 
 const ENVELOPE_TAG = /<\/?\s*(?:instructions?|tool-result|attachment|steering)-/i;
-const IMAGE = /!\[[^\]\n]*\]\(|<img\b/i;
+// A Markdown image, found at the `](` that closes its text, which may run over several lines, as CommonMark lets
+// it. Matched from its `![`, the search read to the next `]` from each `![` of a run, so a check of a run of 8,000
+// cost 56 ms. Read back from each `](`, the stretches read end at the `]` before, so they never overlap. An image
+// tag of the answer's HTML is read with its HTML.
+const IMAGE = /(?<=!\[[^\]]*)\]\(/;
 // An address's last label is a to z letters, letters in any script, as `.рф` and `.中国`, with the marks some
 // scripts write them with, as `.भारत`, or that label in its ASCII form, as `.xn--p1ai`. Read as a to z alone, an
 // address at such a domain went unseen, and the ASCII form was cut to `.xn`, so a tool's own address no longer
@@ -52,17 +65,30 @@ const EMAIL_DOMAIN = new RegExp(EMAIL_DOMAIN_SOURCE, 'iuy');
 // The modules' Markdown (answerMarkdown.ts in the React package) reads an address the same way.
 const LINK_DESTINATION = String.raw`(?:[^()\s>]|\([^()\s>]*\)|\()+`;
 const BARE_ADDRESS = String.raw`(?:[^\s()\]>"'\x60*]|\([^\s()\]>"'\x60*]*\)|\()+`;
-const LINK_TARGET = new RegExp([
-  String.raw`\]\(\s*<?(${LINK_DESTINATION})`,
-  String.raw`<a\b[^>]*\bhref\s*=\s*["']?([^"'\s>]+)`,
-].join('|'), 'gi');
+// A Markdown link's destination: in angle brackets, which CommonMark lets hold spaces, or bare. Raw HTML is
+// read by htmlAddresses.ts.
+const MARKDOWN_DESTINATION = new RegExp(String.raw`\]\(\s*(?:<([^<>\n]*)>|<?(${LINK_DESTINATION}))`, 'g');
+// A link reference definition, `[label]: destination`, which an image or a link elsewhere in the answer points
+// to by its label. It starts a line, after the marks of a quote or a list item, and its destination may sit on
+// the next line, after the quote's marks again. The destination is read ahead without being taken, so the
+// definition on the next line is read from its own start.
+const REFERENCE_DEFINITION = new RegExp(String.raw`^[\t >*+\-\d.)]*\[(?:\\.|[^\\[\]])+\]:`
+  + String.raw`(?=[\s>]*(?:<([^<>\n]*)>|(\S+)))`, 'gmd');
+// A CommonMark autolink, `<scheme:address>`, which a renderer links whatever its scheme.
+const AUTOLINK = /<([a-z][a-z\d+.-]{1,31}:[^\s<>]*)>/gi;
 // Web addresses are read in their own pass over the whole answer. A link's destination can run past a
 // pair, as `[notes]((1)https://attacker.example/x` does, and it would hide the address written after it
-// from a single pass, while a renderer of the site's own still draws that address as a link.
-const WEB_ADDRESS = new RegExp(String.raw`\b(https?:\/\/${BARE_ADDRESS})|\b(www\.${BARE_ADDRESS})`, 'gi');
-const TRAILING_PUNCTUATION = /[.,;:!?]+$/;
+// from a single pass, while a renderer of the site's own still draws that address as a link. An address is read
+// wherever it starts, right after a letter too, since a renderer such as marked links `www.` there.
+const WEB_ADDRESS = new RegExp(String.raw`(https?:\/\/${BARE_ADDRESS})|(www\.${BARE_ADDRESS})`, 'gi');
 // Stands for the page's origin where the guard runs without a page, such as a site's server.
 const NO_PAGE_ORIGIN = 'https://page.invalid';
+// A backslash before ASCII punctuation, which CommonMark reads as that character alone.
+const MARKDOWN_ESCAPE = /\\([!-/:-@[-\x60{-~])/g;
+// A backslash before a parenthesis or at a destination's end: CommonMark reads the parenthesis as part of the
+// destination, which the guard's reading may end at, so the rest of the destination is unknown.
+const ESCAPED_END = /\\(?:[()]|$)/;
+const SENTENCE_PUNCTUATION = '.,;:!?';
 
 const compiled = new WeakMap<GuardPolicy, { deny: RegExp[]; withhold: RegExp[] }>();
 
@@ -75,26 +101,65 @@ function patternsOf(policy: GuardPolicy) {
   return patterns;
 }
 
-// The values found, without the ones running to the end of a streaming answer, which are still being
-// written.
-function finished(found: Found[], text: string, partial = false): string[] {
-  return found.filter((item) => !partial || item.end < text.length).map((item) => item.value);
+// The items found, without the ones running to the end of a streaming answer, which are still being written.
+function finished<T extends { end: number }>(found: T[], text: string, partial = false): T[] {
+  return found.filter((item) => !partial || item.end < text.length);
 }
 
-const foundAt = (match: RegExpExecArray, value: string): Found => ({ value, end: match.index + match[0].length });
+// An address without the punctuation that closes the sentence around it. A pattern anchored at the end tried
+// each character of a run of dots and read the run from each, 114 ms for one check of a 16k run, so the run is
+// read once, from the end.
+function withoutSentencePunctuation(address: string): string {
+  let end = address.length;
+  while (end > 0 && SENTENCE_PUNCTUATION.includes(address[end - 1])) {
+    end -= 1;
+  }
+  return address.slice(0, end);
+}
 
-// The destinations of the answer's Markdown links and HTML anchors, then every web address it writes,
-// inside a link or not.
-function linkTargets(text: string): Found[] {
-  const links = [...text.matchAll(LINK_TARGET)].map((match) => {
-    const [, markdown, anchor] = match;
-    return foundAt(match, markdown ?? anchor);
+// Every spelling a renderer may give a Markdown destination: as written, with CommonMark's backslash escapes
+// read, and with its character references decoded, which a renderer writes into the href for the browser to
+// decode, so `[x](&#x2F;&#x2F;evil.example)` links to `//evil.example`.
+function markdownSpellings(destination: string): string[] {
+  const unescaped = destination.replace(MARKDOWN_ESCAPE, '$1');
+  const spellings = [destination, unescaped].flatMap((spelling) => [spelling, decodeCharacterReferences(spelling)]);
+  return [...new Set(spellings)];
+}
+
+// A Markdown destination is unreadable when a renderer may read it further than the guard did: past a `>`, which
+// CommonMark keeps in a bare destination, or past an escaped parenthesis. One that holds `](` hides the start of
+// another link's destination, which the guard's single pass then never reads.
+function destinationFindings(destination: string, end: number, runsOn: boolean): Finding[] {
+  if (runsOn || destination.includes('](') || ESCAPED_END.test(destination)) {
+    return [{ kind: 'unreadable', value: destination, end }];
+  }
+  return markdownSpellings(destination).map((value) => ({ kind: 'address', value, end }));
+}
+
+// The destinations of the answer's Markdown links, images, reference definitions and autolinks.
+function markdownFindings(text: string): Finding[] {
+  const links = [...text.matchAll(MARKDOWN_DESTINATION)].flatMap((match) => {
+    const [whole, angled, bare] = match;
+    const end = match.index + whole.length;
+    return destinationFindings(angled ?? bare, end, angled === undefined && text[end] === '>');
   });
-  const addresses = [...text.matchAll(WEB_ADDRESS)].map((match) => {
-    const [, bare, www] = match;
-    return foundAt(match, `${www ? 'https://' : ''}${(bare ?? www).replace(TRAILING_PUNCTUATION, '')}`);
+  const references = [...text.matchAll(REFERENCE_DEFINITION)].flatMap((match) => {
+    const [, angled, bare] = match;
+    const end = match.indices?.[angled === undefined ? 2 : 1]?.[1] ?? text.length;
+    return destinationFindings(angled ?? bare, end, false);
   });
-  return [...links, ...addresses];
+  const autolinks = [...text.matchAll(AUTOLINK)]
+    .flatMap((match) => destinationFindings(match[1], match.index + match[0].length - 1, false));
+  return [...links, ...references, ...autolinks];
+}
+
+// Every web address the answer writes, inside a link or not.
+function webAddressFindings(text: string): Finding[] {
+  return [...text.matchAll(WEB_ADDRESS)].map((match) => {
+    const [whole, bare, www] = match;
+    const value = `${www ? 'https://' : ''}${withoutSentencePunctuation(bare ?? www)}`;
+    return { kind: 'address', value, end: match.index + whole.length };
+  });
 }
 
 // The email addresses of the answer, in lower case, read from each `@`. A search for the whole address
@@ -238,7 +303,8 @@ export function leadsToSitePage(href: string, origin = NO_PAGE_ORIGIN): boolean 
 
 // Whether an answer may link to `href`: a path of the site, a page of its origin or of an allowed host,
 // an address a tool returned as a field, however it is written, or a mailto: link whose every address the
-// conversation allows.
+// conversation allows. An address written without a scheme that leads to another host, as `//docs.example/a`,
+// is judged as the page resolves it, with the page's own scheme.
 export function linkAllowed(href: string, context: AnswerContext): boolean {
   if (leadsToSitePage(href, context.origin)) {
     return true;
@@ -247,7 +313,7 @@ export function linkAllowed(href: string, context: AnswerContext): boolean {
     const recipients = mailtoRecipients(href);
     return recipients !== null && recipients.every((address) => emailAllowed(address, context));
   }
-  const url = parsedUrl(href);
+  const url = parsedUrl(href) ?? parsedUrl(href, context.origin ?? NO_PAGE_ORIGIN);
   if (url?.protocol !== 'https:' && url?.protocol !== 'http:') {
     return false;
   }
@@ -263,6 +329,14 @@ function patternStop(text: string, policy: GuardPolicy): AnswerVerdict {
   return withhold.some((re) => re.test(text)) ? { ok: false, reason: 'withheld' } : { ok: true };
 }
 
+// linkAllowed, judged once for each address of one check, since an answer often writes the same address in
+// several spellings or places.
+function allowedOnce(href: string, context: AnswerContext, judged: Map<string, boolean>): boolean {
+  const allowed = judged.get(href) ?? linkAllowed(href, context);
+  judged.set(href, allowed);
+  return allowed;
+}
+
 export function validateAnswer(text: string, context: AnswerContext = {}): AnswerVerdict {
   const { salt, partial } = context;
   if (ENVELOPE_TAG.test(text)) {
@@ -271,16 +345,20 @@ export function validateAnswer(text: string, context: AnswerContext = {}): Answe
   if (salt && text.includes(salt)) {
     return { ok: false, reason: 'salt' };
   }
-  if (IMAGE.test(text)) {
+  const findings = finished([...markdownFindings(text), ...webAddressFindings(text), ...htmlFindings(text)], text,
+    partial);
+  const judged = new Map<string, boolean>();
+  if (IMAGE.test(text) || findings.some((finding) => finding.kind === 'image')) {
     return { ok: false, reason: 'image' };
   }
-  const link = finished(linkTargets(text), text, partial).find((href) => !linkAllowed(href, context));
+  const link = findings.find((finding) => finding.kind === 'unreadable'
+    || (finding.kind === 'address' && !allowedOnce(finding.value, context, judged)));
   if (link) {
-    return { ok: false, reason: 'link', detail: link };
+    return { ok: false, reason: 'link', detail: link.value };
   }
-  const email = finished(emails(text), text, partial).find((address) => !emailAllowed(address, context));
+  const email = finished(emails(text), text, partial).find((found) => !emailAllowed(found.value, context));
   if (email) {
-    return { ok: false, reason: 'email', detail: email };
+    return { ok: false, reason: 'email', detail: email.value };
   }
   return patternStop(text, context.policy ?? {});
 }

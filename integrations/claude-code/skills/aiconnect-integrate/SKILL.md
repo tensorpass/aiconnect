@@ -8,7 +8,7 @@ metadata:
 
 # Add AI Connect to a site
 
-AI Connect lets a site's AI features answer on the visitor's own AI account. A visitor with the AI Wallet extension, or with the TensorPass app on an iPhone or an iPad, keeps their accounts there: the site sends its chat to the wallet, which answers with the visitor's AI, and the site receives no key. A visitor without either signs in with OpenRouter, or with the TensorPass plan when the site has a site key, in a popup the page opens; the page then calls that provider itself with a credential kept in the site's `localStorage`. On both paths the site pays no inference. The site describes what it can do as tools on an MCP server, and the visitor's model calls them.
+AI Connect lets a site's AI features answer on the visitor's own AI account. A visitor with the AI Wallet extension, or with the TensorPass app on an iPhone or an iPad, keeps their accounts there: the site sends its chat to the wallet, which answers with the visitor's AI, and the site receives no key. A visitor without either signs in with OpenRouter, or with the TensorPass plan when the site has a site key, in a popup the page opens; the page then calls that provider itself with a credential kept in the site's `localStorage`. On both paths the site pays no inference. The site lists what it can do as tools on an MCP server. The visitor's model calls those tools.
 
 The full docs are on this site at `/docs`, with a Markdown copy of every page at the same address followed by `.md`, and an index at `/llms.txt`.
 

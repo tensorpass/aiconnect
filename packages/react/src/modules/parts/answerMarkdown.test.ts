@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validateAnswer } from '@tensorpass/aiconnect';
-import { answerBlocks, inlineRuns, keepAllowedLinks } from './answerMarkdown.ts';
+import { answerBlocks, inlineRuns, keepAllowedLinks, onSite } from './answerMarkdown.ts';
+import type { InlineRun } from './answerMarkdown.ts';
 
 test('bold, italic, code and links become runs, the rest stays text', () => {
   assert.deepEqual(inlineRuns('Try **Piranesi**, a *calm* read: `search_books` [more](https://example.com/p).'), [
@@ -64,10 +65,8 @@ test('every link the module draws is an address the answer guard read in the sam
     '[Mercury](https://en.wikipedia.org/wiki/Mercury_(planet) "planet")',
     '[Mercury](https://en.wikipedia.org/wiki/Mercury_(planet)',
     '[menu](https://cafe.example/menu (today)) and [<menu>](<https://cafe.example/menu_(b>)',
-    '[menu](https://cafe.example/menu>today)',
     '[menu](<https://cafe.example/menu)',
     '[menu](<https://cafe.example/menu>"today")',
-    '[menu](<https://cafe.example/menu today>)',
   ];
   for (const answer of answers) {
     const hrefs = inlineRuns(answer).flatMap((run) => (run.kind === 'link' ? [run.href] : []));
@@ -79,6 +78,12 @@ test('every link the module draws is an address the answer guard read in the sam
   assert.deepEqual(inlineRuns('[menu](<https://cafe.example/menu)').map((run) => run.kind), [
     'text', 'link', 'text',
   ]);
+  // A CommonMark renderer reads on past the `>` and links menu%3Etoday, and keeps the space of an address in
+  // angle brackets, so the guard stops both, though the module draws only the address before them.
+  for (const answer of ['[menu](https://cafe.example/menu>today)', '[menu](<https://cafe.example/menu today>)']) {
+    const hrefs = inlineRuns(answer).flatMap((run) => (run.kind === 'link' ? [run.href] : []));
+    assert.equal(validateAnswer(answer, { toolResults: [JSON.stringify(hrefs)] }).ok, false, answer);
+  }
 });
 
 test('a titled link the guards do not allow stays as its words', () => {
@@ -303,4 +308,90 @@ test('a fence under a list item loses its indentation, and the numbered steps af
       items: [[{ kind: 'text', text: 'Mount the chat' }], [{ kind: 'text', text: 'Ask' }]],
     },
   ]);
+});
+
+// The single alternation the module read a line with before it read each mark where it starts, kept as the
+// reference the scan must match. Its destination read on past `](`.
+const OLD_DESTINATION = String.raw`(?:[^()\s>]|\([^()\s>]*\)|\()+`;
+const OLD_TAIL = (destination: string) => String.raw`\(\s*${destination}(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\)`;
+const OLD_ADDRESS = String.raw`(?:[^\s()\]>"'\x60*]*(?:\([^\s()\]>"'\x60*]*\)|[^\s)\]>"'\x60*.,;:!?]))+`;
+const OLD_INLINE = new RegExp([
+  String.raw`\*\*([^*\n]+)\*\*`,
+  String.raw`\x60([^\x60\n]+)\x60`,
+  String.raw`!\[([^\]\n]*)\]${OLD_TAIL(`(?:<${OLD_DESTINATION}>|(?!<)${OLD_DESTINATION})`)}`,
+  String.raw`\[([^\]\n]+)\]${OLD_TAIL(String.raw`(?:<(?=(?<angled>${OLD_DESTINATION})>)\k<angled>>`
+    + String.raw`|(?!<)(?=(?<bare>${OLD_DESTINATION}))\k<bare>)`)}`,
+  String.raw`\b((?:https?:\/\/|www\.)${OLD_ADDRESS})`,
+  String.raw`\*([^*\s][^*\n]*?)\*`,
+].join('|'), 'gi');
+
+function oldRun(match: RegExpExecArray): InlineRun {
+  const [whole, strong, code, imageText, linkText, angledHref, bareHref, address, em] = match;
+  if (strong !== undefined || em !== undefined) {
+    return { kind: strong === undefined ? 'em' : 'strong', runs: oldRuns(strong ?? em) };
+  }
+  if (code !== undefined || imageText !== undefined) {
+    return code === undefined ? { kind: 'text', text: imageText } : { kind: 'code', text: code };
+  }
+  if (linkText !== undefined) {
+    const href = angledHref ?? bareHref;
+    const opens = /^(https?:\/\/|mailto:)/i.test(href) || onSite(href);
+    return opens ? { kind: 'link', text: linkText, href } : { kind: 'text', text: whole };
+  }
+  return inlineRuns(address)[0];
+}
+
+function oldRuns(text: string): InlineRun[] {
+  const runs: InlineRun[] = [];
+  let cursor = 0;
+  for (const match of text.matchAll(OLD_INLINE)) {
+    runs.push(...(match.index > cursor ? [{ kind: 'text' as const, text: text.slice(cursor, match.index) }] : []));
+    runs.push(oldRun(match));
+    cursor = match.index + match[0].length;
+  }
+  return cursor < text.length ? [...runs, { kind: 'text', text: text.slice(cursor) }] : runs;
+}
+
+// Pieces that open, close and break marks, drawn with a fixed seed so a failure names the same line each run.
+const PIECES = ['[', ']', '(', ')', '](', '![', '<', '>', ' ', '"', '\'', '*', '**', '\x60', 'a', '/p', '((', ']]',
+  'https://e.example/', 'www.e.example', '.', ',', '\\', '\n'];
+
+function randomLines(count: number, seed: number): string[] {
+  let state = seed;
+  const next = () => {
+    state = (state * 1103515245 + 12345) % 2147483648;
+    return state / 2147483648;
+  };
+  return Array.from({ length: count }, () => Array.from({ length: 1 + Math.floor(next() * 16) },
+    () => PIECES[Math.floor(next() * PIECES.length)]).join(''));
+}
+
+test('the scan reads a line as the alternation did, except a destination holding ](, which the guard stops', () => {
+  const lines = ['[a[b](x)', '[a](x[b](/y))', '![a](x](y))', '**a [b](/c) *d***', '[a](<b>) [c]( d "e")',
+    ...randomLines(30_000, 3)];
+  for (const line of lines) {
+    const same = JSON.stringify(inlineRuns(line)) === JSON.stringify(oldRuns(line));
+    assert.ok(same || !validateAnswer(line).ok, JSON.stringify(line));
+  }
+});
+
+// The median time of reading `text`, after one reading that compiles the code.
+function readTime(text: string): number {
+  answerBlocks(text, true);
+  const times = Array.from({ length: 21 }, () => {
+    const started = performance.now();
+    answerBlocks(text, true);
+    return performance.now() - started;
+  });
+  return times.sort((a, b) => a - b)[10];
+}
+
+// Read from each opening, each of these read to the same far end again: 126 ms for 16,000 [, 195 ms for
+// ![a]( and 110 ms for [a]( repeated over a line of 16,000 characters. Read once, each takes under 1 ms on a quiet
+// machine, and the bound leaves room for a busy one.
+test('a line of 16,000 characters of marks that never close is read once', () => {
+  for (const unit of ['[', '![', '[a](', '![a](', '[a](x', '![a](x', '[a](<', '[a](x((', '[a](x "', '**a', '*a']) {
+    const time = readTime(unit.repeat(Math.ceil(16_000 / unit.length)));
+    assert.ok(time < 20, `${unit}: ${time.toFixed(2)} ms per reading`);
+  }
 });
