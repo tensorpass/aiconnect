@@ -168,6 +168,11 @@ function untilStopped<T>(work: Promise<T>, signal: AbortSignal | undefined): Pro
   if (!signal) {
     return work;
   }
+  // A signal stopped before the work began fires no further `abort` event, so the run ends here.
+  if (signal.aborted) {
+    work.catch(() => {});
+    return Promise.reject(signal.reason);
+  }
   return new Promise<T>((resolve, reject) => {
     const stop = () => reject(signal.reason);
     signal.addEventListener('abort', stop, { once: true });

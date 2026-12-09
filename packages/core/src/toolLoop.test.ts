@@ -263,6 +263,17 @@ test('stopping a conversation while the tool catalog hangs ends it at once, befo
   assert.equal(catalogSignal?.aborted, true);
 });
 
+test('a conversation stopped before it starts ends at once, even when the catalog ignores the stop', async () => {
+  const controller = new AbortController();
+  controller.abort();
+  const deaf: ToolSource = { ...tools, listTools: () => new Promise(() => {}) };
+  const session = scriptedSession([{ role: 'assistant', content: 'Try Piranesi.' }]);
+  await assert.rejects(runConversation({
+    session, tools: deaf, signal: controller.signal, messages: [{ role: 'user', content: 'x' }],
+  }), (error) => (error as Error).name === 'AbortError');
+  assert.equal(session.requests.length, 0);
+});
+
 test('a tool that rejects because the conversation stopped ends it, with no tool error', async () => {
   const controller = new AbortController();
   const cancelled: ToolSource = { ...tools, callTool: (_name, _args, options) => new Promise<string>((_, reject) => {
