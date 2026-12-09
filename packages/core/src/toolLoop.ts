@@ -3,9 +3,10 @@
 // loop offered it to the model at that step: a call to any other name gets a tool error and stays out of
 // the site's tools. With the conversation's guards, the loop stops a question that tries to take over
 // the model before it leaves the page, sends the instructions and the tool results in their salted
-// envelopes, and checks the answer at each piece it streams: from the first piece that trips a guard,
-// the text stops reaching the page, the model's answer is cut, and the loop throws a `GuardStop`. The
-// pieces before that one already reached the page, and the visitor's browser holds the whole answer:
+// envelopes, and checks the answer as it streams, at each piece while it is short and at wider steps as it grows
+// (`CHECK_SHARE`): a piece reaches the page only after a check that covers it. From the check that trips a
+// guard, the text stops reaching the page, the model's answer is cut, and the loop throws a `GuardStop`. The
+// pieces of the checks before it already reached the page, and the visitor's browser holds the whole answer:
 // what must stay out of a visitor's reach is held back on the site's server (see `checkToolResult`). An answer
 // that reached its token limit while it wrote tool calls runs none of them and ends with `answer_interrupted`,
 // as does an answer that ends without any text where the visitor expects one.
@@ -23,6 +24,11 @@ import { WalletRequestError } from './walletProvider.ts';
 const DEFAULT_MAX_STEPS = 6;
 // The tool calls run for one answer of the model. The calls past it get a tool error.
 const DEFAULT_MAX_TOOL_CALLS = 8;
+// A check reads the whole answer so far, so its cost grows with the text. The stream is checked again when the text
+// has grown by this share of what the last check read, and by this many characters at most, so a long answer takes
+// a few dozen checks rather than one for each piece, and the visitor waits for no more than a few lines.
+const CHECK_SHARE = 10;
+const CHECK_MAX_GROWTH = 400;
 const NOT_OFFERED = toolError('this tool is not available');
 const TOO_MANY_CALLS = toolError('too many tool calls in one answer');
 // The status of an answer that stopped in its middle, as a web account gives it (openAiCompatibleSession.ts).
@@ -51,6 +57,8 @@ interface StreamWatch {
   onText: (delta: string) => void;
   // A tool call the page is shown: the text after it opens a paragraph of its own.
   toolCalled: () => void;
+  // The end of an answer's stream: checks the text the last pieces added, and lets it reach the page if it passes.
+  finish: () => void;
   stopped: () => AnswerStop | null;
 }
 
@@ -66,8 +74,24 @@ interface ConversationRun {
 // read as the host `shop.examplehere`, and stopped an answer the guard allows.
 function watchStream(guard: ChatGuard, onText: ConversationHooks['onText'], cut: () => void): StreamWatch {
   let streamed = '';
+  let checked = 0;
+  let held: string[] = [];
   let opensStep = false;
   let stop: AnswerStop | null = null;
+  // The pieces held back since the last check reach the page when the text passes it, and none of them does
+  // when it trips a guard.
+  const check = (): void => {
+    const verdict = guard.checkAnswer(streamed, true);
+    const released = held;
+    held = [];
+    checked = streamed.length;
+    if (!verdict.ok) {
+      stop = verdict.reason;
+      cut();
+      return;
+    }
+    released.forEach((piece) => onText?.(piece));
+  };
   return {
     onText: (delta) => {
       if (stop) {
@@ -75,16 +99,18 @@ function watchStream(guard: ChatGuard, onText: ConversationHooks['onText'], cut:
       }
       streamed = appendAnswer(streamed, delta, opensStep);
       opensStep = false;
-      const verdict = guard.checkAnswer(streamed, true);
-      if (!verdict.ok) {
-        stop = verdict.reason;
-        cut();
-        return;
+      held.push(delta);
+      if (streamed.length - checked >= Math.min(CHECK_MAX_GROWTH, Math.floor(checked / CHECK_SHARE))) {
+        check();
       }
-      onText?.(delta);
     },
     toolCalled: () => {
       opensStep = true;
+    },
+    finish: () => {
+      if (!stop && held.length > 0) {
+        check();
+      }
     },
     stopped: () => stop,
   };
@@ -120,9 +146,11 @@ async function askModel(run: ConversationRun, tools?: ToolDefinition[]): Promise
       onText: watch ? watch.onText : options.onText,
     });
   } catch (error) {
+    watch?.finish();
     const stop = watch?.stopped();
     throw stop ? new GuardStop('answer', stop) : error;
   }
+  watch?.finish();
   const stop = watch?.stopped();
   if (stop) {
     throw new GuardStop('answer', stop);
