@@ -12,7 +12,9 @@ import { toolError } from '../toolError.ts';
 import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
-import { EMPTY_PARAMETERS, errorType, filePart, toolNameOf, unsupported, userContent } from './wireProtocol.ts';
+import {
+  EMPTY_PARAMETERS, errorType, filePart, toolNameOf, toolResultText, unsupported, userContent,
+} from './wireProtocol.ts';
 import type { AnswerContext, WireProtocol, WireRequest } from './wireProtocol.ts';
 
 interface WireBlock {
@@ -113,20 +115,11 @@ function partOf(block: WireBlock): ContentPart {
   throw unsupported(`${block.type} content`);
 }
 
-// A tool result's content is text; images inside a result have no place in the shared format.
-function resultText(block: WireBlock): string {
-  const parts = blocksOf(block.content).map(partOf);
-  if (parts.some((part) => part.type !== 'text')) {
-    throw unsupported('images or files inside tool results');
-  }
-  return textOf(parts);
-}
-
 // A user turn carries the results of the previous tool calls first, then what the user wrote.
 function readUser(blocks: WireBlock[], names: Map<string, string>): ChatMessage[] {
   const results = blocks.filter((block) => block.type === 'tool_result').map((block): ChatMessage => {
     const toolCallId = block.tool_use_id ?? '';
-    const text = resultText(block);
+    const text = toolResultText(blocksOf(block.content).map(partOf));
     // A result the SDK marks as an error reads as the conversation loop writes a failed tool's.
     const content = block.is_error ? toolError(text) : text;
     return { role: 'tool', toolCallId, name: toolNameOf(names, toolCallId), content };

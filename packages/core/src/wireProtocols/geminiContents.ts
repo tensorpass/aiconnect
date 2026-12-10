@@ -20,7 +20,7 @@ interface WirePart {
   inlineData?: { mimeType: string; data: string; displayName?: string };
   fileData?: { mimeType?: string; fileUri: string };
   functionCall?: { id?: string; name: string; args?: Record<string, unknown> };
-  functionResponse?: { id?: string; name: string; response?: unknown };
+  functionResponse?: { id?: string; name: string; response?: unknown; parts?: unknown[] };
 }
 
 interface WireContent {
@@ -163,8 +163,13 @@ function answeredCall(reading: Reading, response: NonNullable<WirePart['function
 
 function readUser(reading: Reading, parts: WirePart[]): void {
   for (const part of parts.filter((candidate) => candidate.functionResponse)) {
-    const call = answeredCall(reading, part.functionResponse!);
-    const content = JSON.stringify(part.functionResponse!.response ?? {});
+    const response = part.functionResponse!;
+    // The parts of a function response are its images and files, which the wallet's chat format has no place for.
+    if (response.parts?.length) {
+      throw unsupported('images or files inside tool results');
+    }
+    const call = answeredCall(reading, response);
+    const content = JSON.stringify(response.response ?? {});
     reading.messages.push({ role: 'tool', toolCallId: call.id, name: call.name, content });
   }
   const rest = parts.filter((part) => !part.functionResponse).map(partOf);

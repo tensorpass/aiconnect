@@ -177,3 +177,33 @@ test('the fetch keeps the 256 messages it last wrote or read', async () => {
   await assert.rejects(ask(0), (error) => APICallError.isInstance(error) && error.statusCode === 400);
   assert.equal((await ask(1)).text, 'Answer 257');
 });
+
+// A screenshot tool whose result the model reads as an image, as toModelOutput writes it for the Responses protocol.
+const screenshot = tool({
+  description: 'A screenshot of the page',
+  inputSchema: jsonSchema<Record<string, never>>({ type: 'object', properties: {} }),
+  execute: async () => 'iVBORw0KGgo=',
+  toModelOutput: ({ output }) => ({
+    type: 'content',
+    value: [
+      { type: 'text', text: 'The page' },
+      { type: 'file', mediaType: 'image/png', data: { type: 'data', data: output } },
+    ],
+  }),
+});
+
+test('a tool result holding an image is refused with a 400, as the wallet gives a tool result text only', async () => {
+  const shotCall: ToolCall = { id: 'call_2', name: 'screenshot', arguments: {} };
+  const wallet = scriptedWallet(textReply('', [shotCall]));
+  await assert.rejects(
+    generateText({
+      model: wallet.openai(MODEL), prompt: 'What is on the page?', tools: { screenshot }, stopWhen: stepCountIs(2),
+      maxRetries: 0,
+    }),
+    (error) => APICallError.isInstance(error) && error.statusCode === 400
+      && /AI Wallet does not take images or files inside tool results/.test(error.message),
+  );
+  const output = wallet.inputs[1].find((item) => item.type === 'function_call_output') as { output: unknown[] };
+  assert.deepEqual(output.output.map((part) => (part as { type: string }).type), ['input_text', 'input_image']);
+  assert.equal(wallet.requests.length, 1);
+});

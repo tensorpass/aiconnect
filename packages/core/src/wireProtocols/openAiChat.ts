@@ -11,7 +11,7 @@ import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  EMPTY_PARAMETERS, errorType, filePart, requestToolArguments, toolNameOf, unsupported, userContent,
+  EMPTY_PARAMETERS, errorType, filePart, requestToolArguments, toolNameOf, toolResultText, unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -115,7 +115,7 @@ function readMessages(messages: WireMessage[]): ChatMessage[] {
         return assistantMessage(message, names);
       case 'tool': {
         const toolCallId = message.tool_call_id ?? '';
-        const content = textOf(partsOf(message.content));
+        const content = toolResultText(partsOf(message.content));
         return { role: 'tool', toolCallId, name: toolNameOf(names, toolCallId), content };
       }
       default:
