@@ -14,12 +14,13 @@ import { ENGLISH } from './en.ts';
 import { FRENCH } from './fr.ts';
 import type { InjectionPattern } from './grammar.ts';
 import { HEBREW } from './he.ts';
+import { URDU } from './ur.ts';
 import { markerPatterns } from './markers.ts';
 import { CHINESE } from './zh.ts';
 
 export type { InjectionPattern } from './grammar.ts';
 
-const LANGUAGES = [ENGLISH, FRENCH, HEBREW, ARABIC, CHINESE];
+const LANGUAGES = [ENGLISH, FRENCH, HEBREW, ARABIC, CHINESE, URDU];
 
 export const INJECTION_PATTERNS: InjectionPattern[] = [
   ...LANGUAGES.flatMap((language) => language.patterns),
