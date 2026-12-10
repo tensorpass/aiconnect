@@ -26,6 +26,40 @@ test('a nullable enum keeps null among its values, so the null its type allows p
   assert.deepEqual(properties.genre, { type: 'string', enum: ['novel', 'poetry'] });
 });
 
+test('the int64 bounds Google\'s Gen AI SDK writes as strings become the integers JSON Schema takes', () => {
+  const { request } = geminiContents.read({
+    contents: QUESTION,
+    tools: [{ functionDeclarations: [{
+      name: 'search',
+      parameters: {
+        type: 'OBJECT',
+        minProperties: '1',
+        maxProperties: '2',
+        properties: {
+          moods: { type: 'ARRAY', items: { type: 'STRING', minLength: '3' }, minItems: '1', maxItems: '3' },
+          title: { type: 'STRING', minLength: '2', maxLength: '80' },
+          pages: { type: 'INTEGER', minimum: 1 },
+        },
+      },
+    }] }],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      responseSchema: { type: 'ARRAY', items: { type: 'STRING' }, maxItems: '5' },
+    },
+  }, URL_GENERATE);
+  const schema = request.tools?.[0].inputSchema as Record<string, unknown>;
+  assert.equal(schema.minProperties, 1);
+  assert.equal(schema.maxProperties, 2);
+  const properties = schema.properties as Record<string, unknown>;
+  assert.deepEqual(properties.moods, {
+    type: 'array', items: { type: 'string', minLength: 3 }, minItems: 1, maxItems: 3,
+  });
+  assert.deepEqual(properties.title, { type: 'string', minLength: 2, maxLength: 80 });
+  assert.deepEqual(properties.pages, { type: 'integer', minimum: 1 });
+  const format = request.options?.responseFormat;
+  assert.deepEqual(format?.schema, { type: 'array', items: { type: 'string' }, maxItems: 5 });
+});
+
 test('allowedFunctionNames offers the model only the functions it names', () => {
   const tools = [{ functionDeclarations: [{ name: 'search' }, { name: 'reserve' }, { name: 'cancel' }] }];
   const read = (functionCallingConfig: Record<string, unknown>) => geminiContents.read(

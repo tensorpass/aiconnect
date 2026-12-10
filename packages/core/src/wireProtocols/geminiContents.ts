@@ -81,13 +81,22 @@ const GOOGLE_STATUSES: Record<number, string> = {
   503: 'UNAVAILABLE',
 };
 
-// Gemini's OpenAPI style schema as JSON Schema: lower case types, `nullable` as a null type, and
-// no `propertyOrdering`, which other providers refuse. A nullable enum lists null among its values too,
-// since JSON Schema checks `enum` apart from `type` and would refuse the null the type allows.
+// The bounds Gemini's schema holds as int64, which its JSON, and so the types of Google's Gen AI SDK, write as
+// strings, such as `minItems: '1'`. JSON Schema takes them as integers only.
+const INT64_BOUNDS = ['minItems', 'maxItems', 'minLength', 'maxLength', 'minProperties', 'maxProperties'];
+
+// Gemini's OpenAPI style schema as JSON Schema: lower case types, `nullable` as a null type, int64 bounds
+// as numbers, and no `propertyOrdering`, which other providers refuse. A nullable enum lists null among its
+// values too, since JSON Schema checks `enum` apart from `type` and would refuse the null the type allows.
 function jsonSchemaOf(schema: JsonSchema): JsonSchema {
   const converted: JsonSchema = { ...schema };
   delete converted.propertyOrdering;
   delete converted.nullable;
+  for (const key of INT64_BOUNDS) {
+    if (typeof schema[key] === 'string' && /^\d+$/.test(schema[key])) {
+      converted[key] = Number(schema[key]);
+    }
+  }
   if (typeof schema.type === 'string') {
     const type = schema.type.toLowerCase();
     converted.type = schema.nullable ? [type, 'null'] : type;
