@@ -60,7 +60,7 @@ return checkToolResult(result, chatPolicy).ok ? text(result) : text('This result
 
 - **Salted envelopes.** A random salt drawn for each conversation closes `<instructions-SALT>` around the site's instructions, `<tool-result-SALT>` around every tool result and `<attachment-SALT name="...">` around every text file the visitor attaches. Text planted in the site's content or in a file does not know the salt, so it cannot close the envelope and pose as the site's instructions.
 - **The question guard** runs before a question leaves the page. A stopped question never reaches the model, and the site's safe answer shows in its place.
-- **The answer guard** runs at each piece the model streams. From the first piece that trips it, the text stops reaching the page, the model's answer is cut in the wallet, and the safe answer replaces what showed. The transcript keeps the safe answer, so the next question never reads the stopped text.
+- **The answer guard** runs at each piece the model streams, and reads each piece once: a check reads the answer again only from a link, an address or a tag still being written at its end, so a long answer costs time in proportion to its length, and each link, image and address is judged at the piece that completes it. From the first piece that trips it, the text stops reaching the page, the model's answer is cut in the wallet, and the safe answer replaces what showed. The transcript keeps the safe answer, so the next question never reads the stopped text.
 - **The drawing.** The modules never draw an image, and draw a link only when the guards allow it.
 - **Tool activity** shows only the tools in `visibleTools`; the others still run, and their results still reach `renderToolResults`.
 

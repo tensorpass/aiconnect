@@ -19,7 +19,7 @@
 // inside code, and an answer showing HTML with an address outside the site stops as one that links to it.
 
 import { decodeCharacterReferences } from './characterReferences.ts';
-import { cssAddresses } from './cssAddresses.ts';
+import { cssAddresses, readCss } from './cssAddresses.ts';
 
 export interface Finding {
   // An address to judge as a link, an image, or HTML whose addresses the guard cannot read.
@@ -237,11 +237,31 @@ function attributeAddresses(tag: string, { name, value }: Attribute): string[] {
   return [];
 }
 
+// The content of a raw text element whose end tag is still to come, while the answer streams: its element, and
+// where the reading of its content resumes, at the CSS still open in a <style>, or at the answer's end.
+export interface RawText {
+  name: string;
+  from: number;
+}
+
+// Where the reading of a longer answer resumes: at the `<` of the first markup still being written, inside the
+// raw text that markup opened when its end tag is still to come, or at the answer's end.
+export interface HtmlReading {
+  at: number;
+  rawText?: RawText;
+}
+
+export const NO_HTML_READ: HtmlReading = { at: 0 };
+
 interface Reading {
   text: string;
   findings: Finding[];
   // A frame's srcdoc is read once: a srcdoc inside it is unreadable.
   inFrame: boolean;
+  // A raw text element's content the reading ended in, still open.
+  open?: RawText;
+  // How many findings were looked at for an unreadable piece.
+  judged: number;
 }
 
 // What one attribute of a start tag gives: an event handler is unreadable, a srcdoc is read as a page of its
@@ -274,31 +294,39 @@ function tagFindings(reading: Reading, tag: Tag): Finding[] {
 }
 
 // Whether the `<` at `at` starts the end tag that closes a raw text element, so its content held no markup in
-// either reading. While the answer streams, a `<` that may still become that end tag waits.
-function closesRawText(text: string, at: number, name: string): boolean {
+// either reading: yes, no, or not yet, while the answer streams and that `<` may still become the end tag.
+function closesRawText(text: string, at: number, name: string): 'yes' | 'no' | 'not yet' {
   const closing = `</${name}`;
   const written = asciiLower(text.slice(at, at + closing.length));
   if (at + closing.length >= text.length) {
-    return closing.startsWith(written);
+    return closing.startsWith(written) ? 'not yet' : 'no';
   }
   const after = text[at + closing.length];
-  return written === closing && (isSpace(after) || after === '/' || after === '>');
+  return written === closing && (isSpace(after) || after === '/' || after === '>') ? 'yes' : 'no';
 }
 
-// Reads the content of a raw text element whose start tag ends at `tag.end`, and returns where the reading goes
-// on: the `<` of its end tag, or the end of the answer.
-function rawTextEnd(reading: Reading, tag: Tag): number {
+// Reads the content of a raw text element `name` from `from`, the end of its start tag or a point of its content
+// read before, and returns where the reading goes on: the `<` of its end tag, or the end of the answer while the
+// element is still being written. The content before `from` holds no `<`, and a <style>'s CSS before it is read.
+function rawTextEnd(reading: Reading, name: string, from: number): number {
   const { text, findings } = reading;
-  const close = text.indexOf('<', tag.end);
+  const close = text.indexOf('<', from);
   const contentEnd = close === -1 ? text.length : close;
-  if (tag.name === 'style') {
-    const css = cssAddresses(text.slice(tag.end, contentEnd));
-    findings.push(...css.map(({ value, end }): Finding => ({ kind: 'address', value, end: tag.end + end })));
+  let cssFrom = contentEnd;
+  if (name === 'style') {
+    const css = readCss(text.slice(from, contentEnd));
+    findings.push(...css.addresses.map(({ value, end }): Finding => ({ kind: 'address', value, end: from + end })));
+    cssFrom = from + css.resume;
   }
-  if (close === -1 || (tag.name !== 'plaintext' && closesRawText(text, close, tag.name))) {
-    return contentEnd;
+  if (close === -1) {
+    reading.open = { name, from: cssFrom };
+    return text.length;
   }
-  findings.push({ kind: 'unreadable', value: `<${tag.name}>`, end: close });
+  const closes = name === 'plaintext' ? 'no' : closesRawText(text, close, name);
+  if (closes !== 'no') {
+    return closes === 'yes' ? contentEnd : text.length;
+  }
+  findings.push({ kind: 'unreadable', value: `<${name}>`, end: close });
   return text.length;
 }
 
@@ -342,7 +370,7 @@ function markupEnd(reading: Reading, at: number): number {
   if (isLetter(next)) {
     const tag = readTag(text, at + 1);
     reading.findings.push(...tagFindings(reading, tag));
-    return tag.closed && RAW_TEXT.has(tag.name) ? rawTextEnd(reading, tag) : tag.end;
+    return tag.closed && RAW_TEXT.has(tag.name) ? rawTextEnd(reading, tag.name, tag.end) : tag.end;
   }
   if (next === '/') {
     const after = text[at + 2];
@@ -357,17 +385,43 @@ function markupEnd(reading: Reading, at: number): number {
   return next === '?' ? bogusCommentEnd(text, at + 2) : at + 1;
 }
 
-// What the answer's HTML loads or links to, read once from its start. The reading stops at the first
-// unreadable piece, which stops the answer.
-export function htmlFindings(text: string, inFrame = false): Finding[] {
-  const reading: Reading = { text, findings: [], inFrame };
-  let read = 0;
-  for (let at = text.indexOf('<'); at !== -1; at = text.indexOf('<', markupEnd(reading, at))) {
-    for (; read < reading.findings.length; read += 1) {
-      if (reading.findings[read].kind === 'unreadable') {
-        return reading.findings;
-      }
-    }
+// Whether the findings the reading added since the last call hold an unreadable piece, which stops the answer.
+function unreadable(reading: Reading): boolean {
+  const added = reading.findings.slice(reading.judged);
+  reading.judged = reading.findings.length;
+  return added.some((finding) => finding.kind === 'unreadable');
+}
+
+// Where the reading goes on from `from`: inside the raw text it ended in, or at the next `<`. -1 when it stops.
+function startOf(reading: Reading, from: HtmlReading): { at: number; resume?: HtmlReading } {
+  if (!from.rawText) {
+    return { at: reading.text.indexOf('<', from.at) };
   }
-  return reading.findings;
+  const end = rawTextEnd(reading, from.rawText.name, from.rawText.from);
+  if (reading.open || end >= reading.text.length || unreadable(reading)) {
+    return { at: -1, resume: { at: from.at, rawText: reading.open } };
+  }
+  return { at: reading.text.indexOf('<', end) };
+}
+
+// What the answer's HTML loads or links to, read from `from`, and where the next reading of a longer answer
+// resumes. The reading of a markup whose end is still to come may change once more of it comes, so it is read
+// again then, from its `<` or, for a raw text element whose start tag is complete, from where its content is
+// still open. The reading stops at the first unreadable piece, which stops the answer.
+export function readHtml(text: string, from = NO_HTML_READ, inFrame = false): { findings: Finding[];
+  resume: HtmlReading; } {
+  const reading: Reading = { text, findings: [], inFrame, judged: 0 };
+  const start = startOf(reading, from);
+  for (let at = start.at; at !== -1;) {
+    const end = markupEnd(reading, at);
+    if (reading.open || end >= text.length || unreadable(reading)) {
+      return { findings: reading.findings, resume: { at, rawText: reading.open } };
+    }
+    at = text.indexOf('<', end);
+  }
+  return { findings: reading.findings, resume: start.resume ?? { at: text.length } };
+}
+
+export function htmlFindings(text: string, inFrame = false): Finding[] {
+  return readHtml(text, NO_HTML_READ, inFrame).findings;
 }

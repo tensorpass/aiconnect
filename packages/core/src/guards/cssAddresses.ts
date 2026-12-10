@@ -125,46 +125,63 @@ function fetched(value: string): boolean {
 }
 
 // What one pass over the CSS finds: the unquoted url() addresses, each quote that no backslash escapes with
-// the line break before it, and the quotes that open a url()'s address.
+// the line break before it, the quotes that open a url()'s address, and where a reading of a longer CSS must
+// start again: at the `url` of a url() still open, or at the last three characters, whose decoding and the
+// `url` they may spell can change with the characters after them.
 interface CssScan {
   urls: CssAddress[];
   quotes: { at: number; lineBreakBefore: number }[];
   urlQuotes: Set<number>;
   lastLineBreak: number;
+  resume: number;
+}
+
+// The last three characters read, escapes decoded, in lower case, and where each of them starts.
+interface Name {
+  letters: string;
+  starts: number[];
 }
 
 function scanCss(css: string): CssScan {
-  const scan: CssScan = { urls: [], quotes: [], urlQuotes: new Set(), lastLineBreak: -1 };
-  // The last three characters before the current one, escapes decoded, in lower case.
-  let name = '';
+  const scan: CssScan = { urls: [], quotes: [], urlQuotes: new Set(), lastLineBreak: -1, resume: css.length };
+  const name: Name = { letters: '', starts: [] };
   for (let at = 0; at < css.length;) {
-    // A line break a backslash escapes continues a string, so it ends no string.
-    const dropped = escapedLineBreak(css, at);
-    if (dropped) {
-      name = '';
-      at += dropped;
-      continue;
-    }
-    const escape = css[at] === '\\' ? cssEscape(css, at) : null;
-    if (escape) {
-      name = (name + escape.character.toLowerCase()).slice(-3);
-      at = escape.next;
-      continue;
-    }
-    if (css[at] === '(' && name === 'url') {
-      const start = skipSpaces(css, at + 1);
-      const url = css[start] === '"' || css[start] === '\'' ? null : unquotedUrl(css, start);
-      scan.urls.push(...(url ? [url] : []));
-      scan.urlQuotes.add(start);
-    }
-    if (css[at] === '"' || css[at] === '\'') {
-      scan.quotes.push({ at, lineBreakBefore: scan.lastLineBreak });
-    }
-    scan.lastLineBreak = LINE_BREAK.test(css[at]) ? at : scan.lastLineBreak;
-    name = (name + css[at].toLowerCase()).slice(-3);
-    at += 1;
+    const next = readCharacter(css, at, name, scan);
+    name.starts.push(at);
+    name.starts.splice(0, name.starts.length - 3);
+    at = next;
   }
+  scan.resume = Math.min(scan.resume, name.starts[0] ?? 0);
   return scan;
+}
+
+// Reads the character at `at`, an escape or a line break a backslash escapes, into `name`, and returns where
+// the next one starts.
+function readCharacter(css: string, at: number, name: Name, scan: CssScan): number {
+  // A line break a backslash escapes continues a string, so it ends no string.
+  const dropped = escapedLineBreak(css, at);
+  if (dropped) {
+    name.letters = '';
+    return at + dropped;
+  }
+  const escape = css[at] === '\\' ? cssEscape(css, at) : null;
+  if (escape) {
+    name.letters = (name.letters + escape.character.toLowerCase()).slice(-3);
+    return escape.next;
+  }
+  if (css[at] === '(' && name.letters === 'url') {
+    const start = skipSpaces(css, at + 1);
+    const url = css[start] === '"' || css[start] === '\'' ? null : unquotedUrl(css, start);
+    scan.urls.push(...(url ? [url] : []));
+    scan.urlQuotes.add(start);
+    scan.resume = url && url.end >= css.length ? Math.min(scan.resume, name.starts[0]) : scan.resume;
+  }
+  if (css[at] === '"' || css[at] === '\'') {
+    scan.quotes.push({ at, lineBreakBefore: scan.lastLineBreak });
+  }
+  scan.lastLineBreak = LINE_BREAK.test(css[at]) ? at : scan.lastLineBreak;
+  name.letters = (name.letters + css[at].toLowerCase()).slice(-3);
+  return at + 1;
 }
 
 // The strings of the CSS: from each quote to the next of the same kind, or to the end of the CSS. A line break
@@ -184,10 +201,21 @@ function cssStrings(css: string, scan: CssScan, quoteOpens: (at: number) => bool
   return strings.reverse();
 }
 
-// The addresses `css` would fetch. A style attribute or element gives its strings too, while another attribute,
-// such as an SVG `fill`, gives its url() alone.
-export function cssAddresses(css: string, withStrings = true): CssAddress[] {
+// The addresses `css` would fetch, and where a reading of a longer CSS that starts with this one resumes: at the
+// last quote of a kind, whose string runs on while no line break follows it, or where `scanCss` must start again.
+// Everything before it reads the same in the longer CSS. A style attribute or element gives its strings too,
+// while another attribute, such as an SVG `fill`, gives its url() alone.
+export function readCss(css: string, withStrings = true): { addresses: CssAddress[]; resume: number } {
   const scan = scanCss(css);
   const strings = cssStrings(css, scan, (at) => withStrings || scan.urlQuotes.has(at));
-  return [...scan.urls, ...strings].filter((item) => fetched(item.value));
+  const lastOfKind = new Map(scan.quotes.map((quote) => [css[quote.at], quote.at]));
+  const openStrings = [...lastOfKind.values()].filter((at) => at > scan.lastLineBreak);
+  return {
+    addresses: [...scan.urls, ...strings].filter((item) => fetched(item.value)),
+    resume: Math.min(scan.resume, ...openStrings),
+  };
+}
+
+export function cssAddresses(css: string, withStrings = true): CssAddress[] {
+  return readCss(css, withStrings).addresses;
 }
