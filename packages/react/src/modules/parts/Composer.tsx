@@ -2,8 +2,9 @@
 // turns its send button into Stop while the answer streams. When the site takes attachments, it shows the
 // question's files above the text, takes files pasted into it, and offers the attach button; when the site
 // takes voice, its microphone button turns the box into the dictation bar, whose transcript lands in the text.
+// A question a hand over carried to the page comes in as its text, for the visitor to send.
 
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import type { ChangeEvent, ClipboardEvent, FormEvent, KeyboardEvent, RefObject } from 'react';
 import type { Dictation, ReadableParts } from '@tensorpass/aiconnect';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
@@ -18,6 +19,7 @@ import { MicButton, useVoiceAvailable } from './dictation/MicButton.tsx';
 import { useDictation } from './dictation/useDictation.ts';
 import { SendIcon } from './icons.tsx';
 import { useActionAttribute } from './moduleAnalytics.ts';
+import { useDraftText } from './useDraftText.ts';
 
 export interface ComposerProps {
   busy: boolean;
@@ -33,6 +35,8 @@ export interface ComposerProps {
   // The account's dictation, and whether the site takes voice.
   dictation?: Dictation | null;
   voice?: boolean;
+  // The question a hand over carried to the page (`ModuleChat.draft`).
+  draft?: string;
 }
 
 // The tallest the box grows before it scrolls, in pixels.
@@ -59,12 +63,18 @@ export function StopButton({ onStop }: { onStop: () => void }) {
   );
 }
 
-type QuestionTextOptions = Pick<ComposerProps, 'busy' | 'onSend' | 'fieldRef' | 'attachments'>;
+type QuestionTextOptions = Pick<ComposerProps, 'busy' | 'onSend' | 'fieldRef' | 'attachments' | 'draft'>;
 
 // The text of the question box and its keys: Enter sends unless an answer is streaming or a file is still
 // read, and the box shrinks back once the question is sent. A dictation's transcript joins the text.
-function useQuestionText({ busy, onSend, fieldRef, attachments }: QuestionTextOptions) {
-  const [text, setText] = useState('');
+function useQuestionText({ busy, onSend, fieldRef, attachments, draft = '' }: QuestionTextOptions) {
+  const [text, setText] = useDraftText(draft);
+  // A draft takes the height of its text, as a typed question does.
+  useEffect(() => {
+    if (draft) {
+      fitHeight(fieldRef.current);
+    }
+  }, [draft, fieldRef]);
   const ready = attachments?.ready ?? [];
   const canSend = !busy && !attachments?.reading && (Boolean(text.trim()) || ready.length > 0);
   const submit = () => {

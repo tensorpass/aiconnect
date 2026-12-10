@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { alreadyAddedLine, builtInMessages, installLabel, installText, walletWords } from './messages.ts';
+import {
+  alreadyAddedLine, builtInMessages, builtInModuleMessages, installLabel, installText, walletWords,
+} from './messages.ts';
 
 test('in Safari the install step tells a visitor who added the wallet how to allow it on every website', () => {
   for (const messages of Object.values(builtInMessages)) {
@@ -53,5 +55,15 @@ test('the steps around a wallet name TensorPass in the app and over the local co
       assert.ok(words.every((line) => !line.includes('{wallet}')), words.join(' | '));
       assert.ok(words.every((line) => !/\b[dl]'(AI Wallet|TensorPass)/.test(line)), words.join(' | '));
     }
+  }
+});
+
+test('the refusal of a file over the count reads right for any count, one included', () => {
+  assert.equal(builtInModuleMessages.en.attachRefusedCount.replaceAll('{count}', '1'),
+    'Too many files to attach. Limit per question: 1.');
+  // Chinese counts with a measure word and no plural; every other language gives the count after a colon.
+  for (const [locale, messages] of Object.entries(builtInModuleMessages)) {
+    const pattern = locale === 'zh' ? /最多添加 \{count\} 个文件/ : /:\s?\{count\}\.$/u;
+    assert.match(messages.attachRefusedCount.replace('\u00a0', ' '), pattern, locale);
   }
 });

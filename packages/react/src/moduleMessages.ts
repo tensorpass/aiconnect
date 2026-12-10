@@ -34,7 +34,9 @@ export interface ModuleMessages extends LauncherMessages {
   guardQuestion: string;
   guardAnswer: string;
   // The attachments: the attach button, the drop zone, the refusals and the chip of each file. `{size}`,
-  // `{count}`, `{name}` and `{account}` stand for the size cap, a count, a file's name and the account.
+  // `{count}`, `{name}` and `{account}` stand for the size cap, a count, a file's name and the account. The count
+  // of `attachRefusedCount` stands after a colon, where no noun has to agree with it, since a site may cap a
+  // question at one file and Arabic writes a noun after 1, 2, 3 to 10 and 11 on in three ways.
   attach: string;
   attachDrop: string;
   attachRefusedType: string;
@@ -95,7 +97,7 @@ const enModules: ModuleMessages = {
   attachDrop: 'Drop to attach',
   attachRefusedType: 'This type of file cannot be attached. Choose another file.',
   attachRefusedSize: 'Too large to attach. The files of one question stay under {size}.',
-  attachRefusedCount: 'One question takes {count} files at most.',
+  attachRefusedCount: 'Too many files to attach. Limit per question: {count}.',
   attachUnreadable: 'Your browser could not read {name}. Attach it again, or choose another file.',
   attachmentRemove: 'Remove {name}',
   attachmentReading: 'Reading',
@@ -147,7 +149,7 @@ const frModules: ModuleMessages = {
   attachDrop: 'Déposez pour joindre',
   attachRefusedType: 'Ce type de fichier ne peut pas être joint. Choisissez un autre fichier.',
   attachRefusedSize: 'Fichier trop lourd. Les fichiers d\'une question restent sous {size}.',
-  attachRefusedCount: 'Une question prend {count} fichiers au plus.',
+  attachRefusedCount: 'Trop de fichiers à joindre. Maximum par question\u00a0: {count}.',
   attachUnreadable: 'Votre navigateur n\'a pas pu lire {name}. Joignez-le de nouveau, ou choisissez un autre '
     + 'fichier.',
   attachmentRemove: 'Retirer {name}',
@@ -200,7 +202,7 @@ const heModules: ModuleMessages = {
   attachDrop: 'שחררו כדי לצרף',
   attachRefusedType: 'לא ניתן לצרף קובץ מסוג זה. בחרו קובץ אחר.',
   attachRefusedSize: 'הקובץ גדול מדי. אפשר לצרף עד {size} לכל שאלה.',
-  attachRefusedCount: 'אפשר לצרף עד {count} קבצים לכל שאלה.',
+  attachRefusedCount: 'יותר מדי קבצים לצירוף. המספר המרבי לכל שאלה: {count}.',
   attachUnreadable: 'הדפדפן לא הצליח לקרוא את {name}. צרפו אותו שוב, או בחרו קובץ אחר.',
   attachmentRemove: 'הסרת {name}',
   attachmentReading: 'קורא',
@@ -252,7 +254,7 @@ const arModules: ModuleMessages = {
   attachDrop: 'أفلت الملف لإرفاقه',
   attachRefusedType: 'لا يمكن إرفاق هذا النوع من الملفات. اختر ملفًا آخر.',
   attachRefusedSize: 'الملف كبير جدًا. يمكنك إرفاق {size} كحد أقصى لكل سؤال.',
-  attachRefusedCount: 'يمكنك إرفاق {count} ملفات كحد أقصى لكل سؤال.',
+  attachRefusedCount: 'عدد الملفات كبير جدًا. الحد الأقصى لكل سؤال: {count}.',
   attachUnreadable: 'تعذّر على متصفحك قراءة {name}. أرفقه مرة أخرى، أو اختر ملفًا آخر.',
   attachmentRemove: 'إزالة {name}',
   attachmentReading: 'جارٍ القراءة',

@@ -59,6 +59,15 @@ export function handOver(recording: Recording): void {
   Object.assign(recording, endOf());
 }
 
+// The browser's recognition ended for good. Its words are the transcript, so a recording the visitor neither
+// stopped nor cancelled stops as if they pressed Done.
+export function recognitionEnded(recording: Recording, stop: () => void): void {
+  recording.markEnded();
+  if (!recording.stopping && !recording.controller.signal.aborted) {
+    stop();
+  }
+}
+
 // Opens microphone capture and skips starting transcription when the recording was already cancelled or stopped.
 export async function beginRecording(
   recording: Recording,
