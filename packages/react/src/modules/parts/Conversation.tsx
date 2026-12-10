@@ -1,10 +1,8 @@
-// The conversation of a chat module. Empty, it shows its heading, the suggested questions, then the
-// connection step, under the wallet's ring in the full page mode. The step appears once the first wallet
-// check ends, so it comes last and the heading and the questions the page rendered stay in place. Then
-// each turn shows the visitor's question with its files, the site's tools as they run, the answer as it
-// streams and the site's own result cards, and the last answer's error comes with a way to ask again,
-// or, for a TensorPass account without a plan, the offer to subscribe. The view follows the answer down
-// while the visitor stays at the bottom.
+// The conversation of a chat module. Empty, it shows its heading, under the wallet's ring in the full page
+// mode, then the connection step and the suggested questions. Then each turn shows the visitor's question with
+// its files, the site's tools as they run, the answer as it streams and the site's own result cards, and the last
+// answer's error comes with a way to ask again, or, for a TensorPass account without a plan, the offer to
+// subscribe. The view follows the answer down while the visitor stays at the bottom.
 
 import { useEffect, useMemo, useRef } from 'react';
 import type { RefObject } from 'react';
@@ -51,6 +49,12 @@ function Question({ text, attachments, unread }: QuestionProps) {
   );
 }
 
+interface EmptyConversationProps {
+  intro: string;
+  suggestions?: string[];
+  onPick: (question: string) => void;
+}
+
 export function Suggestions({ items, onPick }: { items?: string[]; onPick: (question: string) => void }) {
   const { moduleMessages } = useAiConnect();
   const tracking = useActionAttribute('suggestion');
@@ -67,6 +71,26 @@ export function Suggestions({ items, onPick }: { items?: string[]; onPick: (ques
         </li>
       ))}
     </ul>
+  );
+}
+
+// The empty conversation. The compact connection step comes before the suggested questions, so its buttons show
+// without scrolling in a popup on a laptop's screen (1366 by 657 pixels of page). The step appears once the first
+// wallet check ends, and the questions with it, so they never move down when the step arrives; until then the
+// heading shows alone, as it does in a page rendered on the server.
+function EmptyConversation({ intro, suggestions, onPick }: EmptyConversationProps) {
+  const { state } = useAiConnect();
+  return (
+    <div className="aic-empty">
+      <div className="aic-empty-ring"><ConnectRing live={false} /></div>
+      <h3 className="aic-intro">{intro}</h3>
+      {state.status === 'checking' ? null : (
+        <>
+          <ConnectStep pending={false} compact />
+          <Suggestions items={suggestions} onPick={onPick} />
+        </>
+      )}
+    </div>
   );
 }
 
@@ -116,14 +140,7 @@ export function Conversation({ chat, intro, suggestions, ...view }: Conversation
   const empty = chat.turns.length === 0 && !chat.pendingQuestion;
   return (
     <div ref={logRef} className="aic-log" role="log" aria-busy={chat.busy} onScroll={onScroll}>
-      {empty ? (
-        <div className="aic-empty">
-          <div className="aic-empty-ring"><ConnectRing live={false} /></div>
-          <h3 className="aic-intro">{intro}</h3>
-          <Suggestions items={suggestions} onPick={chat.ask} />
-          <ConnectStep pending={false} />
-        </div>
-      ) : null}
+      {empty ? <EmptyConversation intro={intro} suggestions={suggestions} onPick={chat.ask} /> : null}
       <ol className="aic-turns">
         {chat.turns.map((turn, index) => (
           <li key={index} className="aic-turn">
