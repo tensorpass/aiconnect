@@ -155,11 +155,22 @@ function readTools(tools?: WireTool[]): ToolDefinition[] | undefined {
   });
 }
 
+// A choice Anthropic itself would refuse, such as a `tool` choice without its name, is refused, where it read as no
+// choice and the model chose freely.
 function readToolChoice(choice: MessagesBody['tool_choice']): ToolChoice | undefined {
   if (!choice) {
     return undefined;
   }
-  return choice.type === 'tool' && choice.name ? { name: choice.name } : TOOL_CHOICES[choice.type];
+  if (choice.type === 'tool') {
+    if (!choice.name) {
+      throw unsupported('a tool choice of type tool without a name');
+    }
+    return { name: choice.name };
+  }
+  if (!Object.hasOwn(TOOL_CHOICES, choice.type)) {
+    throw unsupported(`a ${choice.type} tool choice`);
+  }
+  return TOOL_CHOICES[choice.type];
 }
 
 function read(raw: Record<string, unknown>): WireRequest {
@@ -252,8 +263,20 @@ function body(response: ChatResponse, context: AnswerContext) {
   return messageObject(context, response.model, contentBlocks(response), response);
 }
 
+// The error types Anthropic names for statuses OpenAI has no type for, from https://platform.claude.com/docs/en/api/errors.
+// The wallet passes on the provider's own status, so an overloaded provider's 529 reads as `overloaded_error`, the only
+// sign of it in a stream's error event, which carries no status.
+const ANTHROPIC_ERROR_TYPES: Record<number, string> = {
+  402: 'billing_error',
+  409: 'conflict_error',
+  413: 'request_too_large',
+  504: 'timeout_error',
+  529: 'overloaded_error',
+};
+
 function errorBody(error: WalletRequestError) {
-  return { type: 'error', error: { type: errorType(error.status), message: error.message } };
+  const type = ANTHROPIC_ERROR_TYPES[error.status] ?? errorType(error.status);
+  return { type: 'error', error: { type, message: error.message } };
 }
 
 export const anthropicMessages: WireProtocol = {

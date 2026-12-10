@@ -2,7 +2,8 @@
 // speak where the transcription writes them live, and once the visitor stops, the transcript lands in the
 // question field for them to correct and send. The transcription service of the account that answers writes
 // the words; without one, the browser's speech recognition does. The microphone gives the waveform and the
-// timer either way, and the recording ends on its own after 15 seconds of silence or 2 minutes.
+// timer either way, and the recording ends on its own after 15 seconds of silence or 2 minutes, or once the
+// browser's recognition will not go on listening.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
@@ -13,7 +14,8 @@ import { startCapture } from './audioCapture.ts';
 import { recognitionClass, startBrowserSpeech } from './browserSpeech.ts';
 import { dictationLanguage } from './dictationLanguage.ts';
 import {
-  beginRecording, countFrame, finishRecording, handOver, newRecording, releaseRecording, spokenSeconds,
+  beginRecording, countFrame, finishRecording, handOver, newRecording, recognitionEnded, releaseRecording,
+  spokenSeconds,
 } from './recording.ts';
 import type { Recording } from './recording.ts';
 
@@ -74,13 +76,15 @@ interface OpenOptions {
   onFrame: (pcm: Int16Array, level: number) => void;
   write: (text: string) => void;
   fail: (reason: unknown, expected: Recording) => void;
+  // Stops the recording as the visitor's Done does, once it ends on its own.
+  autoStop: () => void;
 }
 
-function listenInBrowser(recording: Recording, { language, write, fail }: OpenOptions): void {
+function listenInBrowser(recording: Recording, { language, write, fail, autoStop }: OpenOptions): void {
   recording.speech = startBrowserSpeech(language, {
     onText: write,
     onError: (code) => (code === 'no-speech' ? undefined : fail(code, recording)),
-    onEnd: recording.markEnded,
+    onEnd: () => recognitionEnded(recording, autoStop),
   });
 }
 
@@ -165,7 +169,8 @@ export function useDictation(dictation: Dictation | null, onFinal: (text: string
     status('listening');
     const current = newRecording();
     recording.current = current;
-    const options = { dictation, language: dictationLanguage(locale, navigator.languages), onFrame, write, fail };
+    const language = dictationLanguage(locale, navigator.languages);
+    const options = { dictation, language, onFrame, write, fail, autoStop: () => autoStop.current() };
     await openRecording(current, options).catch((reason: unknown) => fail(reason, current));
     if (current.controller.signal.aborted) {
       releaseRecording(current);

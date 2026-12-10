@@ -5,12 +5,12 @@
 // under the marks of the plans it answers with, a phone's links hand the page over, Use TensorPass opens the
 // TensorPass app on Android, and connect asks the wallet, whose window opens at once.
 
-import type { AiConnect, ConnectionState } from '@tensorpass/aiconnect';
+import type { AiConnect, ConnectionState, LocalAccess } from '@tensorpass/aiconnect';
 import { useAiConnect } from '../../AiConnectProvider.tsx';
 import { ConnectRing } from '../../ConnectRing.tsx';
 import { ProviderMarks } from '../../ProviderMarks.tsx';
 import { refusalStep, walletWords } from '../../messages.ts';
-import { linkTarget, namedWalletHost, walletStep } from '../../walletStep.ts';
+import { linkTarget, namedWalletHost, useLocalAccess, walletStep } from '../../walletStep.ts';
 import type { WalletLink } from '../../walletStep.ts';
 import { useActionAttribute } from './moduleAnalytics.ts';
 import type { FailureMessages, ModuleMessages, PickerMessages } from '../../messages.ts';
@@ -35,10 +35,12 @@ interface StepCopy {
   failureMessages: FailureMessages;
   // Whether the visitor already asked a question that waits for the connection.
   pending: boolean;
+  // Whether the browser lets the site reach the TensorPass app on Android.
+  access: LocalAccess;
 }
 
 function connectionStep(state: ConnectionState, copy: StepCopy): Step | null {
-  const { client, messages, moduleMessages, failureMessages, pending } = copy;
+  const { client, messages, moduleMessages, failureMessages, pending, access } = copy;
   const words = walletWords(messages, namedWalletHost(client.walletHost, client.walletRoute));
   switch (state.status) {
     case 'connected':
@@ -47,7 +49,7 @@ function connectionStep(state: ConnectionState, copy: StepCopy): Step | null {
     case 'checking':
       return pending ? { title: words.checking, text: '' } : null;
     case 'noWallet':
-      return walletStep(client.walletRoute, messages);
+      return walletStep(client.walletRoute, messages, access);
     case 'connecting':
       return { title: words.waitingTitle, text: words.waitingText, live: true };
     case 'error': {
@@ -97,7 +99,8 @@ function ConnectAction({ label }: { label: string }) {
 
 export function ConnectNote({ pending, compact = false }: { pending: boolean; compact?: boolean }) {
   const { client, state, messages, moduleMessages, failureMessages } = useAiConnect();
-  const step = connectionStep(state, { client, messages, moduleMessages, failureMessages, pending });
+  const access = useLocalAccess(client);
+  const step = connectionStep(state, { client, messages, moduleMessages, failureMessages, pending, access });
   if (!step) {
     return null;
   }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AudioCapture } from './audioCapture.ts';
-import { beginRecording, finishRecording, newRecording, releaseRecording } from './recording.ts';
+import { beginRecording, finishRecording, newRecording, recognitionEnded, releaseRecording } from './recording.ts';
 
 test('cancelling or stopping while capture opens stops the capture without starting recognition', async () => {
   let stopped = 0;
@@ -47,4 +47,26 @@ test('finishRecording waits for browser speech when active and returns written t
   const text = await finishRecording(recording, () => 'hello world');
   assert.equal(stoppedSpeech, true);
   assert.equal(text, 'hello world');
+});
+
+test('a recognition that ends for good stops a recording still listening, and no stopped or cancelled one', () => {
+  for (const [state, expected] of [['listening', 1], ['stopping', 0], ['cancelled', 0]] as const) {
+    const recording = newRecording();
+    recording.stopping = state === 'stopping';
+    if (state === 'cancelled') {
+      releaseRecording(recording);
+    }
+    let stops = 0;
+    recognitionEnded(recording, () => {
+      stops += 1;
+    });
+    assert.equal(stops, expected, state);
+  }
+});
+
+test('a recognition that ends for good lets the transcript be read', async () => {
+  const recording = newRecording();
+  recording.speech = { stop: () => undefined, cancel: () => undefined };
+  recognitionEnded(recording, () => undefined);
+  assert.equal(await finishRecording(recording, () => 'a cosy mystery'), 'a cosy mystery');
 });

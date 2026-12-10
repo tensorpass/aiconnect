@@ -6,8 +6,8 @@
 
 import { attachedText, fileText, textOf } from '../chatContent.ts';
 import type { ChatMessage, ContentPart, UserMessage } from '../types.ts';
-import { linkAllowed, validateAnswer } from './answerGuard.ts';
-import type { AnswerContext } from './answerGuard.ts';
+import { createAnswerStream, linkAllowed, validateAnswer } from './answerGuard.ts';
+import type { AnswerContext, AnswerStream } from './answerGuard.ts';
 import { attachmentEnvelope, newSalt, systemPrompt, toolResultEnvelope } from './envelopes.ts';
 import { compilePatterns } from './policy.ts';
 import type { AnswerStop, AnswerVerdict, GuardPolicy, QuestionStop, QuestionVerdict } from './policy.ts';
@@ -25,6 +25,9 @@ export interface ChatGuard {
   checkQuestion(question: string | ContentPart[]): QuestionVerdict;
   // `partial` while the answer still streams.
   checkAnswer(answer: string, partial?: boolean): AnswerVerdict;
+  // The guard of one answer read as it streams, a piece at a time, which reads each piece once where
+  // `checkAnswer` reads the whole answer again.
+  answerStream(): AnswerStream;
   linkAllowed(href: string): boolean;
   toolVisible(name: string): boolean;
 }
@@ -82,10 +85,12 @@ export function createChatGuard(policy: GuardPolicy = {}): ChatGuard {
   const typed: string[] = [];
   const returned: string[] = [];
   const seen = new WeakSet<ChatMessage>();
+  // Joined once each time the visitor adds to it, since a streamed answer reads it at every piece.
+  let visitorText = '';
   const context = (partial = false): AnswerContext => ({
     salt,
     policy,
-    visitorText: typed.join('\n'),
+    visitorText,
     toolResults: returned,
     origin: globalThis.location?.origin,
     partial,
@@ -99,6 +104,7 @@ export function createChatGuard(policy: GuardPolicy = {}): ChatGuard {
         seen.add(message);
         if (message.role === 'user') {
           typed.push(textOf(message.content), ...attachedText(message.content));
+          visitorText = typed.join('\n');
         } else if (message.role === 'tool') {
           returned.push(message.content);
         }
@@ -106,6 +112,7 @@ export function createChatGuard(policy: GuardPolicy = {}): ChatGuard {
     },
     checkQuestion: (question) => validateContent(question, policy),
     checkAnswer: (answer, partial) => validateAnswer(answer, context(partial)),
+    answerStream: () => createAnswerStream(() => context(true)),
     linkAllowed: (href) => linkAllowed(href, context()),
     toolVisible: (name) => !policy.visibleTools || policy.visibleTools.includes(name),
   };

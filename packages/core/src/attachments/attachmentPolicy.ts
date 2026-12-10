@@ -54,10 +54,28 @@ const TEXT_EXTENSIONS: Record<string, string> = {
   json: 'application/json',
 };
 
-// The media type the chat format carries for a file: its own, or the text type its extension names.
+// Images and PDFs a browser leaves untyped, or types as a generic byte stream. A type the browser did
+// give, such as image/png, stays that type.
+const UNTYPED = new Set(['', 'application/octet-stream']);
+const BINARY_EXTENSIONS: Record<string, string> = {
+  pdf: PDF_TYPE,
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+};
+
+// The media type the chat format carries for a file: its own, the text type its extension names, or the
+// image or PDF type of a file the browser left untyped.
 export function mediaTypeOf({ name, type }: Pick<FileFacts, 'name' | 'type'>): string {
   const extension = name.split('.').pop()?.toLowerCase() ?? '';
-  return TEXT_EXTENSIONS[extension] ?? type;
+  const text = TEXT_EXTENSIONS[extension];
+  if (text) {
+    return text;
+  }
+  const binary = UNTYPED.has(type) ? BINARY_EXTENSIONS[extension] : undefined;
+  return binary ?? type;
 }
 
 function kindOf(mediaType: string): AttachmentKind | null {

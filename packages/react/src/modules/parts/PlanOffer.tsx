@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ConnectionState, PlanAccess, PlanOffer as Offer, WalletFailureCode } from '@tensorpass/aiconnect';
 import { useAiConnect } from '../../AiConnectProvider.tsx';
+import { useFocusHandoff } from '../useFocusHandoff.ts';
 import { modelLabel } from './accountModel.ts';
 import { priceText } from './planPrice.ts';
 
@@ -90,6 +91,8 @@ export function PlanOffer({ onActive }: { onActive: () => void }) {
   const [access] = useState(() => client.planAccess());
   const { plans, read } = usePlans(access, onActive);
   const [choice, setChoice] = useState<'none' | 'waiting' | 'failed'>('none');
+  // Try again takes the failure away while the plans load, and the field gets the focus.
+  const handoff = useFocusHandoff<HTMLButtonElement>();
   const copy = webMessages.plan;
   const choose = (plan: string) => {
     if (access) {
@@ -108,7 +111,7 @@ export function PlanOffer({ onActive }: { onActive: () => void }) {
       {plans.kind === 'failed' || choice === 'failed' ? (
         <p className="aic-plan-text" role="alert">
           {copy.failed}{' '}
-          <button type="button" className="aic-text-button" onClick={() => {
+          <button ref={handoff} type="button" className="aic-text-button" onClick={() => {
             setChoice('none');
             read();
           }}>{moduleMessages.retry}</button>

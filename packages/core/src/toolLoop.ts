@@ -10,7 +10,7 @@
 // that reached its token limit while it wrote tool calls runs none of them and ends with `answer_interrupted`,
 // as does an answer that ends without any text where the visitor expects one.
 
-import { appendAnswer } from './answerSteps.ts';
+import { answerPiece } from './answerSteps.ts';
 import { GuardStop } from './guards/chatGuard.ts';
 import type { ChatGuard } from './guards/chatGuard.ts';
 import type { AnswerStop } from './guards/policy.ts';
@@ -61,10 +61,13 @@ interface ConversationRun {
   watch?: StreamWatch;
 }
 
-// The text is joined as the page joins it, with `appendAnswer` and the same tool calls. Read end to end, a
+// The text is joined as the page joins it, with `answerPiece` and the same tool calls. Read end to end, a
 // step that ended on an address ran into the next one's first word, as `https://shop.example` and `Here`
-// read as the host `shop.examplehere`, and stopped an answer the guard allows.
+// read as the host `shop.examplehere`, and stopped an answer the guard allows. The answer has a guard of its
+// own, which reads each piece once: checked whole at every piece, a 40 KB answer cost over 10,000 reads of
+// the text so far.
 function watchStream(guard: ChatGuard, onText: ConversationHooks['onText'], cut: () => void): StreamWatch {
+  const answer = guard.answerStream();
   let streamed = '';
   let opensStep = false;
   let stop: AnswerStop | null = null;
@@ -73,9 +76,10 @@ function watchStream(guard: ChatGuard, onText: ConversationHooks['onText'], cut:
       if (stop) {
         return;
       }
-      streamed = appendAnswer(streamed, delta, opensStep);
+      const piece = answerPiece(streamed, delta, opensStep);
+      streamed += piece;
       opensStep = false;
-      const verdict = guard.checkAnswer(streamed, true);
+      const verdict = answer.add(piece);
       if (!verdict.ok) {
         stop = verdict.reason;
         cut();

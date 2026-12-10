@@ -5,6 +5,7 @@
 import type { KeyboardEvent } from 'react';
 import { useModuleCopy } from '../../../ModuleCopyContext.ts';
 import { isImeKey } from '../../inputMethod.ts';
+import { useFocusHandoff } from '../../useFocusHandoff.ts';
 import { CheckIcon, CloseIcon } from '../icons.tsx';
 import { WAVE_BARS } from './useDictation.ts';
 import type { DictationState } from './useDictation.ts';
@@ -30,6 +31,9 @@ function Waveform({ levels }: { levels: number[] }) {
 export function DictationBar({ dictation }: { dictation: DictationState }) {
   const { moduleMessages } = useModuleCopy();
   const transcribing = dictation.status === 'transcribing';
+  // Cancel, Done or the end of the recording takes the bar away, and the field gets the focus one of its buttons
+  // held, with the transcript in it.
+  const handoff = useFocusHandoff<HTMLDivElement>();
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && !isImeKey(event.nativeEvent)) {
       event.stopPropagation();
@@ -38,7 +42,7 @@ export function DictationBar({ dictation }: { dictation: DictationState }) {
     }
   };
   return (
-    <div className="aic-dictation" data-status={dictation.status} onKeyDown={onKeyDown}>
+    <div ref={handoff} className="aic-dictation" data-status={dictation.status} onKeyDown={onKeyDown}>
       <div className="aic-dictation-live" role="status">
         <span className="aic-visually-hidden">
           {transcribing ? moduleMessages.transcribing : moduleMessages.dictating}

@@ -5,11 +5,13 @@
 
 const ENDS_IN_SPACE = /\s$/;
 
-// Adds a streamed piece to the answer. The first piece of a step that follows a tool call opens a new
+// What a streamed piece adds to the answer. The first piece of a step that follows a tool call opens a new
 // paragraph, unless the answer is still empty or already ends in white space.
+export function answerPiece(answer: string, delta: string, newStep: boolean): string {
+  return !newStep || !answer || ENDS_IN_SPACE.test(answer) ? delta : `\n\n${delta}`;
+}
+
+// The answer with a streamed piece added.
 export function appendAnswer(answer: string, delta: string, newStep: boolean): string {
-  if (!newStep || !answer || ENDS_IN_SPACE.test(answer)) {
-    return answer + delta;
-  }
-  return `${answer}\n\n${delta}`;
+  return answer + answerPiece(answer, delta, newStep);
 }

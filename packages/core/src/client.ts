@@ -22,6 +22,8 @@ import { WebAccountSource } from './webAccounts/webAccountSource.ts';
 import type { WebAccountOptions } from './webAccounts/webAccountSource.ts';
 import type { PlanAccess } from './webAccounts/tensorPassPlan.ts';
 import type { WebAccountId } from './webAccounts/webAccountStore.ts';
+import { routeWithDraft, takeDraft } from './handOverDraft.ts';
+import type { LocalAccess } from './localConnection/localAccess.ts';
 import { localConnection } from './localConnection/localConnection.ts';
 import { visitorWalletRoute } from './walletRoute.ts';
 import type { WalletRoute } from './walletRoute.ts';
@@ -118,19 +120,55 @@ export class AiConnect {
 
   // Where a visitor without the wallet gets it on this device: the browser's install page, on an iPhone the AI
   // Wallet app, reached from Safari or by handing the page over from another browser, and on Android the
-  // TensorPass app, which `handOverToApp` opens.
+  // TensorPass app, which `handOverToApp` opens. The Safari link of a hand over carries `carryQuestion`'s text.
   get walletRoute(): WalletRoute {
-    return visitorWalletRoute();
+    return routeWithDraft(visitorWalletRoute(), globalThis.location?.href ?? '', this.carried);
+  }
+
+  // Keeps the question the visitor sent before connecting, which another iPhone browser's hand over to Safari
+  // carries in the page's fragment (handOverDraft.ts). An empty string clears it.
+  carryQuestion(question: string): void {
+    this.carried = question;
+  }
+
+  // Hands the question a hand over carried to this page to `listener`, for the question box as a draft the
+  // visitor sends. In Safari on an iPhone or an iPad, the client reads the question once, a moment after the
+  // first listener subscribes, removes it from the address and gives it to the first listener still subscribed.
+  // Any other browser, and every later listener, gets nothing.
+  onCarriedQuestion(listener: (question: string) => void): () => void {
+    if (this.carriedTaken || typeof window === 'undefined') {
+      return () => undefined;
+    }
+    this.draftListeners.add(listener);
+    queueMicrotask(() => this.handOverDraft());
+    return () => this.draftListeners.delete(listener);
   }
 
   // Use TensorPass, on Android: opens the TensorPass app with a new session for this tab. Once the visitor is
   // back, the page connects to the app and the state follows the wallet the app answers with. Call it from
-  // the visitor's click, since the browser opens an app only from one.
+  // the visitor's click, since the browser opens an app only from one. While `localAccess` is `denied`, the
+  // browser blocks the page from the app, so the visitor stays on the page.
   async handOverToApp(): Promise<void> {
     const connection = localConnection();
-    if (connection) {
+    if (connection && await connection.access.read() !== 'denied') {
       window.location.assign(await connection.handOver(window.location.href));
     }
+  }
+
+  // On Android, whether the browser lets this site reach the TensorPass app on the phone: `denied` once the
+  // visitor tapped Block on the browser's prompt to access apps on the device, `prompt` while the browser will
+  // still ask, `granted` after Allow, and `unknown` before `onLocalAccessChange` read it or where the browser
+  // does not say.
+  get localAccess(): LocalAccess {
+    return localConnection()?.access.state ?? 'unknown';
+  }
+
+  // Calls `listener` each time `localAccess` changes, as when the visitor allows the site again in the
+  // browser's settings. The client reads the permission on Android's Chromium browsers only, the route that
+  // reaches the app.
+  onLocalAccessChange(listener: () => void): () => void {
+    const connection = this.walletRoute.kind === 'androidApp' ? localConnection() : null;
+    return connection ? connection.access.subscribe(listener) : () => undefined;
   }
 
   // A `fetch` for the AI SDKs: it answers their requests through the wallet, in their own protocol.
@@ -144,6 +182,11 @@ export class AiConnect {
   private readonly web: WebAccountSource;
   // Set once the page knows the wallet is missing: the web accounts then make the state.
   private walletMissing = false;
+  // The question `carryQuestion` keeps, and the listeners of `onCarriedQuestion` until the client reads the
+  // question a hand over carried.
+  private carried = '';
+  private carriedTaken = false;
+  private readonly draftListeners = new Set<(question: string) => void>();
 
   constructor(options: AiConnectOptions = {}) {
     this.web = new WebAccountSource({ options, onChange: () => this.webChanged() });
@@ -300,6 +343,19 @@ export class AiConnect {
     const link = await wallet.request('status').catch((): WalletLink => ({ connected: false }));
     if (this.current === checked) {
       this.apply(wallet, link as WalletLink);
+    }
+  }
+
+  private handOverDraft(): void {
+    const [listener] = this.draftListeners;
+    if (this.carriedTaken || !listener) {
+      return;
+    }
+    this.carriedTaken = true;
+    this.draftListeners.clear();
+    const draft = this.walletRoute.kind === 'iphoneSafari' ? takeDraft(window) : null;
+    if (draft) {
+      listener(draft);
     }
   }
 

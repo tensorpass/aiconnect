@@ -4,6 +4,7 @@
 
 import type { AttachmentKind } from '@tensorpass/aiconnect/attachments';
 import { useModuleCopy } from '../../../ModuleCopyContext.ts';
+import { useFocusHandoff } from '../../useFocusHandoff.ts';
 import { CloseIcon, FileIcon } from '../icons.tsx';
 import { fileSize } from './fileSize.ts';
 
@@ -38,6 +39,8 @@ function ChipFace({ name, size, kind, preview }: Pick<AttachmentChipProps, 'name
 
 export function AttachmentChip({ reading, note, onRemove, onOpen, ...face }: AttachmentChipProps) {
   const { moduleMessages } = useModuleCopy();
+  // Remove takes the chip away, and the field gets the focus.
+  const handoff = useFocusHandoff<HTMLButtonElement>();
   const label = face.kind === 'image' ? `${moduleMessages.openImage}: ${face.name}` : face.name;
   return (
     <li className="aic-chip" data-kind={face.kind} data-reading={reading || undefined}
@@ -50,7 +53,7 @@ export function AttachmentChip({ reading, note, onRemove, onOpen, ...face }: Att
       {reading ? <span className="aic-chip-ring" role="status" aria-label={moduleMessages.attachmentReading} /> : null}
       {note ? <span className="aic-visually-hidden">{note}</span> : null}
       {onRemove ? (
-        <button type="button" className="aic-chip-remove" onClick={onRemove}
+        <button ref={handoff} type="button" className="aic-chip-remove" onClick={onRemove}
           aria-label={moduleMessages.attachmentRemove.replaceAll('{name}', face.name)}>
           <CloseIcon />
         </button>
