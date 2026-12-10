@@ -7,6 +7,7 @@ import type { ReactNode, RefObject } from 'react';
 import { attachmentsOn } from '@tensorpass/aiconnect/attachments';
 import { useAiConnect } from '../../AiConnectProvider.tsx';
 import { pointsByTouch } from '../mediaQuery.ts';
+import { ModuleField } from '../useFocusHandoff.ts';
 import type { AiModuleProps } from '../types.ts';
 import { AccountBadge } from './AccountBadge.tsx';
 import { DropZone } from './attachments/DropZone.tsx';
@@ -65,16 +66,18 @@ export function ChatFrame({ module, chat, fieldRef, ...header }: ChatFrameProps)
   const attachments = useAttachments(attachmentsOn(policy) ? policy : undefined);
   return (
     <ModuleAnalytics.Provider value={module.analytics}>
-      <DropZone policy={attachments.policy} onFiles={attachments.add}>
-        <FrameHeader chat={chat} fieldRef={fieldRef} {...header} />
-        <Conversation chat={chat} intro={module.intro ?? moduleMessages.intro} suggestions={module.suggestions}
-          toolLabels={module.toolLabels} renderToolResults={module.renderToolResults} />
-        <Composer busy={chat.busy} placeholder={module.placeholder ?? moduleMessages.placeholder} onSend={chat.ask}
-          onStop={chat.stop} fieldRef={fieldRef} attachments={attachments.policy ? attachments : undefined}
-          reads={chat.reads} account={account} dictation={chat.dictation}
-          voice={Boolean(policy) && policy?.voice !== false} draft={chat.draft} />
-        <ModuleFoot credit={module.credit}>{module.footer}</ModuleFoot>
-      </DropZone>
+      <ModuleField.Provider value={fieldRef}>
+        <DropZone policy={attachments.policy} onFiles={attachments.add}>
+          <FrameHeader chat={chat} fieldRef={fieldRef} {...header} />
+          <Conversation chat={chat} intro={module.intro ?? moduleMessages.intro} suggestions={module.suggestions}
+            toolLabels={module.toolLabels} renderToolResults={module.renderToolResults} />
+          <Composer busy={chat.busy} placeholder={module.placeholder ?? moduleMessages.placeholder} onSend={chat.ask}
+            onStop={chat.stop} fieldRef={fieldRef} attachments={attachments.policy ? attachments : undefined}
+            reads={chat.reads} account={account} dictation={chat.dictation}
+            voice={Boolean(policy) && policy?.voice !== false} draft={chat.draft} />
+          <ModuleFoot credit={module.credit}>{module.footer}</ModuleFoot>
+        </DropZone>
+      </ModuleField.Provider>
     </ModuleAnalytics.Provider>
   );
 }

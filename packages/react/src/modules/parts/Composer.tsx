@@ -11,6 +11,7 @@ import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import { useModuleCopy } from '../../ModuleCopyContext.ts';
 import { fieldDirection } from '../fieldDirection.ts';
 import { isImeKey } from '../inputMethod.ts';
+import { useFocusHandoff } from '../useFocusHandoff.ts';
 import { AttachButton } from './attachments/AttachButton.tsx';
 import { ComposerAttachments } from './attachments/AttachmentRows.tsx';
 import type { Attachments } from './attachments/useAttachments.ts';
@@ -54,10 +55,13 @@ export function fitHeight(field: HTMLTextAreaElement | null): void {
   field.style.overflowY = needed > MAX_FIELD_HEIGHT ? 'auto' : 'hidden';
 }
 
+// Stop leaves when the answer ends, whether the visitor stopped it or it ended on its own, and Send takes its
+// place. A Stop that held the focus hands it to the module's field.
 export function StopButton({ onStop }: { onStop: () => void }) {
   const { moduleMessages } = useModuleCopy();
+  const handoff = useFocusHandoff<HTMLButtonElement>();
   return (
-    <button type="button" className="aic-stop" onClick={onStop}>
+    <button ref={handoff} type="button" className="aic-stop" onClick={onStop}>
       <i aria-hidden="true" />{moduleMessages.stop}
     </button>
   );
