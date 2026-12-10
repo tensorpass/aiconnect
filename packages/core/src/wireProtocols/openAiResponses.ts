@@ -17,7 +17,8 @@ import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  EMPTY_PARAMETERS, allowedToolUse, errorType, filePart, requestToolArguments, toolNameOf, unsupported, userContent,
+  EMPTY_PARAMETERS, allowedToolUse, errorType, filePart, requestToolArguments, toolNameOf, toolResultText, unsupported,
+  userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, StreamError, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -180,7 +181,7 @@ function readItem(reading: Reading, item: InputItem): void {
     readFunctionCall(reading, item);
   } else if (item.type === 'function_call_output') {
     const toolCallId = callIdOf(item);
-    const content = textOf(partsOf(item.output));
+    const content = toolResultText(partsOf(item.output));
     reading.messages.push({ role: 'tool', toolCallId, name: toolNameOf(reading.names, toolCallId), content });
   } else if (item.type === undefined || item.type === 'message') {
     reading.messages.push(readMessage(item));
