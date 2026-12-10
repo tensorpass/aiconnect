@@ -2,7 +2,7 @@
 // checks a site's server and its pen test run on their own.
 
 export { checkToolResult, leadsToSitePage, linkAllowed, validateAnswer } from './answerGuard.ts';
-export type { AnswerContext } from './answerGuard.ts';
+export type { AnswerContext, AnswerStream } from './answerGuard.ts';
 export { createChatGuard, GuardStop } from './chatGuard.ts';
 export type { ChatGuard } from './chatGuard.ts';
 export { attachmentEnvelope, newSalt, systemPrompt, toolResultEnvelope } from './envelopes.ts';
