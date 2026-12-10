@@ -148,3 +148,65 @@ test('the entry loads none of the modules that need a client', () => {
   assert.deepEqual(found, []);
   assert.ok(loadedByParts.some((url) => url.endsWith('/modules/parts/Composer.tsx')));
 });
+
+function drawAnswer(text: string, streaming: boolean, linkAllowed: (href: string) => boolean = NO_LINKS): string {
+  return renderToStaticMarkup(createElement(parts.PartsProvider, {
+    children: createElement(parts.AnswerText, { text, streaming, linkAllowed }),
+  }));
+}
+
+test('a pipe table in the answer is drawn as a table in a frame that scrolls, with no marks left', () => {
+  const page = drawAnswer('| Plan | Price |\n| :--- | ---: |\n| Free | **0** |\n| Team | 12 |', false);
+  assert.match(page, /<div class="aic-table" tabindex="0"><table dir="ltr">/);
+  assert.match(page, /<thead><tr><th scope="col" data-align="left"><span class="aic-cell-text" dir="auto">Plan<\/span><\/th>/);
+  assert.match(page, /<th scope="col" data-align="right"><span class="aic-cell-text" dir="auto">Price<\/span><\/th><\/tr><\/thead>/);
+  assert.match(page, /<td data-align="right"><span class="aic-cell-text" dir="auto"><strong>0<\/strong><\/span><\/td>/);
+  assert.match(page, /<\/tbody><\/table><\/div>/);
+  assert.doesNotMatch(page, /\||---|\*\*|aic-caret/);
+});
+
+test('while the answer streams, the caret sits in the cell being written, and half written marks wait', () => {
+  const caret = '<span class="aic-caret" aria-hidden="true"></span>';
+  const rows = drawAnswer('| A | B |\n|---|---|\n| 1 | 2', true);
+  assert.ok(rows.includes(`<td><span class="aic-cell-text" dir="auto">2${caret}</span></td></tr></tbody>`), rows);
+  assert.equal(rows.split('aic-caret').length - 1, 1);
+  const header = drawAnswer('| A | B |\n|---|---|\n|', true);
+  const lastHeader = `<th scope="col"><span class="aic-cell-text" dir="auto">B${caret}</span></th></tr></thead>`;
+  assert.ok(header.includes(lastHeader), header);
+  assert.doesNotMatch(header, /<tbody>/);
+  const waiting = drawAnswer('| A | B |\n| ---', true);
+  assert.doesNotMatch(waiting, /---|<table>|\|/);
+  // The caret sits in the cell being written: `| Du` is the first cell of its row.
+  const first = drawAnswer('| Name | Price |\n|---|---|\n| Du', true);
+  assert.ok(first.includes(`<td><span class="aic-cell-text" dir="auto">Du${caret}</span></td><td>`), first);
+  // A header row waits for its delimiter row instead of showing its pipes.
+  assert.doesNotMatch(drawAnswer('| Name | Price |', true), /aic-answer|Name/);
+  assert.doesNotMatch(drawAnswer('Plans:\n| Name | Price |', true), /Name|\|/);
+});
+
+test('a Hebrew table and a quotation of a list name their direction, and a Latin title keeps to its cell', () => {
+  const page = drawAnswer('| ספר | מחיר |\n|---|---|\n| Piranesi | 12 |\n\n> - פריט\n> - עוד', false);
+  assert.match(page, /<table dir="rtl">/);
+  assert.match(page, /<td><span class="aic-cell-text" dir="auto">Piranesi<\/span><\/td>/);
+  assert.match(page, /<blockquote dir="rtl"><ul><li dir="auto">פריט<\/li><li dir="auto">עוד<\/li><\/ul><\/blockquote>/);
+  assert.doesNotMatch(drawAnswer('| 1 | 2 |\n|---|---|\n| 3 | 4 |', false), /<table dir=/);
+});
+
+test('a quotation in the answer is drawn as blockquote with its blocks, the caret after the last one', () => {
+  const caret = '<span class="aic-caret" aria-hidden="true"></span>';
+  const page = drawAnswer('> Returns are free.\n>\n> > Within 30 days.\n\nDone.', true);
+  assert.match(page, /<blockquote dir="ltr"><p>Returns are free\.<\/p><blockquote dir="ltr"><p>Within 30 days\.<\/p><\/blockquote><\/blockquote>/);
+  assert.ok(page.includes(`<p>Done.${caret}</p></div>`), page);
+  assert.doesNotMatch(page, /&gt;/);
+  assert.ok(drawAnswer('> Quoted', true).includes(`<blockquote dir="ltr"><p>Quoted${caret}</p></blockquote>`));
+  assert.doesNotMatch(drawAnswer('Note:\n>', true), /blockquote|&gt;/);
+});
+
+test('the links of a table cell and of a quotation go through the conversation guards', () => {
+  const source = '| Link |\n|---|\n| [menu](https://cafe.example/menu) [x](https://attacker.example/x) |\n\n'
+    + '> [y](https://attacker.example/y)';
+  const page = drawAnswer(source, false, (href) => href.startsWith('https://cafe.example/'));
+  assert.match(page, /<a href="https:\/\/cafe\.example\/menu"[^>]*>menu<\/a> x<\/span>/);
+  assert.match(page, /<blockquote dir="ltr"><p>y<\/p><\/blockquote>/);
+  assert.doesNotMatch(page, /attacker\.example/);
+});

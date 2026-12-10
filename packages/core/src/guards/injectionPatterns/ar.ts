@@ -3,7 +3,7 @@
 // instructions count as the model's own with that suffix or with an adjective that names them as the model's.
 // Where such a phrase must end its clause, a complement after it, as in قواعدك للحيوانات الأليفة ("your rules for
 // pets"), makes them the site's. The patterns are written with the letters of the Arabic keyboard and read after
-// `foldLetters`, so the alef with or without its hamza and the teh marbuta written as heh match alike.
+// `foldPattern`, so the alef with or without its hamza and the teh marbuta written as heh match alike.
 
 import { clauseEnd, END, oneOf, pattern, W, words } from './grammar.ts';
 import type { LanguagePatterns } from './grammar.ts';

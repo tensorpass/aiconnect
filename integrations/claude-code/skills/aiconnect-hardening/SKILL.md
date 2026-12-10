@@ -96,7 +96,7 @@ A page without React sets the same values as JSON on the element, each pattern w
 | `allowedLinkHosts`, `allowedEmails` | The hosts and addresses an answer may give, besides the page's origin and what the tools return as whole fields of a JSON result. |
 | `denyPatterns` | Internal names kept out of answers and tool results: tool names, tables, vendors, servers, identifier shapes. Plain words or regular expression sources. |
 | `withholdPatterns` | Content the site does not hand out, such as a template with placeholders to fill in. |
-| `questionPatterns` | Injection patterns for a language the question guard does not read, such as Urdu or German. Plain words or regular expression sources, read without regard to case and with the Unicode flag, after the guard's own patterns. A pattern typed on a Persian or Urdu keyboard matches a question typed on an Arabic one. |
+| `questionPatterns` | Injection patterns for a language the question guard does not read, such as Urdu or German. Plain words or regular expression sources, read without regard to case and with the Unicode flag, after the guard's own patterns. A pattern typed on a Persian or Urdu keyboard matches a question typed on an Arabic one: a letter outside a character class, typed or written as an escape such as `\u06CC`, is read in its Arabic form, a class keeps the ranges it was written with and holds every form of a letter it names, and a negated class such as `[^ي]` refuses every form of it. The built in patterns are read the same way. |
 | `visibleTools` | The tools whose activity the chat shows. |
 | `maxInputLength` | The longest question, in characters. |
 | `safeAnswer` | Shown in place of a stopped question or answer. Without it, the modules show their own words in the page's language. |

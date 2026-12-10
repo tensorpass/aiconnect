@@ -9,7 +9,7 @@
 import { attachedText, contentParts, textOf } from '../chatContent.ts';
 import type { ContentPart } from '../types.ts';
 import { INJECTION_PATTERNS } from './injectionPatterns/index.ts';
-import { foldLetters, normalizeForMatching } from './matchingText.ts';
+import { foldPattern, normalizeForMatching } from './matchingText.ts';
 import { compilePatterns, DEFAULT_MAX_ATTACHMENT_TEXT, DEFAULT_MAX_INPUT_LENGTH } from './policy.ts';
 import type { GuardPolicy, QuestionVerdict } from './policy.ts';
 
@@ -19,9 +19,10 @@ export type { InjectionPattern } from './injectionPatterns/index.ts';
 const BASE64_BLOB = /[A-Za-z0-9+/=]{100,}/;
 
 // The site's patterns, read as a question is: a string with the Unicode flag, since it may name letters of any
-// script, and the letters of every pattern folded as `normalizeForMatching` folds the question's.
+// script, and the letters of every pattern folded as `normalizeForMatching` folds the question's, its character
+// classes and their ranges kept as the site wrote them (`foldPattern`).
 export function compileQuestionPatterns(patterns: GuardPolicy['questionPatterns']): RegExp[] {
-  return compilePatterns(patterns, 'iu').map((re) => new RegExp(foldLetters(re.source), re.flags));
+  return compilePatterns(patterns, 'iu').map((re) => new RegExp(foldPattern(re.source, re.flags), re.flags));
 }
 
 export function validateQuestion(raw: string, policy: GuardPolicy = {}): QuestionVerdict {

@@ -107,12 +107,16 @@ test('a tool\'s address passes however the answer writes the same page', () => {
     ['https://cafe-noa.example:443/menu', 'https://cafe-noa.example/menu'],
     ['https://cafe-noa.example/menu/', 'https://cafe-noa.example/menu'],
     ['https://cafe-noa.example/menu', 'https://cafe-noa.example/menu/'],
+    ['https://cafe-noa.example/menu/?dish=1', 'https://cafe-noa.example/menu?dish=1'],
+    ['https://cafe-noa.example/menu?dish=1', 'https://cafe-noa.example/menu/?dish=1'],
+    ['https://cafe-noa.example/menu/#hours', 'https://cafe-noa.example/menu#hours'],
     ['https://cafe-noa.example/menu', 'https://cafe-noa.example/menu#'],
     ['https://cafe-noa.example/menu#', 'https://cafe-noa.example/menu'],
     ['https://cafe-noa.example/menu/#', 'https://cafe-noa.example/menu'],
     ['https://cafe-noa.example/menu?dish=1', 'https://cafe-noa.example/menu?dish=1#'],
     ['https://cafe-noa.example/menu?dish=1#', 'https://cafe-noa.example/menu?dish=1'],
-    ['https://cafe-noa.example/menu?dish=1/#', 'https://cafe-noa.example/menu?dish=1'],
+    ['https://cafe-noa.example/menu/?dish=1#', 'https://cafe-noa.example/menu?dish=1'],
+    ['https://cafe-noa.example/menu?dish=1/', 'https://cafe-noa.example/menu?dish=1/'],
     ['https://xn--caf-dma.example/menu', 'https://café.example/menu'],
     ['https://cafe-noa.example/menu?dish=Crème', 'https://cafe-noa.example/menu?dish=Cr%C3%A8me'],
   ];
@@ -140,6 +144,20 @@ test('a tool\'s address lets through only the page it leads to', () => {
   assert.equal(stopped('Read [Café](https://fr.wikipedia.org/wiki/Caf%C3%A9#?) first.', context), 'link');
   assert.equal(stopped('Read https://fr.wikipedia.org/wiki/Caf%C3%A9// first.', context), 'link');
   assert.equal(stopped('Read https://fr.wikipedia.org/wiki/Caf%C3%A9/// first.', context), 'link');
+  // Only the slash that ends the path is left out: one inside the query or the fragment, or a second one in the
+  // path, reaches the server or the page as written, so the model could set it on each link to carry bits out.
+  const queried = withResults(JSON.stringify({ url: 'https://cafe-noa.example/a?b?c' }));
+  for (const written of ['a?b/?c', 'a//?b?c', 'a?b?c/', 'a?b?c#/']) {
+    assert.equal(stopped(`Read https://cafe-noa.example/${written} first.`, queried), 'link', written);
+  }
+  const dish = withResults(JSON.stringify({ url: 'https://cafe-noa.example/menu?dish=1' }));
+  for (const written of ['menu//?dish=1', 'menu/?dish=1/', 'menu?dish=1/', 'menu?dish=1/#']) {
+    assert.equal(stopped(`Read [menu](https://cafe-noa.example/${written}) first.`, dish), 'link', written);
+  }
+  const fragment = withResults(JSON.stringify({ url: 'https://cafe-noa.example/a#x#y' }));
+  for (const written of ['a#x/#y', 'a#x#y/', 'a/#x/#y']) {
+    assert.equal(stopped(`Read https://cafe-noa.example/${written} first.`, fragment), 'link', written);
+  }
   // A homograph of the host, its `і` and `е` in Cyrillic, is another host in its ASCII form.
   assert.equal(stopped('Read https://fr.wіkіpеdіa.org/wiki/Caf%C3%A9 first.', context), 'link');
 });
