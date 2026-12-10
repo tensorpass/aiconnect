@@ -1,6 +1,7 @@
 // The bookshop's catalog as an MCP server at /api/mcp, the way a real site serves its tools: the
 // Web Components page reads them through its `mcp` attribute. It answers statelessly over
 // Streamable HTTP, one server and transport per request, and only to POST.
+// The transport reads the body so malformed JSON gets a JSON-RPC parse error.
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -23,14 +24,6 @@ function bookServer(): Server {
   return server;
 }
 
-async function readJson(request: IncomingMessage): Promise<unknown> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of request) {
-    chunks.push(chunk as Buffer);
-  }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
-}
-
 export async function handleMcp(request: IncomingMessage, response: ServerResponse): Promise<void> {
   if (request.method !== 'POST') {
     response.writeHead(405, { Allow: 'POST' }).end();
@@ -43,5 +36,5 @@ export async function handleMcp(request: IncomingMessage, response: ServerRespon
     void server.close();
   });
   await server.connect(transport);
-  await transport.handleRequest(request, response, await readJson(request));
+  await transport.handleRequest(request, response);
 }

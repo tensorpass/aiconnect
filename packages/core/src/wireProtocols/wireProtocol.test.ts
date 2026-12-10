@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { WalletRequestError } from '../walletProvider.ts';
-import { filePart, requestToolArguments } from './wireProtocol.ts';
+import { allowedToolUse, filePart, requestToolArguments } from './wireProtocol.ts';
 
 test('tool call arguments the shared parser refuses are a request refused with a 400', () => {
   const refusals = [['null', 'not a JSON object'], ['[1,2]', 'not a JSON object'], ['{"q', 'not JSON']];
@@ -25,4 +25,29 @@ test('a UTF-8 text file is taken without its parameters, and one in another char
   assert.throws(() => filePart('data:text/plain;charset=iso-8859-1;base64,Q2Fm6Q==', 'menu.txt'), {
     name: 'WalletRequestError', status: 400, message: 'AI Wallet does not take text/plain;charset=iso-8859-1 files',
   });
+});
+
+test('the allowed tools offer the model only the functions they name, one required function being the choice', () => {
+  const tools = ['search', 'reserve', 'cancel'].map((name) => ({ name, description: '', inputSchema: {} }));
+  const use = (mode: 'auto' | 'none' | 'required' | undefined, names: string[]) => {
+    const { tools: offered, toolChoice } = allowedToolUse(tools, mode, names);
+    return { offered: offered?.map((tool) => tool.name), toolChoice };
+  };
+  assert.deepEqual(use('auto', ['cancel', 'search']), { offered: ['search', 'cancel'], toolChoice: 'auto' });
+  assert.deepEqual(use('required', ['search', 'reserve']), { offered: ['search', 'reserve'], toolChoice: 'required' });
+  assert.deepEqual(use('required', ['reserve']), { offered: ['reserve'], toolChoice: { name: 'reserve' } });
+  assert.deepEqual(use('required', ['reserve', 'reserve']), { offered: ['reserve'], toolChoice: { name: 'reserve' } });
+  assert.deepEqual(use('none', ['reserve']), { offered: ['reserve'], toolChoice: 'none' });
+  assert.deepEqual(use(undefined, ['reserve']), { offered: ['reserve'], toolChoice: undefined });
+});
+
+test('an allowed tool the request does not declare is refused with a 400 that names it', () => {
+  const tools = [{ name: 'search', description: '', inputSchema: {} }];
+  const refused = (message: string) => ({ name: 'WalletRequestError', status: 400, message });
+  assert.throws(() => allowedToolUse(tools, 'required', ['missing']),
+    refused('The allowed tools name missing, which the request does not declare'));
+  assert.throws(() => allowedToolUse(tools, 'auto', ['search', 'gone', 'lost']),
+    refused('The allowed tools name gone, lost, which the request does not declare'));
+  assert.throws(() => allowedToolUse(undefined, 'auto', ['search']),
+    refused('The allowed tools name search, which the request does not declare'));
 });
