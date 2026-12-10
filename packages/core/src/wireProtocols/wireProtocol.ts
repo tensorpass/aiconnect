@@ -2,7 +2,7 @@
 // into the wallet's chat format, and writing the wallet's answer back the way the provider's own
 // servers write it, streamed or whole, with errors in the provider's shape.
 
-import { dataUrl, inlineData, isTextFile, PDF_TYPE } from '../chatContent.ts';
+import { dataUrl, inlineData, isTextFile, PDF_TYPE, textOf } from '../chatContent.ts';
 import { parseToolArguments } from '../toolArguments.ts';
 import type {
   ChatRequest, ChatResponse, ContentPart, FilePart, JsonSchema, ToolChoice, ToolDefinition,
@@ -97,6 +97,15 @@ export function filePart(url: string | undefined, name: string | undefined): Fil
     throw unsupported(`${inline.mediaType} files`);
   }
   return { type: 'file', url: dataUrl(inline), name: name || 'attachment' };
+}
+
+// The text of a tool result. The wallet's chat format gives a tool result text only, so an image or a file inside one
+// is refused: dropped, it would leave the model reading a result without it, or an empty one.
+export function toolResultText(parts: ContentPart[]): string {
+  if (parts.some((part) => part.type !== 'text')) {
+    throw unsupported('images or files inside tool results');
+  }
+  return textOf(parts);
 }
 
 // A single text stays a string; images, files or several parts stay parts.

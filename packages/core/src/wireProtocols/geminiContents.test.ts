@@ -88,3 +88,21 @@ test('an allowed function name the request does not declare is refused with a 40
     });
   }
 });
+
+test('a function response holding parts, its images and files, is refused with a 400', () => {
+  const contents = [
+    ...QUESTION,
+    { role: 'model', parts: [{ functionCall: { id: 'c1', name: 'cover', args: {} } }] },
+    { role: 'user', parts: [{ functionResponse: { id: 'c1', name: 'cover', response: { title: 'Dune' } } }] },
+  ];
+  const tools = [{ functionDeclarations: [{ name: 'cover' }] }];
+  const answered = geminiContents.read({ contents, tools }, URL_GENERATE).request;
+  assert.deepEqual(answered.messages.at(-1), {
+    role: 'tool', toolCallId: 'c1', name: 'cover', content: '{"title":"Dune"}',
+  });
+  const parts = [{ inlineData: { mimeType: 'image/png', data: 'iVBO' } }];
+  contents[2] = { role: 'user', parts: [{ functionResponse: { id: 'c1', name: 'cover', response: {}, parts } }] };
+  assert.throws(() => geminiContents.read({ contents, tools }, URL_GENERATE), {
+    status: 400, message: 'AI Wallet does not take images or files inside tool results',
+  });
+});

@@ -41,3 +41,25 @@ test('an allowed_tools choice the wallet cannot honour is refused with a 400 tha
     assert.throws(() => readAllowed(allowedTools), { status: 400, message }, JSON.stringify(allowedTools));
   }
 });
+
+test('a tool message holding an image is refused with a 400, as OpenAI refuses it too', () => {
+  const call = { id: 'call_1', type: 'function', function: { name: 'search', arguments: '{}' } };
+  const messages = [
+    { role: 'user', content: 'Show me the cover' },
+    { role: 'assistant', content: null, tool_calls: [call] },
+    {
+      role: 'tool',
+      tool_call_id: 'call_1',
+      content: [
+        { type: 'text', text: 'The cover' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBO' } },
+      ],
+    },
+  ];
+  assert.throws(() => openAiChat.read({ messages, tools: TOOLS }, URL_CHAT), {
+    status: 400, message: 'AI Wallet does not take images or files inside tool results',
+  });
+  const text = { ...messages[2], content: [{ type: 'text', text: 'The cover' }] };
+  const read = openAiChat.read({ messages: [...messages.slice(0, 2), text], tools: TOOLS }, URL_CHAT).request;
+  assert.deepEqual(read.messages[2], { role: 'tool', toolCallId: 'call_1', name: 'search', content: 'The cover' });
+});
