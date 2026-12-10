@@ -19,7 +19,7 @@ import { MicButton, useVoiceAvailable } from './dictation/MicButton.tsx';
 import { useDictation } from './dictation/useDictation.ts';
 import { SendIcon } from './icons.tsx';
 import { useActionAttribute } from './moduleAnalytics.ts';
-import { useDraftText } from './useModuleChat.ts';
+import { useDraftText } from './useDraftText.ts';
 
 export interface ComposerProps {
   busy: boolean;

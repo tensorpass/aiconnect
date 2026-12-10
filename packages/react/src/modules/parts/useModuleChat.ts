@@ -3,10 +3,9 @@
 // connect window and stays on screen; it goes out on its own once the wallet connects the site or the
 // visitor signs in on the page, and stays with the connection step while a sign in waits. Signing out of a
 // web account starts the conversation again from the connection step. Another iPhone browser's hand over to
-// Safari carries that question, which comes back in Safari as a draft in the question box (`useDraftText`).
+// Safari carries that question, which comes back in Safari as a draft in the question box (useDraftText.ts).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Dispatch, SetStateAction } from 'react';
 import { WalletRequestError } from '@tensorpass/aiconnect';
 import type { ConnectionState, GuardPolicy, ToolSource } from '@tensorpass/aiconnect';
 import { useAiConnect } from '../../AiConnectProvider.tsx';
@@ -121,20 +120,6 @@ function useCarriedDraft(): string {
   const [draft, setDraft] = useState('');
   useEffect(() => client.onCarriedQuestion(setDraft), [client]);
   return draft;
-}
-
-/**
- * The text of a question box, which takes the module's draft once it comes. The visitor sends it or edits it;
- * nothing sends it on its own.
- */
-export function useDraftText(draft: string): [string, Dispatch<SetStateAction<string>>] {
-  const [text, setText] = useState('');
-  const [shownDraft, setShownDraft] = useState('');
-  if (draft !== shownDraft) {
-    setShownDraft(draft);
-    setText(draft);
-  }
-  return [text, setText];
 }
 
 // Starts the conversation again when the web account that answered it signs out, by the visitor or because
