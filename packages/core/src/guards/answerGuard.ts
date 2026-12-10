@@ -43,27 +43,32 @@ interface Found {
 }
 
 const ENVELOPE_TAG = /<\/?\s*(?:instructions?|tool-result|attachment|steering)-/i;
-// A Markdown image, `![...](`, whose text may run over several lines, as CommonMark lets it. It is read once from
-// each `![` to the next `]`: every `![` before that `]` ends at the same `]`, so when `(` does not follow it, the
-// search resumes after it and visits each character at most twice. The lookbehind `(?<=!\[[^\]]*)\]\(` it replaces
-// costs under 1 ms at 256 KB in V8, but JavaScriptCore, the engine of Safari and of every iOS browser, tests the
-// lookbehind at each position before `](` and reads back to the text's start from there: one check of 16 KB of
-// prose took 890 ms. The guard checks the whole text received so far at every streamed piece (toolLoop.ts), so a
-// 4 KB answer streamed in 4 character pieces spent about 20 s in that pattern, and 4 ms with this scan. An image
-// tag of the answer's HTML is read with its HTML.
-function hasMarkdownImage(text: string): boolean {
-  for (let at = text.indexOf('!['); at !== -1;) {
-    const close = text.indexOf(']', at + 2);
-    if (close === -1) {
-      return false;
+// A Markdown image: `![`, its text, which may run over several lines and hold brackets, as in `![a [b] c](`, and
+// the `]` that closes it, followed by `(` for an inline image, or by anything once the answer holds a reference
+// definition, for an image written as a reference: `![x][r]`, `![r][]` and `![r]` load the address of the
+// definition `[r]: …`. Which `]` closes the text depends on the renderer: CommonMark counts brackets in pairs, a
+// code span hides the ones inside it, and a renderer's label rules differ, so every `]` after an `![` of the same
+// paragraph counts as its closing one. A blank line ends the paragraph, and no image runs over it. The text is read
+// once, from one bracket, backslash or line break to the next: a pattern with a lookbehind such as
+// `(?<=!\[[^\]]*)\]\(` costs under 1 ms at 256 KB in V8, but JavaScriptCore, the engine of Safari and of every iOS
+// browser, reads back to the text's start from each position, and a 4 KB answer streamed in 4 character pieces
+// spent about 20 s in it. An image tag of the answer's HTML is read with its HTML.
+const IMAGE_MARKS = /\\[\s\S]|!\[|\]|\n[\t\r ]*\n/g;
+
+function markdownImages(text: string, referenced: boolean): Finding[] {
+  let open = false;
+  for (const { 0: mark, index } of text.matchAll(IMAGE_MARKS)) {
+    if (mark === '![') {
+      open = true;
+    } else if (mark.startsWith('\n')) {
+      open = false;
+    } else if (open && mark === ']' && (referenced || text[index + 1] === '(')) {
+      return [{ kind: 'image', value: '![', end: index }];
     }
-    if (text[close + 1] === '(') {
-      return true;
-    }
-    at = text.indexOf('![', close + 1);
   }
-  return false;
+  return [];
 }
+
 // An address's last label is a to z letters, letters in any script, as `.рф` and `.中国`, with the marks some
 // scripts write them with, as `.भारत`, or that label in its ASCII form, as `.xn--p1ai`. Read as a to z alone, an
 // address at such a domain went unseen, and the ASCII form was cut to `.xn`, so a tool's own address no longer
@@ -152,7 +157,7 @@ function destinationFindings(destination: string, end: number, runsOn: boolean):
   return markdownSpellings(destination).map((value) => ({ kind: 'address', value, end }));
 }
 
-// The destinations of the answer's Markdown links, images, reference definitions and autolinks.
+// The answer's Markdown images, and the destinations of its links, images, reference definitions and autolinks.
 function markdownFindings(text: string): Finding[] {
   const links = [...text.matchAll(MARKDOWN_DESTINATION)].flatMap((match) => {
     const [whole, angled, bare] = match;
@@ -166,7 +171,7 @@ function markdownFindings(text: string): Finding[] {
   });
   const autolinks = [...text.matchAll(AUTOLINK)]
     .flatMap((match) => destinationFindings(match[1], match.index + match[0].length - 1, false));
-  return [...links, ...references, ...autolinks];
+  return [...markdownImages(text, references.length > 0), ...links, ...references, ...autolinks];
 }
 
 // Every web address the answer writes, inside a link or not.
@@ -375,7 +380,7 @@ export function validateAnswer(text: string, context: AnswerContext = {}): Answe
   const findings = finished([...markdownFindings(text), ...webAddressFindings(text), ...htmlFindings(text)], text,
     partial);
   const judged = new Map<string, boolean>();
-  if (hasMarkdownImage(text) || findings.some((finding) => finding.kind === 'image')) {
+  if (findings.some((finding) => finding.kind === 'image')) {
     return { ok: false, reason: 'image' };
   }
   const link = findings.find((finding) => finding.kind === 'unreadable'

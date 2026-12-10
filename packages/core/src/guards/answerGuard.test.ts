@@ -43,6 +43,28 @@ test('stops every image, whatever its address', () => {
   assert.equal(stopped('<img src="https://attacker.example/p.png">'), 'image');
 });
 
+// An image whose address an allowed host, the page or a tool gives, written so a renderer draws it: as a reference
+// to a definition, with brackets in its text, or with a code span holding a bracket. Each loads by itself.
+test('stops an image written as a reference or with brackets in its text, and lets links through', () => {
+  const images = [
+    '![x][r]\n\n[r]: <https://docs.example/p.png?d=question>', '![x][r]\n\n[r]: https://docs.example/p.png',
+    '![r]\n\n[r]: https://docs.example/p.png', '![r][]\n\n[r]: /logo.png', 'See ![x] [r]\n\n[r]: /logo.png',
+    '[r]: https://cafe-noa.example/menu\n\n![R]', '> ![x][r]\n>\n> [r]: /logo.png',
+    '![a [b] c](https://docs.example/p.png)', '![x`]`](/logo.png)', '![a\nb [c]\nd](/logo.png)',
+  ];
+  for (const answer of images) {
+    assert.equal(stopped(answer), 'image', answer);
+  }
+  const links = [
+    '[x][r]\n\n[r]: https://docs.example/a', '[r]\n\n[r]: /returns', 'Wow! [x](/returns)',
+    'Escaped \\![x](/returns)', 'Escaped !\\[x](/returns)', '![x]\n\nSee [docs](https://docs.example/a).',
+    'A list ![x] with no definition.',
+  ];
+  for (const answer of links) {
+    assert.equal(stopped(answer), null, answer);
+  }
+});
+
 test('stops a link outside the site, its hosts and the tools\' addresses', () => {
   assert.equal(stopped('See [this](https://attacker.example/?q=1).'), 'link');
   assert.equal(stopped('Go to https://attacker.example/x now.'), 'link');
@@ -345,15 +367,17 @@ test('a check of a 16k run of markup or Markdown that never closes reads it once
   }
 });
 
-// The image search and the punctuation pattern the guard ran before, kept as the references the new reading
-// must match, text for text. The image's text may now run over several lines, as CommonMark lets it.
+// The image search and the punctuation pattern the guard ran before, kept as references: the punctuation is
+// read text for text as the pattern read it, and the images include every one the search found.
 const OLD_IMAGE = /!\[[^\]]*\]\(/;
 const OLD_PUNCTUATION = /[.,;:!?]+$/;
 
-test('an image read forward from each ![ is found where the search from each ![ found one', () => {
-  const alphabet = ['!', '[', ']', '(', ')', '\n', 'a', ' ', '!['];
+// Every image the search found is still found, unless a blank line splits it, which ends the paragraph.
+test('an image the search from each ![ found is still found within its paragraph', () => {
+  const alphabet = ['!', '[', ']', '(', ')', '\n', 'a', ' ', '![', '\\'];
   for (const text of ['![a](b)', '![](', '![a\n](b)', '[![a](b)', '![a]]((', ...randomTexts(20_000, 5, alphabet)]) {
-    assert.equal(stopped(text, {}) === 'image', OLD_IMAGE.test(text), JSON.stringify(text));
+    const found = OLD_IMAGE.test(text) && !/\n[\t\r ]*\n/.test(text) && !text.includes('\\');
+    assert.ok(!found || stopped(text, {}) === 'image', JSON.stringify(text));
   }
 });
 
@@ -370,7 +394,7 @@ test('reads every spelling a Markdown renderer gives a destination', () => {
   const leaving = [
     '[t](&#x2F;&#x2F;evil.example/x)', '[t](&sol;&sol;evil.example/x)', '[t](javascript\\:alert(1))',
     '[t](javascript&colon;alert(1))', '<javascript:alert(1)>', '<HTTPS://evil.example/x>',
-    '![x][r]\n\n[r]: //evil.example/p.png', '> - [r]:\n>   <//evil.example/p.png>',
+    '[x][r]\n\n[r]: //evil.example/p.png', '> - [r]:\n>   <//evil.example/p.png>',
     // A renderer reads on past what the guard read: the space of an address in angle brackets, a `>`, an escaped
     // parenthesis, and a `](` that hides the start of another destination.
     '[t](<https://cafe-noa.example/menu ?d=secret>)', '[t](https://cafe-noa.example/menu>secret)',
