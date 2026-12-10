@@ -23,6 +23,15 @@ function settledScrollY(page: Page) {
   }));
 }
 
+// Waits for the page's web fonts, which load once the page is first laid out. Until they land, the page
+// grows by about 30 pixels, the browser's scroll anchoring moves the scroll position by a pixel, and the
+// header's buttons move, so a click on one of them retries and Playwright's retry scrolls it into view.
+function settledLayout(page: Page) {
+  return page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+}
+
 async function scrollPageBy(page: Page, y: number) {
   await page.evaluate((distance) => window.scrollBy(0, distance), y);
   return settledScrollY(page);
@@ -109,6 +118,10 @@ test.describe('on a phone of 360 pixels with the elements script beside the Reac
     });
     const panel = page.locator('.aic-panel');
     const popup = page.locator('aiconnect-chat .aic-popup');
+    // The position the lock must give back is read once the elements script drew its button and the page
+    // stopped moving under its fonts.
+    await expect(page.locator('aiconnect-chat .aic-fab')).toBeVisible();
+    await settledLayout(page);
     const held = await scrollPageBy(page, 60);
     await page.locator('.aic-launcher').click();
     await expect(panel).toBeVisible();
