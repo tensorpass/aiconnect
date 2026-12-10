@@ -2,8 +2,11 @@
 // for the route the client read for this device. A computer adds the wallet to its browser; Safari on an
 // iPhone gets the AI Wallet app; another iPhone browser opens the page again in Safari or in the app; Chrome
 // and the other Chromium browsers of Android use the TensorPass app, whose button runs the client's hand over.
+// When such a browser blocks the site from apps on the phone (`AiConnect.localAccess`), the step tells the
+// visitor how to allow it in place of a button that cannot connect, and before the browser asked, to tap Allow.
 
-import type { WalletHost, WalletRoute } from '@tensorpass/aiconnect';
+import { useCallback, useSyncExternalStore } from 'react';
+import type { AiConnect, LocalAccess, WalletHost, WalletRoute } from '@tensorpass/aiconnect';
 import { alreadyAddedLine, installLabel, installText } from './messages.ts';
 import type { PickerMessages } from './messages.ts';
 
@@ -34,7 +37,21 @@ function link(label: string, href: string, newTab: boolean, secondary = false): 
   return { label, href, newTab, secondary, marks: false };
 }
 
-export function walletStep(route: WalletRoute, messages: PickerMessages): WalletStep {
+function androidStep(access: LocalAccess, messages: PickerMessages): WalletStep {
+  const { android } = messages;
+  if (access === 'denied') {
+    return { title: android.blockedTitle, text: android.blockedText, links: [] };
+  }
+  return {
+    title: android.title,
+    text: android.text,
+    aside: access === 'prompt' ? android.allowLine : undefined,
+    links: [],
+    handOver: android.button,
+  };
+}
+
+export function walletStep(route: WalletRoute, messages: PickerMessages, access: LocalAccess = 'unknown'): WalletStep {
   const { phone } = messages;
   switch (route.kind) {
     case 'install':
@@ -52,12 +69,7 @@ export function walletStep(route: WalletRoute, messages: PickerMessages): Wallet
         links: [link(phone.appButton, route.appUrl, true)],
       };
     case 'androidApp':
-      return {
-        title: messages.android.title,
-        text: messages.android.text,
-        links: [],
-        handOver: messages.android.button,
-      };
+      return androidStep(access, messages);
     case 'iphoneBrowser':
       if (!route.safariUrl) {
         return {
@@ -88,4 +100,10 @@ export function linkTarget(walletLink: WalletLink): { target?: string; rel?: str
  */
 export function namedWalletHost(found: WalletHost | null, route: WalletRoute): WalletHost | null {
   return found ?? (route.kind === 'androidApp' ? 'local' : null);
+}
+
+/** Whether the browser lets the site reach the TensorPass app, kept current as the visitor changes it. */
+export function useLocalAccess(client: AiConnect): LocalAccess {
+  const subscribe = useCallback((listener: () => void) => client.onLocalAccessChange(listener), [client]);
+  return useSyncExternalStore(subscribe, () => client.localAccess, () => 'unknown');
 }

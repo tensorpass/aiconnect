@@ -9,8 +9,12 @@
 // Chrome freezes a tab hidden for a minute, which fails the page's sockets, and gives the tab back visible
 // before it resumes it, so a socket opened as it becomes visible fails as well. The page drops its socket as
 // it freezes and tries the app's ports once resumed.
+// Whether the browser lets the site reach the loopback at all is the visitor's answer to Chrome's prompt
+// (localAccess.ts), which the connect step reads before it hands the page over.
 
 import type { WalletProvider } from '../walletProvider.ts';
+import { LocalAccessWatch } from './localAccess.ts';
+import type { PermissionQuery } from './localAccess.ts';
 import { openChannel } from './localChannel.ts';
 import type { LocalChannel, SocketFactory } from './localChannel.ts';
 import { handOverAddress, SessionStore } from './localSession.ts';
@@ -21,6 +25,7 @@ export interface LocalEnvironment {
   storage: Storage;
   openSocket: SocketFactory;
   now: () => number;
+  permissions?: PermissionQuery;
 }
 
 export class LocalConnection {
@@ -31,9 +36,12 @@ export class LocalConnection {
   private opening: Promise<LocalChannel | null> | null = null;
   private watched: EventTarget | null = null;
   private frozen = false;
+  // Whether the browser lets this site reach the app's ports.
+  readonly access: LocalAccessWatch;
 
   constructor(env: LocalEnvironment) {
     this.env = env;
+    this.access = new LocalAccessWatch(env.permissions);
     this.sessions = new SessionStore(env.storage);
     this.wallet = new LocalWallet({
       open: async () => (await this.open()) !== null,
@@ -157,6 +165,7 @@ export function localConnection(): LocalConnection | null {
     storage: page.sessionStorage,
     openSocket: (url) => new WebSocket(url),
     now: () => Date.now(),
+    permissions: page.navigator.permissions,
   });
   return tabConnection;
 }

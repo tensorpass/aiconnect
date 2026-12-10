@@ -23,7 +23,7 @@ import { refusalStep, walletWords } from './messages.ts';
 import { ProviderMarks } from './ProviderMarks.tsx';
 import { useFocusReturn } from './modules/useFocusReturn.ts';
 import { useFocusTrap } from './modules/useFocusTrap.ts';
-import { linkTarget, namedWalletHost, walletStep } from './walletStep.ts';
+import { linkTarget, namedWalletHost, useLocalAccess, walletStep } from './walletStep.ts';
 import { WebAccountConnected, WebSignIns, WebSigningIn } from './WebAccountStep.tsx';
 
 function Step({ live, title, text, children }: { live: boolean; title: string; text: string; children?: ReactNode }) {
@@ -39,7 +39,7 @@ function Step({ live, title, text, children }: { live: boolean; title: string; t
 
 function InstallStep() {
   const { client, messages } = useAiConnect();
-  const step = walletStep(client.walletRoute, messages);
+  const step = walletStep(client.walletRoute, messages, useLocalAccess(client));
   return (
     <Step live={false} title={step.title} text={step.text}>
       {step.handOver ? (

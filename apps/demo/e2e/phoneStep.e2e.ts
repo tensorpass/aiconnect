@@ -1,7 +1,8 @@
 // What a visitor without AI Wallet is offered on a phone, in the connect window and in a module: Safari on an
 // iPhone gets the AI Wallet app, another iPhone browser hands the page to Safari or to the app, Firefox for
 // Android adds the wallet from Firefox Add-ons, and a web view on Android keeps the wallet's page. Chrome on
-// Android uses the TensorPass app (androidLocalConnection.e2e.ts).
+// Android uses the TensorPass app (androidLocalConnection.e2e.ts). A question sent before the hand over to Safari
+// rides in the Safari link's fragment and comes back in Safari as a draft the visitor sends.
 
 import { devices, expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -11,6 +12,7 @@ const CHROME_IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) Apple
   + 'CriOS/142.0.7444.77 Mobile/15E148 Safari/604.1';
 const APP_LINK = 'https://tensorpass.app/open?url=';
 const ORIGIN = 'http://localhost:4615';
+const DRAFT = 'Cancel my last order';
 
 // Phones are emulated in Chromium, whatever browser the device list names.
 const phone = (device: typeof IPHONE, userAgent = device.userAgent) => ({
@@ -37,6 +39,16 @@ test.describe('Safari on an iPhone', () => {
     await expect(app).toHaveAttribute('href', 'https://tensorpass.app/wallet?browser=safari');
     await expect(dialog.getByRole('link')).toHaveCount(1);
   });
+
+  test('a hand over\'s question waits in the question box, and nothing asks it', async ({ page }) => {
+    for (const module of ['inline', 'search']) {
+      await page.goto(`/?module=${module}#aiconnect-draft=${encodeURIComponent(DRAFT)}`);
+      const box = page.locator('textarea[name=question], input[type=search]').first();
+      await expect(box).toHaveValue(DRAFT);
+      expect(page.url()).toBe(`${ORIGIN}/?module=${module}`);
+      await expect(page.locator('p, li, span').filter({ hasText: DRAFT })).toHaveCount(0);
+    }
+  });
 });
 
 test.describe('Chrome on an iPhone with iOS 17', () => {
@@ -60,6 +72,17 @@ test.describe('Chrome on an iPhone with iOS 17', () => {
     await expect(page.getByRole('link', { name: 'Ouvrir dans Safari' }))
       .toHaveAttribute('href', `x-safari-${address}`);
     await expect(page.getByRole('link', { name: 'Ouvrir dans AI Wallet' }))
+      .toHaveAttribute('href', `${APP_LINK}${encodeURIComponent(address)}`);
+  });
+
+  test('a question sent before connecting rides in the Safari link and stays out of the app link', async ({ page }) => {
+    const address = `${ORIGIN}/?module=inline`;
+    await page.goto(address);
+    await page.locator('textarea[name=question]').fill(DRAFT);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('link', { name: 'Open in Safari' }))
+      .toHaveAttribute('href', `x-safari-${address}#aiconnect-draft=${encodeURIComponent(DRAFT)}`);
+    await expect(page.getByRole('link', { name: 'Open in AI Wallet' }))
       .toHaveAttribute('href', `${APP_LINK}${encodeURIComponent(address)}`);
   });
 

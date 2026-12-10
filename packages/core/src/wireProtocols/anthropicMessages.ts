@@ -12,7 +12,9 @@ import { toolError } from '../toolError.ts';
 import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
-import { EMPTY_PARAMETERS, errorType, filePart, toolNameOf, unsupported, userContent } from './wireProtocol.ts';
+import {
+  EMPTY_PARAMETERS, errorType, filePart, toolNameOf, toolResultText, unsupported, userContent,
+} from './wireProtocol.ts';
 import type { AnswerContext, WireProtocol, WireRequest } from './wireProtocol.ts';
 
 interface WireBlock {
@@ -113,20 +115,11 @@ function partOf(block: WireBlock): ContentPart {
   throw unsupported(`${block.type} content`);
 }
 
-// A tool result's content is text; images inside a result have no place in the shared format.
-function resultText(block: WireBlock): string {
-  const parts = blocksOf(block.content).map(partOf);
-  if (parts.some((part) => part.type !== 'text')) {
-    throw unsupported('images or files inside tool results');
-  }
-  return textOf(parts);
-}
-
 // A user turn carries the results of the previous tool calls first, then what the user wrote.
 function readUser(blocks: WireBlock[], names: Map<string, string>): ChatMessage[] {
   const results = blocks.filter((block) => block.type === 'tool_result').map((block): ChatMessage => {
     const toolCallId = block.tool_use_id ?? '';
-    const text = resultText(block);
+    const text = toolResultText(blocksOf(block.content).map(partOf));
     // A result the SDK marks as an error reads as the conversation loop writes a failed tool's.
     const content = block.is_error ? toolError(text) : text;
     return { role: 'tool', toolCallId, name: toolNameOf(names, toolCallId), content };
@@ -162,11 +155,22 @@ function readTools(tools?: WireTool[]): ToolDefinition[] | undefined {
   });
 }
 
+// A choice Anthropic itself would refuse, such as a `tool` choice without its name, is refused, where it read as no
+// choice and the model chose freely.
 function readToolChoice(choice: MessagesBody['tool_choice']): ToolChoice | undefined {
   if (!choice) {
     return undefined;
   }
-  return choice.type === 'tool' && choice.name ? { name: choice.name } : TOOL_CHOICES[choice.type];
+  if (choice.type === 'tool') {
+    if (!choice.name) {
+      throw unsupported('a tool choice of type tool without a name');
+    }
+    return { name: choice.name };
+  }
+  if (!Object.hasOwn(TOOL_CHOICES, choice.type)) {
+    throw unsupported(`a ${choice.type} tool choice`);
+  }
+  return TOOL_CHOICES[choice.type];
 }
 
 function read(raw: Record<string, unknown>): WireRequest {
@@ -259,8 +263,20 @@ function body(response: ChatResponse, context: AnswerContext) {
   return messageObject(context, response.model, contentBlocks(response), response);
 }
 
+// The error types Anthropic names for statuses OpenAI has no type for, from https://platform.claude.com/docs/en/api/errors.
+// The wallet passes on the provider's own status, so an overloaded provider's 529 reads as `overloaded_error`, the only
+// sign of it in a stream's error event, which carries no status.
+const ANTHROPIC_ERROR_TYPES: Record<number, string> = {
+  402: 'billing_error',
+  409: 'conflict_error',
+  413: 'request_too_large',
+  504: 'timeout_error',
+  529: 'overloaded_error',
+};
+
 function errorBody(error: WalletRequestError) {
-  return { type: 'error', error: { type: errorType(error.status), message: error.message } };
+  const type = ANTHROPIC_ERROR_TYPES[error.status] ?? errorType(error.status);
+  return { type: 'error', error: { type, message: error.message } };
 }
 
 export const anthropicMessages: WireProtocol = {

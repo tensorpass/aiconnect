@@ -7,15 +7,9 @@
 import { createHash } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import type { BrowserContext, Page, Route } from '@playwright/test';
+import { CORS, GATEWAY, SITE_KEY } from './playedGateway.ts';
 
-const SITE_KEY = 'tpk_e2eSiteKeyOfTheDemo0000';
 const ISOLATING_PAGE = 'https://accounts.isolating.test/signin';
-const GATEWAY = 'https://plan.tensorpass.app';
-const CORS = {
-  'access-control-allow-origin': 'http://localhost:4615',
-  'access-control-allow-headers': 'authorization, content-type, http-referer, x-title',
-  'access-control-allow-methods': 'GET, POST',
-};
 
 interface Played {
   // The sign in addresses the popup opened, and the chat calls with their headers and bodies.
