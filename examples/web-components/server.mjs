@@ -1,7 +1,7 @@
 // Serves index.html and the bookshop's MCP server at /api/mcp, the way a real site serves its tools.
 // The MCP server answers statelessly over Streamable HTTP, one server and transport per request.
+// The transport reads the body so malformed JSON gets a JSON-RPC parse error.
 
-import { Buffer } from 'node:buffer';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -23,14 +23,6 @@ function bookServer() {
   return server;
 }
 
-async function readJson(request) {
-  const chunks = [];
-  for await (const chunk of request) {
-    chunks.push(chunk);
-  }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
-}
-
 async function handleMcp(request, response) {
   if (request.method !== 'POST') {
     response.writeHead(405, { Allow: 'POST' }).end();
@@ -43,7 +35,7 @@ async function handleMcp(request, response) {
     void server.close();
   });
   await server.connect(transport);
-  await transport.handleRequest(request, response, await readJson(request));
+  await transport.handleRequest(request, response);
 }
 
 async function handlePage(response) {

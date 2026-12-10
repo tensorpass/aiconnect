@@ -26,7 +26,8 @@ export interface GuardPolicy {
   // patterns for a language the guard does not read. A string is read as a regular expression, without regard
   // to case and with the Unicode flag, so `\p{L}` names a letter of any script. The question and the patterns
   // are both read with the Arabic, Persian and Urdu forms of kaf, yeh and heh as one letter, so a pattern
-  // typed on one keyboard matches a question typed on another.
+  // typed on one keyboard matches a question typed on another. A character class keeps its ranges as written and
+  // holds every form of a letter it names, and a negated one refuses every form.
   questionPatterns?: (string | RegExp)[];
   // The tools whose activity the interface shows. Every tool shows when it is left out.
   visibleTools?: string[];

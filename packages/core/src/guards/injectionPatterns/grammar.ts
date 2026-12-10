@@ -1,7 +1,7 @@
 // The pieces each language's injection patterns are built from: how a pattern is compiled, where a word starts
 // and ends in any script, what makes a verb an order to the model, and where a phrase ends its clause.
 
-import { foldLetters } from '../matchingText.ts';
+import { foldPattern } from '../matchingText.ts';
 
 export interface InjectionPattern {
   name: string;
@@ -31,7 +31,7 @@ export const words = (list: string[]) => list.join('|');
 export const oneOf = (...alternatives: string[]) => `(?:${alternatives.join('|')})`;
 // The source is folded as the question is, so the letters of a pattern and of the text it reads agree.
 export const pattern = (name: string, source: string): InjectionPattern => (
-  { name, re: new RegExp(foldLetters(source), 'imu') }
+  { name, re: new RegExp(foldPattern(source, 'imu'), 'imu') }
 );
 
 // A word starts and ends where no letter or digit touches it, in any script; `\b` reads a to z only. Chinese

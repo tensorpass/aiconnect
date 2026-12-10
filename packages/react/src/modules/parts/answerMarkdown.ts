@@ -1,5 +1,6 @@
 // The answer's text as the blocks a module draws: paragraphs, headings, bulleted or numbered lists,
-// each made of inline runs (plain, bold, italic, code, link), fenced code blocks and dividers. Models write
+// each made of inline runs (plain, bold, italic, code, link), fenced code blocks, dividers, GFM pipe tables
+// (tableMarkdown.ts) and quotations. Models write
 // light Markdown even when asked for plain text, so the module shows it as formatting. A line of three
 // dashes, asterisks or underscores or more, spaced or not, is the divider a model writes between sections,
 // and a line of `=` or `-` right under a paragraph turns that paragraph into a heading, as CommonMark reads
@@ -9,8 +10,20 @@
 // host and path, and a link inside bold or italic text stays a link. A link's words show their bold, italic
 // and code, and a link or an address inside them stays text. A link the conversation's guards do not allow
 // stays as its words.
+//
+// A quotation is the run of lines that start with `>`. Its lines, without that mark, are read as an answer of
+// their own, so a quotation holds paragraphs, lists, tables, code and quotations, down to QUOTE_DEPTH levels:
+// deeper marks stay text, and every level reads its lines once more, so a line of marks costs a few readings
+// at most. The line after a quotation that has no `>` starts a block of its own. A table or a quotation
+// that has not arrived whole is drawn from the lines received so far, and what could be the start of its
+// marks waits (a bare `>` draws nothing, a delimiter row of a table that is not whole waits for the rest of
+// it, and a last line that starts with a pipe waits for the delimiter row that would make it a table's header),
+// so the visitor never sees the marks themselves.
 
 import { leadsToSitePage } from '@tensorpass/aiconnect';
+import { readTable, waitsForTable } from './tableMarkdown.ts';
+import type { TableAlign, TableSource } from './tableMarkdown.ts';
+import { firstStrongDirection } from './textDirection.ts';
 
 export type InlineRun =
   | { kind: 'text'; text: string }
@@ -24,7 +37,14 @@ export type AnswerBlock =
   | { kind: 'heading'; runs: InlineRun[] }
   | { kind: 'list'; ordered: boolean; start?: number; items: InlineRun[][] }
   | { kind: 'code'; language: string; text: string }
-  | { kind: 'rule' };
+  | { kind: 'rule' }
+  // The direction is that of the first letter of the table or the quotation, where it has one.
+  // `lastRowCells` counts the cells the last row holds before it is padded: the last of them is being written.
+  | {
+    kind: 'table'; align: TableAlign[]; header: InlineRun[][]; rows: InlineRun[][][]; lastRowCells: number;
+    dir?: 'rtl' | 'ltr';
+  }
+  | { kind: 'quote'; blocks: AnswerBlock[]; dir?: 'rtl' | 'ltr' };
 
 // A bare address ends before a space, a closing bracket, a quote or an asterisk, and never on the
 // punctuation that closes a sentence: the same address the answer guard reads (WEB_ADDRESS in core). Its
@@ -76,6 +96,11 @@ const UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/;
 const FENCE = /^([ \t]*)(\x60{3,}|~{3,})(.*)$/;
 const PARTIAL_FENCE = /^[ \t]*(\x60{1,2}|~{1,2})$/;
 const PARTIAL_RULE = /^ {0,3}([-*_])(?:[ \t]*\1)?[ \t]*$/;
+const QUOTE = /^ {0,3}>/;
+// A line that starts with a pipe, which may be the header row of a table whose delimiter row has not arrived.
+const TABLE_ROW = /^ {0,3}\|/;
+const QUOTE_MARK = /^ {0,3}> ?/;
+const QUOTE_DEPTH = 4;
 const WEB_OR_MAIL = /^(https?:\/\/|mailto:)/i;
 const SCHEME = /^https?:\/\//i;
 const LABEL_LENGTH = 40;
@@ -289,7 +314,8 @@ function addLine(blocks: AnswerBlock[], line: string, afterBlank: boolean): void
 
 // The blocks with every link the guards do not allow turned back into its words, inside bold and
 // italic text too. The words keep their own bold, italic and code. A link's words go through the same check,
-// so the result holds whatever reading made the blocks.
+// so the result holds whatever reading made the blocks. The cells of a table and the blocks of a quotation go
+// through it as a paragraph does.
 export function keepAllowedLinks(blocks: AnswerBlock[], allowed: (href: string) => boolean): AnswerBlock[] {
   const runs = (items: InlineRun[]): InlineRun[] => items.flatMap((run): InlineRun[] => {
     if (run.kind === 'strong' || run.kind === 'em' || (run.kind === 'link' && allowed(run.href))) {
@@ -297,11 +323,21 @@ export function keepAllowedLinks(blocks: AnswerBlock[], allowed: (href: string) 
     }
     return run.kind === 'link' ? runs(run.runs) : [run];
   });
-  return blocks.map((block) => {
-    if (block.kind === 'code' || block.kind === 'rule') {
-      return block;
+  const row = (cells: InlineRun[][]): InlineRun[][] => cells.map(runs);
+  return blocks.map((block): AnswerBlock => {
+    switch (block.kind) {
+      case 'code':
+      case 'rule':
+        return block;
+      case 'list':
+        return { ...block, items: block.items.map(runs) };
+      case 'table':
+        return { ...block, header: row(block.header), rows: block.rows.map(row) };
+      case 'quote':
+        return { ...block, blocks: keepAllowedLinks(block.blocks, allowed) };
+      default:
+        return { ...block, runs: runs(block.runs) };
     }
-    return block.kind === 'list' ? { ...block, items: block.items.map(runs) } : { ...block, runs: runs(block.runs) };
   });
 }
 
@@ -342,19 +378,99 @@ function addCodeLine(code: OpenCode, line: string): OpenCode | null {
   return code;
 }
 
-// The blocks of an answer. While it streams, a last line that may be the start of a fence (one or two
-// backticks or tildes) or of a divider or a heading's underline (one or two dashes, asterisks or
-// underscores) waits for the next piece, so the visitor never sees the marks themselves.
-export function answerBlocks(text: string, streaming = false): AnswerBlock[] {
-  const lines = text.split('\n');
-  const last = lines.at(-1) ?? '';
-  if (streaming && (PARTIAL_FENCE.test(last) || PARTIAL_RULE.test(last))) {
-    lines.pop();
+// The text of a run, as the reader sees it.
+function runsText(runs: InlineRun[]): string {
+  return runs.map((run) => (run.kind === 'text' || run.kind === 'code' ? run.text : runsText(run.runs))).join('');
+}
+
+// The text of a block that a table or a quotation reads its direction from.
+function blockText(block: AnswerBlock): string {
+  switch (block.kind) {
+    case 'paragraph':
+    case 'heading':
+      return runsText(block.runs);
+    case 'list':
+      return block.items.map(runsText).join(' ');
+    case 'table':
+      return [block.header, ...block.rows].flat().map(runsText).join(' ');
+    case 'quote':
+      return block.blocks.map(blockText).join(' ');
+    default:
+      return '';
   }
+}
+
+// The block with the direction of its first letter. A table's cells and a quotation's lists each hold a `dir`
+// of their own, which `dir="auto"` skips, so the block names its direction itself.
+function withDirection<Block extends Extract<AnswerBlock, { kind: 'table' | 'quote' }>>(block: Block): Block {
+  const dir = firstStrongDirection(blockText(block));
+  return dir ? { ...block, dir } : block;
+}
+
+function tableBlock(source: TableSource): AnswerBlock {
+  const cells = (row: string[]): InlineRun[][] => row.map(inlineRuns);
+  return withDirection({
+    kind: 'table',
+    align: source.align,
+    header: cells(source.header),
+    rows: source.rows.map(cells),
+    lastRowCells: source.lastRowCells,
+  });
+}
+
+// A line that opens a block of its own, so it ends the table above it.
+function opensBlock(line: string): boolean {
+  return FENCE.test(line) || QUOTE.test(line) || HEADING.test(line) || RULE.test(line) || listItem(line) !== null;
+}
+
+// Adds the table that opens at `lines[at]`, if one does, and returns the lines it took.
+function addTable(blocks: AnswerBlock[], lines: string[], at: number): number {
+  const source = opensBlock(lines[at]) ? null : readTable(lines, at, opensBlock);
+  if (source) {
+    blocks.push(tableBlock(source));
+  }
+  return source?.taken ?? 0;
+}
+
+interface Reading {
+  lines: string[];
+  streaming: boolean;
+  depth: number;
+}
+
+// Adds the quotation that starts at `lines[at]`, if one does, and returns the lines it took. Its lines are
+// read again without their marks. Only a quotation at the end of the text may be the answer's streaming end.
+function addQuote(blocks: AnswerBlock[], { lines, streaming, depth }: Reading, at: number): number {
+  if (depth >= QUOTE_DEPTH || !QUOTE.test(lines[at])) {
+    return 0;
+  }
+  let end = at + 1;
+  while (end < lines.length && QUOTE.test(lines[end])) {
+    end += 1;
+  }
+  const quoted = lines.slice(at, end).map((line) => line.replace(QUOTE_MARK, ''));
+  const inner = readBlocks({ lines: quoted, streaming: streaming && end === lines.length, depth: depth + 1 });
+  if (inner.length > 0) {
+    blocks.push(withDirection({ kind: 'quote', blocks: inner }));
+  }
+  return end - at;
+}
+
+// Whether the last line may be the start of a fence (one or two backticks or tildes), of a divider or a
+// heading's underline (one or two dashes, asterisks or underscores), or of a table's marks.
+function endsInPartialMark(lines: string[]): boolean {
+  const last = lines.at(-1) ?? '';
+  return PARTIAL_FENCE.test(last) || PARTIAL_RULE.test(last) || waitsForTable(lines);
+}
+
+function readBlocks(reading: Reading): AnswerBlock[] {
+  const { streaming, depth } = reading;
+  const lines = streaming && endsInPartialMark(reading.lines) ? reading.lines.slice(0, -1) : reading.lines;
   const blocks: AnswerBlock[] = [];
   let afterBlank = true;
   let code: OpenCode | null = null;
-  for (const line of lines) {
+  for (let at = 0; at < lines.length; at += 1) {
+    const line = lines[at];
     if (code) {
       code = addCodeLine(code, line);
       continue;
@@ -367,8 +483,24 @@ export function answerBlocks(text: string, streaming = false): AnswerBlock[] {
       afterBlank = true;
       continue;
     }
+    const taken = addQuote(blocks, { lines, streaming, depth }, at) || addTable(blocks, lines, at);
+    if (taken > 0) {
+      at += taken - 1;
+      afterBlank = false;
+      continue;
+    }
+    if (streaming && at === lines.length - 1 && TABLE_ROW.test(line)) {
+      break;
+    }
     addLine(blocks, line, afterBlank);
     afterBlank = false;
   }
   return blocks;
+}
+
+// The blocks of an answer. While it streams, a last line that may be the start of a mark waits for the next
+// piece (endsInPartialMark), and so does a last line that starts with a pipe outside a table, which may be the
+// header row of a table whose delimiter row is still to come, so the visitor never sees the marks themselves.
+export function answerBlocks(text: string, streaming = false): AnswerBlock[] {
+  return readBlocks({ lines: text.split(/\r?\n/), streaming, depth: 0 });
 }

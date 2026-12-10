@@ -1,38 +1,15 @@
-// The answer as it streams: its light Markdown drawn as paragraphs, headings, lists, code blocks and dividers,
-// with the cyan caret at the end of the text while more is coming. Only the links the conversation's guards
-// allow are drawn, and those to other sites open in a new tab. A safe answer that replaced what a guard
-// stopped is marked, for the site's styles.
+// The answer as it streams: its light Markdown drawn as paragraphs, headings, lists, code blocks, dividers,
+// tables and quotations, with the cyan caret at the end of the text while more is coming. Only the links the
+// conversation's guards allow are drawn, and those to other sites open in a new tab. A safe answer that
+// replaced what a guard stopped is marked, for the site's styles.
 
 import { useMemo } from 'react';
 import type { ReactNode } from 'react';
-import { answerBlocks, keepAllowedLinks, onSite } from './answerMarkdown.ts';
-import type { AnswerBlock, InlineRun } from './answerMarkdown.ts';
+import { answerBlocks, keepAllowedLinks } from './answerMarkdown.ts';
+import type { AnswerBlock } from './answerMarkdown.ts';
 import { AnswerCode } from './AnswerCode.tsx';
-
-function Run({ run }: { run: InlineRun }) {
-  switch (run.kind) {
-    case 'strong':
-      return <strong><Runs runs={run.runs} caret={null} /></strong>;
-    case 'em':
-      return <em><Runs runs={run.runs} caret={null} /></em>;
-    case 'code':
-      return <code>{run.text}</code>;
-    case 'link': {
-      const external = !onSite(run.href);
-      return (
-        <a href={run.href} target={external ? '_blank' : undefined} rel={external ? 'noreferrer' : undefined}>
-          <Runs runs={run.runs} caret={null} />
-        </a>
-      );
-    }
-    default:
-      return <>{run.text}</>;
-  }
-}
-
-function Runs({ runs, caret }: { runs: InlineRun[]; caret: ReactNode }) {
-  return <>{runs.map((run, index) => <Run key={index} run={run} />)}{caret}</>;
-}
+import { Runs } from './AnswerRuns.tsx';
+import { AnswerTable } from './AnswerTable.tsx';
 
 function Block({ block, caret }: { block: AnswerBlock; caret: ReactNode }) {
   if (block.kind === 'code') {
@@ -40,6 +17,22 @@ function Block({ block, caret }: { block: AnswerBlock; caret: ReactNode }) {
   }
   if (block.kind === 'rule') {
     return <><hr />{caret}</>;
+  }
+  if (block.kind === 'table') {
+    const { align, header, rows, lastRowCells, dir } = block;
+    return (
+      <AnswerTable align={align} header={header} rows={rows} lastRowCells={lastRowCells} dir={dir} caret={caret} />
+    );
+  }
+  if (block.kind === 'quote') {
+    // The caret follows the last block of the quotation, where the answer is still being written.
+    return (
+      <blockquote dir={block.dir}>
+        {block.blocks.map((inner, index) => (
+          <Block key={index} block={inner} caret={index === block.blocks.length - 1 ? caret : null} />
+        ))}
+      </blockquote>
+    );
   }
   if (block.kind === 'list') {
     // Each item takes the direction of its own words, and its number or bullet stands at its start: on the

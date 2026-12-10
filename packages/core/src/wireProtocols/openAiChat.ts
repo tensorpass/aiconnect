@@ -11,9 +11,9 @@ import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  EMPTY_PARAMETERS, errorType, filePart, requestToolArguments, toolNameOf, unsupported, userContent,
+  EMPTY_PARAMETERS, allowedToolUse, errorType, filePart, requestToolArguments, toolNameOf, unsupported, userContent,
 } from './wireProtocol.ts';
-import type { AnswerContext, WireProtocol, WireRequest } from './wireProtocol.ts';
+import type { AnswerContext, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
 interface WirePart {
   type: string;
@@ -41,6 +41,17 @@ interface WireTool {
   function?: { name: string; description?: string; parameters?: JsonSchema };
 }
 
+// One entry of `allowed_tools`, which names a function as `tool_choice` does.
+interface AllowedTool {
+  type: string;
+  function?: { name?: string };
+}
+
+interface AllowedTools {
+  mode?: string;
+  tools?: AllowedTool[];
+}
+
 interface WireFormat {
   type: string;
   json_schema?: { name?: string; schema?: JsonSchema; strict?: boolean };
@@ -49,7 +60,7 @@ interface WireFormat {
 interface ChatBody {
   messages?: WireMessage[];
   tools?: WireTool[];
-  tool_choice?: string | { type?: string; function?: { name?: string } } | null;
+  tool_choice?: string | { type?: string; function?: { name?: string }; allowed_tools?: AllowedTools } | null;
   response_format?: WireFormat;
   max_tokens?: number;
   max_completion_tokens?: number;
@@ -147,6 +158,36 @@ function readToolChoice(choice: ChatBody['tool_choice']): ToolChoice | undefined
   return { name: choice.function.name };
 }
 
+// `allowed_tools` names the functions the model may call, in the mode `auto` or `required`.
+function readAllowedTools(allowed: AllowedTools | undefined, tools: ToolDefinition[] | undefined): ToolUse {
+  const mode = allowed?.mode;
+  if (mode !== 'auto' && mode !== 'required') {
+    throw unsupported(`the ${mode ?? 'missing'} mode of allowed_tools`);
+  }
+  const names = (allowed?.tools ?? []).map((entry) => {
+    if (entry.type !== 'function') {
+      throw unsupported(`${entry.type} tools in allowed_tools`);
+    }
+    if (!entry.function?.name) {
+      throw unsupported('a function without a name in allowed_tools');
+    }
+    return entry.function.name;
+  });
+  if (!names.length) {
+    throw unsupported('allowed_tools without a function');
+  }
+  return allowedToolUse(tools, mode, names);
+}
+
+function readToolUse(chat: ChatBody): ToolUse {
+  const tools = readTools(chat.tools);
+  const choice = chat.tool_choice;
+  if (choice && typeof choice === 'object' && choice.type === 'allowed_tools') {
+    return readAllowedTools(choice.allowed_tools, tools);
+  }
+  return { tools, toolChoice: readToolChoice(choice) };
+}
+
 function readFormat(format?: WireFormat): ResponseFormat | undefined {
   if (!format || format.type === 'text') {
     return undefined;
@@ -159,16 +200,17 @@ function read(body: Record<string, unknown>): WireRequest {
   if ((chat.n ?? 1) > 1) {
     throw unsupported('several choices per request');
   }
+  const { tools, toolChoice } = readToolUse(chat);
   return {
     request: {
       messages: readMessages(chat.messages ?? []),
-      tools: readTools(chat.tools),
+      tools,
       options: {
         maxTokens: chat.max_completion_tokens ?? chat.max_tokens,
         temperature: chat.temperature,
         topP: chat.top_p,
         stop: typeof chat.stop === 'string' ? [chat.stop] : chat.stop,
-        toolChoice: readToolChoice(chat.tool_choice),
+        toolChoice,
         responseFormat: readFormat(chat.response_format),
       },
     },

@@ -17,9 +17,9 @@ import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  EMPTY_PARAMETERS, errorType, filePart, requestToolArguments, toolNameOf, unsupported, userContent,
+  EMPTY_PARAMETERS, allowedToolUse, errorType, filePart, requestToolArguments, toolNameOf, unsupported, userContent,
 } from './wireProtocol.ts';
-import type { AnswerContext, StreamError, WireProtocol, WireRequest } from './wireProtocol.ts';
+import type { AnswerContext, StreamError, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
 interface InputPart {
   type: string;
@@ -48,11 +48,17 @@ interface WireTool {
   parameters?: JsonSchema;
 }
 
+// One entry of an `allowed_tools` choice, which names a function as a function choice does.
+interface AllowedTool {
+  type: string;
+  name?: string;
+}
+
 interface ResponsesBody {
   input?: string | InputItem[];
   instructions?: string;
   tools?: WireTool[];
-  tool_choice?: string | { type: string; name?: string } | null;
+  tool_choice?: string | { type: string; name?: string; mode?: string; tools?: AllowedTool[] } | null;
   text?: { format?: { type: string; name?: string; schema?: JsonSchema; strict?: boolean } };
   max_output_tokens?: number;
   temperature?: number;
@@ -215,6 +221,35 @@ function readToolChoice(choice: ResponsesBody['tool_choice']): ToolChoice | unde
   return { name: choice.name };
 }
 
+// `allowed_tools` names the functions the model may call, in the mode `auto` or `required`.
+function readAllowedTools(mode: string | undefined, listed: AllowedTool[] = [], tools?: ToolDefinition[]): ToolUse {
+  if (mode !== 'auto' && mode !== 'required') {
+    throw unsupported(`the ${mode ?? 'missing'} mode of allowed_tools`);
+  }
+  const names = listed.map((entry) => {
+    if (entry.type !== 'function') {
+      throw unsupported(`${entry.type} tools in allowed_tools`);
+    }
+    if (!entry.name) {
+      throw unsupported('a function without a name in allowed_tools');
+    }
+    return entry.name;
+  });
+  if (!names.length) {
+    throw unsupported('allowed_tools without a function');
+  }
+  return allowedToolUse(tools, mode, names);
+}
+
+function readToolUse(body: ResponsesBody): ToolUse {
+  const tools = readTools(body.tools);
+  const choice = body.tool_choice;
+  if (choice && typeof choice === 'object' && choice.type === 'allowed_tools') {
+    return readAllowedTools(choice.mode, choice.tools, tools);
+  }
+  return { tools, toolChoice: readToolChoice(choice) };
+}
+
 function readFormat(format: NonNullable<ResponsesBody['text']>['format']): ResponseFormat | undefined {
   if (!format || format.type === 'text') {
     return undefined;
@@ -236,15 +271,16 @@ function refuseStoredConversation(body: ResponsesBody): void {
 function read(raw: Record<string, unknown>, answered: AnsweredMessages): WireRequest {
   const body = raw as ResponsesBody;
   refuseStoredConversation(body);
+  const { tools, toolChoice } = readToolUse(body);
   return {
     request: {
       messages: readInput(body, answered),
-      tools: readTools(body.tools),
+      tools,
       options: {
         maxTokens: body.max_output_tokens,
         temperature: body.temperature,
         topP: body.top_p,
-        toolChoice: readToolChoice(body.tool_choice),
+        toolChoice,
         responseFormat: readFormat(body.text?.format),
       },
     },

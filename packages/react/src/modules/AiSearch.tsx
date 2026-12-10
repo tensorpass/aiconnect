@@ -6,6 +6,7 @@
 import { useId, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { useAiConnect } from '../AiConnectProvider.tsx';
+import { fieldDirection } from './fieldDirection.ts';
 import { isImeKey } from './inputMethod.ts';
 import { AccountBadge } from './parts/AccountBadge.tsx';
 import { StopButton } from './parts/Composer.tsx';
@@ -122,7 +123,8 @@ function SearchBar({ bar, chat, started, placeholder, analytics, voice }: Search
       <label htmlFor={inputId} className="aic-visually-hidden">{moduleMessages.searchLabel}</label>
       <SearchIcon />
       <input ref={input} id={inputId} className="aic-search-input" type="search" enterKeyHint="search"
-        autoComplete="off" value={bar.text} placeholder={placeholder ?? moduleMessages.searchPlaceholder}
+        autoComplete="off" dir={fieldDirection(bar.text)} value={bar.text}
+        placeholder={placeholder ?? moduleMessages.searchPlaceholder}
         onKeyDown={bar.onKeyDown} onChange={(event) => bar.setText(event.target.value)} />
       {(bar.text || started) && !chat.busy ? (
         <button type="button" className="aic-search-clear" onClick={clear} aria-label={moduleMessages.clear}>

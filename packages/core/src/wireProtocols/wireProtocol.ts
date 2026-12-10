@@ -4,7 +4,9 @@
 
 import { dataUrl, inlineData, isTextFile, PDF_TYPE } from '../chatContent.ts';
 import { parseToolArguments } from '../toolArguments.ts';
-import type { ChatRequest, ChatResponse, ContentPart, FilePart, JsonSchema } from '../types.ts';
+import type {
+  ChatRequest, ChatResponse, ContentPart, FilePart, JsonSchema, ToolChoice, ToolDefinition,
+} from '../types.ts';
 import { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
@@ -56,6 +58,32 @@ export function errorType(status: number): string {
 
 export function unsupported(what: string): WalletRequestError {
   return new WalletRequestError(`AI Wallet does not take ${what}`, 400);
+}
+
+// A tool choice that names no tool: the mode a list of allowed tools comes with.
+export type ToolMode = Extract<ToolChoice, string>;
+
+// The tools a request offers the model and the choice it makes among them.
+export interface ToolUse {
+  tools?: ToolDefinition[];
+  toolChoice?: ToolChoice;
+}
+
+// The functions OpenAI's `allowed_tools` and Gemini's `allowedFunctionNames` let the model call. The model is offered
+// only those, since the shared tool choice names one tool at most: one function under `required` becomes that tool,
+// and several stay `required` among the tools offered. A name the request does not declare is refused, since the
+// model would otherwise be offered fewer tools than the app asked for, and none at all to a required call.
+export function allowedToolUse(
+  tools: ToolDefinition[] | undefined, mode: ToolMode | undefined, names: string[],
+): ToolUse {
+  const undeclared = names.filter((name) => !tools?.some((tool) => tool.name === name));
+  if (undeclared.length) {
+    const listed = undeclared.join(', ');
+    throw new WalletRequestError(`The allowed tools name ${listed}, which the request does not declare`, 400);
+  }
+  const allowed = (tools ?? []).filter((tool) => names.includes(tool.name));
+  const toolChoice = mode === 'required' && allowed.length === 1 ? { name: allowed[0].name } : mode;
+  return { tools: allowed, toolChoice };
 }
 
 // A file an SDK attached as a `data:` URL: a PDF or a text file, the files the chat format carries. Its URL goes on

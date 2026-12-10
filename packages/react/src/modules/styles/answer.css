@@ -1,5 +1,5 @@
-/* The answer as the visitor's model writes it: its paragraphs, headings, lists, code, dividers and links, each
-   paragraph in the direction of its own words, and the cyan caret it writes behind it. */
+/* The answer as the visitor's model writes it: its paragraphs, headings, lists, code, dividers, tables,
+   quotations and links, each paragraph in the direction of its own words, and the cyan caret it writes behind it. */
 
 .aic-answer {
   display: grid;
@@ -189,6 +189,105 @@
   background: none;
   font-size: inherit;
   font-weight: 400;
+}
+
+/* A quotation: the bar sits on the start side of its own direction, and its blocks keep the answer's gap. The
+   resets are for a host page whose own blockquote styles reach into the module. */
+.aic-answer blockquote {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  padding-inline-start: 14px;
+  border: 0;
+  border-inline-start: 3px solid var(--aic-border);
+  background: none;
+  box-shadow: none;
+  color: var(--aic-muted);
+  font: inherit;
+  quotes: none;
+}
+
+.aic-answer blockquote::before,
+.aic-answer blockquote::after {
+  content: none;
+}
+
+/* A table: framed like a code block, scrolling sideways inside the module when its columns are wider than it.
+   A cell breaks a word only when the word alone is wider than the frame, which `anywhere` on the answer would
+   do at every column (it counts in the narrowest width a column may take), so the cells set `break-word`. */
+.aic-answer .aic-table {
+  min-width: 0;
+  overflow-x: auto;
+  border: 1px solid var(--aic-border);
+  border-radius: 12px;
+  background: var(--aic-surface);
+  -webkit-overflow-scrolling: touch;
+}
+
+.aic-answer .aic-table:focus-visible {
+  outline: 2px solid var(--aic-focus);
+  outline-offset: -2px;
+}
+
+.aic-answer table {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-collapse: collapse;
+  border-spacing: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--aic-m-ink-2);
+  font: inherit;
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+  table-layout: auto;
+}
+
+.aic-answer :is(th, td) {
+  padding: 8px 12px;
+  border: 0;
+  border-block-end: 1px solid var(--aic-border);
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: normal;
+  text-align: start;
+  text-transform: none;
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+
+.aic-answer th {
+  background: var(--aic-m-fill);
+  color: var(--aic-ink);
+  font-weight: 700;
+}
+
+.aic-answer tbody tr:last-child td {
+  border-block-end: 0;
+}
+
+/* A column named with a colon in the delimiter row. GFM names the sides, so these are not logical. */
+.aic-answer :is(th, td)[data-align='left'] {
+  text-align: left;
+}
+
+.aic-answer :is(th, td)[data-align='center'] {
+  text-align: center;
+}
+
+.aic-answer :is(th, td)[data-align='right'] {
+  text-align: right;
+}
+
+/* The text of a cell reads its own direction, so a title in another script does not turn the column. */
+.aic-answer .aic-cell-text {
+  unicode-bidi: isolate;
 }
 
 /* The caret the answer writes behind it, held still while the words arrive. */

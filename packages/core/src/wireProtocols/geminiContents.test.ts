@@ -78,3 +78,13 @@ test('allowedFunctionNames offers the model only the functions it names', () => 
   const all = read({ mode: 'AUTO' });
   assert.deepEqual(all.tools?.map((tool) => tool.name), ['search', 'reserve', 'cancel']);
 });
+
+test('an allowed function name the request does not declare is refused with a 400 that names it', () => {
+  const tools = [{ functionDeclarations: [{ name: 'search' }] }];
+  for (const mode of ['ANY', 'AUTO']) {
+    const toolConfig = { functionCallingConfig: { mode, allowedFunctionNames: ['reserve'] } };
+    assert.throws(() => geminiContents.read({ contents: QUESTION, tools, toolConfig }, URL_GENERATE), {
+      status: 400, message: 'The allowed tools name reserve, which the request does not declare',
+    });
+  }
+});

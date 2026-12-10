@@ -6,13 +6,13 @@
 
 import { textOf } from '../chatContent.ts';
 import type {
-  ChatMessage, ChatResponse, ContentPart, FinishReason, JsonSchema, ToolCall, ToolChoice, ToolDefinition, Usage,
+  ChatMessage, ChatResponse, ContentPart, FinishReason, JsonSchema, ToolCall, ToolDefinition, Usage,
 } from '../types.ts';
 import { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
-import { EMPTY_PARAMETERS, filePart, unsupported, userContent } from './wireProtocol.ts';
-import type { AnswerContext, WireProtocol, WireRequest } from './wireProtocol.ts';
+import { allowedToolUse, EMPTY_PARAMETERS, filePart, unsupported, userContent } from './wireProtocol.ts';
+import type { AnswerContext, ToolMode, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
 interface WirePart {
   text?: string;
@@ -70,7 +70,7 @@ const FINISH_REASONS: Record<FinishReason, string> = {
   contentFilter: 'SAFETY',
 };
 
-const TOOL_MODES: Record<string, ToolChoice> = { AUTO: 'auto', NONE: 'none', ANY: 'required', VALIDATED: 'auto' };
+const TOOL_MODES: Record<string, ToolMode> = { AUTO: 'auto', NONE: 'none', ANY: 'required', VALIDATED: 'auto' };
 
 const GOOGLE_STATUSES: Record<number, string> = {
   400: 'INVALID_ARGUMENT',
@@ -209,20 +209,13 @@ function readTools(tools: GenerateBody['tools']): ToolDefinition[] | undefined {
   });
 }
 
-// `allowedFunctionNames` limits the calls the model may make to those functions, so the model is offered only
-// them: the shared tool choice can name one tool, not several.
-function allowedTools(tools: ToolDefinition[] | undefined, config: GenerateBody['toolConfig']) {
-  const names = config?.functionCallingConfig?.allowedFunctionNames ?? [];
-  return tools && names.length ? tools.filter((tool) => names.includes(tool.name)) : tools;
-}
-
-function readToolChoice(config: GenerateBody['toolConfig']): ToolChoice | undefined {
-  const calling = config?.functionCallingConfig;
+// `allowedFunctionNames` names the functions the model may call, in the calling mode.
+function readToolUse(body: GenerateBody): ToolUse {
+  const tools = readTools(body.tools);
+  const calling = body.toolConfig?.functionCallingConfig;
+  const mode = calling?.mode ? TOOL_MODES[calling.mode] : undefined;
   const names = calling?.allowedFunctionNames ?? [];
-  if (calling?.mode === 'ANY' && names.length === 1) {
-    return { name: names[0] };
-  }
-  return calling?.mode ? TOOL_MODES[calling.mode] : undefined;
+  return names.length ? allowedToolUse(tools, mode, names) : { tools, toolChoice: mode };
 }
 
 function read(raw: Record<string, unknown>, url: URL): WireRequest {
@@ -234,16 +227,17 @@ function read(raw: Record<string, unknown>, url: URL): WireRequest {
   const { responseJsonSchema, responseSchema } = generation;
   const schema = responseJsonSchema ?? (responseSchema ? jsonSchemaOf(responseSchema) : undefined);
   const json = generation.responseMimeType === 'application/json';
+  const { tools, toolChoice } = readToolUse(body);
   return {
     request: {
       messages: readMessages(body),
-      tools: allowedTools(readTools(body.tools), body.toolConfig),
+      tools,
       options: {
         maxTokens: generation.maxOutputTokens,
         temperature: generation.temperature,
         topP: generation.topP,
         stop: generation.stopSequences,
-        toolChoice: readToolChoice(body.toolConfig),
+        toolChoice,
         responseFormat: json ? { type: 'json', schema } : undefined,
       },
     },

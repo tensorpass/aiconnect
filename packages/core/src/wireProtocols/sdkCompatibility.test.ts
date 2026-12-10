@@ -492,3 +492,61 @@ test('null tool_choice is ignored and unsupported object tool_choice returns 400
   });
   assert.equal(badChoice.status, 400);
 });
+
+test('allowed_tools offers the model only the functions it names', async () => {
+  const wallet = scriptedWallet(textReply('Several'), textReply('One'), textReply('Responses'));
+  const parameters = { type: 'object', properties: {} };
+  const tools = [
+    { type: 'function' as const, function: { name: 'search_books', parameters } },
+    { type: 'function' as const, function: { name: 'reserve_book', parameters } },
+  ];
+  const client = new OpenAI({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
+  await client.chat.completions.create({
+    model: 'x',
+    messages: [{ role: 'user', content: 'Find a book' }],
+    tools,
+    tool_choice: {
+      type: 'allowed_tools',
+      allowed_tools: {
+        mode: 'auto',
+        tools: [
+          { type: 'function', function: { name: 'search_books' } },
+          { type: 'function', function: { name: 'reserve_book' } },
+        ],
+      },
+    },
+  });
+  assert.deepEqual(wallet.requests[0].tools?.map((tool) => tool.name), ['search_books', 'reserve_book']);
+  assert.equal(wallet.requests[0].options?.toolChoice, 'auto');
+
+  await client.chat.completions.create({
+    model: 'x',
+    messages: [{ role: 'user', content: 'Find a book' }],
+    tools,
+    tool_choice: {
+      type: 'allowed_tools',
+      allowed_tools: { mode: 'required', tools: [{ type: 'function', function: { name: 'reserve_book' } }] },
+    },
+  });
+  assert.deepEqual(wallet.requests[1].tools?.map((tool) => tool.name), ['reserve_book']);
+  assert.deepEqual(wallet.requests[1].options?.toolChoice, { name: 'reserve_book' });
+
+  await client.responses.create({
+    model: 'x',
+    input: 'Find a book',
+    tools: [
+      { type: 'function', name: 'search_books', parameters },
+      { type: 'function', name: 'reserve_book', parameters },
+    ],
+    tool_choice: {
+      type: 'allowed_tools',
+      mode: 'required',
+      tools: [
+        { type: 'function', name: 'search_books' },
+        { type: 'function', name: 'reserve_book' },
+      ],
+    },
+  });
+  assert.deepEqual(wallet.requests[2].tools?.map((tool) => tool.name), ['search_books', 'reserve_book']);
+  assert.equal(wallet.requests[2].options?.toolChoice, 'required');
+});

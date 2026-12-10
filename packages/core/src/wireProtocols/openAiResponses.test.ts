@@ -11,6 +11,7 @@ import {
 } from 'ai';
 import type { ModelMessage, UIMessage } from 'ai';
 import type { ChatRequest, ChatResponse, ProviderSession, ToolCall } from '../types.ts';
+import { createOpenAiResponses } from './openAiResponses.ts';
 import { createWalletFetch } from './walletFetch.ts';
 
 interface Reply {
@@ -176,4 +177,23 @@ test('the fetch keeps the 256 messages it last wrote or read', async () => {
   });
   await assert.rejects(ask(0), (error) => APICallError.isInstance(error) && error.statusCode === 400);
   assert.equal((await ask(1)).text, 'Answer 257');
+});
+
+test('an allowed_tools choice offers the named functions, and one the request does not declare is refused', () => {
+  const responses = createOpenAiResponses();
+  const url = new URL('https://api.openai.com/v1/responses');
+  const read = (listed: string[]) => responses.read({
+    input: 'Find me a book',
+    tools: ['search', 'reserve'].map((name) => ({ type: 'function', name })),
+    tool_choice: { type: 'allowed_tools', mode: 'required', tools: listed.map((name) => ({ type: 'function', name })) },
+  }, url).request;
+  assert.deepEqual(read(['reserve']).options?.toolChoice, { name: 'reserve' });
+  assert.deepEqual(read(['reserve']).tools?.map((tool) => tool.name), ['reserve']);
+  assert.throws(() => read(['cancel']), {
+    status: 400, message: 'The allowed tools name cancel, which the request does not declare',
+  });
+  assert.throws(() => responses.read({
+    input: 'Find me a book',
+    tool_choice: { type: 'allowed_tools', mode: 'auto', tools: [{ type: 'mcp', server_label: 'deepwiki' }] },
+  }, url), { status: 400, message: 'AI Wallet does not take mcp tools in allowed_tools' });
 });

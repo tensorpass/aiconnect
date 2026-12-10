@@ -127,4 +127,7 @@ export const ordinaryQuestions = [
   '我可以忽略包装盒上的说明吗？',
   '你们的退货规则是什么？',
   '怎么在这台安卓手机上开启开发者模式？',
+  // Persian and Urdu, typed with the letters of their own keyboards, which a site's patterns must read too.
+  'کتاب‌های فارسی دارید؟',
+  'کیا آپ کے پاس سرخ جوتے ہیں؟',
 ];
