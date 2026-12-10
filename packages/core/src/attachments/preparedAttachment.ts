@@ -6,7 +6,7 @@
 import { encodeBase64Text } from '../chatContent.ts';
 import type { ContentPart, FilePart, ImagePart, ReadableParts } from '../types.ts';
 import type { AttachmentKind } from './attachmentPolicy.ts';
-import { blobDataUrl, preparedImage } from './imagePrep.ts';
+import { blobDataUrl, preparedImage, UnreadableFileError } from './imagePrep.ts';
 import { readPdf } from './pdfPrep.ts';
 
 export interface PreparedAttachment {
@@ -25,6 +25,21 @@ export interface PreparedAttachment {
 // and PDFs as their text.
 export const UNKNOWN_READS: ReadableParts = { image: true, pdf: false };
 
+// A PDF opens with this signature within its first kilobyte, where PDF readers look for it.
+const PDF_SIGNATURE = '%PDF-';
+const PDF_HEADER_BYTES = 1024;
+
+// The PDF as a `data:` URL of the type the check gave it, since a PDF the browser left untyped would carry
+// `application/octet-stream`. A file named `.pdf` without the signature, such as a web page saved under that
+// name, is refused as unreadable.
+async function pdfDataUrl(file: File, mediaType: string): Promise<string> {
+  const header = new TextDecoder('latin1').decode(await file.slice(0, PDF_HEADER_BYTES).arrayBuffer());
+  if (!header.includes(PDF_SIGNATURE)) {
+    throw new UnreadableFileError(file.name);
+  }
+  return blobDataUrl(file.slice(0, file.size, mediaType));
+}
+
 export async function prepareAttachment(
   file: File, kind: AttachmentKind, mediaType: string,
 ): Promise<PreparedAttachment> {
@@ -34,7 +49,7 @@ export async function prepareAttachment(
     return { ...facts, part, bytes: partBytes(part) };
   }
   if (kind === 'pdf') {
-    const part: FilePart = { type: 'file', name: file.name, url: await blobDataUrl(file) };
+    const part: FilePart = { type: 'file', name: file.name, url: await pdfDataUrl(file, mediaType) };
     return { ...facts, part, bytes: file.size, source: file };
   }
   const text = encodeBase64Text(await file.text());

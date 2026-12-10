@@ -9,6 +9,18 @@ test('reads a Markdown or CSV file the browser left untyped from its extension',
   assert.equal(mediaTypeOf({ name: 'photo.jpg', type: 'image/jpeg' }), 'image/jpeg');
 });
 
+test('reads a PDF or an image the browser left untyped from its extension', () => {
+  assert.deepEqual(checkAttachment({ name: 'menu.pdf', type: '', size: 10 }, {}, 0),
+    { ok: true, kind: 'pdf', mediaType: 'application/pdf' });
+  assert.deepEqual(checkAttachment({ name: 'photo.PNG', type: 'application/octet-stream', size: 10 }, {}, 0),
+    { ok: true, kind: 'image', mediaType: 'image/png' });
+  assert.deepEqual(checkAttachment({ name: 'scan.jpg', type: '', size: 10 }, {}, 0),
+    { ok: true, kind: 'image', mediaType: 'image/jpeg' });
+  assert.deepEqual(checkAttachment({ name: 'notes.pdf', type: 'application/zip', size: 10 }, {}, 0),
+    { ok: false, refusal: 'type' });
+  assert.equal(mediaTypeOf({ name: 'photo.png', type: 'image/jpeg' }), 'image/jpeg');
+});
+
 test('takes images, PDFs and text files, and refuses other types', () => {
   assert.deepEqual(checkAttachment({ name: 'a.png', type: 'image/png', size: 10 }, {}, 0),
     { ok: true, kind: 'image', mediaType: 'image/png' });
