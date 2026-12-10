@@ -22,6 +22,7 @@ import { WebAccountSource } from './webAccounts/webAccountSource.ts';
 import type { WebAccountOptions } from './webAccounts/webAccountSource.ts';
 import type { PlanAccess } from './webAccounts/tensorPassPlan.ts';
 import type { WebAccountId } from './webAccounts/webAccountStore.ts';
+import type { LocalAccess } from './localConnection/localAccess.ts';
 import { localConnection } from './localConnection/localConnection.ts';
 import { visitorWalletRoute } from './walletRoute.ts';
 import type { WalletRoute } from './walletRoute.ts';
@@ -125,12 +126,29 @@ export class AiConnect {
 
   // Use TensorPass, on Android: opens the TensorPass app with a new session for this tab. Once the visitor is
   // back, the page connects to the app and the state follows the wallet the app answers with. Call it from
-  // the visitor's click, since the browser opens an app only from one.
+  // the visitor's click, since the browser opens an app only from one. While `localAccess` is `denied`, the
+  // browser blocks the page from the app, so the visitor stays on the page.
   async handOverToApp(): Promise<void> {
     const connection = localConnection();
-    if (connection) {
+    if (connection && await connection.access.read() !== 'denied') {
       window.location.assign(await connection.handOver(window.location.href));
     }
+  }
+
+  // On Android, whether the browser lets this site reach the TensorPass app on the phone: `denied` once the
+  // visitor tapped Block on the browser's prompt to access apps on the device, `prompt` while the browser will
+  // still ask, `granted` after Allow, and `unknown` before `onLocalAccessChange` read it or where the browser
+  // does not say.
+  get localAccess(): LocalAccess {
+    return localConnection()?.access.state ?? 'unknown';
+  }
+
+  // Calls `listener` each time `localAccess` changes, as when the visitor allows the site again in the
+  // browser's settings. The client reads the permission on Android's Chromium browsers only, the route that
+  // reaches the app.
+  onLocalAccessChange(listener: () => void): () => void {
+    const connection = this.walletRoute.kind === 'androidApp' ? localConnection() : null;
+    return connection ? connection.access.subscribe(listener) : () => undefined;
   }
 
   // A `fetch` for the AI SDKs: it answers their requests through the wallet, in their own protocol.

@@ -1,7 +1,9 @@
 // Chrome on Android without the wallet, end to end: Use TensorPass hands the tab's session to the TensorPass
 // app through an intent address, the app (played in Node, playedTensorPassApp.ts) listens on the loopback,
 // and once the tab is visible again the page connects, checks the app's hello and asks its question over
-// sealed frames; the answer streams into the module, and a reload connects again on the same session.
+// sealed frames; the answer streams into the module, and a reload connects again on the same session. After
+// Block on Chrome's prompt to access apps on the device, played through the Permissions API, the step tells the
+// visitor how to allow the site and offers Use TensorPass again once they do.
 // Chrome on Android is emulated in Chromium from Playwright's device list.
 
 import { devices, expect, test } from '@playwright/test';
@@ -67,6 +69,46 @@ test('the connect window offers Use TensorPass as a button, with no link', async
     .toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Use TensorPass' })).toBeVisible();
   await expect(dialog.getByRole('link')).toHaveCount(0);
+});
+
+// Chrome's answer to its prompt, as `navigator.permissions.query({ name: 'loopback-network' })` gives it; the
+// test changes it with `window.playedLoopback.change(state)`, as the visitor does in the site's settings.
+async function playLoopbackAccess(page: Page, state: string): Promise<void> {
+  await page.addInitScript((initial) => {
+    const status = Object.assign(new EventTarget(), { state: initial });
+    const change = (next: string) => {
+      status.state = next;
+      status.dispatchEvent(new Event('change'));
+    };
+    Object.assign(window, { playedLoopback: { change } });
+    const query = navigator.permissions.query.bind(navigator.permissions);
+    navigator.permissions.query = (descriptor) => (descriptor.name as string) === 'loopback-network'
+      ? Promise.resolve(status as unknown as PermissionStatus) : query(descriptor);
+  }, state);
+}
+
+test('after Block the module tells how to allow the site, and offers Use TensorPass once it is allowed',
+  async ({ page }) => {
+    await playLoopbackAccess(page, 'denied');
+    await page.goto(PAGE);
+    await expect(page.getByText('Allow this site to reach the TensorPass app')).toBeVisible();
+    await expect(page.getByText('Site controls, then Permissions, and allow Apps on device', { exact: false }))
+      .toBeVisible();
+    await expect(page.getByRole('button', { name: 'Use TensorPass' })).toHaveCount(0);
+    await page.evaluate(() => (window as unknown as { playedLoopback: { change: (state: string) => void } })
+      .playedLoopback.change('granted'));
+    await expect(page.getByRole('button', { name: 'Use TensorPass' })).toBeVisible();
+    await expect(page.getByText('Allow this site to reach the TensorPass app')).toHaveCount(0);
+  });
+
+test('before Chrome asked, the connect window says to tap Allow under Use TensorPass', async ({ page }) => {
+  await playLoopbackAccess(page, 'prompt');
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Connect your AI' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Connect your AI' });
+  await expect(dialog.getByRole('button', { name: 'Use TensorPass' })).toBeVisible();
+  await expect(dialog.getByText('When the browser asks to let this site access other apps and services on this '
+    + 'device, tap Allow.')).toBeVisible();
 });
 
 test('Use TensorPass hands over to the app, and the answer streams over the local connection', async ({ page }) => {
