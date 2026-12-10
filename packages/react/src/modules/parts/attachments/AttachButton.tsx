@@ -9,8 +9,8 @@ import { useModuleCopy } from '../../../ModuleCopyContext.ts';
 import { PaperclipIcon } from '../icons.tsx';
 import { useActionAttribute } from '../moduleAnalytics.ts';
 
-const IMAGE_TYPES = ['image/*'];
-const FILE_TYPES = ['application/pdf', 'text/plain', 'text/markdown', 'text/csv', 'application/json',
+const IMAGE_TYPES = ['image/*', '.png', '.jpg', '.jpeg', '.gif', '.webp'];
+const FILE_TYPES = ['application/pdf', '.pdf', 'text/plain', 'text/markdown', 'text/csv', 'application/json',
   '.md', '.markdown', '.csv', '.txt', '.json'];
 
 // The picker's `accept`: the site's own types, or the kinds its policy leaves on.

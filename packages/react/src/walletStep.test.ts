@@ -60,6 +60,31 @@ test('Chrome on Android gets Use TensorPass, a button that hands the page to the
   }
 });
 
+test('after Block on the browser\'s prompt, Android\'s step tells how to allow the site, with no button', () => {
+  const step = walletStep({ kind: 'androidApp' }, en, 'denied');
+  assert.equal(step.title, 'Allow this site to reach the TensorPass app');
+  assert.match(step.text, /Site controls, then Permissions, and allow Apps on device/);
+  assert.equal(step.handOver, undefined);
+  assert.deepEqual(step.links, []);
+  for (const [locale, messages] of Object.entries(builtInMessages)) {
+    const blocked = walletStep({ kind: 'androidApp' }, messages, 'denied');
+    assert.match(blocked.title, /TensorPass/, locale);
+    assert.match(blocked.text, /Chrome/, locale);
+    assert.equal(blocked.handOver, undefined, locale);
+  }
+});
+
+test('before the browser asked, Android\'s step keeps Use TensorPass and says to tap Allow', () => {
+  const step = walletStep({ kind: 'androidApp' }, en, 'prompt');
+  assert.equal(step.handOver, 'Use TensorPass');
+  assert.equal(step.aside,
+    'When the browser asks to let this site access other apps and services on this device, tap Allow.');
+  assert.equal(walletStep({ kind: 'androidApp' }, en, 'granted').aside, undefined);
+  for (const [locale, messages] of Object.entries(builtInMessages)) {
+    assert.ok(walletStep({ kind: 'androidApp' }, messages, 'prompt').aside, locale);
+  }
+});
+
 test('every language words the phone steps without naming an extension or a reload', () => {
   for (const [locale, messages] of Object.entries(builtInMessages)) {
     for (const [key, text] of Object.entries({ ...messages.phone, ...messages.android })) {

@@ -32,6 +32,11 @@ export interface AndroidMessages {
   title: string;
   text: string;
   button: string;
+  // After the visitor tapped Block on the browser's prompt to access apps on the device: how to allow the site.
+  blockedTitle: string;
+  blockedText: string;
+  // Before the visitor answered that prompt, the line that tells them to tap Allow.
+  allowLine: string;
 }
 
 export interface PickerMessages {
@@ -109,6 +114,10 @@ const en: PickerMessages = {
     title: 'Use your AI on this phone',
     text: 'This site answers through the TensorPass app on this phone, with your AI accounts.',
     button: 'Use TensorPass',
+    blockedTitle: 'Allow this site to reach the TensorPass app',
+    blockedText: 'This browser blocks this site from apps on this phone. In Chrome, tap More, then Site controls, then '
+      + 'Permissions, and allow Apps on device. Use TensorPass comes back here once the site is allowed.',
+    allowLine: 'When the browser asks to let this site access other apps and services on this device, tap Allow.',
   },
   refusals: {
     declined: {
@@ -172,6 +181,12 @@ const fr: PickerMessages = {
     title: 'Utilisez votre IA sur ce téléphone',
     text: 'Ce site répond par l\'app TensorPass de ce téléphone, avec vos comptes d\'IA.',
     button: 'Utiliser TensorPass',
+    blockedTitle: 'Autorisez ce site à joindre l\'app TensorPass',
+    blockedText: 'Ce navigateur empêche ce site d\'accéder aux applications de ce téléphone. Dans Chrome, touchez '
+      + 'Plus, puis Commandes du site, puis Autorisations, et autorisez l\'accès aux applications de l\'appareil. Le '
+      + 'bouton Utiliser TensorPass revient ici une fois le site autorisé.',
+    allowLine: 'Quand le navigateur demande s\'il peut laisser ce site accéder aux autres applications et services de '
+      + 'cet appareil, touchez Autoriser.',
   },
   refusals: {
     declined: {
@@ -233,6 +248,11 @@ const he: PickerMessages = {
     title: 'השתמשו בבינה המלאכותית שלכם בטלפון הזה',
     text: 'האתר הזה עונה דרך האפליקציה TensorPass בטלפון הזה, עם חשבונות הבינה המלאכותית שלכם.',
     button: 'שימוש ב TensorPass',
+    blockedTitle: 'אפשרו לאתר הזה לגשת לאפליקציה TensorPass',
+    blockedText: 'הדפדפן הזה חוסם את האתר הזה מאפליקציות בטלפון הזה. ב Chrome, הקישו על אפשרויות נוספות, אחר כך על '
+      + 'אמצעי בקרה באתר ועל הרשאות, ואפשרו גישה לאפליקציות במכשיר. הכפתור שימוש ב TensorPass יחזור לכאן אחרי שתאפשרו '
+      + 'את הגישה.',
+    allowLine: 'כשהדפדפן ישאל אם לאפשר לאתר הזה לגשת לאפליקציות ולשירותים אחרים במכשיר הזה, הקישו על אישור.',
   },
   refusals: {
     declined: {
@@ -295,6 +315,12 @@ const ar: PickerMessages = {
     title: 'استخدم الذكاء الاصطناعي الخاص بك على هذا الهاتف',
     text: 'يجيب هذا الموقع عبر تطبيق TensorPass على هذا الهاتف، بحسابات الذكاء الاصطناعي الخاصة بك.',
     button: 'استخدام TensorPass',
+    blockedTitle: 'اسمح لهذا الموقع بالوصول إلى تطبيق TensorPass',
+    blockedText: 'يمنع هذا المتصفح هذا الموقع من الوصول إلى التطبيقات على هذا الهاتف. في Chrome، انقر على المزيد، ثم '
+      + 'عناصر التحكّم في الموقع، ثم الأذونات، واسمح بالوصول إلى التطبيقات على الجهاز. يعود زر استخدام TensorPass إلى '
+      + 'هنا بعد السماح للموقع.',
+    allowLine: 'عندما يسألك المتصفح عن السماح لهذا الموقع بالوصول إلى التطبيقات والخدمات الأخرى على هذا الجهاز، انقر '
+      + 'على سماح.',
   },
   refusals: {
     declined: {
@@ -356,6 +382,10 @@ const zh: PickerMessages = {
     title: '在这部手机上使用你的 AI',
     text: '这个网站通过这部手机上的 TensorPass App，用你的 AI 账户来回答。',
     button: '使用 TensorPass',
+    blockedTitle: '允许这个网站连接 TensorPass App',
+    blockedText: '这个浏览器阻止了这个网站访问这部手机上的应用。在 Chrome 中，依次点按“更多”、“网站控件”和“权限”，'
+      + '然后允许访问设备上的应用。允许之后，“使用 TensorPass”按钮会回到这里。',
+    allowLine: '当浏览器询问是否允许这个网站访问这台设备上的其他应用和服务时，请点按“允许”。',
   },
   refusals: {
     declined: {
