@@ -3,7 +3,7 @@
 // that answers. The site's own line and the TensorPass credit, when the site gives them, close the module.
 // Each search starts a new conversation; Escape or the bar's clear button empties the bar and the answer.
 
-import { useId, useRef, useState } from 'react';
+import { useId, useRef } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { useAiConnect } from '../AiConnectProvider.tsx';
 import { fieldDirection } from './fieldDirection.ts';
@@ -22,7 +22,7 @@ import { ModuleFoot } from './parts/ModuleFoot.tsx';
 import { offersPlan, PlanOffer } from './parts/PlanOffer.tsx';
 import { TurnBody } from './parts/TurnBody.tsx';
 import type { TurnView } from './parts/TurnBody.tsx';
-import { useModuleChat } from './parts/useModuleChat.ts';
+import { useDraftText, useModuleChat } from './parts/useModuleChat.ts';
 import { useModuleHandle } from './parts/useModuleHandle.ts';
 import type { ModuleChat } from './parts/useModuleChat.ts';
 import type { AiModuleProps } from './types.ts';
@@ -62,7 +62,7 @@ function SearchResult(view: TurnView & { chat: ModuleChat }) {
 // The search bar's text and keys: Enter searches, starting a new conversation, and Escape or the
 // clear button empties the bar and the answer.
 function useSearchBar(chat: ModuleChat) {
-  const [text, setText] = useState('');
+  const [text, setText] = useDraftText(chat.draft);
   const search = (question: string) => {
     setText(question);
     chat.reset();

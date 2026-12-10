@@ -2,9 +2,11 @@
 // question a visitor asks before their AI is connected, with its attachments. That question opens the
 // connect window and stays on screen; it goes out on its own once the wallet connects the site or the
 // visitor signs in on the page, and stays with the connection step while a sign in waits. Signing out of a
-// web account starts the conversation again from the connection step.
+// web account starts the conversation again from the connection step. Another iPhone browser's hand over to
+// Safari carries that question, which comes back in Safari as a draft in the question box (`useDraftText`).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 import { WalletRequestError } from '@tensorpass/aiconnect';
 import type { ConnectionState, GuardPolicy, ToolSource } from '@tensorpass/aiconnect';
 import { useAiConnect } from '../../AiConnectProvider.tsx';
@@ -71,8 +73,9 @@ function usePendingQuestion(send: (question: AskedQuestion) => Promise<void>) {
 
   const keep = useCallback((question: AskedQuestion | null) => {
     pending.current = question;
+    client.carryQuestion(question?.text ?? '');
     setPendingQuestion(question);
-  }, []);
+  }, [client]);
 
   useEffect(() => client.subscribe((next) => {
     const question = pending.current;
@@ -111,6 +114,29 @@ function usePendingQuestion(send: (question: AskedQuestion) => Promise<void>) {
   return { pendingQuestion, ask, forget };
 }
 
+// The question a hand over carried to this page, which arrives once the module is mounted: the server render
+// and the first render show an empty box, and the client gives the question to the first module that listens.
+function useCarriedDraft(): string {
+  const { client } = useAiConnect();
+  const [draft, setDraft] = useState('');
+  useEffect(() => client.onCarriedQuestion(setDraft), [client]);
+  return draft;
+}
+
+/**
+ * The text of a question box, which takes the module's draft once it comes. The visitor sends it or edits it;
+ * nothing sends it on its own.
+ */
+export function useDraftText(draft: string): [string, Dispatch<SetStateAction<string>>] {
+  const [text, setText] = useState('');
+  const [shownDraft, setShownDraft] = useState('');
+  if (draft !== shownDraft) {
+    setShownDraft(draft);
+    setText(draft);
+  }
+  return [text, setText];
+}
+
 // Starts the conversation again when the web account that answered it signs out, by the visitor or because
 // its credential stopped opening the account: its answers and errors belong to that account.
 function useResetOnSignOut(reset: () => void) {
@@ -129,6 +155,7 @@ export function useModuleChat({ system, tools, mcp, guards }: ModuleChatOptions)
   const toolSource = useMemo(() => tools ?? (mcp ? mcpTools(mcp) : undefined), [tools, mcp]);
   const chat = useAiChat({ system, tools: toolSource, guards });
   const { pendingQuestion, ask, forget } = usePendingQuestion(chat.send);
+  const draft = useCarriedDraft();
   const { turns, reset: resetChat, dropFailedTurn } = chat;
 
   const reset = useCallback(() => {
@@ -146,7 +173,7 @@ export function useModuleChat({ system, tools, mcp, guards }: ModuleChatOptions)
     }
   }, [turns, ask, dropFailedTurn]);
 
-  return { ...chat, ask, reset, retry, pendingQuestion };
+  return { ...chat, ask, reset, retry, pendingQuestion, draft };
 }
 
 export type ModuleChat = ReturnType<typeof useModuleChat>;

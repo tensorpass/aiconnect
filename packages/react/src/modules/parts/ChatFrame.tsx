@@ -72,7 +72,7 @@ export function ChatFrame({ module, chat, fieldRef, ...header }: ChatFrameProps)
         <Composer busy={chat.busy} placeholder={module.placeholder ?? moduleMessages.placeholder} onSend={chat.ask}
           onStop={chat.stop} fieldRef={fieldRef} attachments={attachments.policy ? attachments : undefined}
           reads={chat.reads} account={account} dictation={chat.dictation}
-          voice={Boolean(policy) && policy?.voice !== false} />
+          voice={Boolean(policy) && policy?.voice !== false} draft={chat.draft} />
         <ModuleFoot credit={module.credit}>{module.footer}</ModuleFoot>
       </DropZone>
     </ModuleAnalytics.Provider>
