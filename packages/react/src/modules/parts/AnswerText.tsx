@@ -1,17 +1,19 @@
 // The answer as it streams: its light Markdown drawn as paragraphs, headings, lists, code blocks, dividers,
 // tables and quotations, with the cyan caret at the end of the text while more is coming. Only the links the
 // conversation's guards allow are drawn, and those to other sites open in a new tab. A safe answer that
-// replaced what a guard stopped is marked, for the site's styles.
+// replaced what a guard stopped is marked, for the site's styles. Each piece of the stream reads the answer
+// again only from its last blocks (answerReading.ts), and a block that did not change is not drawn again.
 
-import { useMemo } from 'react';
+import { memo, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { answerBlocks, keepAllowedLinks } from './answerMarkdown.ts';
 import type { AnswerBlock } from './answerMarkdown.ts';
+import { createAnswerReader } from './answerReading.ts';
 import { AnswerCode } from './AnswerCode.tsx';
 import { Runs } from './AnswerRuns.tsx';
 import { AnswerTable } from './AnswerTable.tsx';
 
-function Block({ block, caret }: { block: AnswerBlock; caret: ReactNode }) {
+// A block keeps its object while it does not change and has no caret, so memo skips it.
+const Block = memo(function Block({ block, caret }: { block: AnswerBlock; caret: ReactNode }) {
   if (block.kind === 'code') {
     return <AnswerCode language={block.language} text={block.text} caret={caret} />;
   }
@@ -49,7 +51,7 @@ function Block({ block, caret }: { block: AnswerBlock; caret: ReactNode }) {
   }
   const className = block.kind === 'heading' ? 'aic-answer-heading' : undefined;
   return <p className={className}><Runs runs={block.runs} caret={caret} /></p>;
-}
+});
 
 export interface AnswerTextProps {
   text: string;
@@ -59,10 +61,10 @@ export interface AnswerTextProps {
 }
 
 export function AnswerText({ text, streaming, linkAllowed, blocked }: AnswerTextProps) {
-  const blocks = useMemo(
-    () => keepAllowedLinks(answerBlocks(text, streaming), linkAllowed),
-    [text, streaming, linkAllowed],
-  );
+  // The reader keeps the blocks of the text it read last, which is a cache: what it gives is the same for any
+  // text, whatever it read before, so a new answer in the same module never shows the one before.
+  const [read] = useState(createAnswerReader);
+  const blocks = useMemo(() => read(text, streaming, linkAllowed), [read, text, streaming, linkAllowed]);
   if (blocks.length === 0) {
     return null;
   }

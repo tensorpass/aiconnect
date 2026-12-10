@@ -374,16 +374,22 @@ function openCode(line: string, blocks: AnswerBlock[]): OpenCode | null {
 }
 
 // Adds a line to an open code block, or closes it on a fence of the same mark at least as long. Each
-// line loses the fence's own indentation, so a block written under a list item keeps only its own.
+// line loses the fence's own indentation, so a block written under a list item keeps only its own. The block's
+// text is joined once, when it closes or the answer ends (closeCode), since joining it at each line made a long
+// block cost the square of its length.
 function addCodeLine(code: OpenCode, line: string): OpenCode | null {
   const mark = line.trim();
   if (mark.length >= code.marks.length && [...mark].every((char) => char === code.marks[0])) {
+    closeCode(code);
     return null;
   }
   const indent = Math.min(line.length - line.trimStart().length, code.indent);
   code.lines.push(line.slice(indent));
-  code.block.text = code.lines.join('\n').trimEnd();
   return code;
+}
+
+function closeCode(code: OpenCode): void {
+  code.block.text = code.lines.join('\n').trimEnd();
 }
 
 function tableBlock(source: TableSource): AnswerBlock {
@@ -442,44 +448,85 @@ function endsInPartialMark(lines: string[]): boolean {
   return PARTIAL_FENCE.test(last) || PARTIAL_RULE.test(last) || waitsForTable(lines);
 }
 
-function readBlocks(reading: Reading): AnswerBlock[] {
-  const { streaming, depth } = reading;
-  const lines = streaming && endsInPartialMark(reading.lines) ? reading.lines.slice(0, -1) : reading.lines;
-  const blocks: AnswerBlock[] = [];
-  let afterBlank = true;
-  let code: OpenCode | null = null;
-  for (let at = 0; at < lines.length; at += 1) {
-    const line = lines[at];
-    if (code) {
-      code = addCodeLine(code, line);
-      continue;
-    }
-    code = openCode(line, blocks);
-    if (code) {
-      continue;
-    }
-    if (!line.trim()) {
-      afterBlank = true;
-      continue;
-    }
-    const taken = addQuote(blocks, { lines, streaming, depth }, at) || addTable(blocks, lines, at);
-    if (taken > 0) {
-      at += taken - 1;
-      afterBlank = false;
-      continue;
-    }
-    if (streaming && at === lines.length - 1 && TABLE_ROW.test(line)) {
-      break;
-    }
-    addLine(blocks, line, afterBlank);
-    afterBlank = false;
+/** Where a block starts: its line, and whether a blank line or the start of the text came right before it. */
+export interface BlockStart {
+  line: number;
+  afterBlank: boolean;
+}
+
+interface LinesState {
+  reading: Reading;
+  blocks: AnswerBlock[];
+  afterBlank: boolean;
+  code: OpenCode | null;
+}
+
+// Reads the line at `at` into the blocks and returns how many lines it took. A table or a quotation takes the
+// lines that follow it too. A line that starts with a pipe at the end of a streaming answer waits.
+function readLine(state: LinesState, at: number): number {
+  const { lines, streaming } = state.reading;
+  const line = lines[at];
+  if (state.code) {
+    state.code = addCodeLine(state.code, line);
+    return 1;
   }
-  return blocks;
+  state.code = openCode(line, state.blocks);
+  if (state.code) {
+    return 1;
+  }
+  if (!line.trim()) {
+    state.afterBlank = true;
+    return 1;
+  }
+  const taken = addQuote(state.blocks, state.reading, at) || addTable(state.blocks, lines, at);
+  if (taken === 0 && streaming && at === lines.length - 1 && TABLE_ROW.test(line)) {
+    return 1;
+  }
+  if (taken === 0) {
+    addLine(state.blocks, line, state.afterBlank);
+  }
+  state.afterBlank = false;
+  return Math.max(taken, 1);
+}
+
+/** The blocks read from `lines`, after the blocks `above` that the lines before them made, and where each starts. */
+export interface LinesReading {
+  blocks: AnswerBlock[];
+  // The start of each block after `above`, by its line in `lines`.
+  starts: BlockStart[];
+}
+
+/**
+ * Reads `lines` after the blocks `above`, which the reading leaves as they are: the first line starts a block,
+ * `afterBlank` says whether a blank line came before it. A reading of the whole text has no blocks above.
+ */
+export function readLines(reading: Reading, above: AnswerBlock[] = [], afterBlank = true): LinesReading {
+  const { streaming } = reading;
+  const lines = streaming && endsInPartialMark(reading.lines) ? reading.lines.slice(0, -1) : reading.lines;
+  const state: LinesState = { reading: { ...reading, lines }, blocks: [...above], afterBlank, code: null };
+  const starts: BlockStart[] = [];
+  for (let at = 0; at < lines.length;) {
+    const count = state.blocks.length;
+    const start = { line: at, afterBlank: state.afterBlank };
+    at += readLine(state, at);
+    if (state.blocks.length > count) {
+      starts.push(start);
+    }
+  }
+  if (state.code) {
+    closeCode(state.code);
+  }
+  return { blocks: state.blocks, starts };
+}
+
+function readBlocks(reading: Reading): AnswerBlock[] {
+  return readLines(reading).blocks;
 }
 
 // The blocks of an answer. While it streams, a last line that may be the start of a mark waits for the next
 // piece (endsInPartialMark), and so does a last line that starts with a pipe outside a table, which may be the
 // header row of a table whose delimiter row is still to come, so the visitor never sees the marks themselves.
+// A streaming answer is read through readAnswer (answerReading.ts), which reads only its end again.
 export function answerBlocks(text: string, streaming = false): AnswerBlock[] {
   return readBlocks({ lines: text.split(/\r?\n/), streaming, depth: 0 });
 }
