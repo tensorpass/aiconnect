@@ -61,8 +61,8 @@ export interface AnswerTextProps {
 }
 
 export function AnswerText({ text, streaming, linkAllowed, blocked }: AnswerTextProps) {
-  // The reader keeps the blocks of the text it read last, which is a cache: what it gives is the same for any
-  // text, whatever it read before, so a new answer in the same module never shows the one before.
+  // The reader keeps the blocks of the text it read last as a cache. The blocks it gives depend on the text alone,
+  // so a new answer in the same module, as in the search bar, never shows a block of the one before.
   const [read] = useState(createAnswerReader);
   const blocks = useMemo(() => read(text, streaming, linkAllowed), [read, text, streaming, linkAllowed]);
   if (blocks.length === 0) {
