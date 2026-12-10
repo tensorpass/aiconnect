@@ -1,6 +1,6 @@
 // TensorPass's gateway as the demo's end to end tests play it, with a visitor who signed in with TensorPass on an
 // earlier visit. The gateway answers each route's preflight, reports the plan the test turns on, and streams the
-// played model's answer, which a test can hold until it lets the answer go.
+// played model's answer, which a test can hold until it lets the answer go, or fails the chat or the plans' read.
 
 import type { BrowserContext, Page, Route } from '@playwright/test';
 
@@ -25,6 +25,9 @@ export interface PlayedPlan {
   answer?: string;
   // Holds each answer until the test calls `release`, so a test can act while the answer streams.
   hold?: boolean;
+  // The chat, or the read of the account's plans, fails with a 500 while it is set.
+  chatFails?: boolean;
+  plansFail?: boolean;
 }
 
 export interface PlayedGateway {
@@ -36,7 +39,12 @@ const streamed = (content: string) => (
   `data: ${JSON.stringify({ choices: [{ delta: { content }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`
 );
 
+const SERVER_ERROR = { error: { type: 'server_error', message: 'The gateway failed.' } };
+
 function answerChat(route: Route, plan: PlayedPlan) {
+  if (plan.chatFails) {
+    return route.fulfill({ status: 500, headers: CORS, json: SERVER_ERROR });
+  }
   if (!plan.active) {
     const error = { type: 'plan_error', code: 'plan_inactive', message: 'This plan has no active subscription.' };
     return route.fulfill({ status: 402, headers: CORS, json: { error } });
@@ -48,6 +56,9 @@ function answerChat(route: Route, plan: PlayedPlan) {
 
 function answerPlanRoute(route: Route, plan: PlayedPlan) {
   const { pathname } = new URL(route.request().url());
+  if (pathname === '/_plan/web/subscription' && plan.plansFail) {
+    return route.fulfill({ status: 500, headers: CORS, json: SERVER_ERROR });
+  }
   if (pathname === '/_plan/web/subscription') {
     return route.fulfill({ headers: CORS, json: { status: plan.active ? 'active' : 'none', plans: PLANS } });
   }

@@ -15,7 +15,7 @@ import { DictationBar } from './parts/dictation/DictationBar.tsx';
 import { MicButton, useVoiceAvailable } from './parts/dictation/MicButton.tsx';
 import { useDictation } from './parts/dictation/useDictation.ts';
 import { ConnectStep } from './parts/ConnectStep.tsx';
-import { Suggestions } from './parts/Conversation.tsx';
+import { AnswerError, Suggestions } from './parts/Conversation.tsx';
 import { ArrowIcon, CloseIcon, SearchIcon } from './parts/icons.tsx';
 import { ModuleAnalytics } from './parts/moduleAnalytics.ts';
 import { moduleClass } from './parts/moduleClass.ts';
@@ -35,7 +35,7 @@ export type AiSearchProps = Omit<AiModuleProps, 'title' | 'intro'>;
 // account that answers once the visitor's AI is connected.
 function SearchResult(view: TurnView & { chat: ModuleChat }) {
   const { chat } = view;
-  const { state, moduleMessages } = useAiConnect();
+  const { state } = useAiConnect();
   const offersPlans = offersPlan(chat.refusal, state);
   const turn = chat.turns.at(-1);
   if (!turn && !chat.pendingQuestion) {
@@ -48,12 +48,7 @@ function SearchResult(view: TurnView & { chat: ModuleChat }) {
           linkAllowed={chat.linkAllowed} attachments={turn.attachments ?? []} />
       ) : <ConnectStep pending compact />}
       {offersPlans ? <PlanOffer onActive={chat.retry} /> : null}
-      {chat.error && !offersPlans ? (
-        <div className="aic-error" role="alert">
-          <p>{chat.error}</p>
-          <button type="button" className="aic-text-button" onClick={chat.retry}>{moduleMessages.retry}</button>
-        </div>
-      ) : null}
+      {chat.error && !offersPlans ? <AnswerError error={chat.error} onRetry={chat.retry} /> : null}
       {state.status === 'connected' ? (
         <footer className="aic-search-foot"><AccountBadge live={chat.busy} /></footer>
       ) : null}
@@ -106,7 +101,6 @@ function SearchBar({ bar, input, chat, started, placeholder, analytics, voice }:
   const sendTracking = analytics ? { 'data-analytics': `${analytics}-send` } : {};
   const dictation = useDictation(chat.dictation, (words) => {
     bar.setText((current) => [current.trimEnd(), words].filter(Boolean).join(' '));
-    input.current?.focus();
   });
   const voiceOn = useVoiceAvailable(chat.dictation, voice);
   const clear = () => {

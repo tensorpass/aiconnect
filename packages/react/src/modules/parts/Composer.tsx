@@ -137,11 +137,10 @@ export function Composer(props: ComposerProps) {
   const voiceOn = useVoiceAvailable(dictation, props.voice);
   const tracking = useActionAttribute('send');
   const dictating = voice.status !== 'idle';
-  // Back from the dictation bar, the box takes the focus and the height of its text.
+  // Back from the dictation bar, the box takes the height of its text. The bar hands the focus it held to the box.
   useEffect(() => {
-    if (!dictating && fieldRef.current && fieldRef.current.value) {
+    if (!dictating && fieldRef.current?.value) {
       fitHeight(fieldRef.current);
-      fieldRef.current.focus();
     }
   }, [dictating, fieldRef]);
   const note = attachments?.note ?? voice.error;

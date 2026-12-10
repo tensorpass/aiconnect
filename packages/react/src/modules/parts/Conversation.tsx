@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { RefObject } from 'react';
 import { useAiConnect } from '../../AiConnectProvider.tsx';
 import { ConnectRing } from '../../ConnectRing.tsx';
+import { useFocusHandoff } from '../useFocusHandoff.ts';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import type { ChatTurn } from '../../useAiChat.ts';
 import { QuestionAttachments } from './attachments/AttachmentRows.tsx';
@@ -54,6 +55,8 @@ function Question({ text, attachments, unread }: QuestionProps) {
 export function Suggestions({ items, onPick }: { items?: string[]; onPick: (question: string) => void }) {
   const { moduleMessages } = useAiConnect();
   const tracking = useActionAttribute('suggestion');
+  // A question picked takes the questions away, and the field gets the focus.
+  const handoff = useFocusHandoff<HTMLButtonElement>();
   if (!items?.length) {
     return null;
   }
@@ -61,12 +64,25 @@ export function Suggestions({ items, onPick }: { items?: string[]; onPick: (ques
     <ul className="aic-suggestions" aria-label={moduleMessages.suggestionsLabel}>
       {items.map((question) => (
         <li key={question}>
-          <button type="button" className="aic-suggestion" onClick={() => onPick(question)} {...tracking}>
+          <button ref={handoff} type="button" className="aic-suggestion" onClick={() => onPick(question)}
+            {...tracking}>
             <span>{question}</span><ArrowIcon />
           </button>
         </li>
       ))}
     </ul>
+  );
+}
+
+// The last answer's error and Try again, which asks again and takes the error away; the field gets the focus.
+export function AnswerError({ error, onRetry }: { error: string; onRetry: () => void }) {
+  const { moduleMessages } = useAiConnect();
+  const handoff = useFocusHandoff<HTMLButtonElement>();
+  return (
+    <div className="aic-error" role="alert">
+      <p>{error}</p>
+      <button ref={handoff} type="button" className="aic-text-button" onClick={onRetry}>{moduleMessages.retry}</button>
+    </div>
   );
 }
 
@@ -108,7 +124,7 @@ export interface ConversationProps extends TurnView {
 }
 
 export function Conversation({ chat, intro, suggestions, ...view }: ConversationProps) {
-  const { moduleMessages, state } = useAiConnect();
+  const { state } = useAiConnect();
   const offersPlans = offersPlan(chat.refusal, state);
   const logRef = useRef<HTMLDivElement>(null);
   const onScroll = useFollowAnswer(logRef, chat);
@@ -140,12 +156,7 @@ export function Conversation({ chat, intro, suggestions, ...view }: Conversation
         ) : null}
       </ol>
       {offersPlans ? <PlanOffer onActive={chat.retry} /> : null}
-      {chat.error && !offersPlans ? (
-        <div className="aic-error" role="alert">
-          <p>{chat.error}</p>
-          <button type="button" className="aic-text-button" onClick={chat.retry}>{moduleMessages.retry}</button>
-        </div>
-      ) : null}
+      {chat.error && !offersPlans ? <AnswerError error={chat.error} onRetry={chat.retry} /> : null}
     </div>
   );
 }
