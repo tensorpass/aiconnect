@@ -110,6 +110,17 @@ test('the conversation loop runs a tool the account asks for, then streams its f
   assert.equal((calls[0].body.tools as unknown[]).length, 1);
 });
 
+test('one tool call at a time sends parallel_tool_calls with the tools, and never without them', async () => {
+  const { fetch, calls } = played([stream(TEXT_ANSWER), stream(TEXT_ANSWER)]);
+  const session = webSession(config(fetch));
+  const tools = [{ name: 'search', description: 'Search the books', inputSchema: { type: 'object' } }];
+  const messages = [{ role: 'user' as const, content: 'A calm book' }];
+  await session.chat({ messages, tools, options: { parallelToolCalls: false } });
+  await session.chat({ messages, options: { parallelToolCalls: false } });
+  assert.equal(calls[0].body.parallel_tool_calls, false);
+  assert.equal(Object.hasOwn(calls[1].body, 'parallel_tool_calls'), false);
+});
+
 // A tool source that keeps the calls it ran.
 function searchTools(): ToolSource & { ran: unknown[] } {
   const ran: unknown[] = [];

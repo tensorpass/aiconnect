@@ -48,7 +48,7 @@ interface MessagesBody {
   system?: string | WireBlock[];
   messages?: WireMessage[];
   tools?: WireTool[];
-  tool_choice?: { type: string; name?: string };
+  tool_choice?: { type: string; name?: string; disable_parallel_tool_use?: boolean };
   output_config?: { format?: { type: string; schema?: JsonSchema } };
   output_format?: { type: string; schema?: JsonSchema };
   max_tokens?: number;
@@ -196,6 +196,8 @@ function read(raw: Record<string, unknown>): WireRequest {
         topP: body.top_p,
         stop: body.stop_sequences,
         toolChoice: readToolChoice(body.tool_choice),
+        // Anthropic asks for at most one tool use through the tool choice.
+        parallelToolCalls: body.tool_choice?.disable_parallel_tool_use ? false : undefined,
         responseFormat: format ? { type: 'json', schema: format.schema } : undefined,
       },
     },

@@ -91,6 +91,8 @@ export interface GenerationOptions {
   topP?: number;
   stop?: string[];
   toolChoice?: ToolChoice;
+  // False when the answer may call at most one tool, as an app whose tools depend on each other asks.
+  parallelToolCalls?: boolean;
   responseFormat?: ResponseFormat;
 }
 

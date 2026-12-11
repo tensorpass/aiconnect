@@ -64,6 +64,7 @@ interface ResponsesBody {
   max_output_tokens?: number;
   temperature?: number;
   top_p?: number;
+  parallel_tool_calls?: boolean;
   previous_response_id?: string;
   conversation?: string | { id: string } | null;
   stream?: boolean;
@@ -282,6 +283,7 @@ function read(raw: Record<string, unknown>, answered: AnsweredMessages): WireReq
         temperature: body.temperature,
         topP: body.top_p,
         toolChoice,
+        parallelToolCalls: body.parallel_tool_calls,
         responseFormat: readFormat(body.text?.format),
       },
     },

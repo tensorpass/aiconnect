@@ -143,6 +143,8 @@ export function requestBody(model: string, request: ChatRequest): Record<string,
     messages: wireMessages(request.messages),
     tools: request.tools?.length ? request.tools.map(wireTool) : undefined,
     tool_choice: wireToolChoice(options.toolChoice),
+    // Sent only with tools, since a provider refuses it without them.
+    parallel_tool_calls: request.tools?.length ? options.parallelToolCalls : undefined,
     response_format: wireResponseFormat(options.responseFormat),
     max_tokens: options.maxTokens,
     temperature: options.temperature,
