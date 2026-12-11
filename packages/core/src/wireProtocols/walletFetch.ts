@@ -3,9 +3,15 @@
 // protocol, streamed or whole. Nothing reaches the network: the host the SDK targets does not
 // matter, and its API key is never read. An answer that fails before any text comes back as an
 // HTTP error with the wallet's status, so each SDK raises its own typed error. Each fetch keeps the
-// Responses items it answered, which a later request may name (openAiResponses.ts).
+// Responses items it answered, which a later request may name (openAiResponses.ts). A request whose tool results hold
+// images goes on only to a connection that carries them to a model that reads them; any other gets a 400 with the
+// code `tool_images_unsupported`, since the app sent those images for the model to see.
 
-import type { ProviderSession } from '../types.ts';
+import { takesToolImages } from '../connectionState.ts';
+import type { ConnectedState } from '../connectionState.ts';
+import type { ChatMessage, ProviderSession } from '../types.ts';
+import { failureCodeOf } from '../failures.ts';
+import { hasImages } from '../toolResults.ts';
 import { WalletRequestError } from '../walletProvider.ts';
 import { anthropicMessages } from './anthropicMessages.ts';
 import { eventStream } from './eventStream.ts';
@@ -50,10 +56,30 @@ function notAnswered(request: Request, url: URL): Response {
   return jsonResponse(404, { type: 'error', error: { type: 'not_found_error', message, code: 404 } });
 }
 
-// The wallet's errors carry their status; anything else is a failure of the page itself.
+// The wallet's errors carry their status and their code; anything else is a failure of the page itself.
 function walletError(error: unknown): WalletRequestError {
   const { message, status } = error as { message?: string; status?: unknown };
-  return new WalletRequestError(message ?? String(error), typeof status === 'number' ? status : 500);
+  const code = failureCodeOf(error) ?? undefined;
+  return new WalletRequestError(message ?? String(error), typeof status === 'number' ? status : 500, undefined, code);
+}
+
+const holdsToolImages = (messages: ChatMessage[]) => messages.some((message) => (
+  message.role === 'tool' && hasImages(message.content)
+));
+
+// Refuses images inside tool results that the connection cannot carry to the model: a wallet older than them, an
+// account whose page does not send them, or a model that reads no images or does not say.
+function checkToolImages(wire: WireRequest, state: ConnectedState): void {
+  if (!holdsToolImages(wire.request.messages) || takesToolImages(state)) {
+    return;
+  }
+  const why = state.toolImages
+    ? `the model ${state.model || 'that answers'} reads no images, or does not say it does`
+    : 'this connection carries text only in a tool result';
+  throw new WalletRequestError(
+    `${state.providerName} cannot take the images inside these tool results: ${why}`, 400, undefined,
+    'tool_images_unsupported',
+  );
 }
 
 // The SDK's body may be a stream, which a request built from it must read in half duplex.
@@ -105,7 +131,7 @@ async function answer(protocol: WireProtocol, wire: WireRequest, session: Provid
 
 // The site connects once the visitor approves it in the wallet, which may never happen. A request the SDK stops
 // meanwhile rejects at once with the signal's reason, so the SDK's call does not wait for the approval.
-function connectedUnlessAborted(connecting: Promise<ProviderSession>, signal: AbortSignal): Promise<ProviderSession> {
+function connectedUnlessAborted(connecting: Promise<ConnectedState>, signal: AbortSignal): Promise<ConnectedState> {
   if (signal.aborted) {
     return Promise.reject(signal.reason);
   }
@@ -117,7 +143,7 @@ function connectedUnlessAborted(connecting: Promise<ProviderSession>, signal: Ab
   return Promise.race([connecting, stopped]).finally(() => signal.removeEventListener('abort', stop));
 }
 
-export function createWalletFetch(connectedSession: () => Promise<ProviderSession>): WalletFetch {
+export function createWalletFetch(connected: () => Promise<ConnectedState>): WalletFetch {
   const protocols = routes();
   return async (input, init) => {
     const request = asRequest(input, init);
@@ -129,8 +155,9 @@ export function createWalletFetch(connectedSession: () => Promise<ProviderSessio
     }
     try {
       const wire = protocol.read(await jsonBody(request), url);
-      const session = await connectedUnlessAborted(connectedSession(), request.signal);
-      return await answer(protocol, wire, session, request.signal);
+      const state = await connectedUnlessAborted(connected(), request.signal);
+      checkToolImages(wire, state);
+      return await answer(protocol, wire, state.session, request.signal);
     } catch (error) {
       if (request.signal.aborted) {
         throw request.signal.reason;

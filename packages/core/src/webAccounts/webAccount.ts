@@ -39,6 +39,9 @@ export interface WebAccount {
   plan?(store: WebAccountStore, onSignedOut: SignedOut): PlanAccess;
   // What the account's model reads besides text, for an account whose provider publishes it: OpenRouter's.
   reads?(): Promise<ReadableParts>;
+  // The page's request carries the images of tool results, as a user message after the tool messages
+  // (openAiWire.ts), to an account that takes them: OpenRouter's.
+  toolImages?: boolean;
   revoke(credential: WebCredential): Promise<void>;
   // Where the visitor deletes a credential that `revoke` cannot end, for an account whose credential keeps
   // working after the sign out.

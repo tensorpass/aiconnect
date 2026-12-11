@@ -488,7 +488,7 @@ test('a sign in the tab left for OpenRouter more than its wait ago takes no code
 
 const CATALOG_WAIT = { timeout: 2000 };
 
-test('a connected OpenRouter account reads what OpenRouter\'s catalog says its model reads', CATALOG_WAIT, async () => {
+test('a connected OpenRouter account reads what its model reads, and takes tool images', CATALOG_WAIT, async () => {
   installBrowser({ href: `${ORIGIN}/books` });
   const store = new WebAccountStore(mapStorage());
   store.save({ account: 'openrouter', key: 'sk-or-1' });
@@ -503,5 +503,6 @@ test('a connected OpenRouter account reads what OpenRouter\'s catalog says its m
   await until(changes, 'connected');
   const known = web.state();
   assert.deepEqual(known.status === 'connected' && known.reads, { image: false, pdf: false });
+  assert.equal(known.status === 'connected' && known.toolImages, true);
   assert.deepEqual(asked, ['https://openrouter.ai/api/v1/models/openrouter/auto/endpoints']);
 });

@@ -121,7 +121,7 @@ export class WebAccountSource {
     }
     const reads = this.readsOf(account);
     return { status: 'connected', providerName: account.name, model: account.model, session: this.sessionOf(account),
-      account: account.id, ...(reads ? { reads } : {}) };
+      account: account.id, ...(reads ? { reads } : {}), ...(account.toolImages ? { toolImages: true } : {}) };
   }
 
   // A page loaded as a sign in's callback: a popup hands the answer to its opener and closes, and a page

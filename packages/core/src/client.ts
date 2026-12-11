@@ -10,7 +10,7 @@
 // account lives in the site's own storage, where the site's scripts can read it.
 // `fetch` lets the AI SDK a site already uses answer through the same connection.
 
-import type { ConnectionState } from './connectionState.ts';
+import type { ConnectedState, ConnectionState } from './connectionState.ts';
 import type { Dictation } from './dictation.ts';
 import { failureCodeOf } from './failures.ts';
 import type { ChatRequest, ChatResponse, ProviderSession, WalletLink } from './types.ts';
@@ -30,7 +30,7 @@ import type { WalletRoute } from './walletRoute.ts';
 import { createWalletFetch } from './wireProtocols/walletFetch.ts';
 import type { WalletFetch } from './wireProtocols/walletFetch.ts';
 
-export type { ActiveWebKey, ConnectionState, WebSignInFailure } from './connectionState.ts';
+export type { ActiveWebKey, ConnectedState, ConnectionState, WebSignInFailure } from './connectionState.ts';
 
 // What a site sets on its client: its TensorPass site key, which offers the TensorPass plan's sign in to a
 // visitor without the wallet, and the models the web accounts answer with.
@@ -172,7 +172,7 @@ export class AiConnect {
   }
 
   // A `fetch` for the AI SDKs: it answers their requests through the wallet, in their own protocol.
-  readonly fetch: WalletFetch = createWalletFetch(() => this.connectedSession());
+  readonly fetch: WalletFetch = createWalletFetch(() => this.connected());
   readonly sdkOptions: SdkOptions = { apiKey: SDK_API_KEY, fetch: this.fetch, dangerouslyAllowBrowser: true };
   private readonly listeners = new Set<Listener>();
   private current: ConnectionState = { status: 'checking' };
@@ -276,14 +276,14 @@ export class AiConnect {
     }
   }
 
-  // The session of the connected site, once the status check or the visitor's approval is over.
-  private async connectedSession(): Promise<ProviderSession> {
+  // The connected state of the site, once the status check or the visitor's approval is over.
+  private async connected(): Promise<ConnectedState> {
     if (typeof window === 'undefined') {
       throw new WalletRequestError('AI Wallet answers in the browser only', 401);
     }
     const state = await this.settled();
     if (state.status === 'connected') {
-      return state.session;
+      return state;
     }
     if (state.status === 'error') {
       throw new WalletRequestError(state.message, 401, state.reason, state.code ?? 'site_not_connected');
@@ -383,6 +383,7 @@ export class AiConnect {
       session: walletSession(wallet, link),
       ...(link.reads ? { reads: link.reads } : {}),
       ...(dictation ? { dictation } : {}),
+      ...(link.toolImages === true ? { toolImages: true } : {}),
     });
   }
 

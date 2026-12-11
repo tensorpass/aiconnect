@@ -103,6 +103,7 @@ export function openRouterAccount(model: string, context: WebAccountContext = {}
       });
     },
     reads: () => catalogReads(send, model),
+    toolImages: true,
     // Deleting a key takes a management key of the visitor's account, which the page never holds: the key
     // stays active, and `keyPage` tells the visitor where to delete it.
     revoke: async () => undefined,

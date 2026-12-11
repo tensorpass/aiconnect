@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import type {
-  AiConnect, ChatMessage, ChatRequest, ChatResponse, ProviderSession, ToolSource,
+  AiConnect, ChatMessage, ChatRequest, ChatResponse, ConnectionState, ProviderSession, ToolCallOptions, ToolSource,
 } from '@tensorpass/aiconnect';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import type { ChatTurn } from './useAiChat.ts';
@@ -105,11 +105,12 @@ function heldFirstSession(stopped: { text: string } | 'error', ...answers: strin
   return { session, requests, asked };
 }
 
-// Empties the hook's cells and connects the page to the session, through an account that reads no images.
-function connect(session: ProviderSession): void {
+// Empties the hook's cells and connects the page to the session, through an account that reads no images unless
+// `link` says otherwise.
+function connect(session: ProviderSession, link: Partial<ConnectionState & { status: 'connected' }> = {}): void {
   cells.values = [];
   const reads = { image: false, pdf: false };
-  const state = { status: 'connected', providerName: 'Claude', model: 'm', session, reads };
+  const state = { status: 'connected', providerName: 'Claude', model: 'm', session, reads, ...link };
   const client = { state } as unknown as AiConnect;
   cells.context = {
     client, state, moduleMessages: builtInModuleMessages.en, failureMessages: builtInFailureMessages.en,
@@ -224,4 +225,38 @@ test('an answer filtered to no text after its tool ran shows it stopped, and Ask
   });
   chat.dropFailedTurn();
   assert.deepEqual(turns(), []);
+});
+
+// A session that calls the cover tool, then answers, on a connection that takes tool images, and the options each
+// call of the tool gets.
+function coverConnection() {
+  const replies: ChatResponse[] = [];
+  const session: ProviderSession = {
+    providerId: 'aiwallet',
+    model: 'm',
+    chat: async () => replies.shift() ?? { message: { role: 'assistant', content: '', toolCalls: [
+      { id: 'c1', name: 'cover', arguments: {} },
+    ] }, finishReason: 'toolCalls', model: 'm' },
+  };
+  const calls: (ToolCallOptions | undefined)[] = [];
+  const tools: ToolSource = {
+    listTools: async () => [{ name: 'cover', description: 'A book cover', inputSchema: { type: 'object' } }],
+    callTool: async (_name, _args, options) => {
+      calls.push(options);
+      replies.push({ message: { role: 'assistant', content: 'A blue cover' }, finishReason: 'stop', model: 'm' });
+      return 'No cover';
+    },
+  };
+  connect(session, { toolImages: true, reads: { image: true, pdf: false } });
+  return { tools, calls };
+}
+
+test('a site\'s tools give the model images unless the site sets toolImages to false', async () => {
+  const allowed = coverConnection();
+  await useAiChat({ system: 'You answer about books.', tools: allowed.tools }).send('The cover of Piranesi?');
+  assert.equal(allowed.calls[0]?.images, true);
+  const refused = coverConnection();
+  await useAiChat({ system: 'You answer about books.', tools: refused.tools, toolImages: false })
+    .send('The cover of Piranesi?');
+  assert.equal(refused.calls[0]?.images, false);
 });
