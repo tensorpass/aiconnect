@@ -7,7 +7,7 @@
 // the visitor attached, which reach the model as the account that answers reads them, and the images the site's
 // tools return reach a model that reads them unless the site sets `toolImages: false`.
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import {
   appendAnswer, createChatGuard, failureCodeOf, GuardStop, runConversation, takesToolImages, toolResultsForModel,
@@ -292,6 +292,11 @@ export function useAiChat({ system, tools, guards, toolImages = true }: UseAiCha
   }, [client, tools, guards, toolImages, moduleMessages, failureMessages]);
 
   const stop = useCallback(() => abort.current?.abort(), []);
+
+  // A module that leaves the page, as on a route change or when its element is removed, stops the answer it
+  // runs: it would go on streaming on the visitor's account, and run the site's tools, for a turn no one sees.
+  // The cleanup reads the answer running at that moment, so it holds the ref and not its value.
+  useEffect(() => () => abort.current?.abort(), []);
 
   const reset = useCallback(() => {
     abort.current?.abort();
