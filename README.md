@@ -12,6 +12,22 @@
 
 [Try it live](https://tensorpass.app) · [Open in StackBlitz](https://stackblitz.com/github/tensorpass/aiconnect/tree/main/examples/web-components?file=index.html) · [Docs](https://tensorpass.app/docs) · [AI Wallet for Chrome](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge) · [AI Wallet for Firefox](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/) · [TensorPass for iPhone and iPad](https://apps.apple.com/app/tensorpass/id6840627315)
 
+## Contents
+
+- [Try it in one minute](#try-it-in-one-minute)
+- [Add it to your site](#add-it-to-your-site)
+- [What AI Connect is](#what-ai-connect-is)
+- [How AI Connect works](#how-ai-connect-works)
+- [Packages](#packages)
+- [Install AI Connect](#install-ai-connect)
+- [Quickstart with React](#quickstart-with-react)
+- [Web Components quickstart for sites without React](#web-components-quickstart-for-sites-without-react)
+- [Use the AI SDK you already have](#use-the-ai-sdk-you-already-have)
+- [Expose your site's tools over MCP](#expose-your-sites-tools-over-mcp)
+- [Supported AI accounts and providers](#supported-ai-accounts-and-providers)
+- [Security and privacy model](#security-and-privacy-model)
+- [Frequently asked questions](#frequently-asked-questions)
+
 ## Try it in one minute
 
 1. Add AI Wallet to your browser from the [Chrome Web Store](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge) (Chrome, Edge, Brave, Opera) or [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/). On an iPhone or an iPad, install the [TensorPass app](https://apps.apple.com/app/tensorpass/id6840627315) from the App Store, which adds AI Wallet to Safari.
