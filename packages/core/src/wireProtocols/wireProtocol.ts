@@ -2,7 +2,7 @@
 // into the wallet's chat format, and writing the wallet's answer back the way the provider's own
 // servers write it, streamed or whole, with errors in the provider's shape.
 
-import { dataUrl, inlineData, isTextFile, PDF_TYPE, textOf } from '../chatContent.ts';
+import { dataUrl, inlineData, isTextFile, PDF_TYPE } from '../chatContent.ts';
 import { parseToolArguments } from '../toolArguments.ts';
 import type {
   ChatRequest, ChatResponse, ContentPart, FilePart, JsonSchema, ToolChoice, ToolDefinition, ToolResultPart,
@@ -108,7 +108,14 @@ export function toolResultContent(parts: ContentPart[]): string | ToolResultPart
     throw unsupported('files inside tool results');
   }
   const resultParts = parts as ToolResultPart[];
-  return resultParts.some((part) => part.type === 'image') ? resultParts : textOf(resultParts);
+  return resultParts.some((part) => part.type === 'image') ? resultParts : toolResultText(resultParts);
+}
+
+// The text of a tool result's parts. Each text part is a block the tool returned, as an MCP tool returns one per
+// item, so each block keeps a line of its own, as the conversation loop reads an MCP result (mcpToolResult.ts): run
+// together, `open orders: 42` and `closed orders: 17` would read as `42closed`.
+export function toolResultText(parts: ContentPart[]): string {
+  return parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n');
 }
 
 // A single text stays a string; images, files or several parts stay parts.

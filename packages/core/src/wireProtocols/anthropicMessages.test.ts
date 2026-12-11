@@ -63,6 +63,15 @@ test('a tool result carries its text and its images as parts, and one marked as 
       { type: 'text', text: 'Tool error: No such cover' }, { type: 'image', url: 'data:image/png;base64,iVBO' },
     ],
   });
+  // Each text block keeps a line of its own, as an MCP tool's blocks do in the conversation loop, so `42` and `17`
+  // never read as `4217`.
+  const blocks = [{ type: 'text', text: 'open orders: 42' }, { type: 'text', text: 'closed orders: 17' }];
+  assert.deepEqual(result({ content: blocks }), {
+    role: 'tool', toolCallId: 'c1', name: 'cover', content: 'open orders: 42\nclosed orders: 17',
+  });
+  assert.deepEqual(result({ content: [...blocks, IMAGE], is_error: true }).content[0], {
+    type: 'text', text: 'Tool error: open orders: 42\nclosed orders: 17',
+  });
   const pdf = { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: 'JVBERi0' } };
   assert.throws(() => result({ content: [pdf] }), {
     status: 400, message: 'AI Wallet does not take files inside tool results',

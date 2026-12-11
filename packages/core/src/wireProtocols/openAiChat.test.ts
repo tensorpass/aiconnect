@@ -63,4 +63,8 @@ test('a tool message holding an image is refused with a 400, as OpenAI refuses i
   const text = { ...messages[2], content: [{ type: 'text', text: 'The cover' }] };
   const read = openAiChat.read({ messages: [...messages.slice(0, 2), text], tools: TOOLS }, URL_CHAT).request;
   assert.deepEqual(read.messages[2], { role: 'tool', toolCallId: 'call_1', name: 'search', content: 'The cover' });
+  // The text parts of one tool message keep a line each, so two results the tool listed never run together.
+  const parts = { ...messages[2], content: [{ type: 'text', text: 'The cover' }, { type: 'text', text: 'The spine' }] };
+  const both = openAiChat.read({ messages: [...messages.slice(0, 2), parts], tools: TOOLS }, URL_CHAT).request;
+  assert.equal(both.messages[2].content, 'The cover\nThe spine');
 });

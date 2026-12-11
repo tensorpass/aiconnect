@@ -11,7 +11,8 @@ import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  EMPTY_PARAMETERS, allowedToolUse, errorType, filePart, requestToolArguments, toolNameOf, unsupported, userContent,
+  EMPTY_PARAMETERS, allowedToolUse, errorType, filePart, requestToolArguments, toolNameOf, toolResultText, unsupported,
+  userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -112,7 +113,7 @@ function toolMessageText(parts: ContentPart[]): string {
   if (parts.some((part) => part.type === 'file')) {
     throw unsupported('files inside tool results');
   }
-  return textOf(parts);
+  return toolResultText(parts);
 }
 
 function assistantMessage(message: WireMessage, names: Map<string, string>): ChatMessage {
