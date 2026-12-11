@@ -73,14 +73,19 @@ const IMAGE_SOURCE = String.raw`(?:<${LINK_DESTINATION}>|(?!<)${LINK_DESTINATION
 const linkTail = (destination: string) => String.raw`\]\(\s*${destination}${LINK_TITLE}\s*\)`;
 // The marks of a line, each read where it starts: bold, code, an image, a link, a bare address and italic, in
 // that order where two may start at one position, as one alternation of them would read the line.
-const STRONG = /\*\*([^*\n]+)\*\*/y;
+// Bold and italic words hold a backslash escape whole, so an escaped asterisk never closes them.
+const STRONG = /\*\*((?:\\.|[^*\\\n])+)\*\*/y;
 const CODE = /\x60([^\x60\n]+)\x60/y;
 const IMAGE_TAIL = new RegExp(linkTail(IMAGE_SOURCE), 'y');
 const LINK_TAIL = new RegExp(linkTail(`(?:${ANGLED_HREF}|${BARE_HREF})`), 'y');
 const ADDRESS = new RegExp(String.raw`\b((?:https?:\/\/|www\.)${BARE_ADDRESS})`, 'iy');
-const EM = /\*([^*\s][^*\n]*?)\*/y;
+const EM = /\*((?:\\.|[^*\s\\])(?:\\.|[^*\\\n])*?)\*/y;
+// A backslash before ASCII punctuation, which CommonMark reads as that character alone: an escaped asterisk
+// opens no italics, and an escaped underscore, hash or dollar sign shows without its backslash. A code span
+// keeps its backslashes, since its text is never read for marks.
+const ESCAPE = /\\([!-/:-@[-\x60{-~])/y;
 const LABEL_END = /[\]\n]/g;
-const MARK_STARTS = new Set(['*', '\x60', '!', '[', 'h', 'H', 'w', 'W']);
+const MARK_STARTS = new Set(['\\', '*', '\x60', '!', '[', 'h', 'H', 'w', 'W']);
 const BULLET = /^\s*[-*•]\s+(.*)$/;
 const NUMBERED = /^\s*(\d+)[.)]\s+(.*)$/;
 const HEADING = /^\s*#{1,6}\s+(.*)$/;
@@ -212,6 +217,10 @@ function delimitedAt({ text, inLink }: LineReading, at: number): Mark | null {
 
 function markAt(reading: LineReading, at: number): Mark | null {
   const { text, inLink } = reading;
+  if (text[at] === '\\') {
+    const escaped = matchAt(ESCAPE, text, at);
+    return escaped ? { end: at + 2, run: { kind: 'text', text: escaped[1] } } : null;
+  }
   if (text[at] === '!') {
     return imageAt(reading, at);
   }
