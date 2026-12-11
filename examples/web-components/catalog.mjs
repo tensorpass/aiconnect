@@ -40,6 +40,8 @@ export const BOOK_TOOLS = [
 
 export function searchBooks(args) {
   const mood = typeof args.mood === 'string' ? args.mood.toLowerCase() : null;
-  const maxPages = typeof args.maxPages === 'number' ? args.maxPages : Infinity;
+  // A model can send the limit as text, such as "300", so a numeric string counts as the number it names.
+  const limit = typeof args.maxPages === 'string' && args.maxPages.trim() !== '' ? Number(args.maxPages) : args.maxPages;
+  const maxPages = typeof limit === 'number' && Number.isFinite(limit) ? limit : Infinity;
   return BOOKS.filter((book) => (!mood || book.mood.includes(mood)) && book.pages <= maxPages);
 }
