@@ -3,7 +3,8 @@
  * The chat, written as an <aiconnect-chat> element by the [aiconnect_chat] shortcode and the AI Connect Chat
  * block. Both take the same settings and point the chat at the site's own MCP server, so the visitor's model
  * answers from the site's posts and pages. Every chat carries the site key of the plugin's settings, if any, and
- * the plugin's sign in return page.
+ * the plugin's sign in return page. A chat set to persist keeps its conversation as the visitor moves from page to
+ * page, until they close the tab or start a new chat: the shortcode names it, and the block names it `chat`.
  *
  * @package AIConnect
  */
@@ -25,7 +26,7 @@ final class AIConnect_Chat {
 	}
 
 	/**
-	 * [aiconnect_chat variant="popup" heading="Ask us" launcher_label="Ask" system="…"]
+	 * [aiconnect_chat variant="popup" heading="Ask us" launcher_label="Ask" persist="chat" system="…"]
 	 *
 	 * @param array|string $attributes The shortcode's attributes, or an empty string without any.
 	 */
@@ -37,6 +38,7 @@ final class AIConnect_Chat {
 				'launcher_label' => '',
 				'placeholder'    => '',
 				'system'         => '',
+				'persist'        => '',
 			),
 			is_array( $attributes ) ? $attributes : array(),
 			self::SHORTCODE
@@ -57,6 +59,7 @@ final class AIConnect_Chat {
 				'launcher_label' => $attributes['launcherLabel'] ?? '',
 				'placeholder'    => $attributes['placeholder'] ?? '',
 				'system'         => $attributes['system'] ?? '',
+				'persist'        => empty( $attributes['persist'] ) ? '' : 'chat',
 			)
 		);
 	}
@@ -78,6 +81,7 @@ final class AIConnect_Chat {
 			'locale'           => self::locale(),
 			'site-key'         => AIConnect_Settings::site_key(),
 			'sign-in-callback' => AIConnect_Script::sign_in_page(),
+			'persist'          => sanitize_key( $settings['persist'] ),
 		);
 		$html    = '<aiconnect-chat';
 		foreach ( array_filter( $element, 'strlen' ) as $name => $value ) {

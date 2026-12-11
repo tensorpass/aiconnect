@@ -6,7 +6,7 @@
   const el = element.createElement;
   const { __ } = i18n;
   const { InspectorControls, useBlockProps } = blockEditor;
-  const { PanelBody, Placeholder, RadioControl, TextControl, TextareaControl } = components;
+  const { PanelBody, Placeholder, RadioControl, TextControl, TextareaControl, ToggleControl } = components;
 
   const VARIANTS = [
     { label: __('Popup, opened from a button', 'aiconnect'), value: 'popup' },
@@ -44,6 +44,14 @@
         help: __('Leave empty to answer from this site\'s posts and pages.', 'aiconnect'),
         value: attributes.system,
         onChange: update('system'),
+        __nextHasNoMarginBottom: true,
+      }),
+      el(ToggleControl, {
+        label: __('Keep the conversation from page to page', 'aiconnect'),
+        help: __('The chat takes it back on each page the visitor opens, until they close the tab or start a new chat.',
+          'aiconnect'),
+        checked: attributes.persist,
+        onChange: update('persist'),
         __nextHasNoMarginBottom: true,
       }),
     ));
