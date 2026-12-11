@@ -68,3 +68,14 @@ test('a tool result carries its text and its images as parts, and one marked as 
     status: 400, message: 'AI Wallet does not take files inside tool results',
   });
 });
+
+test('a text output format leaves responseFormat unset, while json_schema sets json', () => {
+  const schema = { type: 'object', properties: { city: { type: 'string' } } };
+  const formatOf = (extra: Record<string, unknown>) => (
+    read({ messages: QUESTION, ...extra }).request.options?.responseFormat
+  );
+  assert.equal(formatOf({ output_config: { format: { type: 'text' } } }), undefined);
+  assert.equal(formatOf({ output_format: { type: 'text' } }), undefined);
+  assert.deepEqual(formatOf({ output_config: { format: { type: 'json_schema', schema } } }), { type: 'json', schema });
+  assert.deepEqual(formatOf({ output_format: { type: 'json_schema', schema } }), { type: 'json', schema });
+});

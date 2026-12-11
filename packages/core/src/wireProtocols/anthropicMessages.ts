@@ -7,8 +7,8 @@
 
 import { dataUrl, encodeBase64Text, textOf } from '../chatContent.ts';
 import type {
-  ChatMessage, ChatResponse, ContentPart, FinishReason, JsonSchema, ToolCall, ToolChoice, ToolDefinition,
-  ToolResultPart, Usage,
+  ChatMessage, ChatResponse, ContentPart, FinishReason, JsonSchema, ResponseFormat, ToolCall, ToolChoice,
+  ToolDefinition, ToolResultPart, Usage,
 } from '../types.ts';
 import { toolError } from '../toolError.ts';
 import type { WalletRequestError } from '../walletProvider.ts';
@@ -183,9 +183,15 @@ function readToolChoice(choice: MessagesBody['tool_choice']): ToolChoice | undef
   return TOOL_CHOICES[choice.type];
 }
 
+function readFormat(format?: { type: string; schema?: JsonSchema }): ResponseFormat | undefined {
+  if (!format || format.type === 'text') {
+    return undefined;
+  }
+  return { type: 'json', schema: format.schema };
+}
+
 function read(raw: Record<string, unknown>): WireRequest {
   const body = raw as MessagesBody;
-  const format = body.output_config?.format ?? body.output_format;
   return {
     request: {
       messages: readMessages(body),
@@ -196,7 +202,7 @@ function read(raw: Record<string, unknown>): WireRequest {
         topP: body.top_p,
         stop: body.stop_sequences,
         toolChoice: readToolChoice(body.tool_choice),
-        responseFormat: format ? { type: 'json', schema: format.schema } : undefined,
+        responseFormat: readFormat(body.output_config?.format ?? body.output_format),
       },
     },
     stream: body.stream === true,
