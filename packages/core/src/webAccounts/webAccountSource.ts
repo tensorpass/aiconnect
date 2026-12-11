@@ -76,9 +76,9 @@ const failureOf = (account: WebAccountId, result: SignInResult): WebSignInFailur
 export class WebAccountSource {
   private readonly accounts: Map<WebAccountId, WebAccount>;
   private readonly sessions = new Map<WebAccountId, ProviderSession>();
-  // What each account's model reads, once its provider answered, and the accounts asked so far.
+  // What each account's model reads, once its provider answered, and the lookups still running.
   private readonly reads = new Map<WebAccountId, ReadableParts>();
-  private readonly readsAsked = new Set<WebAccountId>();
+  private readonly readsLookups = new Map<WebAccountId, Promise<void>>();
   private pending: Watched | null = null;
   private signingIn: WebAccountId | null = null;
   private failure: WebSignInFailure | undefined;
@@ -328,16 +328,26 @@ export class WebAccountSource {
     this.onChange();
   }
 
+  // Resolves once the lookup of what the signed in account's model reads has ended, answered or failed, and at once
+  // when none runs. A question waits for it, so it goes out with what the model reads.
+  async readsSettled(): Promise<void> {
+    const held = this.store.read();
+    const account = held ? this.accounts.get(held.account) : undefined;
+    if (account) {
+      this.readsOf(account);
+      await this.readsLookups.get(account.id);
+    }
+  }
+
   // What the account's model reads, once known. The first state that connects the account asks its provider, and the
-  // answer changes the state. A question sent before it, or after a failed answer, goes as to an account that does
-  // not say, and a failed answer is asked again at the next connected state.
+  // answer changes the state. A failed answer leaves it unknown, and is asked again at the next connected state.
   private readsOf(account: WebAccount): ReadableParts | undefined {
-    if (account.reads && !this.readsAsked.has(account.id)) {
-      this.readsAsked.add(account.id);
-      account.reads().then((reads) => {
+    if (account.reads && !this.reads.has(account.id) && !this.readsLookups.has(account.id)) {
+      const lookup = account.reads().then((reads) => {
         this.reads.set(account.id, reads);
         this.onChange();
-      }, () => this.readsAsked.delete(account.id));
+      }, () => undefined).finally(() => this.readsLookups.delete(account.id));
+      this.readsLookups.set(account.id, lookup);
     }
     return this.reads.get(account.id);
   }

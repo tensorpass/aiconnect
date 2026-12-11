@@ -111,7 +111,7 @@ function connect(session: ProviderSession, link: Partial<ConnectionState & { sta
   cells.values = [];
   const reads = { image: false, pdf: false };
   const state = { status: 'connected', providerName: 'Claude', model: 'm', session, reads, ...link };
-  const client = { state } as unknown as AiConnect;
+  const client = { state, settledState: async () => state } as unknown as AiConnect;
   cells.context = {
     client, state, moduleMessages: builtInModuleMessages.en, failureMessages: builtInFailureMessages.en,
   };
@@ -259,4 +259,46 @@ test('a site\'s tools give the model images unless the site sets toolImages to f
   await useAiChat({ system: 'You answer about books.', tools: refused.tools, toolImages: false })
     .send('The cover of Piranesi?');
   assert.equal(refused.calls[0]?.images, false);
+});
+
+// A page whose account signed in on the page still looks up what its model reads: the client's settled state
+// arrives once `known` is called, with the model reading images.
+function lookingUpReads(): { known: () => void } {
+  const { client, state } = cells.context as { client: AiConnect; state: ConnectionState };
+  const unknown = { ...state, reads: undefined } as ConnectionState;
+  let known: () => void = () => undefined;
+  const settled = new Promise<ConnectionState>((resolve) => {
+    known = () => resolve({ ...unknown, reads: { image: true, pdf: false } } as ConnectionState);
+  });
+  Object.assign(client, {
+    state: unknown,
+    settledState: (signal?: AbortSignal) => new Promise((resolve, reject) => {
+      signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+      void settled.then(resolve);
+    }),
+  });
+  return { known };
+}
+
+test('a question sent before the model\'s reads are known waits for them, and gives the tools\' images', async () => {
+  const cover = coverConnection();
+  const { known } = lookingUpReads();
+  const sent = useAiChat({ system: 'You answer about books.', tools: cover.tools }).send('The cover of Piranesi?');
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(cover.calls.length, 0);
+  known();
+  await sent;
+  assert.equal(cover.calls[0]?.images, true);
+});
+
+test('a stop while the model\'s reads are looked up ends the question at once and asks the model nothing', async () => {
+  const { session, requests } = bookSession('Try Piranesi.');
+  const { chat, turns } = useConnectedChat(session);
+  lookingUpReads();
+  const sent = chat.send('Which book next?');
+  chat.stop();
+  await sent;
+  assert.equal(requests.length, 0);
+  assert.equal(cells.values[5], false);
+  assert.equal(turns()[0]?.answer, '');
 });

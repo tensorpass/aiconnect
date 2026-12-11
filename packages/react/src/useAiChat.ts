@@ -212,12 +212,24 @@ async function askedMessage(
   return { role: 'user', content: [...text, ...parts] };
 }
 
+// What the model of the question reads, once the client knows it: an account signed in on the page looks it up in
+// its provider's catalog, and the question waits for that lookup, so its files and its tools' images go as the model
+// reads them. A stop ends the wait at once. The run takes the session and the tools' images of that state. A state
+// that left `connected` meanwhile, as after a sign out, keeps the connection the question was sent on, whose session
+// then answers why it cannot.
+async function settledReads(run: QuestionRun, context: SendContext): Promise<ReadableParts> {
+  const settled = await context.failures.client.settledState(run.signal);
+  const connection = settled.status === 'connected' ? settled : context.connection;
+  run.session = connection.session;
+  run.toolImages = context.toolImages && takesToolImages(connection);
+  return connection.reads ?? UNKNOWN_READS;
+}
+
 // Sends one question and writes its outcome: the answer, the guard's safe answer, or the failure. A question sent
 // while an answer runs, as from a module's `ask` handle, stops that answer as `stop` does: it would otherwise go on
 // writing into the new question's turn, and join the transcript after it once it ends.
 async function sendQuestion(question: AskedQuestion, context: SendContext): Promise<void> {
   const { connection, guard, tools, transcript, abort, setTurns, setFailure, setBusy, copy, failures } = context;
-  const toolImages = context.toolImages && takesToolImages(connection);
   abort.current?.abort();
   const controller = new AbortController();
   const { signal } = controller;
@@ -227,10 +239,11 @@ async function sendQuestion(question: AskedQuestion, context: SendContext): Prom
   setTurns((current) => [...current, {
     question: question.text, attachments: question.attachments, answer: '', tools: [],
   }]);
-  const run: QuestionRun = { session: connection.session, toolImages, tools, guard, transcript, signal,
+  const run: QuestionRun = { session: connection.session, toolImages: false, tools, guard, transcript, signal,
     writes: runWrites(signal, setTurns, transcript), asked: { role: 'user', content: question.text } };
   try {
-    run.asked = await askedMessage(question, connection.reads ?? UNKNOWN_READS, run.writes.updateTurn);
+    const reads = await settledReads(run, context);
+    run.asked = await askedMessage(question, reads, run.writes.updateTurn);
     // A question stopped while its files were read asks the model nothing.
     signal.throwIfAborted();
     await answerQuestion(run);

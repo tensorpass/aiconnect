@@ -12,6 +12,7 @@ import type { ConnectedState } from '../connectionState.ts';
 import type { ChatMessage, ProviderSession } from '../types.ts';
 import { failureCodeOf } from '../failures.ts';
 import { hasImages } from '../toolResults.ts';
+import { untilStopped } from '../untilStopped.ts';
 import { WalletRequestError } from '../walletProvider.ts';
 import { anthropicMessages } from './anthropicMessages.ts';
 import { eventStream } from './eventStream.ts';
@@ -129,20 +130,6 @@ async function answer(protocol: WireProtocol, wire: WireRequest, session: Provid
   return streamResponse(protocol, walletAnswer, context, stop);
 }
 
-// The site connects once the visitor approves it in the wallet, which may never happen. A request the SDK stops
-// meanwhile rejects at once with the signal's reason, so the SDK's call does not wait for the approval.
-function connectedUnlessAborted(connecting: Promise<ConnectedState>, signal: AbortSignal): Promise<ConnectedState> {
-  if (signal.aborted) {
-    return Promise.reject(signal.reason);
-  }
-  let stop: () => void = () => undefined;
-  const stopped = new Promise<never>((_, reject) => {
-    stop = () => reject(signal.reason);
-  });
-  signal.addEventListener('abort', stop, { once: true });
-  return Promise.race([connecting, stopped]).finally(() => signal.removeEventListener('abort', stop));
-}
-
 export function createWalletFetch(connected: () => Promise<ConnectedState>): WalletFetch {
   const protocols = routes();
   return async (input, init) => {
@@ -155,7 +142,9 @@ export function createWalletFetch(connected: () => Promise<ConnectedState>): Wal
     }
     try {
       const wire = protocol.read(await jsonBody(request), url);
-      const state = await connectedUnlessAborted(connected(), request.signal);
+      // The site connects once the visitor approves it in the wallet, which may never happen: a request the SDK
+      // stops meanwhile rejects at once with the signal's reason.
+      const state = await untilStopped(connected(), request.signal);
       checkToolImages(wire, state);
       return await answer(protocol, wire, state.session, request.signal);
     } catch (error) {
