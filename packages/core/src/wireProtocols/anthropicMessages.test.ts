@@ -68,3 +68,13 @@ test('a tool result carries its text and its images as parts, and one marked as 
     status: 400, message: 'AI Wallet does not take files inside tool results',
   });
 });
+
+test('MCP servers are refused with a 400, where the model answered without their tools', () => {
+  const server = { type: 'url', url: 'https://mcp.example/sse', name: 'shop' };
+  assert.throws(() => read({ messages: QUESTION, max_tokens: 100, mcp_servers: [server] }), {
+    status: 400, message: 'AI Wallet does not take mcp_servers, whose tools the provider calls',
+  });
+  assert.deepEqual(read({ messages: QUESTION, max_tokens: 100, mcp_servers: [] }).request.messages, [
+    { role: 'user', content: 'Weather in Paris?' },
+  ]);
+});
