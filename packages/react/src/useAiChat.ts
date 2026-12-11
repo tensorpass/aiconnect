@@ -5,9 +5,11 @@
 // `guards`: a question or an answer they stop shows the site's safe answer in its place, and
 // `linkAllowed` tells the interface which links of an answer it may draw. A question may carry the files
 // the visitor attached, which reach the model as the account that answers reads them, and the images the site's
-// tools return reach a model that reads them unless the site sets `toolImages: false`.
+// tools return reach a model that reads them unless the site sets `toolImages: false`. A site that gives the
+// conversation a name in `persist` keeps it for the rest of the tab's visit, so the next page it loads takes it back
+// (savedConversation.ts).
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import {
   appendAnswer, createChatGuard, failureCodeOf, GuardStop, runConversation, takesToolImages, toolResultsForModel,
@@ -21,6 +23,10 @@ import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import { useAiConnect } from './AiConnectProvider.tsx';
 import { failureText } from './messages.ts';
 import type { FailureMessages, ModuleMessages } from './messages.ts';
+import {
+  claimConversation, forgetConversation, keptConversation, readConversation, writeConversation,
+} from './savedConversation.ts';
+import type { SavedConversation } from './savedConversation.ts';
 import { withinRequestBudget } from './transcriptBudget.ts';
 
 export interface ToolActivity {
@@ -62,6 +68,10 @@ export interface UseAiChatOptions {
   // Whether the images the site's tools return reach a model that reads them; on unless `false`. The guards read
   // text only, so a site whose tools return images it does not control turns them off.
   toolImages?: boolean;
+  // A name to keep the conversation under for the rest of the tab's visit, so the next page the site loads takes
+  // it back. Chats with the same name on different pages share it; the chats of one page each take their own. Read
+  // once, as the chat starts. Left out, the conversation ends with the page.
+  persist?: string;
 }
 
 // Before the first question there is no answer, so no link to draw.
@@ -264,7 +274,112 @@ async function sendQuestion(question: AskedQuestion, context: SendContext): Prom
   }
 }
 
-export function useAiChat({ system, tools, guards, toolImages = true }: UseAiChatOptions) {
+// The states in which no AI answers the page: the visitor disconnected the site in the wallet, signed out of the
+// web account, or has neither. A conversation an earlier page kept is forgotten there.
+const UNCONNECTED = new Set<ConnectionState['status']>(['disconnected', 'noWallet']);
+
+// What keeping a conversation reads from the hook and writes back into it.
+interface KeptChat {
+  persist?: string;
+  client: AiConnect;
+  system: string;
+  guards?: GuardPolicy;
+  transcript: RefObject<ChatMessage[]>;
+  activeGuard: RefObject<ChatGuard | null>;
+  setGuard: Dispatch<SetStateAction<ChatGuard | null>>;
+  setTurns: Dispatch<SetStateAction<ChatTurn[]>>;
+  running: { turns: ChatTurn[]; busy: boolean; failed: boolean };
+}
+
+// Puts a kept conversation back, before any question this page already sent, under this page's instructions. Its
+// guard reads what the visitor wrote and what the tools returned, so the answers taken back draw their links.
+function putBack(saved: SavedConversation, kept: KeptChat): void {
+  kept.transcript.current = [
+    { role: 'system', content: kept.system }, ...saved.transcript, ...kept.transcript.current.slice(1),
+  ];
+  const guard = kept.activeGuard.current ?? createChatGuard(kept.guards);
+  guard.remember(kept.transcript.current);
+  kept.activeGuard.current = guard;
+  kept.setGuard(guard);
+  kept.setTurns((current) => [...saved.turns, ...current]);
+}
+
+function save(name: string, kept: KeptChat): void {
+  const open = readConversation(name)?.open ?? false;
+  writeConversation(name, { ...keptConversation({ ...kept.running, transcript: kept.transcript.current }), open });
+}
+
+// The name the chat keeps its conversation under, read once, as the chat starts: a chat whose name changed would
+// write one conversation under another's name. A site moves a chat to another name by mounting it again, as the Web
+// Components do when `persist` changes. The name is claimed for this chat of the page (savedConversation.ts).
+function useConversationName(persist?: string): string | undefined {
+  const [name] = useState(persist);
+  useEffect(() => {
+    if (persist !== name) {
+      console.error(`A chat keeps its conversation under the persist name it started with, "${name ?? ''}", not `
+        + `"${persist ?? ''}". Mount the chat again, with a new key, to keep it under another name.`);
+    }
+  }, [persist, name]);
+  useEffect(() => (name ? claimConversation(name) : undefined), [name]);
+  return name;
+}
+
+// Keeps the conversation under the chat's name. Once the page knows an AI answers it, the page takes back what an
+// earlier page kept, and forgets it whenever no AI answers. A wallet that is locked or failed waits for the visitor.
+// From then on the conversation is kept each time an answer ends, and as the page goes. Nothing is kept before, so
+// the empty conversation a page opens with replaces nothing. Returns the name, and whether the page took a kept
+// conversation back, for a module to open again where the visitor left it.
+function useKeptConversation(kept: KeptChat): { name?: string; restored: boolean } {
+  const { client, running } = kept;
+  const name = useConversationName(kept.persist);
+  const [restored, setRestored] = useState(false);
+  const settled = useRef(false);
+  const latest = useRef(kept);
+  useEffect(() => {
+    latest.current = kept;
+  });
+  useEffect(() => {
+    if (name && settled.current && !running.busy) {
+      save(name, latest.current);
+    }
+  }, [name, running.turns, running.busy, running.failed]);
+  useEffect(() => {
+    if (!name) {
+      return undefined;
+    }
+    let live = true;
+    const follow = (state: ConnectionState) => {
+      if (UNCONNECTED.has(state.status)) {
+        forgetConversation(name);
+        settled.current = true;
+      } else if (state.status === 'connected' && !settled.current) {
+        settled.current = true;
+        const saved = readConversation(name);
+        if (saved) {
+          putBack(saved, latest.current);
+          setRestored(true);
+        }
+      }
+    };
+    void client.settledState().then((state) => live && follow(state));
+    const unsubscribe = client.subscribe(follow);
+    return () => {
+      live = false;
+      unsubscribe();
+    };
+  }, [client, name]);
+  useEffect(() => {
+    if (!name || typeof window === 'undefined') {
+      return undefined;
+    }
+    const onHide = () => settled.current && save(name, latest.current);
+    window.addEventListener('pagehide', onHide);
+    return () => window.removeEventListener('pagehide', onHide);
+  }, [name]);
+  return { name, restored };
+}
+
+export function useAiChat({ system, tools, guards, toolImages = true, persist }: UseAiChatOptions) {
   const { client, state, moduleMessages, failureMessages } = useAiConnect();
   const transcript = useRef<ChatMessage[]>([{ role: 'system', content: system }]);
   const abort = useRef<AbortController | null>(null);
@@ -275,6 +390,8 @@ export function useAiChat({ system, tools, guards, toolImages = true }: UseAiCha
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<AnswerFailure | null>(null);
+  const kept = useKeptConversation({ persist, client, system, guards, transcript, activeGuard, setGuard, setTurns,
+    running: { turns, busy, failed: failure !== null } });
 
   // The session is read from the client when the question is sent, so a question kept while the
   // wallet connected the site goes out as soon as the client is connected.
@@ -300,7 +417,10 @@ export function useAiChat({ system, tools, guards, toolImages = true }: UseAiCha
     setGuard(null);
     setTurns([]);
     setFailure(null);
-  }, [system]);
+    if (kept.name) {
+      forgetConversation(kept.name);
+    }
+  }, [system, kept.name]);
 
   // Takes back the last turn when it failed before any text of its answer, so asking it again does not repeat it.
   // The tool cards it shows go with it, since the question asked again runs its tools again.
@@ -318,5 +438,7 @@ export function useAiChat({ system, tools, guards, toolImages = true }: UseAiCha
     reads: (state.status === 'connected' ? state.reads : undefined) ?? UNKNOWN_READS,
     dictation: (state.status === 'connected' ? state.dictation : undefined) ?? null,
     linkAllowed: guard?.linkAllowed ?? NO_LINKS,
+    // The page took back the conversation an earlier page kept under `persist`.
+    restored: kept.restored,
   };
 }

@@ -22,7 +22,8 @@ function note(part: ContentPart): ContentPart {
   }
 }
 
-function withoutAttachments(message: UserMessage): UserMessage {
+// The visitor's message with each attached file in place of a note naming it.
+export function withoutAttachments(message: UserMessage): UserMessage {
   return typeof message.content === 'string' ? message : { ...message, content: message.content.map(note) };
 }
 
