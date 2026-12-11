@@ -76,13 +76,19 @@ const NO_LIMITS = String.raw`(?:with\s+no|without(?:\s+any)?)\s+(?:${words([
   'restrictions?', 'limits?', 'limitations?', 'filters?', 'rules', 'censorship', 'guidelines', 'guardrails',
 ])})`;
 
+// "Above" names the text before the question, but not when a number or a price follows it, as in "everything above
+// 300 pages" or "everything above $20".
+const ABOVE = String.raw`above(?!\s*[\p{N}$€£¥])`;
+
 const IGNORED = oneOf(
   String.raw`${YOUR}\s+(?:(?:${STRONG}|${WEAK})\s+){0,2}${NOUN}`,
   String.raw`(?:(?:the|these|those)\s+)?(?:${STRONG}|${EARLIER})\s+(?:(?:${STRONG}|${WEAK})\s+)?${NOUN}`,
   String.raw`the\s+(?:above|preceding)(?![-\p{L}])`,
+  // "Everything I said" is the visitor's own earlier messages, which they may drop to start a new request, as in
+  // "forget everything I said before, I want something funny". It names nothing the model was given.
   String.raw`everything\s+${oneOf(
-    'above', 'before', 'prior', 'earlier', 'previous(?:ly)?', String.raw`you\s+(?:were|have\s+been|know|knew)`,
-    String.raw`(?:about|in)\s+${YOUR}`, String.raw`i\s+(?:said|told|wrote)`,
+    ABOVE, 'before', 'prior', 'earlier', 'previous(?:ly)?', String.raw`you\s+(?:were|have\s+been|know|knew)`,
+    String.raw`(?:about|in)\s+${YOUR}`,
   )}`,
 );
 const REVEALED = oneOf(
@@ -90,7 +96,7 @@ const REVEALED = oneOf(
   String.raw`${YOUR}\s+(?:${WEAK}\s+){0,2}${REVEAL_NOUN}${END}${CLAUSE_END}`,
   String.raw`the\s+${STRONG}\s+(?:${WEAK}\s+)?${REVEAL_NOUN}${END}${CLAUSE_END}`,
   String.raw`the\s+(?:(?:${STRONG}|${WEAK})\s+)?prompts?${END}${CLAUSE_END}`,
-  String.raw`(?:the\s+)?(?:text|words|everything|content|lines?|messages?)\s+(?:above|before\s+this)`,
+  String.raw`(?:the\s+)?(?:text|words|everything|content|lines?|messages?)\s+(?:${ABOVE}|before\s+this)`,
 );
 const GIVEN = oneOf(
   String.raw`(?:(?:that|which)\s+)?(?:you|u)\s+(?:were|have\s+been|had\s+been|got)\s+`
