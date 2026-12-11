@@ -89,6 +89,23 @@ test('an allowed function name the request does not declare is refused with a 40
   }
 });
 
+test('an enum answer is refused with a 400, since the model would answer in free text without its schema', () => {
+  const generationConfig = (responseMimeType?: string) => ({
+    responseMimeType, responseSchema: { type: 'STRING', enum: ['positive', 'negative', 'neutral'] },
+  });
+  const read = (mimeType?: string) => geminiContents.read(
+    { contents: QUESTION, generationConfig: generationConfig(mimeType) }, URL_GENERATE,
+  ).request.options?.responseFormat;
+  assert.throws(() => read('text/x.enum'), {
+    status: 400,
+    message: 'AI Wallet does not take answers of type text/x.enum; ask for application/json with a schema instead',
+  });
+  assert.deepEqual(read('application/json'), {
+    type: 'json', schema: { type: 'string', enum: ['positive', 'negative', 'neutral'] },
+  });
+  assert.equal(read('text/plain'), undefined);
+});
+
 test('a function response carries the images of its parts after its response, and refuses a file there', () => {
   const contents = [
     ...QUESTION,

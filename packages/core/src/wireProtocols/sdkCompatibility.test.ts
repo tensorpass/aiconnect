@@ -4,7 +4,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
 import { ChatOpenAI } from '@langchain/openai';
 import { generateText, jsonSchema, Output, stepCountIs, streamText, tool } from 'ai';
 import OpenAI from 'openai';
@@ -440,6 +440,19 @@ test('Google Gen AI sends a PDF inline', async () => {
   });
   assert.equal(result.text, 'Read');
   assert.deepEqual(wallet.requests[0].messages[0], { role: 'user', content: [pdfPart('attachment')] });
+});
+
+test('Google Gen AI gets a 400 for an enum answer, and the wallet is asked nothing', async () => {
+  const wallet = scriptedWallet(textReply('This review sounds positive!'));
+  const client = new GoogleGenAI({ apiKey: 'aiwallet', httpOptions: { fetch: wallet.fetch } });
+  const config = {
+    responseMimeType: 'text/x.enum', responseSchema: { type: Type.STRING, enum: ['positive', 'negative', 'neutral'] },
+  };
+  await assert.rejects(
+    client.models.generateContent({ model: 'x', contents: 'Is "Loved it" positive, negative or neutral?', config }),
+    (error: { status?: number }) => error.status === 400,
+  );
+  assert.equal(wallet.requests.length, 0);
 });
 
 test('a file given by id or of another type is refused', async () => {
