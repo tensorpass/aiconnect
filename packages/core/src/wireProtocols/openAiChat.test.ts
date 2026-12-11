@@ -42,6 +42,15 @@ test('an allowed_tools choice the wallet cannot honour is refused with a 400 tha
   }
 });
 
+test('a request for logprobs is refused with a 400, since the answer would come back without them', () => {
+  const messages = [{ role: 'user', content: 'Hi' }];
+  assert.throws(() => openAiChat.read({ messages, logprobs: true, top_logprobs: 3 }, URL_CHAT), {
+    status: 400, message: 'AI Wallet does not take logprobs: its answers carry no token likelihoods',
+  });
+  const read = openAiChat.read({ messages, logprobs: false }, URL_CHAT).request;
+  assert.deepEqual(read.messages, [{ role: 'user', content: 'Hi' }]);
+});
+
 test('a tool message holding an image is refused with a 400, as OpenAI refuses it too', () => {
   const call = { id: 'call_1', type: 'function', function: { name: 'search', arguments: '{}' } };
   const messages = [

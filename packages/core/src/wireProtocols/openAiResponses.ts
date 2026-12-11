@@ -17,7 +17,7 @@ import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  EMPTY_PARAMETERS, allowedToolUse, errorType, filePart, requestToolArguments, toolNameOf, toolResultContent,
+  EMPTY_PARAMETERS, LOGPROBS, allowedToolUse, errorType, filePart, requestToolArguments, toolNameOf, toolResultContent,
   unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, StreamError, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
@@ -66,6 +66,7 @@ interface ResponsesBody {
   top_p?: number;
   previous_response_id?: string;
   conversation?: string | { id: string } | null;
+  include?: string[];
   stream?: boolean;
 }
 
@@ -272,6 +273,9 @@ function refuseStoredConversation(body: ResponsesBody): void {
 function read(raw: Record<string, unknown>, answered: AnsweredMessages): WireRequest {
   const body = raw as ResponsesBody;
   refuseStoredConversation(body);
+  if (body.include?.includes('message.output_text.logprobs')) {
+    throw unsupported(LOGPROBS);
+  }
   const { tools, toolChoice } = readToolUse(body);
   return {
     request: {

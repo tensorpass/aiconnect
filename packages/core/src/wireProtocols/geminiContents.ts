@@ -13,7 +13,7 @@ import { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  allowedToolUse, EMPTY_PARAMETERS, filePart, toolResultContent, unsupported, userContent,
+  allowedToolUse, EMPTY_PARAMETERS, filePart, LOGPROBS, toolResultContent, unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, ToolMode, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -51,6 +51,7 @@ interface GenerateBody {
     maxOutputTokens?: number;
     temperature?: number;
     topP?: number;
+    responseLogprobs?: boolean;
     stopSequences?: string[];
     candidateCount?: number;
     responseMimeType?: string;
@@ -233,6 +234,9 @@ function readToolUse(body: GenerateBody): ToolUse {
 function read(raw: Record<string, unknown>, url: URL): WireRequest {
   const body = raw as GenerateBody;
   const generation = body.generationConfig ?? {};
+  if (generation.responseLogprobs) {
+    throw unsupported(LOGPROBS);
+  }
   if ((generation.candidateCount ?? 1) > 1) {
     throw unsupported('several candidates per request');
   }

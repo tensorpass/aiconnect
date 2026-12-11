@@ -89,6 +89,15 @@ test('an allowed function name the request does not declare is refused with a 40
   }
 });
 
+test('a request for logprobs is refused with a 400, since the answer would come back without them', () => {
+  const generationConfig = { responseLogprobs: true, logprobs: 3 };
+  assert.throws(() => geminiContents.read({ contents: QUESTION, generationConfig }, URL_GENERATE), {
+    status: 400, message: 'AI Wallet does not take logprobs: its answers carry no token likelihoods',
+  });
+  const read = geminiContents.read({ contents: QUESTION, generationConfig: { responseLogprobs: false } }, URL_GENERATE);
+  assert.deepEqual(read.request.messages, [{ role: 'user', content: 'Find me a book' }]);
+});
+
 test('a function response carries the images of its parts after its response, and refuses a file there', () => {
   const contents = [
     ...QUESTION,

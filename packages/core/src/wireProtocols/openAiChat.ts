@@ -11,7 +11,8 @@ import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  EMPTY_PARAMETERS, allowedToolUse, errorType, filePart, requestToolArguments, toolNameOf, unsupported, userContent,
+  EMPTY_PARAMETERS, LOGPROBS, allowedToolUse, errorType, filePart, requestToolArguments, toolNameOf, unsupported,
+  userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -65,6 +66,7 @@ interface ChatBody {
   max_tokens?: number;
   max_completion_tokens?: number;
   temperature?: number;
+  logprobs?: boolean;
   top_p?: number;
   stop?: string | string[];
   n?: number;
@@ -210,6 +212,9 @@ function readFormat(format?: WireFormat): ResponseFormat | undefined {
 
 function read(body: Record<string, unknown>): WireRequest {
   const chat = body as ChatBody;
+  if (chat.logprobs) {
+    throw unsupported(LOGPROBS);
+  }
   if ((chat.n ?? 1) > 1) {
     throw unsupported('several choices per request');
   }

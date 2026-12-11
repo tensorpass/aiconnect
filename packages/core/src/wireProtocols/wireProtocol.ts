@@ -56,6 +56,10 @@ export function errorType(status: number): string {
   return ERROR_TYPES[status] ?? 'api_error';
 }
 
+// A wallet's answer holds its text, not the likelihood of each token, so a request for them would come back without
+// them.
+export const LOGPROBS = 'logprobs: its answers carry no token likelihoods';
+
 export function unsupported(what: string): WalletRequestError {
   return new WalletRequestError(`AI Wallet does not take ${what}`, 400);
 }

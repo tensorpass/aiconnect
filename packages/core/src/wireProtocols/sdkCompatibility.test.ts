@@ -200,6 +200,22 @@ test('an endpoint the wallet does not answer is a not found error', async () => 
   await assert.rejects(client.embeddings.create({ model: 'x', input: 'Hi' }), OpenAI.NotFoundError);
 });
 
+test('a request for logprobs gets a 400 from the OpenAI and Google SDKs, and the wallet is asked nothing', async () => {
+  const wallet = scriptedWallet();
+  const openai = new OpenAI({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
+  await assert.rejects(openai.chat.completions.create({
+    model: 'x', logprobs: true, top_logprobs: 3, messages: [{ role: 'user', content: 'Hi' }],
+  }), (error) => error instanceof OpenAI.BadRequestError && /no token likelihoods/.test(error.message));
+  await assert.rejects(openai.responses.create({
+    model: 'x', input: 'Hi', include: ['message.output_text.logprobs'], top_logprobs: 3,
+  }), OpenAI.BadRequestError);
+  const google = new GoogleGenAI({ apiKey: 'aiwallet', httpOptions: { fetch: wallet.fetch } });
+  await assert.rejects(google.models.generateContent({
+    model: 'gemini-anything', contents: 'Hi', config: { responseLogprobs: true, logprobs: 3 },
+  }), (error) => (error as { status?: number }).status === 400);
+  assert.equal(wallet.requests.length, 0);
+});
+
 test('the Anthropic SDK streams text and tool use with images in the request', async () => {
   const reply = textReply('A cat. Checking the weather.');
   reply.response = { ...reply.response!, message: { ...reply.response!.message, toolCalls: [weatherCall] } };
