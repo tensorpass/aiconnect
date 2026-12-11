@@ -19,6 +19,8 @@ const CHAT_URL = 'https://openrouter.ai/api/v1/chat/completions';
 // The catalog's entry of one model, `{author}/{slug}/endpoints`, whose `architecture.input_modalities` lists what
 // the model reads: `image` for images and `file` for PDFs it reads whole (https://openrouter.ai/openapi.yaml).
 const MODEL_URL = 'https://openrouter.ai/api/v1/models/';
+// How long a question waits for the catalog before it goes as to a model that does not say what it reads.
+const CATALOG_WAIT_MS = 5000;
 // A key's page on OpenRouter, named by the SHA-256 of the key in lowercase hexadecimal; it opens for the
 // key's owner only.
 const KEY_PAGE_URL = 'https://openrouter.ai/keys/';
@@ -41,9 +43,9 @@ function modelUrl(model: string): string {
 }
 
 // What the model reads besides text, as the catalog lists it. A model the catalog does not list, or a catalog that
-// cannot be reached, fails: what the model reads stays unknown.
+// cannot be reached or answers too late, fails: what the model reads stays unknown.
 async function catalogReads(send: HttpFetch, model: string): Promise<ReadableParts> {
-  const response = await send(modelUrl(model), { method: 'GET' });
+  const response = await send(modelUrl(model), { method: 'GET', signal: AbortSignal.timeout(CATALOG_WAIT_MS) });
   const body = await jsonOf(response);
   const architecture = (body.data as { architecture?: { input_modalities?: unknown } } | undefined)?.architecture;
   const modalities = architecture?.input_modalities;

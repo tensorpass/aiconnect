@@ -21,6 +21,7 @@ import { drawnToolResult, hasImages, toolResultsForModel, toolResultStandIn } fr
 import type {
   AssistantMessage, ChatMessage, ChatResponse, ProviderSession, ToolCall, ToolDefinition, ToolResultPart, ToolSource,
 } from './types.ts';
+import { untilStopped } from './untilStopped.ts';
 import { WalletRequestError } from './walletProvider.ts';
 
 const DEFAULT_MAX_STEPS = 6;
@@ -171,24 +172,6 @@ function refuseEmptyAnswer(run: ConversationRun, { message, finishReason }: Chat
   if (finishReason !== 'stop' || !toolsRan) {
     throw interrupted(`The answer ended without any text, with the finish reason ${finishReason}`);
   }
-}
-
-// The tool's answer or the tool catalog, or the run's stop as soon as the visitor stops the answer. A source
-// that ignores the signal keeps its request running, and its late answer is dropped.
-function untilStopped<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (!signal) {
-    return work;
-  }
-  // A signal stopped before the work began fires no further `abort` event, so the run ends here.
-  if (signal.aborted) {
-    work.catch(() => {});
-    return Promise.reject(signal.reason);
-  }
-  return new Promise<T>((resolve, reject) => {
-    const stop = () => reject(signal.reason);
-    signal.addEventListener('abort', stop, { once: true });
-    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
-  });
 }
 
 // The tool's result as the conversation keeps it: its images drawn again when the model reads them, and their stand

@@ -25,6 +25,7 @@ import type { WebAccountId } from './webAccounts/webAccountStore.ts';
 import { routeWithDraft, takeDraft } from './handOverDraft.ts';
 import type { LocalAccess } from './localConnection/localAccess.ts';
 import { localConnection } from './localConnection/localConnection.ts';
+import { untilStopped } from './untilStopped.ts';
 import { visitorWalletRoute } from './walletRoute.ts';
 import type { WalletRoute } from './walletRoute.ts';
 import { createWalletFetch } from './wireProtocols/walletFetch.ts';
@@ -281,7 +282,7 @@ export class AiConnect {
     if (typeof window === 'undefined') {
       throw new WalletRequestError('AI Wallet answers in the browser only', 401);
     }
-    const state = await this.settled();
+    const state = await this.settledState();
     if (state.status === 'connected') {
       return state;
     }
@@ -291,7 +292,26 @@ export class AiConnect {
     throw new WalletRequestError(NOT_CONNECTED[state.status], 401, undefined, 'site_not_connected');
   }
 
-  private settled(): Promise<ConnectionState> {
+  /**
+   * The state once the status check, the visitor's approval or a sign in is over, and, for an account signed in on
+   * the page, once the lookup of what its model reads has ended. A question sent right after the sign in reads its
+   * connection here, so the images and files it carries go as the model reads them. With `signal`, the wait rejects
+   * with the signal's reason as soon as it aborts.
+   */
+  settledState(signal?: AbortSignal): Promise<ConnectionState> {
+    return untilStopped(this.settledReads(), signal);
+  }
+
+  private async settledReads(): Promise<ConnectionState> {
+    const state = await this.settledStatus();
+    if (state.status !== 'connected' || !state.account) {
+      return state;
+    }
+    await this.web.readsSettled();
+    return this.current;
+  }
+
+  private settledStatus(): Promise<ConnectionState> {
     if (!SETTLING.has(this.current.status)) {
       return Promise.resolve(this.current);
     }
