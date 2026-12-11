@@ -74,18 +74,22 @@ export function toolResultText(result: ResultContent): string {
   return JSON.stringify({ content: content.map(blockValue), structuredContent: structured });
 }
 
+// The media type of an image a model can receive: one type and subtype, such as `image/png`. The protocol takes any
+// string, and a type with a comma, a parameter or no subtype would make a `data:` URL the conversation cannot read.
+const IMAGE_TYPE = /^image\/[a-z0-9.+-]+$/i;
+
 function blockPart(block: ContentBlock): ToolResultPart {
   if (block.type === 'text') {
     return { type: 'text', text: block.text };
   }
-  if (block.type === 'image') {
+  if (block.type === 'image' && IMAGE_TYPE.test(block.mimeType)) {
     return { type: 'image', url: dataUrl({ mediaType: block.mimeType, data: block.data }) };
   }
   return { type: 'text', text: JSON.stringify(blockValue(block)) };
 }
 
 // The result as the model reads it: with `images`, a result holding an image reads as parts, and any other result
-// as its text.
+// as its text. An image block whose media type names no image reads as its JSON, with its data left out.
 export function toolResultContent(result: ResultContent, images: boolean): string | ToolResultPart[] {
   const { content = [] } = result;
   if (!images || !content.some((block) => block.type === 'image')) {

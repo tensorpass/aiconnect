@@ -38,12 +38,19 @@ function imageBytes(part: ImagePart): number {
   return inline ? decodedSize(inline.data) : 0;
 }
 
-// What the model reads of an image it does not receive.
+// Whether an image is given by an https address, which the providers that take one fetch themselves.
+function isAddress(part: ImagePart): boolean {
+  return part.url.startsWith('https://');
+}
+
+// What the model reads of an image it does not receive: its media type and size, or its address. Any other URL,
+// such as a `data:` URL whose media type cannot be read, is left out with its data.
 function imageDescription(part: ImagePart): Record<string, unknown> {
   const inline = inlineData(part.url);
-  return inline
-    ? { type: 'image', mimeType: inline.mediaType, size: decodedSize(inline.data), data: NOT_INCLUDED }
-    : { type: 'image', url: part.url, data: NOT_INCLUDED };
+  if (inline) {
+    return { type: 'image', mimeType: inline.mediaType, size: decodedSize(inline.data), data: NOT_INCLUDED };
+  }
+  return isAddress(part) ? { type: 'image', url: part.url, data: NOT_INCLUDED } : { type: 'image', data: NOT_INCLUDED };
 }
 
 function standInPart(part: ImagePart): TextPart {
@@ -77,12 +84,12 @@ export function toolResultStandIn(content: string | ToolResultPart[]): string {
 }
 
 // The image drawn again at the size models read, or its stand in when the page cannot draw it, or when it is larger
-// than the largest file the page reads. An image given by its address stays as it is, for the providers that fetch
-// it.
+// than the largest file the page reads. An image given by its https address stays as it is, for the providers that
+// fetch it, and an image given by any other URL gets its stand in.
 async function drawnPart(part: ImagePart): Promise<ToolResultPart> {
   const inline = inlineData(part.url);
   if (!inline) {
-    return part;
+    return isAddress(part) ? part : standInPart(part);
   }
   if (decodedSize(inline.data) > MAX_READ_BYTES) {
     return standInPart(part);
@@ -104,12 +111,21 @@ export async function drawnToolResult(content: string | ToolResultPart[]): Promi
   return Promise.all(content.map((part) => (part.type === 'image' ? drawnPart(part) : part)));
 }
 
+// Whether a model may receive an image: one given as a readable `data:` URL or by its https address.
+function sendable(part: ImagePart): boolean {
+  return inlineData(part.url) !== null || isAddress(part);
+}
+
 // The images of the tool results kept, newest first: the newest images fit until the next one would pass a limit,
-// and every older one gets its stand in, so the model reads the images of the last tools it called.
+// and every older one gets its stand in, so the model reads the images of the last tools it called. An image given
+// by any other URL is never kept.
 function keptImages(messages: ChatMessage[]): Set<ImagePart> {
   const kept = new Set<ImagePart>();
   let bytes = 0;
-  const images = messages.flatMap((message) => (message.role === 'tool' ? imagesOf(message.content) : [])).reverse();
+  const images = messages
+    .flatMap((message) => (message.role === 'tool' ? imagesOf(message.content) : []))
+    .filter(sendable)
+    .reverse();
   for (const image of images) {
     bytes += imageBytes(image);
     if (kept.size === TOOL_IMAGE_LIMITS.images || bytes > TOOL_IMAGE_LIMITS.bytes) {

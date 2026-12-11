@@ -195,3 +195,24 @@ test('a result whose images the page could not draw reads as the stand in of the
     { url: 'https://books.example/piranesi' }, { type: 'image', mimeType: 'image/png', size: 13, data: 'not included' },
   ] });
 });
+
+test('a tool image whose URL is no readable data: URL and no https address stays out of the request', async () => {
+  const session = scriptedSession();
+  const unreadable: ImagePart = { type: 'image', url: `data:,x;base64,${'A'.repeat(4000)}` };
+  const script: ImagePart = { type: 'image', url: 'javascript:alert(1)' };
+  await runConversation({
+    session, tools: coverTool([unreadable, script, imageOf(800, 600)]), toolImages: true,
+    messages: [{ role: 'user', content: 'The cover?' }],
+  });
+  const result = session.requests[1].messages.at(-1) as ToolMessage;
+  assert.deepEqual(result.content, [
+    { type: 'text', text: '{"type":"image","data":"not included"}' },
+    { type: 'text', text: '{"type":"image","data":"not included"}' },
+    { type: 'image', url: `data:image/webp;base64,${btoa('800x600')}` },
+  ]);
+  const fitted = toolResultsForModel([toolMessage('call_1', [unreadable, imageOf(800, 600)])], true);
+  assert.deepEqual((fitted[0] as ToolMessage).content, [
+    { type: 'text', text: '{"type":"image","data":"not included"}' }, imageOf(800, 600),
+  ]);
+  assert.equal(toolResultStandIn([script]), '{"content":[{"type":"image","data":"not included"}]}');
+});

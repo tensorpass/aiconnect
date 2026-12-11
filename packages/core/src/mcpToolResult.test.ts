@@ -110,3 +110,12 @@ test('for a model that reads images, an image result reads as parts, one per blo
   const text = { content: [{ type: 'text' as const, text: 'No cover' }] };
   assert.equal(toolResultContent(text, true), 'No cover');
 });
+
+test('an image block whose media type names no image reads as its JSON, with its data left out', () => {
+  for (const mimeType of ['', 'image/png,text/html', 'image/png;charset=x', 'text/html', 'image']) {
+    const result = { content: [{ type: 'image' as const, data: BYTES, mimeType }] };
+    assert.deepEqual(toolResultContent(result, true), [
+      { type: 'text', text: JSON.stringify({ type: 'image', mimeType, size: 1498, data: 'not included' }) },
+    ]);
+  }
+});
