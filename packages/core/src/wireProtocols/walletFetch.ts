@@ -90,10 +90,28 @@ function asRequest(input: RequestInfo | URL, init?: RequestInit): Request {
 }
 
 async function jsonBody(request: Request): Promise<Record<string, unknown>> {
+  let parsed: unknown;
   try {
-    return await request.json() as Record<string, unknown>;
+    parsed = await request.json();
   } catch {
     throw new WalletRequestError('The request body is not JSON', 400);
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new WalletRequestError('The request body must be a JSON object', 400);
+  }
+  return parsed as Record<string, unknown>;
+}
+
+// Reads the protocol's request. A TypeError thrown while reading unvalidated caller fields is a malformed
+// request (400), not a server error, so SDKs fail at once instead of retrying a 500.
+function readRequest(protocol: WireProtocol, body: Record<string, unknown>, url: URL): WireRequest {
+  try {
+    return protocol.read(body, url);
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new WalletRequestError('The request body is not valid for this endpoint', 400);
+    }
+    throw error;
   }
 }
 
@@ -141,7 +159,7 @@ export function createWalletFetch(connected: () => Promise<ConnectedState>): Wal
       return notAnswered(request, url);
     }
     try {
-      const wire = protocol.read(await jsonBody(request), url);
+      const wire = readRequest(protocol, await jsonBody(request), url);
       // The site connects once the visitor approves it in the wallet, which may never happen: a request the SDK
       // stops meanwhile rejects at once with the signal's reason.
       const state = await untilStopped(connected(), request.signal);
