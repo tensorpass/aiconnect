@@ -29,8 +29,8 @@ export type ConnectionState =
   | { status: 'connecting' }
   | { status: 'signingIn'; account: WebAccountId }
   // `account` names the web account that answers; it is absent when the wallet answers. `reads` says what
-  // the model reads besides text, when the wallet says it; `dictation` is there when the account
-  // transcribes the visitor's voice.
+  // the model reads besides text, when the wallet or OpenRouter's catalog says it; `dictation` is there when the
+  // account transcribes the visitor's voice.
   | {
     status: 'connected';
     providerName: string;

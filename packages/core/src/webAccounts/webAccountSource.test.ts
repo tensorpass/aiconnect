@@ -485,3 +485,23 @@ test('a sign in the tab left for OpenRouter more than its wait ago takes no code
   keepForRedirect(pending);
   assert.equal(isSignInReturn(location.href), true);
 });
+
+const CATALOG_WAIT = { timeout: 2000 };
+
+test('a connected OpenRouter account reads what OpenRouter\'s catalog says its model reads', CATALOG_WAIT, async () => {
+  installBrowser({ href: `${ORIGIN}/books` });
+  const store = new WebAccountStore(mapStorage());
+  store.save({ account: 'openrouter', key: 'sk-or-1' });
+  const asked: string[] = [];
+  const catalog: HttpFetch = async (url) => {
+    asked.push(url);
+    return Response.json({ data: { id: 'openrouter/auto', architecture: { input_modalities: ['text'] } } });
+  };
+  const { web, changes } = source(store, catalog);
+  const first = web.state();
+  assert.equal(first.status === 'connected' && first.reads, undefined);
+  await until(changes, 'connected');
+  const known = web.state();
+  assert.deepEqual(known.status === 'connected' && known.reads, { image: false, pdf: false });
+  assert.deepEqual(asked, ['https://openrouter.ai/api/v1/models/openrouter/auto/endpoints']);
+});
