@@ -68,6 +68,7 @@ interface ChatBody {
   top_p?: number;
   stop?: string | string[];
   n?: number;
+  modalities?: string[];
   stream?: boolean;
   stream_options?: { include_usage?: boolean };
 }
@@ -212,6 +213,11 @@ function read(body: Record<string, unknown>): WireRequest {
   const chat = body as ChatBody;
   if ((chat.n ?? 1) > 1) {
     throw unsupported('several choices per request');
+  }
+  // The wallet answers in text: an answer asked for in audio would come back without its audio.
+  const spoken = chat.modalities?.find((modality) => modality !== 'text');
+  if (spoken) {
+    throw unsupported(`answers in ${spoken}; ask for text and turn it into speech on the page`);
   }
   const { tools, toolChoice } = readToolUse(chat);
   return {

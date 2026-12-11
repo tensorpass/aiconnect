@@ -4,7 +4,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
-import { GoogleGenAI } from '@google/genai';
+import { ApiError, GoogleGenAI, Modality } from '@google/genai';
 import { ChatOpenAI } from '@langchain/openai';
 import { generateText, jsonSchema, Output, stepCountIs, streamText, tool } from 'ai';
 import OpenAI from 'openai';
@@ -550,4 +550,29 @@ test('allowed_tools offers the model only the functions it names', async () => {
   });
   assert.deepEqual(wallet.requests[2].tools?.map((tool) => tool.name), ['search_books', 'reserve_book']);
   assert.equal(wallet.requests[2].options?.toolChoice, 'required');
+});
+
+test('the OpenAI SDK gets a 400 for an answer in audio, and the wallet is asked nothing', async () => {
+  const wallet = scriptedWallet();
+  const client = new OpenAI({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
+  await assert.rejects(client.chat.completions.create({
+    model: 'x',
+    modalities: ['text', 'audio'],
+    audio: { voice: 'alloy', format: 'wav' },
+    messages: [{ role: 'user', content: 'Read me the blurb' }],
+  }), (error) => error instanceof OpenAI.BadRequestError && /answers in audio/.test(error.message));
+  assert.equal(wallet.requests.length, 0);
+});
+
+test('Google Gen AI gets a 400 for an image or audio answer, and the wallet is asked nothing', async () => {
+  const wallet = scriptedWallet();
+  const client = new GoogleGenAI({ apiKey: 'aiwallet', httpOptions: { fetch: wallet.fetch } });
+  for (const modality of [Modality.IMAGE, Modality.AUDIO]) {
+    await assert.rejects(client.models.generateContent({
+      model: 'gemini-anything',
+      contents: 'Show me the cover',
+      config: { responseModalities: [modality] },
+    }), (error) => error instanceof ApiError && error.status === 400);
+  }
+  assert.equal(wallet.requests.length, 0);
 });

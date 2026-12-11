@@ -64,3 +64,13 @@ test('a tool message holding an image is refused with a 400, as OpenAI refuses i
   const read = openAiChat.read({ messages: [...messages.slice(0, 2), text], tools: TOOLS }, URL_CHAT).request;
   assert.deepEqual(read.messages[2], { role: 'tool', toolCallId: 'call_1', name: 'search', content: 'The cover' });
 });
+
+test('an answer asked for in audio is refused with a 400, since the wallet answers in text only', () => {
+  const messages = [{ role: 'user', content: 'Read me the blurb' }];
+  const audio = { voice: 'alloy', format: 'wav' };
+  assert.throws(() => openAiChat.read({ messages, modalities: ['text', 'audio'], audio }, URL_CHAT), {
+    status: 400, message: 'AI Wallet does not take answers in audio; ask for text and turn it into speech on the page',
+  });
+  const read = openAiChat.read({ messages, modalities: ['text'] }, URL_CHAT).request;
+  assert.deepEqual(read.messages, [{ role: 'user', content: 'Read me the blurb' }]);
+});
