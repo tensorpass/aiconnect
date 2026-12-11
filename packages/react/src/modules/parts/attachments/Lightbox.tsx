@@ -1,10 +1,11 @@
-// The images of a question at full size, over the module: Escape or the close button closes it and hands the
-// focus back to the chip that opened it, the arrow keys and buttons move between the question's images in
-// the reading direction, and the focus stays inside while it is open.
+// The images of a question at full size, over the module: Escape, Back on a phone (closeRequest.ts) or the
+// close button closes it and hands the focus back to the chip that opened it, the arrow keys and buttons
+// move between the question's images in the reading direction, and the focus stays inside while it is open.
 
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { useModuleCopy } from '../../../ModuleCopyContext.ts';
+import { useCloseRequest } from '../../closeRequest.ts';
 import { isImeKey } from '../../inputMethod.ts';
 import { useFocusReturn } from '../../useFocusReturn.ts';
 import { useFocusTrap } from '../../useFocusTrap.ts';
@@ -35,11 +36,14 @@ export function Lightbox({ images, start, onClose }: LightboxProps) {
   // Reads the chip that opened the lightbox before the close button takes the focus.
   useFocusReturn(layer);
   useEffect(() => closeButton.current?.focus(), []);
+  useCloseRequest(true, onClose);
   const move = (step: number) => setIndex((current) => (current + step + images.length) % images.length);
   const onKeyDown = (event: KeyboardEvent) => {
     const forward = forwardKey(moduleMessages.dir);
     if (event.key === 'Escape' && !isImeKey(event.nativeEvent)) {
-      // The lightbox closes alone, and the module stays open under it.
+      // The lightbox closes alone, and the module stays open under it. The key is cancelled, so the browser
+      // sends no close request for it to the module's watcher.
+      event.preventDefault();
       event.stopPropagation();
       event.nativeEvent.stopImmediatePropagation();
       onClose();

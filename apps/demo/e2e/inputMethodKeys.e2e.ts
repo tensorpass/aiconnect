@@ -2,9 +2,10 @@
 // Chinese word has already ended, so the keydown reads isComposing false and only its key code 229 names
 // the input method (WebKit bug 165004). Chromium sends no such press from Playwright's keyboard, so the
 // tests dispatch it through the DevTools protocol. The question stays in the box and the popup stays open,
-// while a plain Enter and a plain Escape still act. The search bar's Escape reads the same isImeKey, and has
-// no test here: Chromium empties a search field on any Escape that no input method took, so a dispatched
-// press cannot show what Safari does there.
+// while a plain Enter and a plain Escape still act. On a phone, where the popup covers the screen and holds
+// a close watcher (closeRequest.ts), the input method's Escape leaves it open too. The search bar's Escape
+// reads the same isImeKey, and has no test here: Chromium empties a search field on any Escape that no input
+// method took, so a dispatched press cannot show what Safari does there.
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -52,4 +53,21 @@ test('the Escape that drops a word leaves the popup open, and the next Escape cl
 
   await press(page, 'Escape', false);
   await expect(page.locator('.aic-popup')).toBeHidden();
+});
+
+test.describe('on a phone of 360 pixels', () => {
+  test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
+
+  test('the Escape that drops a word leaves the popup that covers the screen open', async ({ page }) => {
+    await page.goto('/?module=popup');
+    await page.locator('.aic-fab').click();
+    const field = page.getByRole('textbox', { name: 'Ask a question' });
+    await field.fill('静かな');
+    await press(page, 'Escape', true);
+    await expect(page.locator('.aic-popup')).toBeVisible();
+    await expect(field).toHaveValue('静かな');
+
+    await press(page, 'Escape', false);
+    await expect(page.locator('.aic-popup')).toBeHidden();
+  });
 });
