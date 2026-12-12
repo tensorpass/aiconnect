@@ -65,6 +65,20 @@ test('a tool message holding an image is refused with a 400, as OpenAI refuses i
   assert.deepEqual(read.messages[2], { role: 'tool', toolCallId: 'call_1', name: 'search', content: 'The cover' });
 });
 
+test('a web search and functions outside tools are refused with a 400, where the model answered without them', () => {
+  const question = [{ role: 'user', content: 'What changed in the news today?' }];
+  const search = { messages: question, web_search_options: { search_context_size: 'low' } };
+  assert.throws(() => openAiChat.read(search, URL_CHAT), {
+    status: 400, message: 'AI Wallet does not take web_search_options, a search the provider runs',
+  });
+  const functions = { messages: question, functions: [{ name: 'search', parameters: { type: 'object' } }] };
+  assert.throws(() => openAiChat.read(functions, URL_CHAT), {
+    status: 400, message: 'AI Wallet does not take functions: send them as tools',
+  });
+  const read = openAiChat.read({ messages: question, functions: [], web_search_options: null }, URL_CHAT).request;
+  assert.equal(read.tools, undefined);
+});
+
 test('a tool message\'s text parts reach the model a part to a line, so `42` and `17` do not read as `4217`', () => {
   const call = { id: 'call_1', type: 'function', function: { name: 'search', arguments: '{}' } };
   const messages = [

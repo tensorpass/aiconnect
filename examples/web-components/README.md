@@ -34,6 +34,26 @@ names, `Access-Control-Max-Age: 600`, and `mcp-session-id` exposed. The client o
 allows the headers each preflight names. A request from any other origin gets 403, as the
 MCP specification asks. The page the server serves itself needs no allow list.
 
+## Another language
+
+`locale` gives the chat its copy and its direction. An Arabic page sets the language and the direction on its root,
+and `locale="ar"` on the chat:
+
+```html
+<html lang="ar" dir="rtl">
+  …
+  <aiconnect-chat locale="ar" variant="inline" mcp="/api/mcp" heading="مساعد المكتبة" credit
+    system="تقترح كتبًا من فهرس هذا الموقع. ابحث في الفهرس قبل كل اقتراح. أجب بلغة الزائر."
+    suggestions='["كتاب هادئ لهذه الليلة", "مغامرة في أقل من 320 صفحة"]'
+    tool-labels='{"search_books": "البحث في الفهرس"}'></aiconnect-chat>
+</html>
+```
+
+The model picks `mood` among the words of the catalog's enum, so a catalog in Arabic lists its moods in Arabic, spelled
+as its books carry them. A mood written another way, such as the colloquial هادي for هادئ, finds no book. Leave
+`letter-spacing` off an Arabic heading, such as the `-0.02em` of this page's `h1`, since Arabic letters join within a
+word and added spacing pulls them apart.
+
 ## Files
 
 | File | What it does |

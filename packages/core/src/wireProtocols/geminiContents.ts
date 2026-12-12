@@ -47,6 +47,7 @@ interface GenerateBody {
   systemInstruction?: string | WireContent;
   tools?: WireTool | WireTool[];
   toolConfig?: { functionCallingConfig?: { mode?: string; allowedFunctionNames?: string[] } };
+  cachedContent?: string;
   generationConfig?: {
     maxOutputTokens?: number;
     temperature?: number;
@@ -230,15 +231,29 @@ function readToolUse(body: GenerateBody): ToolUse {
   return names.length ? allowedToolUse(tools, mode, names) : { tools, toolChoice: mode };
 }
 
+// The types of answer the wallet asks every account for: text, and JSON with or without a schema. Gemini also
+// answers with one value of an enum (text/x.enum), which no other protocol asks for. Without its schema the model
+// would answer in free text and the app could not tell, so it is refused; the same enum in a JSON schema is taken.
+const ANSWER_TYPES = new Set(['text/plain', 'application/json']);
+
 function read(raw: Record<string, unknown>, url: URL): WireRequest {
   const body = raw as GenerateBody;
+  // A cache Google stores holds contents the request then leaves out. The wallet stores none, so the request would
+  // reach the model without them.
+  if (body.cachedContent) {
+    throw unsupported('cachedContent: send the cached contents in the request, AI Wallet keeps no cache');
+  }
   const generation = body.generationConfig ?? {};
   if ((generation.candidateCount ?? 1) > 1) {
     throw unsupported('several candidates per request');
   }
+  const mimeType = generation.responseMimeType;
+  if (mimeType && !ANSWER_TYPES.has(mimeType)) {
+    throw unsupported(`answers of type ${mimeType}; ask for application/json with a schema instead`);
+  }
   const { responseJsonSchema, responseSchema } = generation;
   const schema = responseJsonSchema ?? (responseSchema ? jsonSchemaOf(responseSchema) : undefined);
-  const json = generation.responseMimeType === 'application/json';
+  const json = mimeType === 'application/json';
   const { tools, toolChoice } = readToolUse(body);
   return {
     request: {

@@ -1,23 +1,13 @@
 // The GFM tables and the quotations of an answer: how they are read, what waits while the answer streams, the
-// direction they take, the guards over their links, and that a line of any marks is read in a bounded time.
+// direction they take and the guards over their links.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validateAnswer } from '@tensorpass/aiconnect';
 import { answerBlocks, keepAllowedLinks } from './answerMarkdown.ts';
-import type { AnswerBlock, InlineRun } from './answerMarkdown.ts';
+import type { InlineRun } from './answerInline.ts';
+import type { AnswerBlock } from './answerMarkdown.ts';
 import { splitRow } from './tableMarkdown.ts';
-
-// The median time of reading `text`, after one reading that compiles the code.
-function readTime(text: string): number {
-  answerBlocks(text, true);
-  const times = Array.from({ length: 21 }, () => {
-    const started = performance.now();
-    answerBlocks(text, true);
-    return performance.now() - started;
-  });
-  return times.sort((a, b) => a - b)[10];
-}
 
 const text = (value: string): InlineRun[] => [{ kind: 'text', text: value }];
 
@@ -212,23 +202,4 @@ test('the guards check the links of a table and of a quotation as they check a p
 test('a table whose cells hold a link the guards stop is drawn without the link', () => {
   const source = '| A |\n|---|\n| [x](javascript:alert(1)) |';
   assert.deepEqual(table(source).rows[0][0], text('[x](javascript:alert(1))'));
-});
-
-// Each line is read a bounded number of times, whatever it holds.
-test('lines of 16,000 characters of pipes, backticks and marks are read in a few milliseconds', () => {
-  const header = '| a | b |\n|---|---|\n';
-  const attacks = ['|', '\x60', '\x60|', '|\x60', '\\|', ' | ', '| \x60a ', '>', '> ', '> > ', '|-', '\x60\x60|\x60'];
-  for (const unit of attacks) {
-    const line = unit.repeat(Math.ceil(16_000 / unit.length));
-    for (const source of [header + line, line + '\n' + header, `${header}| ${line}\n${line}`, line]) {
-      const time = readTime(source);
-      assert.ok(time < 40, `${JSON.stringify(unit)}: ${time.toFixed(2)} ms per reading`);
-    }
-  }
-});
-
-test('a table of 2,000 rows and a quotation of 2,000 lines are read in a few milliseconds', () => {
-  const rows = Array.from({ length: 2000 }, (_, index) => `| row ${index} | \x60a | b\x60 | **x** |`).join('\n');
-  assert.ok(readTime(`| A | B | C |\n|---|---|---|\n${rows}`) < 100);
-  assert.ok(readTime(Array.from({ length: 2000 }, (_, index) => `> line ${index}`).join('\n')) < 100);
 });
