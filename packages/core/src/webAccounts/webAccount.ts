@@ -46,6 +46,8 @@ export interface WebAccount {
   // Where the visitor deletes a credential that `revoke` cannot end, for an account whose credential keeps
   // working after the sign out.
   keyPage?(credential: WebCredential): Promise<string>;
+  // Where the visitor adds credit, for an account that sells credit: OpenRouter's.
+  creditsPage?: string;
 }
 
 export interface WebAccountContext {

@@ -48,7 +48,9 @@ function SearchResult(view: TurnView & { chat: ModuleChat }) {
           linkAllowed={chat.linkAllowed} attachments={turn.attachments ?? []} />
       ) : <ConnectStep pending compact />}
       {offersPlans ? <PlanOffer onActive={chat.retry} /> : null}
-      {chat.error && !offersPlans ? <AnswerError error={chat.error} onRetry={chat.retry} /> : null}
+      {chat.error && !offersPlans ? (
+        <AnswerError error={chat.error} onRetry={chat.retry} refusal={chat.refusal} />
+      ) : null}
       {state.status === 'connected' ? (
         <footer className="aic-search-foot"><AccountBadge live={chat.busy} /></footer>
       ) : null}

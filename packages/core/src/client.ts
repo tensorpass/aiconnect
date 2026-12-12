@@ -225,6 +225,12 @@ export class AiConnect {
     return this.web.planAccess();
   }
 
+  // Where the visitor adds credit to the web account that answers, for the chat's link when that account has
+  // no credit left; null for any account that sells no credit.
+  creditsPage(): string | null {
+    return this.web.creditsPage();
+  }
+
   // Removes the web account's credential from the site's storage, and ends a TensorPass sign in.
   signOut(): Promise<void> {
     return this.web.signOut();

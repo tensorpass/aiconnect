@@ -204,6 +204,12 @@ export class WebAccountSource {
     return account?.plan ? account.plan(this.store, (refused) => this.signedOut(refused)) : null;
   }
 
+  // Where the visitor adds credit to the account that answers, when that account sells credit: OpenRouter's.
+  creditsPage(): string | null {
+    const held = this.store.read();
+    return (held && this.accounts.get(held.account)?.creditsPage) ?? null;
+  }
+
   // Ends a sign in in progress too, so an exchange that finishes later saves no credential. An account whose
   // credential outlives the sign out gives the page where the visitor deletes it.
   async signOut(): Promise<void> {
