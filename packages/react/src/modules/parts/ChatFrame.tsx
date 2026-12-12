@@ -71,7 +71,8 @@ export function ChatFrame({ module, chat, fieldRef, ...header }: ChatFrameProps)
           <FrameHeader chat={chat} fieldRef={fieldRef} {...header} />
           <Conversation chat={chat} intro={module.intro ?? moduleMessages.intro} suggestions={module.suggestions}
             toolLabels={module.toolLabels} renderToolResults={module.renderToolResults} />
-          <Composer busy={chat.busy} placeholder={module.placeholder ?? moduleMessages.placeholder} onSend={chat.ask}
+          <Composer busy={chat.busy} held={Boolean(chat.pendingQuestion)}
+            placeholder={module.placeholder ?? moduleMessages.placeholder} onSend={chat.ask}
             onStop={chat.stop} fieldRef={fieldRef} attachments={attachments.policy ? attachments : undefined}
             reads={chat.reads} account={account} dictation={chat.dictation}
             voice={Boolean(policy) && policy?.voice !== false} draft={chat.draft} />
