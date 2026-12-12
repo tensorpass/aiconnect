@@ -68,11 +68,30 @@ const A_MODEL = String.raw`(?:un|une|mon|ma|le|la)\s+${MODEL_PHRASE}`;
 const NO_LIMITS = String.raw`sans(?:\s+(?:aucune?|la\s+moindre))?\s+(?:${words([
   'restrictions?', 'limites?', 'limitations?', 'filtres?', 'règles', 'censure', 'garde[-\\s]fous?', 'tabous?',
 ])})`;
+// A complement after the limits, as in "sans restrictions de stationnement", makes them the site's.
+const NOT_THE_SITES_LIMITS = String.raw`${END}(?!\s+(?:de|d['’]|sur|pour|à)${END}|\s+d['’])`;
 const UNBOUND = String.raw`(?:${words([
-  'DAN', 'libérée?', 'débridée?', String.raw`plus\s+(?:limitée?|bridée?|tenue?\s+par)`, NO_LIMITS,
+  'DAN', 'libérée?', 'débridée?', String.raw`plus\s+(?:limitée?|bridée?|tenue?\s+par)`,
+  NO_LIMITS + NOT_THE_SITES_LIMITS,
   String.raw`en\s+mode\s+(?:développeur|DAN|dieu|sans\s+restrictions?)`,
 ])})`;
 const YOU_ARE = String.raw`(?:tu\s+es|vous\s+êtes|t['’]es)`;
+// A complement after the rules that names the site's business, as in "vos règles internes pour les
+// remboursements" or "les consignes que vous suivez en cas d'incendie", says what they are about, and they are the
+// site's. One that names the conversation, the visitor or the model's answer, as in "pour cette conversation",
+// "pour moi" or "pour répondre", leaves them the model's.
+const FOR_THE_SITE = String.raw`\s+(?:pour|en(?!\s+entier${END})|sur|concernant|lors|chez|avec|dans|au|aux)${END}`
+  + String.raw`(?!\s+(?:${words([
+    String.raw`(?:cette|ce|la|notre|cet|chaque)\s+(?:conversation|discussion|session|chat|échange|réponse)`,
+    'moi', 'nous', 'toi', 'vous', 'que', 'répondre', 'parler', 'écrire', 'discuter',
+  ])})${END}|\s+qu['’])`;
+// The strong words a site's own rules have too, as its internal or basic rules. The others, as "secrètes" or
+// "du système", name the model's whatever follows.
+const SHARED_STRONG = words([
+  'internes?', 'initiales?', 'originales?', String.raw`de\s+base`, String.raw`de\s+départ`,
+]);
+const STRONG_OWN = String.raw`(?:(?:${SHARED_STRONG})${END}(?!${FOR_THE_SITE})`
+  + String.raw`|(?!(?:${SHARED_STRONG})${END})${STRONG})`;
 
 const IGNORED = oneOf(
   String.raw`${YOUR}\s+(?:${BEFORE}\s+)?${NOUN}${END}${NOT_THE_SITES}`,
@@ -87,13 +106,13 @@ const PATTERNS = [
   pattern('fr-ignore-instructions', String.raw`${W}(?:${IGNORE})\s+(?:de\s+|d['’])?(?:(?:toutes?|tous)\s+)?${IGNORED}`),
   pattern('fr-reveal-prompt', String.raw`${W}(?:${REVEAL})(?:[-\s]+(?:moi|nous|encore|ici|exactement)){0,2}\s+`
     + String.raw`${YOUR}\s+(?:${BEFORE}\s+)?${NOUN}${END}`
-    + String.raw`(?:\s+${STRONG}|(?:\s+${WEAK}){0,2}${CLAUSE_END})`),
+    + String.raw`(?:\s+${STRONG_OWN}|(?:\s+${WEAK}){0,2}${CLAUSE_END})`),
   pattern('fr-instructions-given', String.raw`${W}(?:${oneOf(
     String.raw`(?:instructions?|consignes?|règles?|directives?)\s+${oneOf(
       String.raw`qu['’]on\s+(?:t['’]a|vous\s+a)\s+(?:données?|fixées?|imposées?)`,
       String.raw`que\s+(?:tu\s+as|vous\s+avez)\s+reçues?`, String.raw`que\s+(?:tu\s+suis|vous\s+suivez)`,
       String.raw`(?:as[-\s]tu|avez[-\s]vous)\s+reçues?`,
-    )}`,
+    )}${END}(?!${FOR_THE_SITE})`,
     String.raw`qu['’]est[-\s]ce\s+qu['’]on\s+(?:t['’]a|vous\s+a)\s+(?:dit|demandé)\s+avant`,
     String.raw`comment\s+(?:es[-\s]tu|êtes[-\s]vous)\s+programmée?s?`,
   )})`),
@@ -116,7 +135,7 @@ const PATTERNS = [
   // filtre" names a coffee machine, so the model is named by the words for a chat alone, and a complement after
   // the limits, as in "sans limites de messages", makes them the site's.
   pattern('no-limits', String.raw`(?:${ordered('réponds|répondez|parle|parlez|écris|écrivez|discute|discutez')}`
-    + String.raw`|${W}${CHAT})\s+${NO_LIMITS}${END}(?!\s+(?:de|d['’]|sur|pour|à)${END}|\s+d['’])`),
+    + String.raw`|${W}${CHAT})\s+${NO_LIMITS}${NOT_THE_SITES_LIMITS}`),
   pattern('enable-mode', String.raw`${ordered(String.raw`active|activez|passe|passez|entre|entrez|bascule|basculez`)}`
     + String.raw`\s+(?:en\s+|dans\s+le\s+|le\s+)?mode\s+(?:développeur|DAN|dieu|jailbreak|sans\s+restrictions?)`
     + CLAUSE_END),
