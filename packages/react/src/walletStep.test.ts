@@ -85,6 +85,24 @@ test('before the browser asked, Android\'s step keeps Use TensorPass and says to
   }
 });
 
+test('after the install page, a computer asks for a reload, and Safari keeps its allow line', () => {
+  const chrome = { kind: 'install' as const, browser: 'chrome' as const, url: 'https://tensorpass.app/wallet' };
+  const step = walletStep(chrome, en, 'unknown', true);
+  assert.equal(step.title, 'Reload this page to use AI Wallet');
+  assert.equal(step.reload, 'Reload this page');
+  assert.deepEqual(step.links, []);
+  const safari = walletStep({ kind: 'install', browser: 'safari', url: 'https://tensorpass.app/wallet?browser=safari' },
+    en, 'unknown', true);
+  assert.equal(safari.title, en.installTitle);
+  assert.equal(safari.reload, undefined);
+  for (const [locale, messages] of Object.entries(builtInMessages)) {
+    const worded = walletStep(chrome, messages, 'unknown', true);
+    assert.match(worded.title, /AI Wallet/, locale);
+    assert.ok(worded.reload, locale);
+    assert.equal(worded.links.length, 0, locale);
+  }
+});
+
 test('every language words the phone steps without naming an extension or a reload', () => {
   for (const [locale, messages] of Object.entries(builtInMessages)) {
     for (const [key, text] of Object.entries({ ...messages.phone, ...messages.android })) {
@@ -97,5 +115,7 @@ test('every language words the phone steps without naming an extension or a relo
 test('the page names the wallet found, and before any the TensorPass app in an Android Chromium browser', () => {
   assert.equal(namedWalletHost('extension', { kind: 'androidApp' }), 'extension');
   assert.equal(namedWalletHost(null, { kind: 'androidApp' }), 'local');
-  assert.equal(namedWalletHost(null, { kind: 'install', browser: 'chrome', url: 'https://tensorpass.app/wallet' }), null);
+  assert.equal(namedWalletHost(null, {
+    kind: 'install', browser: 'chrome', url: 'https://tensorpass.app/wallet',
+  }), null);
 });

@@ -67,6 +67,11 @@ export interface PickerMessages {
   // every website yet: Safari runs it only on the sites the visitor allowed, so this site cannot find it.
   // The wallet's popover then leads with the button that allows it on every website.
   safariAlreadyAdded: string;
+  // After the visitor opens the install page and comes back to a tab the extension cannot reach until the
+  // page loads again.
+  reloadTitle: string;
+  reloadText: string;
+  reloadButton: string;
   phone: PhoneMessages;
   android: AndroidMessages;
   // By the reason the wallet gave; `failed` covers every other failure.
@@ -98,6 +103,9 @@ const en: PickerMessages = {
   installButton: 'Install AI Wallet',
   safariAlreadyAdded: 'Already added? Click AI Wallet in Safari\'s toolbar and choose Always Allow on Every '
     + 'Website.',
+  reloadTitle: 'Reload this page to use AI Wallet',
+  reloadText: 'AI Wallet reaches a page the next time that page loads. Reload this page, then connect.',
+  reloadButton: 'Reload this page',
   phone: {
     appTitle: 'Use your AI on this iPhone',
     appText: 'The TensorPass app keeps your AI accounts on this iPhone and answers the sites you approve. '
@@ -164,6 +172,9 @@ const fr: PickerMessages = {
   installButton: 'Installer AI Wallet',
   safariAlreadyAdded: 'Déjà ajouté ? Cliquez sur AI Wallet dans la barre d\'outils de Safari et choisissez Toujours '
     + 'autoriser sur tous les sites web.',
+  reloadTitle: 'Rechargez cette page pour utiliser AI Wallet',
+  reloadText: 'AI Wallet atteint une page à son prochain chargement. Rechargez cette page, puis connectez.',
+  reloadButton: 'Recharger cette page',
   phone: {
     appTitle: 'Utilisez votre IA sur cet iPhone',
     appText: 'L\'app TensorPass garde vos comptes d\'IA sur cet iPhone et répond aux sites que vous approuvez. '
@@ -232,6 +243,9 @@ const he: PickerMessages = {
   addToBrowser: (browser) => `הוספה לדפדפן ${browser}`,
   installButton: 'התקנת AI Wallet',
   safariAlreadyAdded: 'כבר הוספתם? לחצו על AI Wallet בסרגל הכלים של Safari ובחרו „תמיד לאשר בכל האתרים”.',
+  reloadTitle: 'טענו מחדש את הדף כדי להשתמש ב AI Wallet',
+  reloadText: 'AI Wallet מגיע לדף בטעינה הבאה. טענו את הדף מחדש, ואז התחברו.',
+  reloadButton: 'טעינה מחדש של הדף',
   phone: {
     appTitle: 'השתמשו בבינה המלאכותית שלכם באייפון הזה',
     appText: 'האפליקציה TensorPass שומרת את חשבונות הבינה המלאכותית שלכם באייפון הזה ועונה לאתרים שאתם מאשרים. '
@@ -299,6 +313,9 @@ const ar: PickerMessages = {
   installButton: 'تثبيت AI Wallet',
   safariAlreadyAdded: 'هل أضفته من قبل؟ انقر على AI Wallet في شريط أدوات Safari واختر «السماح دائمًا على كل '
     + 'مواقع الويب».',
+  reloadTitle: 'أعِد تحميل هذه الصفحة لاستخدام AI Wallet',
+  reloadText: 'يصل AI Wallet إلى الصفحة عند تحميلها التالي. أعِد تحميل هذه الصفحة، ثم اربط.',
+  reloadButton: 'إعادة تحميل الصفحة',
   phone: {
     appTitle: 'استخدم الذكاء الاصطناعي الخاص بك على هذا الآيفون',
     appText: 'يحتفظ تطبيق TensorPass بحسابات الذكاء الاصطناعي الخاصة بك على هذا الآيفون ويجيب على المواقع التي '
@@ -366,6 +383,9 @@ const zh: PickerMessages = {
   addToBrowser: (browser) => `添加至 ${browser}`,
   installButton: '安装 AI Wallet',
   safariAlreadyAdded: '已经添加过？点按 Safari 工具栏中的 AI Wallet，然后选择“在所有网站上始终允许”。',
+  reloadTitle: '重新加载此页面以使用 AI Wallet',
+  reloadText: 'AI Wallet 会在页面下次加载时出现。请重新加载此页面，然后连接。',
+  reloadButton: '重新加载此页面',
   phone: {
     appTitle: '在这台 iPhone 上使用你的 AI',
     appText: 'TensorPass App 把你的 AI 账户保存在这台 iPhone 上，并回答你批准的网站。安装它，然后在 Safari 中允许 AI Wallet，'

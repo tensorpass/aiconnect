@@ -132,6 +132,13 @@ export class AiConnect {
     this.carried = question;
   }
 
+  // The visitor opened the page that adds AI Wallet. Call it from that link. When they come back to this tab
+  // and the extension is still missing, the state asks them to reload: Chrome does not add an extension to a
+  // tab that is already open.
+  openedInstall(): void {
+    this.installOpened = true;
+  }
+
   // Hands the question a hand over carried to this page to `listener`, for the question box as a draft the
   // visitor sends. In Safari on an iPhone or an iPad, the client reads the question once, a moment after the
   // first listener subscribes, removes it from the address and gives it to the first listener still subscribed.
@@ -183,6 +190,12 @@ export class AiConnect {
   private readonly web: WebAccountSource;
   // Set once the page knows the wallet is missing: the web accounts then make the state.
   private walletMissing = false;
+  // The visitor left this tab, and opened the page that adds AI Wallet. A browser that adds an extension
+  // does not add it to a tab that is already open, so the return asks for a reload when the wallet is still
+  // missing. Safari is the exception: it runs an added wallet only on the sites the visitor allowed.
+  private pageLeft = false;
+  private installOpened = false;
+  private askReload = false;
   // The question `carryQuestion` keeps, and the listeners of `onCarriedQuestion` until the client reads the
   // question a hand over carried.
   private carried = '';
@@ -198,6 +211,10 @@ export class AiConnect {
       window.addEventListener('aiwallet:announce', (event) => {
         this.walletArrived((event as CustomEvent<WalletProvider>).detail);
       });
+      window.addEventListener('focus', () => this.onPageVisibility());
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', () => this.onPageVisibility());
+      }
       this.reconnect();
     }
   }
@@ -345,14 +362,57 @@ export class AiConnect {
     if (!wallet?.isAIWallet || !this.walletMissing || this.current.status !== 'noWallet') {
       return;
     }
+    this.takeWallet(wallet);
+  }
+
+  // The wallet is on the page now. A check that started before it arrived must not then report it missing.
+  private takeWallet(wallet: WalletProvider): void {
+    this.askReload = false;
     this.walletMissing = false;
     this.wallet = Promise.resolve(this.adopt(wallet));
     void this.reconnect();
   }
 
+  // A tab the visitor left and came back to looks for the wallet again. One that appeared while the tab was
+  // in the background, as the TensorPass app's does, becomes the page's wallet. One that is still missing
+  // after the install page was opened asks for a reload.
+  private onPageVisibility(): void {
+    const hidden = typeof document !== 'undefined' && document.hidden;
+    if (hidden) {
+      this.pageLeft = true;
+      return;
+    }
+    if (!this.pageLeft) {
+      return;
+    }
+    this.pageLeft = false;
+    const wallet = presentWallet();
+    const waiting = this.current.status === 'checking' || this.current.status === 'noWallet';
+    if (wallet && waiting) {
+      this.takeWallet(wallet);
+      return;
+    }
+    if (this.installOpened && this.reloadsAfterInstall()) {
+      this.askReload = true;
+      if (this.walletMissing && this.current.status === 'noWallet') {
+        this.showNoWallet();
+      }
+    }
+  }
+
+  // Safari tells the visitor how to allow a wallet they already added. Every other install adds an extension
+  // that a tab already open does not see until it loads again.
+  private reloadsAfterInstall(): boolean {
+    const route = this.walletRoute;
+    return route.kind === 'install' && route.browser !== 'safari';
+  }
+
   // A site the visitor already approved connects without asking anything.
   private async reconnect(): Promise<void> {
     const wallet = await this.findWallet();
+    if (this.foundWallet && this.foundWallet !== wallet) {
+      return;
+    }
     if (!wallet) {
       this.walletGone();
       return;
@@ -381,12 +441,18 @@ export class AiConnect {
 
   private walletGone(): void {
     this.walletMissing = true;
-    this.setState(this.web.state());
+    this.showNoWallet();
+  }
+
+  private showNoWallet(): void {
+    const state = this.web.state();
+    const askReload = this.askReload && state.status === 'noWallet' && this.reloadsAfterInstall();
+    this.setState(askReload ? { ...state, reload: true } : state);
   }
 
   private webChanged(): void {
     if (this.walletMissing) {
-      this.setState(this.web.state());
+      this.showNoWallet();
     }
   }
 

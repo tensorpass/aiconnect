@@ -31,6 +31,8 @@ export interface WalletStep {
   links: WalletLink[];
   // The label of the button that hands the page's session to the TensorPass app (`AiConnect.handOverToApp`).
   handOver?: string;
+  // The label of the button that loads the page again, once an extension cannot reach the open tab.
+  reload?: string;
 }
 
 function link(label: string, href: string, newTab: boolean, secondary = false): WalletLink {
@@ -51,10 +53,20 @@ function androidStep(access: LocalAccess, messages: PickerMessages): WalletStep 
   };
 }
 
-export function walletStep(route: WalletRoute, messages: PickerMessages, access: LocalAccess = 'unknown'): WalletStep {
+export function walletStep(
+  route: WalletRoute, messages: PickerMessages, access: LocalAccess = 'unknown', reload = false,
+): WalletStep {
   const { phone } = messages;
   switch (route.kind) {
     case 'install':
+      if (reload && route.browser !== 'safari') {
+        return {
+          title: messages.reloadTitle,
+          text: messages.reloadText,
+          links: [],
+          reload: messages.reloadButton,
+        };
+      }
       return {
         title: messages.installTitle,
         text: installText(messages, route.browser),

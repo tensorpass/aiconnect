@@ -24,7 +24,9 @@ export interface ActiveWebKey {
 
 export type ConnectionState =
   | { status: 'checking' }
-  | { status: 'noWallet'; signInFailure?: WebSignInFailure; activeKey?: ActiveWebKey }
+  // `reload` is set when the visitor opened the install page and came back to a tab the extension cannot
+  // reach until the page loads again. Chrome does not add an extension to a tab that is already open.
+  | { status: 'noWallet'; signInFailure?: WebSignInFailure; activeKey?: ActiveWebKey; reload?: boolean }
   | { status: 'disconnected' }
   | { status: 'connecting' }
   | { status: 'signingIn'; account: WebAccountId }

@@ -24,6 +24,7 @@ interface Step {
   // connects the wallet.
   links?: WalletLink[];
   handOver?: string;
+  reload?: string;
   connect?: string;
   live?: boolean;
 }
@@ -49,7 +50,7 @@ function connectionStep(state: ConnectionState, copy: StepCopy): Step | null {
     case 'checking':
       return pending ? { title: words.checking, text: '' } : null;
     case 'noWallet':
-      return walletStep(client.walletRoute, messages, access);
+      return walletStep(client.walletRoute, messages, access, state.reload === true);
     case 'connecting':
       return { title: words.waitingTitle, text: words.waitingText, live: true };
     case 'error': {
@@ -67,16 +68,30 @@ function connectionStep(state: ConnectionState, copy: StepCopy): Step | null {
 }
 
 function WalletLinks({ links }: { links: WalletLink[] }) {
+  const { client } = useAiConnect();
   const tracking = useActionAttribute('install');
   return (
     <div className="aic-note-actions">
       {links.map((walletLink) => (
         <a key={walletLink.href} className="aic-button" href={walletLink.href}
-          data-secondary={walletLink.secondary || undefined} {...linkTarget(walletLink)} {...tracking}>
+          data-secondary={walletLink.secondary || undefined}
+          onClick={walletLink.marks ? () => client.openedInstall() : undefined}
+          {...linkTarget(walletLink)} {...tracking}>
           {walletLink.marks ? <ProviderMarks /> : null}
           {walletLink.label}
         </a>
       ))}
+    </div>
+  );
+}
+
+function ReloadAction({ label }: { label: string }) {
+  const tracking = useActionAttribute('install');
+  return (
+    <div className="aic-note-actions">
+      <button type="button" className="aic-button" onClick={() => window.location.reload()} {...tracking}>
+        {label}
+      </button>
     </div>
   );
 }
@@ -113,6 +128,7 @@ export function ConnectNote({ pending, compact = false }: { pending: boolean; co
         {step.aside ? <p className="aic-note-text">{step.aside}</p> : null}
       </div>
       {step.links?.length ? <WalletLinks links={step.links} /> : null}
+      {step.reload ? <ReloadAction label={step.reload} /> : null}
       {step.handOver ? <HandOverAction label={step.handOver} /> : null}
       {step.connect ? <ConnectAction label={step.connect} /> : null}
     </div>

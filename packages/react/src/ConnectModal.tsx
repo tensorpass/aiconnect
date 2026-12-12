@@ -37,17 +37,21 @@ function Step({ live, title, text, children }: { live: boolean; title: string; t
   );
 }
 
-function InstallStep() {
+function InstallStep({ reload }: { reload: boolean }) {
   const { client, messages } = useAiConnect();
-  const step = walletStep(client.walletRoute, messages, useLocalAccess(client));
+  const step = walletStep(client.walletRoute, messages, useLocalAccess(client), reload);
   return (
     <Step live={false} title={step.title} text={step.text}>
       {step.handOver ? (
         <button type="button" className="aic-primary" onClick={() => client.handOverToApp()}>{step.handOver}</button>
       ) : null}
+      {step.reload ? (
+        <button type="button" className="aic-primary" onClick={() => window.location.reload()}>{step.reload}</button>
+      ) : null}
       {step.links.map((walletLink) => (
         <a key={walletLink.href} className="aic-primary" href={walletLink.href}
-          data-secondary={walletLink.secondary || undefined} {...linkTarget(walletLink)}>
+          data-secondary={walletLink.secondary || undefined}
+          onClick={walletLink.marks ? () => client.openedInstall() : undefined} {...linkTarget(walletLink)}>
           {walletLink.marks ? <ProviderMarks /> : null}
           {walletLink.label}
         </a>
@@ -67,7 +71,7 @@ function WalletStep() {
     case 'connecting':
       return <Step live title={words.waitingTitle} text={words.waitingText} />;
     case 'noWallet':
-      return <InstallStep />;
+      return <InstallStep reload={state.reload === true} />;
     case 'error': {
       const failure = { account: '', host: client.walletHost, messages: failureMessages };
       const refusal = refusalStep(state, messages, failure);
