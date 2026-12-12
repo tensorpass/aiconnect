@@ -289,9 +289,14 @@ function addListItem(blocks: AnswerBlock[], item: ListItemLine): void {
   blocks.push({ kind: 'list', ordered: item.ordered, ...start, items: [runs], ...(dir ? { dir } : {}) });
 }
 
+// A line under a list item that belongs to it, as CommonMark reads one, after a blank line too: one indented by
+// two spaces or a tab, as a model writes a step's explanation under the step.
+const ITEM_INDENT = /^(?: {2}|\t)/;
+
 // Adds a line to the blocks read so far: an underline turns the paragraph right above it into a heading,
-// a list item joins the list above it, a heading and a divider stand alone, and other lines join the
-// paragraph above them until a blank line ends it.
+// a list item joins the list above it, a heading and a divider stand alone, a line right under a list item, or
+// indented under it, joins that item on a line of its own, and other lines join the paragraph above them until a
+// blank line ends it.
 function addLine(blocks: AnswerBlock[], line: string, afterBlank: boolean): void {
   const last = blocks.at(-1);
   const inParagraph = last?.kind === 'paragraph' && !afterBlank;
@@ -311,6 +316,10 @@ function addLine(blocks: AnswerBlock[], line: string, afterBlank: boolean): void
   const heading = HEADING.exec(line);
   if (heading) {
     blocks.push({ kind: 'heading', runs: inlineRuns(heading[1]) });
+    return;
+  }
+  if (last?.kind === 'list' && (!afterBlank || ITEM_INDENT.test(line))) {
+    last.items.at(-1)?.push({ kind: 'text', text: '\n' }, ...inlineRuns(line.trim()));
     return;
   }
   if (inParagraph) {

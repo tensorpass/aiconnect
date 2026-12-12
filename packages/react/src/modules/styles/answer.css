@@ -60,10 +60,12 @@
   list-style: decimal;
 }
 
+/* An item keeps the line breaks of the lines written under it, as a paragraph does. */
 .aic-answer li {
   margin: 0;
   margin-inline-start: 22px;
   padding-inline-start: 2px;
+  white-space: pre-wrap;
 }
 
 .aic-answer hr {

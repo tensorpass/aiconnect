@@ -228,6 +228,37 @@ test('a line of three dashes, asterisks or underscores or more is a divider', ()
   }
 });
 
+test('a line indented under a list item, or right under it, joins the item on a line of its own', () => {
+  const steps = answerBlocks('1. **Preheat**\n   Set the oven to 200°C.\n\n'
+    + '2. **Bake**\n   Bake for 20 minutes.\n\nEnjoy.');
+  assert.deepEqual(steps, [
+    {
+      kind: 'list', ordered: true, start: 1, dir: 'ltr',
+      items: [
+        [
+          { kind: 'strong', runs: [{ kind: 'text', text: 'Preheat' }] },
+          { kind: 'text', text: '\n' },
+          { kind: 'text', text: 'Set the oven to 200°C.' },
+        ],
+        [
+          { kind: 'strong', runs: [{ kind: 'text', text: 'Bake' }] },
+          { kind: 'text', text: '\n' },
+          { kind: 'text', text: 'Bake for 20 minutes.' },
+        ],
+      ],
+    },
+    { kind: 'paragraph', runs: [{ kind: 'text', text: 'Enjoy.' }] },
+  ]);
+  assert.deepEqual(answerBlocks('- Piranesi\nA calm house.\n- Gilead\n\nAfter the list.').map((block) => block.kind), [
+    'list', 'paragraph',
+  ]);
+  const [bullets] = answerBlocks('- Piranesi\nA calm house.\n- Gilead');
+  assert.deepEqual(bullets.kind === 'list' && bullets.items, [
+    [{ kind: 'text', text: 'Piranesi' }, { kind: 'text', text: '\n' }, { kind: 'text', text: 'A calm house.' }],
+    [{ kind: 'text', text: 'Gilead' }],
+  ]);
+});
+
 test('a divider ends the paragraph or the list above it, and the list after it starts anew', () => {
   for (const divider of ['***', '___', '- - -', '* * *']) {
     assert.deepEqual(answerBlocks(`Shipping takes 3 days.\n${divider}\nReturns are free.`).map((block) => block.kind), [
