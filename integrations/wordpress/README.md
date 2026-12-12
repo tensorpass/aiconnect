@@ -18,7 +18,10 @@ A WordPress plugin that adds the AI Connect chat to a site, as the **AI Connect 
 
 ## Build
 
+The build needs Node.js 26 or later and npm, as in the set up section of `CONTRIBUTING.md`. From a fresh checkout, install the workspace first:
+
 ```bash
+npm ci                                        # at the repository root: installs every workspace
 npm run build                                 # at the repository root: the SDK, Web Components included
 integrations/wordpress/scripts/package.sh     # writes integrations/wordpress/dist/aiconnect.zip
 ```
