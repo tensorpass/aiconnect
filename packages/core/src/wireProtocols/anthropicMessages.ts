@@ -4,6 +4,9 @@
 // usage. `message_start` names the model of the account that answers, which the wallet tells
 // before the first text, and counts nothing yet, since the wallet reports usage once the answer ends. A tool result
 // carries its text and its images.
+// HONOURED lists the top level fields the reader takes into the request, the output format with a check of its value.
+// IGNORED lists the fields it leaves out because they change neither the shape nor the content of the answer. Any
+// other field gets a 400 that names it, a field Anthropic adds later too, until someone adds it to one of the lists.
 
 import { dataUrl, encodeBase64Text, textOf } from '../chatContent.ts';
 import type {
@@ -16,9 +19,10 @@ import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  EMPTY_PARAMETERS, errorType, filePart, objectList, toolNameOf, toolResultContent, unsupported, userContent,
+  EMPTY_PARAMETERS, errorType, filePart, objectList, refuseUnlistedFields, toolNameOf, toolResultContent, unsupported,
+  userContent,
 } from './wireProtocol.ts';
-import type { AnswerContext, WireProtocol, WireRequest } from './wireProtocol.ts';
+import type { AnswerContext, RequestFields, WireProtocol, WireRequest } from './wireProtocol.ts';
 
 interface WireBlock {
   type: string;
@@ -62,8 +66,20 @@ interface MessagesBody {
   top_p?: number;
   stop_sequences?: string[];
   stream?: boolean;
-  mcp_servers?: unknown[];
 }
+
+// The fields of the Messages reference (https://docs.anthropic.com/en/api/messages) the reader takes. `output_format`
+// is the beta name of `output_config.format`.
+const HONOURED = new Set([
+  'messages', 'system', 'tools', 'tool_choice', 'output_config', 'output_format', 'max_tokens', 'temperature', 'top_p',
+  'stop_sequences', 'stream',
+]);
+
+// The model is the one the visitor picked for the site in the wallet. The others tag, bill, cache or place the
+// request on Anthropic's side.
+const IGNORED = new Set(['model', 'metadata', 'service_tier', 'cache_control', 'inference_geo']);
+
+const FIELDS: RequestFields = { honoured: HONOURED, ignored: IGNORED };
 
 const STOP_REASONS: Record<FinishReason, string> = {
   stop: 'end_turn',
@@ -204,17 +220,9 @@ function readFormat(format: OutputFormat | null | undefined): ResponseFormat | u
   return { type: 'json', schema: format.schema };
 }
 
-// The fields the wallet cannot honour, refused with a 400. MCP servers give the model tools the provider calls itself,
-// outside `tools`, where such a tool is refused, so the model would answer without them.
-function refuseUntakenFields(body: MessagesBody): void {
-  if (body.mcp_servers?.length) {
-    throw unsupported('mcp_servers, whose tools the provider calls');
-  }
-}
-
 function read(raw: Record<string, unknown>): WireRequest {
+  refuseUnlistedFields(raw, FIELDS);
   const body = raw as MessagesBody;
-  refuseUntakenFields(body);
   return {
     request: {
       messages: readMessages(body),

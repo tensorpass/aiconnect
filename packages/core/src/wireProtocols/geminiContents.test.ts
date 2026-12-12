@@ -119,8 +119,7 @@ test('an enum answer is refused with a 400, since the model would answer in free
 test('a cache stored by Google is refused, since the model would answer without its contents', () => {
   const cached = { contents: QUESTION, cachedContent: 'cachedContents/abc' };
   assert.throws(() => geminiContents.read(cached, URL_GENERATE), {
-    status: 400,
-    message: 'AI Wallet does not take cachedContent: send the cached contents in the request, AI Wallet keeps no cache',
+    status: 400, message: 'AI Wallet does not take the field cachedContent',
   });
 });
 

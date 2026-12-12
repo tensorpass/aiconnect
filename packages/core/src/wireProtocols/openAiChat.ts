@@ -1,6 +1,9 @@
 // The OpenAI chat completions protocol, as the OpenAI SDK, LangChain's ChatOpenAI, LlamaIndex and
 // the Vercel AI SDK's `openai.chat()` speak it. Streamed answers go as `chat.completion.chunk`
 // events ending with `[DONE]`; tool calls and the finish reason come on the last chunks.
+// HONOURED lists the top level fields the reader takes into the request, some of them with a check of their value.
+// IGNORED lists the fields it leaves out because they change neither the shape nor the content of the answer. Any
+// other field gets a 400 that names it, a field OpenAI adds later too, until someone adds it to one of the lists.
 
 import { textOf } from '../chatContent.ts';
 import type {
@@ -12,10 +15,10 @@ import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  EMPTY_PARAMETERS, LOGPROBS, allowedToolUse, errorType, filePart, invalidField, objectList, requestToolArguments,
-  toolNameOf, unsupported, userContent,
+  EMPTY_PARAMETERS, LOGPROBS, allowedToolUse, errorType, filePart, invalidField, objectList, refuseUnlistedFields,
+  requestToolArguments, toolNameOf, unsupported, userContent,
 } from './wireProtocol.ts';
-import type { AnswerContext, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
+import type { AnswerContext, RequestFields, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
 interface WirePart {
   type: string;
@@ -75,9 +78,23 @@ interface ChatBody {
   parallel_tool_calls?: boolean;
   stream?: boolean;
   stream_options?: { include_usage?: boolean };
-  web_search_options?: Record<string, unknown> | null;
-  functions?: unknown[];
 }
+
+// The fields of the chat completions reference (https://platform.openai.com/docs/api-reference/chat/create) the reader
+// takes. `logprobs`, `n` and `modalities` are taken at the values the wallet answers: no likelihoods, one choice, text.
+const HONOURED = new Set([
+  'messages', 'tools', 'tool_choice', 'parallel_tool_calls', 'response_format', 'max_tokens', 'max_completion_tokens',
+  'temperature', 'top_p', 'stop', 'stream', 'stream_options', 'logprobs', 'n', 'modalities',
+]);
+
+// The model is the one the visitor picked for the site in the wallet. The others name, store, cache, bill or speed up
+// the request on OpenAI's side: `prediction` gives text OpenAI expects in the answer, so it answers sooner.
+const IGNORED = new Set([
+  'model', 'user', 'safety_identifier', 'metadata', 'store', 'service_tier', 'prompt_cache_key',
+  'prompt_cache_retention', 'prompt_cache_options', 'prediction',
+]);
+
+const FIELDS: RequestFields = { honoured: HONOURED, ignored: IGNORED };
 
 const FINISH_REASONS: Record<FinishReason, string> = {
   stop: 'stop',
@@ -221,20 +238,10 @@ function readFormat(format?: WireFormat): ResponseFormat | undefined {
   return { type: 'json', ...format.json_schema };
 }
 
-// A web search the provider runs, and functions in the form chat completions had before `tools`, give the model tools
-// outside `tools`. The model would answer without them, so they are refused as a search tool in `tools` is in the other
-// protocols.
-function refuseToolsOutsideTools(chat: ChatBody): void {
-  if (chat.web_search_options) {
-    throw unsupported('web_search_options, a search the provider runs');
-  }
-  if (chat.functions?.length) {
-    throw unsupported('functions: send them as tools');
-  }
-}
-
-// The fields the wallet cannot honour, each refused with a 400 where the answer would come back without what it asks.
-function refuseUntakenFields(chat: ChatBody): void {
+// The single check of a request's fields. The checks of a value come first, since their message says what to ask
+// instead.
+function refuseUntakenFields(body: Record<string, unknown>): void {
+  const chat = body as ChatBody;
   if (chat.logprobs) {
     throw unsupported(LOGPROBS);
   }
@@ -246,12 +253,12 @@ function refuseUntakenFields(chat: ChatBody): void {
   if (spoken) {
     throw unsupported(`answers in ${spoken}; ask for text and turn it into speech on the page`);
   }
-  refuseToolsOutsideTools(chat);
+  refuseUnlistedFields(body, FIELDS);
 }
 
 function read(body: Record<string, unknown>): WireRequest {
+  refuseUntakenFields(body);
   const chat = body as ChatBody;
-  refuseUntakenFields(chat);
   const { tools, toolChoice } = readToolUse(chat);
   return {
     request: {

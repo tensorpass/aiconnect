@@ -4,6 +4,9 @@
 // finish reason and the token counts. Gemini may leave tool call ids out: calls then get one in
 // order, and each result answers the first open call of its name. A function response carries its images in its
 // `parts`. A failure once the stream began is one more data event holding the error in Google's shape.
+// HONOURED lists the top level fields the reader takes into the request, `generationConfig` with checks of its values.
+// IGNORED lists the fields it leaves out because they change neither the shape nor the content of the answer. Any
+// other field gets a 400 that names it, a field Google adds later too, until someone adds it to one of the lists.
 
 import { textOf } from '../chatContent.ts';
 import type {
@@ -13,9 +16,10 @@ import { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  allowedToolUse, EMPTY_PARAMETERS, filePart, LOGPROBS, objectList, toolResultContent, unsupported, userContent,
+  allowedToolUse, EMPTY_PARAMETERS, filePart, LOGPROBS, objectList, refuseUnlistedFields, toolResultContent,
+  unsupported, userContent,
 } from './wireProtocol.ts';
-import type { AnswerContext, ToolMode, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
+import type { AnswerContext, RequestFields, ToolMode, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
 interface WirePart {
   text?: string;
@@ -47,7 +51,6 @@ interface GenerateBody {
   systemInstruction?: string | WireContent;
   tools?: WireTool | WireTool[];
   toolConfig?: { functionCallingConfig?: { mode?: string; allowedFunctionNames?: string[] } };
-  cachedContent?: string;
   generationConfig?: {
     maxOutputTokens?: number;
     temperature?: number;
@@ -77,6 +80,15 @@ const FINISH_REASONS: Record<FinishReason, string> = {
 };
 
 const TEXT_MODALITIES = new Set(['TEXT', 'MODALITY_UNSPECIFIED']);
+
+// The fields of the generateContent reference (https://ai.google.dev/api/generate-content) the reader takes. The model
+// is named by the path.
+const HONOURED = new Set(['contents', 'systemInstruction', 'tools', 'toolConfig', 'generationConfig']);
+
+// The others label the request, pick its service tier or say whether Google logs it.
+const IGNORED = new Set(['labels', 'serviceTier', 'store']);
+
+const FIELDS: RequestFields = { honoured: HONOURED, ignored: IGNORED };
 
 const TOOL_MODES: Record<string, ToolMode> = { AUTO: 'auto', NONE: 'none', ANY: 'required', VALIDATED: 'auto' };
 
@@ -241,15 +253,11 @@ function readToolUse(body: GenerateBody): ToolUse {
 // would answer in free text and the app could not tell, so it is refused; the same enum in a JSON schema is taken.
 const ANSWER_TYPES = new Set(['text/plain', 'application/json']);
 
-// The fields and the generation settings the wallet cannot honour, each refused with a 400 where the answer would
-// come back without what it asks.
-function refuseUntakenConfig(body: GenerateBody): void {
-  // A cache Google stores holds contents the request then leaves out. The wallet stores none, so the request would
-  // reach the model without them.
-  if (body.cachedContent) {
-    throw unsupported('cachedContent: send the cached contents in the request, AI Wallet keeps no cache');
-  }
-  const generation = body.generationConfig ?? {};
+// The single check of a request's fields: the generation settings the wallet cannot honour, each refused with a 400
+// where the answer would come back without what it asks, then the fields no list holds. The checks of a value come
+// first, since their message says what to ask instead.
+function refuseUntakenConfig(raw: Record<string, unknown>): void {
+  const generation = (raw as GenerateBody).generationConfig ?? {};
   if (generation.responseLogprobs) {
     throw unsupported(LOGPROBS);
   }
@@ -265,11 +273,12 @@ function refuseUntakenConfig(body: GenerateBody): void {
   if (mimeType && !ANSWER_TYPES.has(mimeType)) {
     throw unsupported(`answers of type ${mimeType}; ask for application/json with a schema instead`);
   }
+  refuseUnlistedFields(raw, FIELDS);
 }
 
 function read(raw: Record<string, unknown>, url: URL): WireRequest {
+  refuseUntakenConfig(raw);
   const body = raw as GenerateBody;
-  refuseUntakenConfig(body);
   const generation = body.generationConfig ?? {};
   const { responseJsonSchema, responseSchema } = generation;
   const schema = responseJsonSchema ?? (responseSchema ? jsonSchemaOf(responseSchema) : undefined);

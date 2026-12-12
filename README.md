@@ -301,7 +301,9 @@ const model = wrapLanguageModel({
 });
 ```
 
-One call takes the same setting as `providerOptions: { openai: { store: false } }`. The wallet stores no conversation, so the `conversation` and `previousResponseId` options of the OpenAI provider get a 400. So do a stored `prompt` on the Responses API and Gemini's `cachedContent`.
+One call takes the same setting as `providerOptions: { openai: { store: false } }`.
+
+Each protocol lists the top level fields of a request it honours, and the fields it ignores because they change neither the shape nor the content of the answer, such as `model`, `user`, `metadata` and `store`. Any other top level field gets a 400 that names it. The wallet stores no conversation, so the `conversation` and `previousResponseId` options of the OpenAI provider get that 400. So do a stored `prompt` on the Responses API, Gemini's `cachedContent`, and settings the wallet does not pass on, such as `seed`, `frequency_penalty`, `reasoning_effort` or Anthropic's `thinking`.
 
 ## WordPress and Shopify
 
