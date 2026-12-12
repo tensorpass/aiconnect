@@ -62,6 +62,7 @@ interface MessagesBody {
   top_p?: number;
   stop_sequences?: string[];
   stream?: boolean;
+  mcp_servers?: unknown[];
 }
 
 const STOP_REASONS: Record<FinishReason, string> = {
@@ -200,8 +201,13 @@ function readFormat(format: OutputFormat | null | undefined): ResponseFormat | u
   return { type: 'json', schema: format.schema };
 }
 
+// MCP servers give the model tools the provider calls itself, outside `tools`, where such a tool is refused. The model
+// would answer without them.
 function read(raw: Record<string, unknown>): WireRequest {
   const body = raw as MessagesBody;
+  if (body.mcp_servers?.length) {
+    throw unsupported('mcp_servers, whose tools the provider calls');
+  }
   return {
     request: {
       messages: readMessages(body),

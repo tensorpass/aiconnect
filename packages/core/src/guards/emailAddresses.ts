@@ -11,10 +11,12 @@ export interface FoundEmail {
 // scripts write them with, as `.भारत`, or that label in its ASCII form, as `.xn--p1ai`. Read as a to z alone, an
 // address at such a domain went unseen, and the ASCII form was cut to `.xn`, so a tool's own address no longer
 // matched. The a to z label is tried before any script, so Japanese, Chinese or Thai text written right after an
-// address, as in `help@shop.exampleまでお願いします`, stays out of it. One source makes the whole address and
-// its two parts.
-const EMAIL_NAME_CHARACTER_SOURCE = String.raw`[^\s@<>()[\]"'\x60:]`;
-const EMAIL_DOMAIN_SOURCE = String.raw`@[^\s@<>()[\]"'\x60]+\.(?:xn--[a-z\d-]+|[a-z]{2,}|[\p{L}\p{M}]{2,})`;
+// address, as in `help@shop.exampleまでお願いします`, stays out of it. A name holds no `,` or `;` (RFC 5322) and a
+// domain no `?`, `&`, `=`, `,` or `;`, so the addresses of a list, as in `mailto:help@shop.example,me@visitor.example`,
+// are read one by one, and a domain ends where the fields of a mailto: link start, as in `?cc=`. One source makes
+// the whole address and its two parts.
+const EMAIL_NAME_CHARACTER_SOURCE = String.raw`[^\s@<>()[\]"'\x60:,;]`;
+const EMAIL_DOMAIN_SOURCE = String.raw`@[^\s@<>()[\]"'\x60?&=,;]+\.(?:xn--[a-z\d-]+|[a-z]{2,}|[\p{L}\p{M}]{2,})`;
 export const WHOLE_EMAIL = new RegExp(`^${EMAIL_NAME_CHARACTER_SOURCE}+${EMAIL_DOMAIN_SOURCE}$`, 'iu');
 const EMAIL_NAME_CHARACTER = new RegExp(EMAIL_NAME_CHARACTER_SOURCE, 'u');
 const EMAIL_DOMAIN = new RegExp(EMAIL_DOMAIN_SOURCE, 'iuy');

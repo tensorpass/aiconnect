@@ -23,7 +23,11 @@ function bookServer() {
     if (params.name !== SEARCH_BOOKS) {
       return { isError: true, content: [{ type: 'text', text: `Unknown tool ${params.name}` }] };
     }
-    return { content: [{ type: 'text', text: JSON.stringify(searchBooks(params.arguments ?? {})) }] };
+    const found = searchBooks(params.arguments ?? {});
+    if ('error' in found) {
+      return { isError: true, content: [{ type: 'text', text: found.error }] };
+    }
+    return { content: [{ type: 'text', text: JSON.stringify(found.books) }] };
   });
   return server;
 }
