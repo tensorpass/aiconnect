@@ -33,6 +33,12 @@ export function textOf(content: string | ContentPart[]): string {
     .join('');
 }
 
+// The text of a tool result's parts, one block to a line, as the SDK's own tool loop reads an MCP result
+// (mcpToolResult.ts). Each block is an item of its own: run together, `42` and `17` would reach the model as `4217`.
+export function resultText(parts: ContentPart[]): string {
+  return parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n');
+}
+
 // Whether a charset label names UTF-8, among the labels TextDecoder knows, such as `utf8`.
 function isUtf8(label: string): boolean {
   try {

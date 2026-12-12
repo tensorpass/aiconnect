@@ -52,7 +52,8 @@ export interface AssistantMessage {
   toolCalls?: ToolCall[];
 }
 
-// A tool's result. It holds parts only when it carries an image, and text otherwise. `textOf` reads its text.
+// A tool's result. It holds parts only when it carries an image, and text otherwise. `resultText` reads its text, a
+// block to a line.
 export interface ToolMessage {
   role: 'tool';
   toolCallId: string;
