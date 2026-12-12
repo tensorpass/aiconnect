@@ -114,6 +114,30 @@ test('an address keeps the parentheses it holds in pairs, and an unpaired one cl
   ]);
 });
 
+test('an address in angle brackets is a link without its brackets, and another scheme stays as written', () => {
+  assert.deepEqual(inlineRuns('See <https://example.com/menu>, or write to <mailto:help@example.com>.'), [
+    { kind: 'text', text: 'See ' },
+    { kind: 'link', runs: [{ kind: 'text', text: 'example.com/menu' }], href: 'https://example.com/menu' },
+    { kind: 'text', text: ', or write to ' },
+    { kind: 'link', runs: [{ kind: 'text', text: 'help@example.com' }], href: 'mailto:help@example.com' },
+    { kind: 'text', text: '.' },
+  ]);
+  assert.deepEqual(inlineRuns('<https://example.com/a.b,c>'), [
+    { kind: 'link', runs: [{ kind: 'text', text: 'example.com/a.b,c' }], href: 'https://example.com/a.b,c' },
+  ]);
+  for (const text of ['<javascript:alert(1)>', 'a <b> c', '\x60<https://example.com>\x60']) {
+    assert.ok(inlineRuns(text).every((run) => run.kind !== 'link'), text);
+  }
+});
+
+test('the address of an autolink the module draws is the one the answer guard read', () => {
+  const answer = 'See <https://cafe.example/menu> and <https://cafe.example/a_(b>.';
+  const hrefs = inlineRuns(answer).flatMap((run) => (run.kind === 'link' ? [run.href] : []));
+  assert.deepEqual(hrefs, ['https://cafe.example/menu', 'https://cafe.example/a_(b']);
+  assert.equal(validateAnswer(answer, { toolResults: [JSON.stringify(hrefs)] }).ok, true);
+  assert.equal(validateAnswer(answer).ok, false);
+});
+
 test('a long address is cut in its label and kept whole in its link', () => {
   const href = 'https://example.com/sales/2026/modern-and-contemporary-art/lot-118?ref=chat';
   const [run] = inlineRuns(href);

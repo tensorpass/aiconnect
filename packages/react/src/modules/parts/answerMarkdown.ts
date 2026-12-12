@@ -80,7 +80,7 @@ const LINK_TAIL = new RegExp(linkTail(`(?:${ANGLED_HREF}|${BARE_HREF})`), 'y');
 const ADDRESS = new RegExp(String.raw`\b((?:https?:\/\/|www\.)${BARE_ADDRESS})`, 'iy');
 const EM = /\*([^*\s][^*\n]*?)\*/y;
 const LABEL_END = /[\]\n]/g;
-const MARK_STARTS = new Set(['*', '\x60', '!', '[', 'h', 'H', 'w', 'W']);
+const MARK_STARTS = new Set(['*', '\x60', '!', '[', 'h', 'H', 'w', 'W', '<']);
 const BULLET = /^\s*[-*•]\s+(.*)$/;
 const NUMBERED = /^\s*(\d+)[.)]\s+(.*)$/;
 const HEADING = /^\s*#{1,6}\s+(.*)$/;
@@ -121,6 +121,21 @@ function addressLabel(href: string): string {
   const url = new URL(href);
   const label = `${url.host.replace(/^www\./i, '')}${url.pathname.replace(/\/$/, '')}`;
   return label.length > LABEL_LENGTH ? `${label.slice(0, LABEL_LENGTH - 1)}…` : label;
+}
+
+// A CommonMark autolink to the web or to mail, as in `<https://example.com/menu>`: its whole address is the one the
+// answer guard reads between the brackets (AUTOLINK in core's markdownAddresses.ts), and the brackets are not
+// shown. An autolink to any other scheme stays as it is written.
+const AUTOLINK = /<((?:https?|mailto):[^\s<>]*)>/iy;
+
+function autolinkRun(address: string): InlineRun | null {
+  if (!URL.canParse(address)) {
+    return null;
+  }
+  if (SCHEME.test(address)) {
+    return { kind: 'link', runs: [{ kind: 'text', text: addressLabel(address) }], href: address };
+  }
+  return { kind: 'link', runs: [{ kind: 'text', text: address.replace(/^mailto:/i, '') }], href: address };
 }
 
 function addressRun(address: string): InlineRun {
@@ -223,6 +238,11 @@ function markAt(reading: LineReading, at: number): Mark | null {
   }
   if (inLink) {
     return null;
+  }
+  if (text[at] === '<') {
+    const autolink = matchAt(AUTOLINK, text, at);
+    const run = autolink ? autolinkRun(autolink[1]) : null;
+    return autolink && run ? { end: at + autolink[0].length, run } : null;
   }
   const address = matchAt(ADDRESS, text, at);
   return address ? { end: at + address[0].length, run: addressRun(address[1]) } : null;
