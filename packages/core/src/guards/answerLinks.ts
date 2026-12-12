@@ -108,9 +108,9 @@ function parsedUrl(address: string, base?: string): URL | null {
 const RECIPIENT_FIELDS = new Set(['to', 'cc', 'bcc']);
 
 // The addresses a mailto: link sends to, decoded as a mail client reads them: the one before the `?`
-// and those of its to, cc and bcc fields. Written with escapes, as in `cc=a%40b%2Eexample`, they pass
-// the email scan of the answer unseen. An escape that does not decode, such as `%E0%A4%A`, gives no
-// address, and the link is refused.
+// and those of its to, cc and bcc fields, each a list separated by commas. Written with escapes, as in
+// `cc=a%40b%2Eexample`, they pass the email scan of the answer unseen. An escape that does not decode,
+// such as `%E0%A4%A`, gives no address, and the link is refused.
 function mailtoRecipients(href: string): string[] | null {
   const target = href.slice('mailto:'.length);
   const question = target.indexOf('?');
@@ -119,7 +119,8 @@ function mailtoRecipients(href: string): string[] | null {
     const added = fields.filter(([name]) => RECIPIENT_FIELDS.has(decodeURIComponent(name).toLowerCase()))
       .map(([, ...value]) => decodeURIComponent(value.join('=')));
     const path = decodeURIComponent(question === -1 ? target : target.slice(0, question));
-    return [path, ...added].filter((address) => address !== '');
+    return [path, ...added].flatMap((list) => list.split(',')).map((address) => address.trim())
+      .filter((address) => address !== '');
   } catch {
     return null;
   }
