@@ -6,7 +6,7 @@
 // names the direction of its first letter, which a cell's own `dir` would otherwise hide from `auto`.
 
 import type { ReactNode } from 'react';
-import type { InlineRun } from './answerMarkdown.ts';
+import type { InlineRun } from './answerInline.ts';
 import { Runs } from './AnswerRuns.tsx';
 import type { TableAlign } from './tableMarkdown.ts';
 

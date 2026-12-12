@@ -301,7 +301,7 @@ const model = wrapLanguageModel({
 });
 ```
 
-One call takes the same setting as `providerOptions: { openai: { store: false } }`. The wallet stores no conversation, so the `conversation` and `previousResponseId` options of the OpenAI provider get a 400.
+One call takes the same setting as `providerOptions: { openai: { store: false } }`. The wallet stores no conversation, so the `conversation` and `previousResponseId` options of the OpenAI provider get a 400. So do a stored `prompt` on the Responses API and Gemini's `cachedContent`.
 
 ## WordPress and Shopify
 
@@ -388,6 +388,8 @@ Each module streams the answer and shows each tool call while it runs. A web add
 
 On a screen up to 640 pixels wide, the side panel and the popup take the whole screen. While they are open there, the page behind them holds its scroll and its position, so a swipe on the module leaves the page in place, and the module sits on the part of the screen the keyboard leaves visible. On a touch screen, opening a module focuses the module itself, and the keyboard opens when the visitor taps the question box. On a wider screen, the page beside the panel and the popup stays usable. The full page mode holds the page's scroll on every screen. A site needs no scroll lock of its own around them.
 
+While a module takes the whole screen, Back on an Android phone closes it and leaves the visitor on the page, with the conversation kept for the next opening. The module holds a [`CloseWatcher`](https://developer.mozilla.org/docs/Web/API/CloseWatcher), which also takes Escape, so a `<dialog>` your page opens over the module closes first. Safari has no `CloseWatcher`, so on an iPhone Back still leaves the page, and the module answers Escape itself.
+
 | Prop | What it sets |
 | --- | --- |
 | `system` | The instructions the visitor's model gets before the first question. |
@@ -451,7 +453,7 @@ The connect window and the modules are available in English, French, Hebrew, Ara
 
 ## Failures the visitor reads
 
-Every failure a site shows the visitor says what happened and what to do, in the page's language. The wallet sets a code on each failure it sends a page, and the SDK sets one on each failure of a web account: `WalletRequestError.code`, one of `WALLET_FAILURE_CODES` from `@tensorpass/aiconnect`, such as `plan_inactive`, `account_signed_out`, `account_limit`, `site_daily_limit`, `wallet_locked` or `wallet_stopped`. The modules and `useAiChat().error` word the code with the name of the wallet the visitor uses: AI Wallet with the extension, TensorPass in the app's browser and in a browser the app answers on the same phone. `failureText(error, { account, host, messages })` from `@tensorpass/aiconnect-react` gives the same words to an interface of your own, and the provider's `failureMessages` replaces the built in words of each code. The error's `message` is written for the developer and stays out of the visitor's view. A failure without a code, from a wallet older than the codes, is read from its status: 429 as the account's limit, 5xx as the provider out of service, anything else as a general line.
+Every failure a site shows the visitor says what happened and what to do, in the page's language. The wallet sets a code on each failure it sends a page, and the SDK sets one on each failure of a web account: `WalletRequestError.code`, one of `WALLET_FAILURE_CODES` from `@tensorpass/aiconnect`, such as `plan_inactive`, `account_signed_out`, `account_limit`, `site_daily_limit`, `wallet_locked` or `wallet_stopped`. The modules and `useAiChat().error` word the code with the name of the wallet the visitor uses: AI Wallet with the extension, TensorPass in the app's browser and in a browser the app answers on the same phone. `failureText(error, { account, host, messages })` from `@tensorpass/aiconnect-react` gives the same words to an interface of your own, and the provider's `failureMessages` replaces the built in words of each code. The error's `message` is written for the developer and stays out of the visitor's view; `useAiChat().errorDetail` gives it for the failed answer, such as `The answer ended without any text, with the finish reason stop`, for your logs. A failure without a code, from a wallet older than the codes, is read from its status: 429 as the account's limit, 5xx as the provider out of service, anything else as a general line.
 
 ## Supported AI accounts and providers
 

@@ -2,8 +2,8 @@
 // (paragraphs, lists, table cells), with the caret that follows the last run while the answer streams.
 
 import type { ReactNode } from 'react';
-import { onSite } from './answerMarkdown.ts';
-import type { InlineRun } from './answerMarkdown.ts';
+import { onSite } from './answerInline.ts';
+import type { InlineRun } from './answerInline.ts';
 
 function Run({ run }: { run: InlineRun }) {
   switch (run.kind) {

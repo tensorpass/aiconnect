@@ -271,14 +271,14 @@ test('Japanese, Chinese or Thai text written right after an address stays out of
 
 // The search the guard ran over the whole answer before it read from each `@`, kept as the reference the scan
 // must match, address for address and end for end.
-const SEARCH = new RegExp(String.raw`[^\s@<>()[\]"'\x60:]+@[^\s@<>()[\]"'\x60]+\.`
+const SEARCH = new RegExp(String.raw`[^\s@<>()[\]"'\x60:,;]+@[^\s@<>()[\]"'\x60?&=,;]+\.`
   + String.raw`(?:xn--[a-z\d-]+|[a-z]{2,}|[\p{L}\p{M}]{2,})`, 'giu');
 const searched = (text: string) => [...text.matchAll(SEARCH)]
   .map((match) => ({ value: match[0].toLowerCase(), end: match.index + match[0].length }));
 
 // Characters that start, end and break addresses, in other scripts, with marks, and as a surrogate pair.
 const ALPHABET = ['a', 'B', 'z', '1', '-', '.', '.', '@', '@', ' ', '\n', ':', '(', ')', '<', '"', '`',
-  'x', 'n', 'é', 'ф', 'р', '中', '́', 'ा', '😀', '_', '+', '%', '/'];
+  'x', 'n', 'é', 'ф', 'р', '中', '́', 'ा', '😀', '_', '+', '%', '/', ',', ';', '?', '=', '&'];
 
 // Texts drawn with a fixed seed, so a failure names the same text on every run.
 function randomTexts(count: number, seed: number, alphabet = ALPHABET): string[] {
@@ -466,6 +466,30 @@ test('a mailto: link is allowed when every address it sends to is, those of its 
   }
   assert.equal(linkAllowed('mailto:help@shop.example?subject=Order%2012&cc=me%40visitor.example', SITE), true);
   assert.equal(linkAllowed('mailto:help@shop.example?subject=50%', SITE), true);
+});
+
+test('a mailto: link that lists several addresses with commas is judged address by address', () => {
+  assert.equal(linkAllowed('mailto:help@shop.example,me@visitor.example', SITE), true);
+  assert.equal(linkAllowed('mailto:help@shop.example, me@visitor.example', SITE), true);
+  assert.equal(linkAllowed('mailto:help@shop.example?cc=me%40visitor.example%2Chello%40cafe-noa.example', SITE), true);
+  assert.equal(linkAllowed('mailto:help@shop.example,attacker@evil.example', SITE), false);
+  assert.equal(linkAllowed('mailto:help@shop.example%2Cattacker@evil.example', SITE), false);
+  assert.equal(linkAllowed('mailto:help@shop.example?to=me%40visitor.example,attacker%40evil.example', SITE), false);
+});
+
+test('a mailto: list in an answer is read address by address, and a piece that is no address is refused', () => {
+  assert.equal(stopped('[Write](mailto:help@shop.example,me@visitor.example)'), null);
+  assert.equal(stopped('[Write](mailto:help@shop.example?cc=me%40visitor.example&subject=Order)'), null);
+  assert.equal(stopped('[Write](mailto:help@shop.example?cc=me%40visitor.example,hello%40cafe-noa.example)'), null);
+  assert.equal(stopped('[Write](mailto:help@shop.example,attacker@evil.example)'), 'link');
+  assert.equal(stopped('[Write](mailto:help@shop.example?cc=attacker@evil.example)'), 'link');
+  assert.deepEqual(emails('a,b@shop.example;c@cafe.example?cc=d%40evil.example').map(({ value }) => value),
+    ['b@shop.example', 'c@cafe.example']);
+  assert.equal(linkAllowed('mailto:help@shop.example,.', SITE), false);
+  assert.equal(linkAllowed('mailto:help@shop.example,%20,', SITE), false);
+  assert.equal(stopped('[Write](mailto:help@shop.example,.)'), 'link');
+  // RFC 6068 separates the addresses of a mailto: list with commas only.
+  assert.equal(stopped('[Write](mailto:help@shop.example;me@visitor.example)'), 'link');
 });
 
 test('a page whose origin is opaque judges links by the policy, without an exception', () => {

@@ -36,6 +36,8 @@ export function DictationBar({ dictation }: { dictation: DictationState }) {
   const handoff = useFocusHandoff<HTMLDivElement>();
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && !isImeKey(event.nativeEvent)) {
+      // Cancelled as well, so the browser sends no close request for it to the module's watcher (closeRequest.ts).
+      event.preventDefault();
       event.stopPropagation();
       event.nativeEvent.stopImmediatePropagation();
       dictation.cancel();

@@ -4,7 +4,8 @@
 // made only of those. A list takes the direction of the text above it, so its numbers or bullets stay in one
 // column whatever its items' words are, and keep their side while it streams.
 
-import type { AnswerBlock, InlineRun } from './answerMarkdown.ts';
+import type { InlineRun } from './answerInline.ts';
+import type { AnswerBlock } from './answerMarkdown.ts';
 
 type Direction = 'rtl' | 'ltr';
 

@@ -1,13 +1,15 @@
 // How a module that floats over the page opens and closes: the open state, kept by the site or by
 // the module; Escape to close, which the connect window takes first while it is open; the page held
-// behind the module while it covers the screen (pageLock.ts); focus moved into the module on open and
-// back to the module's button on close. useFocusTrap.ts keeps the focus inside the full page mode while it
-// is open. A module whose conversation is kept under a `persist` name keeps whether it is open beside it, and
-// opens again on the next page where it leaves that page usable.
+// behind the module while it covers the screen (pageLock.ts), where the browser's close watcher takes Back on a
+// phone and Escape (closeRequest.ts); focus moved into the module on open and back to the module's button on close.
+// useFocusTrap.ts keeps the focus inside the full page mode while it is open. A module whose conversation is kept
+// under a `persist` name keeps whether it is open beside it, and opens again on the next page where it leaves that
+// page usable.
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { useAiConnect } from '../AiConnectProvider.tsx';
+import { hasCloseWatcher, useCloseRequest } from './closeRequest.ts';
 import { COVERS_SCREEN, pointsByTouch, useMediaQuery } from './mediaQuery.ts';
 import { isImeKey } from './inputMethod.ts';
 import { useCoveringLayer } from './pageLock.ts';
@@ -62,21 +64,31 @@ function useReopen({ persist, restored }: KeptOpen, covers: boolean,
   }, [restored, persist, covers, setOpen]);
 }
 
-function useEscape(open: boolean, close: () => void) {
+// `watched` is true while the module holds the browser's close watcher (closeRequest.ts). The watcher then takes a
+// plain Escape as its close request, in the browser's own order of layers, so a site's <dialog> opened over the
+// module closes first and alone. The listener only cancels an input method's Escape there, which drops the word
+// being written in the question box, so the browser sends the watcher no request for it. Without a watcher the
+// listener closes the module on a plain Escape.
+function useEscape(open: boolean, close: () => void, watched: boolean) {
   const { isPickerOpen } = useAiConnect();
   useEffect(() => {
     if (!open || isPickerOpen) {
       return undefined;
     }
     const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') {
+        return;
+      }
       // An input method's Escape drops the word being written in the question box.
-      if (event.key === 'Escape' && !isImeKey(event)) {
+      if (isImeKey(event)) {
+        event.preventDefault();
+      } else if (!watched) {
         close();
       }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [open, isPickerOpen, close]);
+  }, [open, isPickerOpen, close, watched]);
 }
 
 // On open the focus moves to the question box, or to the module itself on a touch screen, where the
@@ -109,11 +121,13 @@ export function useOverlay(props: AiOverlayProps, cover: OverlayCover, kept: Kep
   const show = useCallback(() => setOpen(true), [setOpen]);
   const close = useCallback(() => setOpen(false), [setOpen]);
   const toggle = useCallback(() => setOpen(!open), [setOpen, open]);
-  useEscape(open, close);
-  // The page is held before the focus moves, so the position the lock gives back is the visitor's.
   const phone = useMediaQuery(COVERS_SCREEN);
   const covers = cover === 'always' || phone;
+  const watched = open && covers && hasCloseWatcher();
+  useEscape(open, close, watched);
+  // The page is held before the focus moves, so the position the lock gives back is the visitor's.
   useCoveringLayer(layerRef, open && covers);
+  useCloseRequest(watched, close);
   useReopen(kept, covers, setOpen);
   useFocusOnOpen(open, { layerRef, fieldRef, launcherRef });
   return { open, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId };
