@@ -176,10 +176,13 @@ function showStop(stop: GuardStop, run: QuestionRun, copy: ModuleMessages) {
 }
 
 // An answer that failed: its words, and its code (failures.ts of the core), by which the module offers what
-// fits, such as the plans for a TensorPass account signed in on the page that has none.
+// fits, such as the plans for a TensorPass account signed in on the page that has none. `detail` is the
+// underlying message, as the wallet, the provider or the conversation loop wrote it, in English: the developer
+// reads it to find the cause, and the visitor reads `text` alone.
 export interface AnswerFailure {
   text: string;
   code: WalletFailureCode | null;
+  detail: string;
 }
 
 // The words of a failed answer, from its code. An account signed in on the page answers with no wallet.
@@ -189,6 +192,7 @@ function answerFailure(reason: unknown, connection: Extract<ConnectionState, { s
   return {
     text: failureText(reason, { account: connection.providerName, host, messages: failures.messages }),
     code: failureCodeOf(reason),
+    detail: reason instanceof Error ? reason.message : String(reason),
   };
 }
 
@@ -276,6 +280,22 @@ async function sendQuestion(question: AskedQuestion, context: SendContext): Prom
   }
 }
 
+// Whether the chat left the page, as on a route change or when its element is removed. Leaving stops the answer it
+// runs, and a question sent after it, as one queued while the visitor connected, asks nothing: either would go on
+// streaming on the visitor's account, and run the site's tools, for a turn no one sees. The cleanup reads the answer
+// running at that moment, as `stop` does. StrictMode's second run of the effect finds the chat on the page again.
+function useLeftPage(stop: () => void): RefObject<boolean> {
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      stop();
+    };
+  }, [stop]);
+  return left;
+}
+
 export function useAiChat({ system, tools, guards, toolImages = true, persist }: UseAiChatOptions) {
   const { client, state, moduleMessages, failureMessages } = useAiConnect();
   const transcript = useRef<ChatMessage[]>([{ role: 'system', content: system }]);
@@ -287,8 +307,8 @@ export function useAiChat({ system, tools, guards, toolImages = true, persist }:
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<AnswerFailure | null>(null);
-  // The chat left the page: a question sent after it, as one queued while the visitor connected, asks nothing.
-  const left = useRef(false);
+  const stop = useCallback(() => abort.current?.abort(), []);
+  const left = useLeftPage(stop);
   const name = useConversationName(persist);
 
   // The session is read from the client when the question is sent, so a question kept while the
@@ -304,21 +324,7 @@ export function useAiChat({ system, tools, guards, toolImages = true, persist }:
     setGuard(activeGuard.current);
     await sendQuestion({ ...asked, text }, { connection, toolImages, guard: activeGuard.current, tools, transcript,
       abort, setTurns, setFailure, setBusy, copy: moduleMessages, failures: { client, messages: failureMessages } });
-  }, [client, tools, guards, toolImages, moduleMessages, failureMessages]);
-
-  const stop = useCallback(() => abort.current?.abort(), []);
-
-  // A module that leaves the page, as on a route change or when its element is removed, stops the answer it
-  // runs and sends nothing more: either would go on streaming on the visitor's account, and run the site's tools,
-  // for a turn no one sees. The cleanup reads the answer running at that moment, so it holds the ref and not its
-  // value. StrictMode's second run of the effect finds the chat on the page again.
-  useEffect(() => {
-    left.current = false;
-    return () => {
-      left.current = true;
-      abort.current?.abort();
-    };
-  }, []);
+  }, [client, tools, guards, toolImages, moduleMessages, failureMessages, left]);
 
   const reset = useCallback(() => {
     abort.current?.abort();
@@ -346,6 +352,9 @@ export function useAiChat({ system, tools, guards, toolImages = true, persist }:
 
   return {
     turns, send, stop, reset, dropFailedTurn, busy, error: failure?.text ?? null, refusal: failure?.code ?? null,
+    // The underlying message of the failure, for the site's logs and never for the visitor, such as "The answer
+    // ended without any text, with the finish reason stop".
+    errorDetail: failure?.detail ?? null,
     connected: state.status === 'connected',
     reads: (state.status === 'connected' ? state.reads : undefined) ?? UNKNOWN_READS,
     dictation: (state.status === 'connected' ? state.dictation : undefined) ?? null,
