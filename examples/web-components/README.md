@@ -17,6 +17,21 @@ npm start
 
 The page is at http://localhost:7107.
 
+## A chat on another site
+
+GoHighLevel, Webflow, Wix, Squarespace and Framer can paste the script tag and `<aiconnect-chat>`,
+and they cannot serve `/api/mcp` on the site's own domain. Run this server where you can, and point the
+chat at it with `mcp="https://tools.example.com/api/mcp"`. Name the site so the browser may read the tools:
+
+```bash
+ALLOWED_ORIGIN=https://mysite.example npm start
+```
+
+Several sites, separated by commas, are allowed too. `ALLOWED_ORIGIN=*` echoes whichever origin called.
+That is safe here because the server sets no cookie. A preflight gets 204, and the answer carries that
+origin, the method POST, and the headers `content-type`, `accept`, `mcp-protocol-version` and
+`mcp-session-id`.
+
 ## Files
 
 | File | What it does |

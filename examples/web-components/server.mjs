@@ -8,8 +8,11 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { BOOK_TOOLS, SEARCH_BOOKS, searchBooks } from './catalog.mjs';
+import { prepareMcp } from './cors.mjs';
 
 const PORT = 7107;
+// The site that may call this server from another origin. Empty while the page and the server share one.
+const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN ?? '';
 
 function bookServer() {
   const server = new Server({ name: 'bookshop', version: '0.1.0' }, { capabilities: { tools: {} } });
@@ -24,8 +27,7 @@ function bookServer() {
 }
 
 async function handleMcp(request, response) {
-  if (request.method !== 'POST') {
-    response.writeHead(405, { Allow: 'POST' }).end();
+  if (prepareMcp(request, response, ALLOWED_ORIGIN)) {
     return;
   }
   const server = bookServer();
