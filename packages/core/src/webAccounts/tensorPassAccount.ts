@@ -46,13 +46,18 @@ async function postForm(endpoint: TokenEndpoint, path: string, fields: Record<st
 }
 
 const SERVER_ERROR = 500;
+const TOO_MANY_REQUESTS = 429;
+// A renewal the page could not send, as a chat call the page could not send (openAiCompatibleSession.ts).
+const UNREACHABLE_STATUS = 502;
 
 async function tokensOf(response: Response): Promise<TensorPassCredential> {
   const body = await jsonOf(response);
   const { access_token: accessToken, refresh_token: refreshToken, expires_in: expiresIn } = body;
   if (!response.ok || typeof accessToken !== 'string' || typeof refreshToken !== 'string') {
     // A sign in the gateway refuses has ended: the visitor signs in again. A gateway that fails is down.
-    const code = response.status >= SERVER_ERROR ? 'provider_down' : 'account_signed_out';
+    // A gateway that asks the page to slow down has not ended the sign in; the credential stays.
+    const code = response.status >= SERVER_ERROR ? 'provider_down'
+      : response.status === TOO_MANY_REQUESTS ? 'account_limit' : 'account_signed_out';
     throw new WalletRequestError(`${NAME}: ${replyMessage(body, `the sign in answered ${response.status}`)}`,
       response.status, undefined, code);
   }
@@ -88,9 +93,16 @@ function renewer(endpoint: TokenEndpoint, store: WebAccountStore, onSignedOut: S
     if (!held || (held.accessToken !== stale && held.expiresAt - RENEW_BEFORE_MS > Date.now())) {
       return held;
     }
-    const response = await postForm(endpoint, '/oauth/token', {
-      grant_type: 'refresh_token', refresh_token: held.refreshToken,
-    });
+    let response: Response;
+    try {
+      response = await postForm(endpoint, '/oauth/token', {
+        grant_type: 'refresh_token', refresh_token: held.refreshToken,
+      });
+    } catch (failure) {
+      // The credential is still good. A chat call the page cannot send fails the same way.
+      const message = failure instanceof Error ? failure.message : String(failure);
+      throw new WalletRequestError(`${NAME}: ${message}`, UNREACHABLE_STATUS, undefined, 'provider_unreachable');
+    }
     if (response.status === 400 || response.status === 401) {
       if (replaced(store, held)) {
         return heldIn(store);

@@ -67,26 +67,32 @@ const READY_TO_CONNECT = new Set<ConnectionState['status']>(['disconnected', 'er
 // check ends, and without the wallet the module's own install step shows with the question kept.
 function usePendingQuestion(send: (question: AskedQuestion) => Promise<void>) {
   const { client } = useAiConnect();
-  const pending = useRef<AskedQuestion | null>(null);
+  const pending = useRef<AskedQuestion[]>([]);
   const connectAfterCheck = useRef(false);
-  const [pendingQuestion, setPendingQuestion] = useState<AskedQuestion | null>(null);
+  const [pendingQuestions, setPendingQuestions] = useState<AskedQuestion[]>([]);
 
-  const keep = useCallback((question: AskedQuestion | null) => {
-    pending.current = question;
-    client.carryQuestion(question?.text ?? '');
-    setPendingQuestion(question);
+  const keep = useCallback((questions: AskedQuestion[]) => {
+    pending.current = questions;
+    client.carryQuestion(questions.map((question) => question.text).filter(Boolean).join('\n'));
+    setPendingQuestions(questions);
   }, [client]);
 
   useEffect(() => client.subscribe((next) => {
-    const question = pending.current;
-    if (question === null || SETTLING.has(next.status)) {
+    const queued = pending.current;
+    if (queued.length === 0 || SETTLING.has(next.status)) {
       return;
     }
     const afterCheck = connectAfterCheck.current;
     connectAfterCheck.current = false;
     if (next.status === 'connected') {
-      keep(null);
-      void send(question);
+      keep([]);
+      // In the order they were asked. A later question stops the one still streaming, so each waits
+      // for the one before it.
+      void (async () => {
+        for (const question of queued) {
+          await send(question);
+        }
+      })();
     } else if (afterCheck && next.status === 'disconnected') {
       void client.connect();
     }
@@ -102,7 +108,8 @@ function usePendingQuestion(send: (question: AskedQuestion) => Promise<void>) {
       void send(asked);
       return;
     }
-    keep(asked);
+    // A second question before the connection joins the first. It does not take its place.
+    keep([...pending.current, asked]);
     if (READY_TO_CONNECT.has(status)) {
       void client.connect();
     } else if (status === 'checking') {
@@ -110,8 +117,8 @@ function usePendingQuestion(send: (question: AskedQuestion) => Promise<void>) {
     }
   }, [client, keep, send]);
 
-  const forget = useCallback(() => keep(null), [keep]);
-  return { pendingQuestion, ask, forget };
+  const forget = useCallback(() => keep([]), [keep]);
+  return { pendingQuestions, pendingQuestion: pendingQuestions[0] ?? null, ask, forget };
 }
 
 // The question a hand over carried to this page, which arrives once the module is mounted: the server render
@@ -140,7 +147,7 @@ function useResetOnSignOut(reset: () => void) {
 export function useModuleChat({ system, tools, mcp, guards, toolImages }: ModuleChatOptions) {
   const toolSource = useMemo(() => tools ?? (mcp ? mcpTools(mcp) : undefined), [tools, mcp]);
   const chat = useAiChat({ system, tools: toolSource, guards, toolImages });
-  const { pendingQuestion, ask, forget } = usePendingQuestion(chat.send);
+  const { pendingQuestions, pendingQuestion, ask, forget } = usePendingQuestion(chat.send);
   const draft = useCarriedDraft();
   const { turns, reset: resetChat, dropFailedTurn } = chat;
 
@@ -159,7 +166,7 @@ export function useModuleChat({ system, tools, mcp, guards, toolImages }: Module
     }
   }, [turns, ask, dropFailedTurn]);
 
-  return { ...chat, ask, reset, retry, pendingQuestion, draft };
+  return { ...chat, ask, reset, retry, pendingQuestions, pendingQuestion, draft };
 }
 
 export type ModuleChat = ReturnType<typeof useModuleChat>;

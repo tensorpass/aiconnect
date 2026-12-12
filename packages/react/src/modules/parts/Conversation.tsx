@@ -114,7 +114,7 @@ export function AnswerError({ error, onRetry }: { error: string; onRetry: () => 
 // An empty conversation stays at its top, where its heading is.
 function useFollowAnswer(logRef: RefObject<HTMLDivElement | null>, chat: ModuleChat) {
   const following = useRef(true);
-  const asked = chat.turns.length + (chat.pendingQuestion ? 1 : 0);
+  const asked = chat.turns.length + chat.pendingQuestions.length;
   useEffect(() => {
     following.current = true;
   }, [asked]);
@@ -153,7 +153,7 @@ export function Conversation({ chat, intro, suggestions, ...view }: Conversation
   const logRef = useRef<HTMLDivElement>(null);
   const onScroll = useFollowAnswer(logRef, chat);
   const attachments = useMemo(() => attachmentsSoFar(chat.turns), [chat.turns]);
-  const empty = chat.turns.length === 0 && !chat.pendingQuestion;
+  const empty = chat.turns.length === 0 && chat.pendingQuestions.length === 0;
   return (
     <div ref={logRef} className="aic-log" role="log" aria-busy={chat.busy} onScroll={onScroll}>
       {empty ? <EmptyConversation intro={intro} suggestions={suggestions} onPick={chat.ask} /> : null}
@@ -165,12 +165,12 @@ export function Conversation({ chat, intro, suggestions, ...view }: Conversation
               live={chat.busy && index === chat.turns.length - 1} attachments={attachments[index]} />
           </li>
         ))}
-        {chat.pendingQuestion ? (
-          <li className="aic-turn">
-            <Question text={chat.pendingQuestion.text} attachments={chat.pendingQuestion.attachments} />
-            <ConnectStep pending />
+        {chat.pendingQuestions.map((question, index) => (
+          <li key={`pending-${index}`} className="aic-turn">
+            <Question text={question.text} attachments={question.attachments} />
+            {index === chat.pendingQuestions.length - 1 ? <ConnectStep pending /> : null}
           </li>
-        ) : null}
+        ))}
       </ol>
       {offersPlans ? <PlanOffer onActive={chat.retry} /> : null}
       {chat.error && !offersPlans ? <AnswerError error={chat.error} onRetry={chat.retry} /> : null}

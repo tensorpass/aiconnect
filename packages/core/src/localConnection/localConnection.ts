@@ -38,6 +38,10 @@ export class LocalConnection {
   private frozen = false;
   // Whether the browser lets this site reach the app's ports.
   readonly access: LocalAccessWatch;
+  // The session a Use TensorPass tap handed over and the app has not answered yet. Another tap reuses it,
+  // so the app is not asked to connect the same tab again.
+  private awaitingApp: string | null = null;
+  private handing: Promise<string> | null = null;
 
   constructor(env: LocalEnvironment) {
     this.env = env;
@@ -58,10 +62,31 @@ export class LocalConnection {
     return (await this.open()) ? this.wallet.provider : null;
   }
 
-  /** Makes the tab's new session and returns the address that hands it, with the page, to the app. */
+  /** Makes the tab's new session and returns the address that hands it, with the page, to the app.
+   * A tap while that session is still waiting for the app opens the app again with the same session. */
   async handOver(pageUrl: string): Promise<string> {
+    if (this.handing) {
+      return this.handing;
+    }
+    const handing = this.beginHandOver(pageUrl);
+    this.handing = handing;
+    try {
+      return await handing;
+    } finally {
+      if (this.handing === handing) {
+        this.handing = null;
+      }
+    }
+  }
+
+  private async beginHandOver(pageUrl: string): Promise<string> {
+    const held = this.channel ? null : await this.sessions.load();
+    if (held && held.id === this.awaitingApp) {
+      return handOverAddress(pageUrl, held);
+    }
     this.channel?.close();
     const session = await this.sessions.create(this.env.now());
+    this.awaitingApp = session.id;
     return handOverAddress(pageUrl, session);
   }
 
@@ -122,6 +147,7 @@ export class LocalConnection {
       return null;
     }
     this.channel = channel;
+    this.awaitingApp = null;
     this.sessions.markAlive(this.env.now());
     this.wallet.connected();
     this.announce();

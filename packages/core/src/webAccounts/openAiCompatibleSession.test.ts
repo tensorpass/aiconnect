@@ -271,6 +271,27 @@ test('an error the provider sends inside the stream stops the answer with its me
   });
 });
 
+function rawStream(events: unknown[]): Response {
+  const text = events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('');
+  return new Response(text, { headers: { 'content-type': 'text/event-stream' } });
+}
+
+test('a stream that closes without a finish reason or [DONE] is interrupted, and its text was streamed', async () => {
+  const streamed: string[] = [];
+  const { fetch } = played([rawStream([TEXT_ANSWER[0]])]);
+  await assert.rejects(webSession(config(fetch)).chat({
+    messages: [], onText: (delta) => streamed.push(delta),
+  }), { code: 'answer_interrupted', message: 'OpenRouter: the answer ended without a finish signal' });
+  assert.deepEqual(streamed, ['Read ']);
+});
+
+test('a finish reason without [DONE] completes the answer', async () => {
+  const { fetch } = played([rawStream([TEXT_ANSWER[1]])]);
+  const response = await webSession(config(fetch)).chat({ messages: [] });
+  assert.equal(response.message.content, 'Piranesi.');
+  assert.equal(response.finishReason, 'stop');
+});
+
 test('a provider the page cannot reach, and a stream cut after text, fail with their codes', async () => {
   const offline: HttpFetch = async () => {
     throw new TypeError('Failed to fetch');

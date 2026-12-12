@@ -140,13 +140,25 @@ async function chat(config: WebSessionConfig, request: ChatRequest): Promise<Cha
     }
   };
   try {
-    for await (const event of serverSentEvents(response)) {
-      throwStreamError(config, event, started);
-      const text = answer.add(event as Chunk);
+    const events = serverSentEvents(response);
+    let sawDone = false;
+    for (;;) {
+      const next = await events.next();
+      if (next.done) {
+        sawDone = next.value === true;
+        break;
+      }
+      throwStreamError(config, next.value, started);
+      const text = answer.add(next.value as Chunk);
       if (text) {
         start();
         request.onText?.(text);
       }
+    }
+    // OpenRouter and the plan gateway finish with a finish reason or with `[DONE]`. A body that closes
+    // with neither was cut off: the text already streamed stays, and the answer is interrupted.
+    if (!sawDone && !answer.hasFinishReason()) {
+      throw brokenStream(config, new Error('the answer ended without a finish signal'), started);
     }
     start();
     return answer.response();

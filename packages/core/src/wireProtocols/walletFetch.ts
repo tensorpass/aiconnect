@@ -59,6 +59,9 @@ function notAnswered(request: Request, url: URL): Response {
 
 // The wallet's errors carry their status and their code; anything else is a failure of the page itself.
 function walletError(error: unknown): WalletRequestError {
+  if (error instanceof WalletRequestError) {
+    return error;
+  }
   const { message, status } = error as { message?: string; status?: unknown };
   const code = failureCodeOf(error) ?? undefined;
   return new WalletRequestError(message ?? String(error), typeof status === 'number' ? status : 500, undefined, code);
