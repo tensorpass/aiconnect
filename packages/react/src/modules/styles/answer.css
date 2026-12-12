@@ -284,9 +284,11 @@
   text-align: right;
 }
 
-/* The text of a cell reads its own direction, so a title in another script does not turn the column. */
+/* The text of a cell reads its own direction, so a title in another script does not turn the column, and breaks
+   its line where the answer wrote `<br>` in it. */
 .aic-answer .aic-cell-text {
   unicode-bidi: isolate;
+  white-space: pre-line;
 }
 
 /* The caret the answer writes behind it, held still while the words arrive. */

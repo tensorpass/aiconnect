@@ -392,8 +392,29 @@ function closeCode(code: OpenCode): void {
   code.block.text = code.lines.join('\n').trimEnd();
 }
 
+// A `<br>` in a cell breaks its line: a table's row is one line of Markdown, so models write the tag where a cell
+// holds two lines, as in `1 user<br>5 GB`. One inside a code span stays as written.
+const CELL_BREAK = /<br\s*\/?>/gi;
+
+function cellRuns(cell: string): InlineRun[] {
+  const lines: string[] = [];
+  let start = 0;
+  for (const match of cell.matchAll(CELL_BREAK)) {
+    const ticks = cell.slice(0, match.index).split('\x60').length - 1;
+    if (ticks % 2 === 0) {
+      lines.push(cell.slice(start, match.index));
+      start = match.index + match[0].length;
+    }
+  }
+  lines.push(cell.slice(start));
+  return lines.flatMap((line, at): InlineRun[] => [
+    ...(at > 0 ? [{ kind: 'text' as const, text: '\n' }] : []),
+    ...inlineRuns(line),
+  ]);
+}
+
 function tableBlock(source: TableSource): AnswerBlock {
-  const cells = (row: string[]): InlineRun[][] => row.map(inlineRuns);
+  const cells = (row: string[]): InlineRun[][] => row.map(cellRuns);
   return withDirection({
     kind: 'table',
     align: source.align,

@@ -320,6 +320,28 @@ test('a bare address the guards do not allow stays as its words, inside bold tex
   ]);
 });
 
+test('a <br> in a table cell breaks its line, and one inside a code span stays as written', () => {
+  const [table] = answerBlocks('| Plan | Notes |\n|---|---|\n| Basic | 1 user<br>5 GB<BR/>**Email**<br />only |'
+    + '\n| Code | \x60a<br>b\x60 and c<br>d |');
+  assert.deepEqual(table.kind === 'table' && table.rows.map((row) => row[1]), [
+    [
+      { kind: 'text', text: '1 user' },
+      { kind: 'text', text: '\n' },
+      { kind: 'text', text: '5 GB' },
+      { kind: 'text', text: '\n' },
+      { kind: 'strong', runs: [{ kind: 'text', text: 'Email' }] },
+      { kind: 'text', text: '\n' },
+      { kind: 'text', text: 'only' },
+    ],
+    [
+      { kind: 'code', text: 'a<br>b' },
+      { kind: 'text', text: ' and c' },
+      { kind: 'text', text: '\n' },
+      { kind: 'text', text: 'd' },
+    ],
+  ]);
+});
+
 test('a closed fence becomes a code block with its language, and the lines around it stay paragraphs', () => {
   const install = 'npm install @tensorpass/aiconnect @tensorpass/aiconnect-react';
   const blocks = answerBlocks(`Install both:\n\x60\x60\x60bash\n${install}\n\x60\x60\x60\nDone.`);
