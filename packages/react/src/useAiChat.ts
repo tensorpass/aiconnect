@@ -170,13 +170,13 @@ function showStop(stop: GuardStop, run: QuestionRun, copy: ModuleMessages) {
 }
 
 // An answer that failed: its words, and its code (failures.ts of the core), by which the module offers what
-// fits, such as the plans for a TensorPass account signed in on the page that has none. `detail` is the
-// underlying message, as the wallet, the provider or the conversation loop wrote it, in English: the developer
-// reads it to find the cause, and the visitor reads `text` alone.
+// fits, such as the plans for a TensorPass account signed in on the page that has none. `cause` is what the answer
+// failed with, as the wallet, the provider or the conversation loop threw it, the way `Error.cause` holds an error:
+// the developer reads its message and stack, and the visitor reads `text` alone.
 export interface AnswerFailure {
   text: string;
   code: WalletFailureCode | null;
-  detail: string;
+  cause: unknown;
 }
 
 // The words of a failed answer, from its code. An account signed in on the page answers with no wallet.
@@ -186,7 +186,7 @@ function answerFailure(reason: unknown, connection: Extract<ConnectionState, { s
   return {
     text: failureText(reason, { account: connection.providerName, host, messages: failures.messages }),
     code: failureCodeOf(reason),
-    detail: reason instanceof Error ? reason.message : String(reason),
+    cause: reason,
   };
 }
 
@@ -345,9 +345,8 @@ export function useChatKeptUnder({ system, tools, guards, toolImages = true }: U
 
   return {
     turns, send, stop, reset, dropFailedTurn, busy, error: failure?.text ?? null, refusal: failure?.code ?? null,
-    // The underlying message of the failure, for the site's logs and never for the visitor, such as "The answer
-    // ended without any text, with the finish reason stop".
-    errorDetail: failure?.detail ?? null,
+    // The last answer's failure, whose `cause` the site logs and the visitor never sees.
+    failure,
     connected: state.status === 'connected',
     reads: (state.status === 'connected' ? state.reads : undefined) ?? UNKNOWN_READS,
     dictation: (state.status === 'connected' ? state.dictation : undefined) ?? null,

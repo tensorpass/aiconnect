@@ -3,7 +3,7 @@ export type { AiConnectProviderProps } from './AiConnectProvider.tsx';
 export { ConnectButton } from './ConnectButton.tsx';
 export type { ConnectButtonProps } from './ConnectButton.tsx';
 export { useAiChat } from './useAiChat.ts';
-export type { AskedQuestion, ChatTurn, ToolActivity, UseAiChatOptions } from './useAiChat.ts';
+export type { AnswerFailure, AskedQuestion, ChatTurn, ToolActivity, UseAiChatOptions } from './useAiChat.ts';
 export type { AttachmentPolicy, PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 export { builtInLauncherMessages } from './launcher.ts';
 export type { LauncherLocale, LauncherMessages } from './launcher.ts';

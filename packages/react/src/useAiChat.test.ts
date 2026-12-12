@@ -7,8 +7,9 @@ import { test } from 'node:test';
 import type {
   AiConnect, ChatMessage, ChatRequest, ChatResponse, ConnectionState, ProviderSession, ToolCallOptions, ToolSource,
 } from '@tensorpass/aiconnect';
+import { WalletRequestError } from '@tensorpass/aiconnect';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
-import type { ChatTurn } from './useAiChat.ts';
+import type { AnswerFailure, ChatTurn } from './useAiChat.ts';
 import {
   answer, bookSession, builtInFailureMessages, cells, connect, runCleanups, useAiChat,
 } from './chatHook.testing.ts';
@@ -182,10 +183,9 @@ test('an answer filtered to no text after its tool ran fails, and Ask again asks
   const turns = () => cells.values[5] as ChatTurn[];
   assert.equal(turns().length, 1);
   assert.equal(turns()[0].tools.length, 1);
-  assert.deepEqual(cells.values[7], {
-    text: builtInFailureMessages.en.codes.answer_interrupted, code: 'answer_interrupted',
-    detail: 'The answer ended without any text, with the finish reason contentFilter',
-  });
+  const { cause, ...failure } = cells.values[7] as AnswerFailure;
+  assert.deepEqual(failure, { text: builtInFailureMessages.en.codes.answer_interrupted, code: 'answer_interrupted' });
+  assert.equal((cause as Error).message, 'The answer ended without any text, with the finish reason contentFilter');
   chat.dropFailedTurn();
   assert.deepEqual(turns(), []);
 });
@@ -274,8 +274,23 @@ test('an answer ending with no text and no tool call gives the visitor its words
   connect(session);
   const chat = useAiChat({ system: 'You answer about books.' });
   await chat.send('Which book should I read?');
-  const failure = cells.values[7] as { text: string; detail: string };
+  const failure = cells.values[7] as AnswerFailure;
   assert.equal(failure.text, builtInFailureMessages.en.codes.answer_interrupted);
   assert.doesNotMatch(failure.text, /finish reason/);
-  assert.equal(failure.detail, 'The answer ended without any text, with the finish reason stop');
+  assert.ok(failure.cause instanceof Error);
+  assert.equal(failure.cause.message, 'The answer ended without any text, with the finish reason stop');
+  assert.match(failure.cause.stack ?? '', /at /);
+});
+
+test('a failed answer keeps the very error the session threw as its cause', async () => {
+  const refused = new WalletRequestError('OpenRouter: Insufficient credits', 402, undefined, 'account_no_credit');
+  const session: ProviderSession = { providerId: 'openrouter', model: 'm', chat: async () => {
+    throw refused;
+  } };
+  connect(session);
+  const chat = useAiChat({ system: 'You answer about books.' });
+  await chat.send('Which book should I read?');
+  const failure = cells.values[7] as AnswerFailure;
+  assert.equal(failure.cause, refused);
+  assert.equal(failure.code, 'account_no_credit');
 });
