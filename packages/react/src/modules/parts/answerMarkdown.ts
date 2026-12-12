@@ -9,7 +9,7 @@
 // load by itself: its description stays as text. A bare web address becomes a link labelled with its
 // host and path, and a link inside bold or italic text stays a link. A link's words show their bold, italic
 // and code, and a link or an address inside them stays text. A link the conversation's guards do not allow
-// stays as its words.
+// stays as its words. A backslash before a mark shows the mark as itself, as CommonMark reads it.
 //
 // A quotation is the run of lines that start with `>`. Its lines, without that mark, are read as an answer of
 // their own, so a quotation holds paragraphs, lists, tables, code and quotations, down to QUOTE_DEPTH levels:
@@ -228,24 +228,39 @@ function markAt(reading: LineReading, at: number): Mark | null {
   return address ? { end: at + address[0].length, run: addressRun(address[1]) } : null;
 }
 
+// A backslash before ASCII punctuation shows the mark as itself, as in `snake\_case` or `\*not italic\*`, as
+// CommonMark reads it. A code span keeps its backslashes, and a backslash before a letter stays, as in `C:\Users`.
+const ESCAPED = /^[!-/:-@[-`{-~]$/;
+
+// The runs of a text. An escaped mark joins the plain text around it, without its backslash.
 function readRuns(text: string, inLink: boolean): InlineRun[] {
   const reading: LineReading = { text, inLink, labelEnd: -1, linkTails: new Map(), imageTails: new Map() };
   const runs: InlineRun[] = [];
+  let plain = '';
   let cursor = 0;
   for (let at = 0; at < text.length; at += 1) {
+    if (text[at] === '\\' && ESCAPED.test(text[at + 1] ?? '')) {
+      plain += text.slice(cursor, at) + text[at + 1];
+      cursor = at + 2;
+      at += 1;
+      continue;
+    }
     const mark = MARK_STARTS.has(text[at]) ? markAt(reading, at) : null;
     if (!mark) {
       continue;
     }
-    if (at > cursor) {
-      runs.push({ kind: 'text', text: text.slice(cursor, at) });
+    plain += text.slice(cursor, at);
+    if (plain) {
+      runs.push({ kind: 'text', text: plain });
+      plain = '';
     }
     runs.push(mark.run);
     cursor = mark.end;
     at = mark.end - 1;
   }
-  if (cursor < text.length) {
-    runs.push({ kind: 'text', text: text.slice(cursor) });
+  plain += text.slice(cursor);
+  if (plain) {
+    runs.push({ kind: 'text', text: plain });
   }
   return runs;
 }

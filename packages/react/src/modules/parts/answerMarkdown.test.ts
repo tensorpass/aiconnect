@@ -21,6 +21,33 @@ test('bold, italic, code and links become runs, the rest stays text', () => {
   ]);
 });
 
+test('a backslash before a mark shows the mark as itself, and a code span keeps its backslashes', () => {
+  assert.deepEqual(inlineRuns('Name it snake\\_case, not \\*italic\\*.'), [
+    { kind: 'text', text: 'Name it snake_case, not *italic*.' },
+  ]);
+  assert.deepEqual(inlineRuns('Use **file\\_name** and [snake\\_case](https://example.com/a_b) for \\$5'), [
+    { kind: 'text', text: 'Use ' },
+    { kind: 'strong', runs: [{ kind: 'text', text: 'file_name' }] },
+    { kind: 'text', text: ' and ' },
+    { kind: 'link', runs: [{ kind: 'text', text: 'snake_case' }], href: 'https://example.com/a_b' },
+    { kind: 'text', text: ' for $5' },
+  ]);
+  assert.deepEqual(inlineRuns('`C:\\Users\\` or C:\\Users'), [
+    { kind: 'code', text: 'C:\\Users\\' },
+    { kind: 'text', text: ' or C:\\Users' },
+  ]);
+  assert.deepEqual(answerBlocks('1\\. not a list\n\\# not a heading'), [
+    {
+      kind: 'paragraph',
+      runs: [
+        { kind: 'text', text: '1. not a list' },
+        { kind: 'text', text: '\n' },
+        { kind: 'text', text: '# not a heading' },
+      ],
+    },
+  ]);
+});
+
 test('a bare address becomes a link labelled with its host and path, without the closing punctuation', () => {
   assert.deepEqual(inlineRuns('Start here: https://www.llb-auction.com/valuation.'), [
     { kind: 'text', text: 'Start here: ' },
@@ -441,10 +468,30 @@ function randomLines(count: number, seed: number): string[] {
     () => PIECES[Math.floor(next() * PIECES.length)]).join(''));
 }
 
+// The addresses of the links in `runs`, at every depth.
+function linkAddresses(runs: InlineRun[]): string[] {
+  return runs.flatMap((run) => {
+    if (run.kind === 'link') {
+      return [run.href, ...linkAddresses(run.runs)];
+    }
+    return run.kind === 'strong' || run.kind === 'em' ? linkAddresses(run.runs) : [];
+  });
+}
+
+// The alternation read no escape. A line that holds one may read otherwise since the module shows an escaped mark
+// as itself, and every link it draws there keeps the address as the answer wrote it, which the guard reads: a bare
+// `www.` address gains only its scheme.
+const ESCAPE = /\\[!-/:-@[-\x60{-~]/;
+
 test('the scan reads a line as the alternation did, except a destination holding ](, which the guard stops', () => {
   const lines = ['[a[b](x)', '[a](x[b](/y))', '![a](x](y))', '**a [b](/c) *d***', '[a](<b>) [c]( d "e")',
     '[**a** *b* \x60c\x60](/p)', ...randomLines(30_000, 3)];
   for (const line of lines) {
+    if (ESCAPE.test(line)) {
+      const written = (href: string) => line.includes(href) || line.includes(href.replace(/^https:\/\//, ''));
+      assert.ok(linkAddresses(inlineRuns(line)).every(written), JSON.stringify(line));
+      continue;
+    }
     const same = JSON.stringify(inlineRuns(line)) === JSON.stringify(oldRuns(line));
     assert.ok(same || !validateAnswer(line).ok, JSON.stringify(line));
   }
