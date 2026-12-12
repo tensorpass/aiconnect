@@ -86,7 +86,7 @@ export type GenerationHint = 'maxTokens' | 'temperature' | 'topP' | 'stop';
 
 // What the site asks of the answer. The hints above are left out where the account refuses them;
 // a tool choice and a response format always reach the provider. `parallelToolCalls: false` asks the account for one
-// tool call at a time, and `AiConnect.fetch` gives the app only the first call of an answer that still holds several.
+// tool call at a time, and the provider enforces it: `AiConnect.fetch` passes on every call of the answer it gets.
 export interface GenerationOptions {
   maxTokens?: number;
   temperature?: number;
