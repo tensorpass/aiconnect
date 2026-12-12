@@ -29,7 +29,7 @@ import { useModuleHandle } from './parts/useModuleHandle.ts';
 import type { ModuleChat } from './parts/useModuleChat.ts';
 import type { AiModuleProps } from './types.ts';
 
-export type AiSearchProps = Omit<AiModuleProps, 'title' | 'intro' | 'persist'>;
+export type AiSearchProps = Omit<AiModuleProps, 'title' | 'intro' | 'visitor'>;
 
 // The answer's card: the answer, or the connection step while the question waits for it, then the
 // account that answers once the visitor's AI is connected.
@@ -143,7 +143,7 @@ function SearchBar({ bar, input, chat, started, placeholder, analytics, voice }:
 export function AiSearch({ ref, ...props }: AiSearchProps) {
   const { moduleMessages } = useAiConnect();
   // A search answers one question at a time, so it keeps none across pages, even from props spread in for a chat.
-  const chat = useModuleChat({ ...props, persist: undefined });
+  const chat = useModuleChat({ ...props, variant: null });
   const bar = useSearchBar(chat);
   // The search field, which the module's controls hand the focus to when they leave.
   const input = useRef<HTMLInputElement>(null);

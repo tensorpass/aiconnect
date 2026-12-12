@@ -46,12 +46,12 @@ function heldFirstSession(stopped: { text: string } | 'error', ...answers: strin
 function useConnectedChat(session: ProviderSession) {
   connect(session);
   const chat = useAiChat({ system: 'You answer about books.' });
-  // The cells in the hook's order: the refs of the transcript, the running answer and the guard, then the
-  // states of the guard, the turns, the busy flag and the failure.
+  // The cells in the hook's order: the key its conversation is kept under, the refs of the transcript, the running
+  // answer and the guard, then the states of the guard, the turns, the busy flag and the failure.
   return {
     chat,
-    turns: () => cells.values[4] as ChatTurn[],
-    transcript: () => (cells.values[0] as { current: ChatMessage[] }).current,
+    turns: () => cells.values[5] as ChatTurn[],
+    transcript: () => (cells.values[1] as { current: ChatMessage[] }).current,
   };
 }
 
@@ -135,7 +135,7 @@ test('a module that leaves the page stops the answer it runs, with no failure to
   // Read before the answer ends, since an answer that goes on running never ends here.
   assert.equal(requests[0].signal?.aborted, true);
   await first;
-  assert.equal(cells.values[6], null);
+  assert.equal(cells.values[7], null);
 });
 
 test('a chat that left the page sends nothing more, as a question queued before it left', async () => {
@@ -179,10 +179,10 @@ test('an answer filtered to no text after its tool ran fails, and Ask again asks
   connect(session);
   const chat = useAiChat({ system: 'You answer about books.', tools });
   await chat.send('Which book should I read?');
-  const turns = () => cells.values[4] as ChatTurn[];
+  const turns = () => cells.values[5] as ChatTurn[];
   assert.equal(turns().length, 1);
   assert.equal(turns()[0].tools.length, 1);
-  assert.deepEqual(cells.values[6], {
+  assert.deepEqual(cells.values[7], {
     text: builtInFailureMessages.en.codes.answer_interrupted, code: 'answer_interrupted',
     detail: 'The answer ended without any text, with the finish reason contentFilter',
   });
@@ -262,7 +262,7 @@ test('a stop while the model\'s reads are looked up ends the question at once an
   chat.stop();
   await sent;
   assert.equal(requests.length, 0);
-  assert.equal(cells.values[5], false);
+  assert.equal(cells.values[6], false);
   assert.equal(turns()[0]?.answer, '');
 });
 
@@ -274,7 +274,7 @@ test('an answer ending with no text and no tool call gives the visitor its words
   connect(session);
   const chat = useAiChat({ system: 'You answer about books.' });
   await chat.send('Which book should I read?');
-  const failure = cells.values[6] as { text: string; detail: string };
+  const failure = cells.values[7] as { text: string; detail: string };
   assert.equal(failure.text, builtInFailureMessages.en.codes.answer_interrupted);
   assert.doesNotMatch(failure.text, /finish reason/);
   assert.equal(failure.detail, 'The answer ended without any text, with the finish reason stop');

@@ -54,16 +54,14 @@ interface ShopPageProps {
   form: PlaygroundSettings['form'];
   copy: ShopCopy;
   attachments: boolean;
-  persist: boolean;
 }
 
-function ShopPage({ form, copy, attachments, persist }: ShopPageProps) {
+function ShopPage({ form, copy, attachments }: ShopPageProps) {
   const renderToolResults = useMemo(() => bookResults(copy.pages), [copy]);
   const module = {
     system: SYSTEM, tools: demoTools, guards: GUARDS, intro: copy.intro, suggestions: copy.suggestions,
     toolLabels: copy.toolLabels, renderToolResults, credit: true,
     ...(attachments ? { attachments: {} } : {}),
-    ...(persist ? { persist: 'playground' } : {}),
   };
   return (
     <>
@@ -99,7 +97,7 @@ export function ModulesPlayground({ client }: { client: AiConnect }) {
       <AiConnectProvider client={client} locale={settings.lang}>
         <PlaygroundBar settings={settings} onChange={change} />
         <ShopPage key={settings.form} form={settings.form} copy={SHOP_COPY[settings.lang]}
-          attachments={settings.attachments} persist={settings.persist} />
+          attachments={settings.attachments} />
       </AiConnectProvider>
     </div>
   );

@@ -29,7 +29,7 @@ const cells = globalThis.aiChatTestCells;
 export function useState(initial) {
   const index = cells.cursor++;
   if (index === cells.values.length) {
-    cells.values.push(initial);
+    cells.values.push(typeof initial === 'function' ? initial() : initial);
   }
   const set = (next) => { cells.values[index] = typeof next === 'function' ? next(cells.values[index]) : next; };
   return [cells.values[index], set];

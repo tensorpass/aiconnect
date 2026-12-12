@@ -1,6 +1,6 @@
 // What the modules playground shows, kept in the page's address so a link opens the same view:
 // `?module=` picks the form, `lang=` the language, `theme=` light or dark, `attachments` turns on the
-// files and the voice of a question, and `persist` keeps the conversation of a chat across reloads of the tab.
+// files and the voice of a question.
 
 import type { Locale } from '@tensorpass/aiconnect-react';
 
@@ -33,7 +33,6 @@ export interface PlaygroundSettings {
   lang: Locale;
   theme: Theme;
   attachments: boolean;
-  persist: boolean;
 }
 
 function pick<T extends string>(value: string | null, choices: readonly { id: T }[]): T {
@@ -51,12 +50,11 @@ export function readSettings(search: string): PlaygroundSettings {
     lang: pick(params.get('lang'), LANGUAGES),
     theme: pick(params.get('theme'), THEMES),
     attachments: params.has('attachments'),
-    persist: params.has('persist'),
   };
 }
 
-export function settingsSearch({ form, lang, theme, attachments, persist }: PlaygroundSettings): string {
+export function settingsSearch({ form, lang, theme, attachments }: PlaygroundSettings): string {
   return `?${new URLSearchParams({
-    module: form, lang, theme, ...(attachments ? { attachments: '1' } : {}), ...(persist ? { persist: '1' } : {}),
+    module: form, lang, theme, ...(attachments ? { attachments: '1' } : {}),
   })}`;
 }
