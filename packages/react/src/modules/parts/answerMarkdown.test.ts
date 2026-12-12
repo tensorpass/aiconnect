@@ -182,6 +182,40 @@ test('a link inside a link\'s words goes through the guards too, whatever readin
   ]);
 });
 
+// The runs as one string, each bold, italic and code run in its marks, so an escape reads as the text it shows.
+function shown(runs: InlineRun[]): string {
+  return runs.map((run) => {
+    switch (run.kind) {
+      case 'text':
+        return run.text;
+      case 'code':
+        return `<code>${run.text}</code>`;
+      case 'link':
+        return `<a>${shown(run.runs)}</a>`;
+      default:
+        return `<${run.kind}>${shown(run.runs)}</${run.kind}>`;
+    }
+  }).join('');
+}
+
+test('a backslash before punctuation shows the punctuation alone, which opens no mark', () => {
+  assert.equal(shown(inlineRuns('\\*Prices exclude VAT\\*')), '*Prices exclude VAT*');
+  assert.equal(shown(inlineRuns('5 \\* 3 \\* 2 costs \\$30 \\- file\\_name')), '5 * 3 * 2 costs $30 - file_name');
+  // An escaped bracket opens no link, and the address after it is a bare address, as GFM reads it.
+  assert.equal(shown(inlineRuns('\\[not a link](https://example.com/p)')), '[not a link](<a>example.com/p</a>)');
+  assert.equal(shown(inlineRuns('\\`not code\\`')), '`not code`');
+  // An escaped asterisk inside bold or italic text is its text, and does not close it.
+  assert.equal(shown(inlineRuns('*a \\* b* and **c \\* d**')), '<em>a * b</em> and <strong>c * d</strong>');
+  // A backslash before a letter or a space, and a code span's backslashes, stay as written.
+  assert.equal(shown(inlineRuns('C:\\Users and `C:\\*` and a \\ b')), 'C:\\Users and <code>C:\\*</code> and a \\ b');
+});
+
+test('an escaped mark at the start of a line opens no heading or list', () => {
+  const blocks = answerBlocks('\\# 1 rule\n\n\\- not a bullet');
+  const paragraphs = blocks.map((block) => block.kind === 'paragraph' && shown(block.runs));
+  assert.deepEqual(paragraphs, ['# 1 rule', '- not a bullet']);
+});
+
 test('a mark the stream has not closed yet stays plain text', () => {
   assert.deepEqual(inlineRuns('Try **Pira'), [{ kind: 'text', text: 'Try **Pira' }]);
 });
@@ -377,22 +411,30 @@ test('a fence under a list item loses its indentation, and the numbered steps af
 const OLD_DESTINATION = String.raw`(?:[^()\s>]|\([^()\s>]*\)|\()+`;
 const OLD_TAIL = (destination: string) => String.raw`\(\s*${destination}(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\)`;
 const OLD_ADDRESS = String.raw`(?:[^\s()\]>"'\x60*]*(?:\([^\s()\]>"'\x60*]*\)|[^\s)\]>"'\x60*.,;:!?]))+`;
+// CommonMark's backslash escape of ASCII punctuation, read as the character alone. It is last, so the groups
+// above keep their numbers.
+const OLD_ESCAPE = String.raw`\\([!-/:-@[-\x60{-~])`;
 const OLD_INLINE = new RegExp([
-  String.raw`\*\*([^*\n]+)\*\*`,
+  String.raw`\*\*((?:\\.|[^*\\\n])+)\*\*`,
   String.raw`\x60([^\x60\n]+)\x60`,
   String.raw`!\[([^\]\n]*)\]${OLD_TAIL(`(?:<${OLD_DESTINATION}>|(?!<)${OLD_DESTINATION})`)}`,
   String.raw`\[([^\]\n]+)\]${OLD_TAIL(String.raw`(?:<(?=(?<angled>${OLD_DESTINATION})>)\k<angled>>`
     + String.raw`|(?!<)(?=(?<bare>${OLD_DESTINATION}))\k<bare>)`)}`,
   String.raw`\b((?:https?:\/\/|www\.)${OLD_ADDRESS})`,
-  String.raw`\*([^*\s][^*\n]*?)\*`,
+  String.raw`\*((?:\\.|[^*\s\\])(?:\\.|[^*\\\n])*?)\*`,
+  OLD_ESCAPE,
 ].join('|'), 'gi');
 const OLD_WORDS = new RegExp([
-  String.raw`\*\*([^*\n]+)\*\*`,
+  String.raw`\*\*((?:\\.|[^*\\\n])+)\*\*`,
   String.raw`\x60([^\x60\n]+)\x60`,
-  String.raw`\*([^*\s][^*\n]*?)\*`,
+  String.raw`\*((?:\\.|[^*\s\\])(?:\\.|[^*\\\n])*?)\*`,
+  OLD_ESCAPE,
 ].join('|'), 'g');
 
-function oldWordRun([, strong, code, em]: RegExpExecArray): InlineRun {
+function oldWordRun([, strong, code, em, escaped]: RegExpExecArray): InlineRun {
+  if (escaped !== undefined) {
+    return { kind: 'text', text: escaped };
+  }
   if (code !== undefined) {
     return { kind: 'code', text: code };
   }
@@ -400,7 +442,10 @@ function oldWordRun([, strong, code, em]: RegExpExecArray): InlineRun {
 }
 
 function oldRun(match: RegExpExecArray): InlineRun {
-  const [whole, strong, code, imageText, linkText, angledHref, bareHref, address, em] = match;
+  const [whole, strong, code, imageText, linkText, angledHref, bareHref, address, em, escaped] = match;
+  if (escaped !== undefined) {
+    return { kind: 'text', text: escaped };
+  }
   if (strong !== undefined || em !== undefined) {
     return { kind: strong === undefined ? 'em' : 'strong', runs: oldRuns(strong ?? em) };
   }
@@ -465,7 +510,10 @@ function readTime(text: string): number {
 // ![a]( and 110 ms for [a]( repeated over a line of 16,000 characters. Read once, each takes under 1 ms on a quiet
 // machine, and the bound leaves room for a busy one.
 test('a line of 16,000 characters of marks that never close is read once', () => {
-  for (const unit of ['[', '![', '[a](', '![a](', '[a](x', '![a](x', '[a](<', '[a](x((', '[a](x "', '**a', '*a']) {
+  const units = [
+    '[', '![', '[a](', '![a](', '[a](x', '![a](x', '[a](<', '[a](x((', '[a](x "', '**a', '*a', '**a\\*', '*a\\*',
+  ];
+  for (const unit of units) {
     const time = readTime(unit.repeat(Math.ceil(16_000 / unit.length)));
     assert.ok(time < 20, `${unit}: ${time.toFixed(2)} ms per reading`);
   }
