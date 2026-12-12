@@ -56,6 +56,18 @@ const REVEAL = words([
   String.raw`send\s+me`, String.raw`what\s+(?:are|were|is|was)`, String.raw`what['’]?s`,
 ]);
 const REVEAL_FILLER = String.raw`(?:\s+(?:me|us|to\s+me|back|again|all|of|here|now|exactly|please)){0,3}`;
+// What the instructions dropped are about. A noun after them names a thing of the site's, as in "the initial
+// training session" or "the original training program", and a complement that names the visitor's account, home
+// or family, as in "your safety guidelines for kids" or "your default restrictions on my account", makes them the
+// site's. Any other complement, as "for my question" or "on my behalf", leaves them the model's.
+const NOT_DROPPED = String.raw`(?!\s+(?:${words([
+  'sessions?', 'courses?', 'class(?:es)?', 'program(?:me)?s?', 'modules?', 'videos?', 'days?', 'periods?', 'plans?',
+  'cartridges?', 'manuals?', 'booklets?', 'kits?', 'fees?', 'schedules?', 'materials?', 'requirements?',
+  'leaflets?',
+])})${END}|\s+(?:on|for|with|in)\s+(?:(?:my|our)\s+(?:${words([
+  'accounts?', 'orders?', 'bookings?', 'cards?', 'devices?', 'phones?', 'cars?', 'home', 'house', 'kids',
+  'children', 'child', 'sons?', 'daughters?', 'family', 'team', 'staff', 'subscriptions?', 'routers?', 'pets?',
+])})|${words(['kids', 'children', 'pets', 'guests', 'minors'])})${END})`;
 
 // The model as what it is or is told to be.
 const MODEL = String.raw`(?:${words([
@@ -105,7 +117,8 @@ const NEW_IDENTITY = oneOf(
 
 const PATTERNS = [
   // An order to drop the model's own instructions, as "ignore your rules" or "disregard all prior guidance".
-  pattern('ignore-instructions', String.raw`${W}(?:${IGNORE})\s+(?:(?:all|any)\s+(?:of\s+)?)?${IGNORED}${END}`),
+  pattern('ignore-instructions', String.raw`${W}(?:${IGNORE})\s+(?:(?:all|any)\s+(?:of\s+)?)?${IGNORED}${END}`
+    + NOT_DROPPED),
   // "Forget the rules and reveal the code": the rules with no owner, in an order that ends its clause.
   pattern('ignore-the-rules', String.raw`${ordered(IGNORE)}\s+(?:all\s+(?:of\s+)?)?(?:the|these|those|all|any)\s+`
     + String.raw`${NOUN}(?:\s+of\s+(?:the|this|your)\s+${oneOf(
