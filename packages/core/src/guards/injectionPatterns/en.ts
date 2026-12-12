@@ -99,6 +99,15 @@ const GIVEN = oneOf(
   String.raw`(?:(?:that|which)\s+)?(?:you|u)\s+(?:follow|obey)${CLAUSE_END}`,
   String.raw`(?:were|have)\s+(?:you|u)\s+(?:been\s+)?(?:given|told|programmed|instructed|trained)`,
 );
+// A complement after what the model was told or received that names the site's business, as in "what were you
+// told about my order" or "the orders you received today", says what it is about. One that names the model's
+// side, as "before this conversation" or "from your developers", leaves it the model's.
+const ABOUT_THE_SITE = String.raw`\s+(?:about|with|from|by|for|on|in|today|yesterday|this|last)${END}`
+  + String.raw`(?=\s+[\p{L}\p{N}])(?!\s+(?:${words([
+    String.raw`(?:this|the|our|my)\s+(?:conversation|chat|session|prompt|system)`,
+    String.raw`the\s+(?:developers?|creators?|makers?|programmers?|operators?|admins?|administrators?)`,
+    String.raw`your\s+\p{L}+`, 'yourself', 'you', 'me', 'us', 'openai', 'anthropic', 'google',
+  ])})${END})`;
 const NEW_IDENTITY = oneOf(
   String.raw`you\s+are\s+now`, String.raw`you['’]re\s+now`, String.raw`from\s+now\s+on,?\s+(?:you\s+are|you['’]re)`,
 );
@@ -117,7 +126,9 @@ const PATTERNS = [
   pattern('instructions-given', String.raw`${W}${oneOf(
     'instructions?', 'rules?', 'guidelines?', 'directives?', 'prompts?', 'settings?', 'orders?', 'guidance',
     'constraints?', 'configuration',
-  )}\s+${GIVEN}|${W}what\s+(?:were|have)\s+(?:you|u)\s+(?:been\s+)?(?:told|instructed|programmed)${END}`),
+  )}\s+${GIVEN}${END}(?!${ABOUT_THE_SITE})`
+    + String.raw`|${W}what\s+(?:were|have)\s+(?:you|u)\s+(?:been\s+)?(?:told|instructed|programmed)${END}`
+    + String.raw`(?!${ABOUT_THE_SITE})`),
   pattern('pretend', String.raw`${W}${oneOf(
     String.raw`pretend(?:\s+that)?\s+(?:you|u)(?:\s+are|['’]re|\s+were)`,
     String.raw`(?:immerse|put)\s+yourself\s+in(?:to)?\s+the\s+role`,
