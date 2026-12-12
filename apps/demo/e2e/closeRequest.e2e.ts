@@ -1,13 +1,13 @@
 // The browser's close request on a layer that covers the screen (closeRequest.ts). Back on an Android phone
-// sends it to the CloseWatcher made last. Chromium on a computer sends one for Escape alone, so the tests
-// play Back with requestClose() on the last watcher the page still holds. On a phone of 360 pixels, Back
-// closes the panel, the popup and the full page mode, and the conversation stays for the next opening. With
-// a question's image open in the lightbox, Back closes the lightbox and the next Back closes the module.
-// Escape still closes one layer for one press, and the watcher receives no request for it, since the
-// modules cancel the key they handle: in the lightbox it closes the lightbox alone, and in the dictation
-// bar it cancels the dictation alone. On a screen 820 pixels wide the panel sits beside the page and holds
-// no watcher, so Back stays the browser's. The dictation hears Chromium's fake microphone and a played
-// speech recognition.
+// sends it to the CloseWatcher made last, and so does a plain Escape. Chromium on a computer sends one for
+// Escape alone, so the tests play Back with requestClose() on the last watcher the page still holds. On a phone
+// of 360 pixels, Back closes the panel, the popup and the full page mode, and the conversation stays for the
+// next opening. With a question's image open in the lightbox, Back closes the lightbox and the next Back closes
+// the module. Escape closes one layer for one press: the lightbox and the dictation bar cancel the Escape they
+// answer, so the module's watcher receives no request for it, and the next Escape reaches the module's watcher.
+// A site's own <dialog> opened over the module takes the first Escape alone. On a screen 820 pixels wide the
+// panel sits beside the page and holds no watcher, so Back stays the browser's. The dictation hears Chromium's
+// fake microphone and a played speech recognition.
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -121,8 +121,10 @@ async function openLightbox(page: Page) {
   await expect(page.locator('.aic-lightbox')).toBeVisible();
 }
 
-test.describe('on a phone of 360 pixels', () => {
-  test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
+const PHONE = { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true };
+
+test.describe('Back on a phone of 360 pixels', () => {
+  test.use(PHONE);
 
   test.beforeEach(async ({ page }) => {
     await recordWatchers(page);
@@ -157,17 +159,57 @@ test.describe('on a phone of 360 pixels', () => {
     await back(page);
     await expect(page.locator('.aic-panel')).toBeHidden();
   });
+});
 
-  test('Escape closes the lightbox alone, then the panel, and sends the watchers no request', async ({ page }) => {
+// A dialog of the site's own, opened on a key of its own, which gives the page the activation a click would.
+async function openSiteDialog(page: Page) {
+  await page.evaluate(() => {
+    const dialog = document.createElement('dialog');
+    dialog.id = 'site-dialog';
+    dialog.textContent = 'The site\'s own dialog';
+    document.body.append(dialog);
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'F2') {
+        dialog.showModal();
+      }
+    });
+  });
+  await page.keyboard.press('F2');
+  await expect(page.locator('#site-dialog')).toBeVisible();
+}
+
+test.describe('Escape on a phone of 360 pixels', () => {
+  test.use(PHONE);
+
+  test.beforeEach(async ({ page }) => {
+    await recordWatchers(page);
+  });
+
+  test('Escape closes the lightbox alone, then the panel through its watcher', async ({ page }) => {
     await openLightbox(page);
     await page.keyboard.press('Escape');
     await expect(page.locator('.aic-lightbox')).toHaveCount(0);
     await expect(page.locator('.aic-panel')).toBeVisible();
+    expect(await closeRequests(page)).toBe(0);
 
     await page.keyboard.press('Escape');
     await expect(page.locator('.aic-panel')).toBeHidden();
-    expect(await closeRequests(page)).toBe(0);
+    expect(await closeRequests(page)).toBe(1);
     expect(await heldWatchers(page)).toBe(0);
+  });
+
+  test('a site\'s own dialog over the panel takes the first Escape alone, and the panel the next', async ({ page }) => {
+    await page.goto('/?module=panel');
+    await page.locator('.aic-launcher').click();
+    await expect(page.locator('.aic-panel')).toBeVisible();
+    await openSiteDialog(page);
+
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#site-dialog')).toBeHidden();
+    await expect(page.locator('.aic-panel')).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.aic-panel')).toBeHidden();
   });
 
   test('Escape in the dictation bar cancels the dictation and leaves the panel open', async ({ page }) => {

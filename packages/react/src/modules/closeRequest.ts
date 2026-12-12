@@ -4,10 +4,12 @@
 // CloseWatcher (https://html.spec.whatwg.org/multipage/interaction.html#the-closewatcher-interface) while
 // it is open, and the browser sends the request to the watcher made last, so a lightbox over a module
 // closes first, and the connect window, a <dialog> with a watcher of its own, closes before both.
-// The modules keep their own Escape, which knows an input method's press (inputMethod.ts). A keydown they
-// handle is cancelled, and the browser sends no close request for a cancelled Escape, so the watcher
-// receives Back alone and one press never closes two layers.
-// A browser without CloseWatcher sends no request, and Back leaves the page there as before.
+// The module's watcher takes Escape too, so a site's own <dialog> opened over the module closes first and
+// alone. The browser sends no close request for a cancelled Escape, so the module cancels an input method's
+// Escape (inputMethod.ts), and the lightbox and the dictation bar cancel the Escape they answer themselves: one
+// press never closes two layers.
+// A browser without CloseWatcher, as Safari, sends no request: Back leaves the page there as before, and the
+// module answers Escape with a keydown listener.
 
 import { useEffect, useRef } from 'react';
 
@@ -22,6 +24,11 @@ export type CloseWatcherMaker = new () => CloseRequestWatcher;
 // The browser's CloseWatcher, or undefined where it has none or on the server.
 function browserWatcher(): CloseWatcherMaker | undefined {
   return (globalThis as { CloseWatcher?: CloseWatcherMaker }).CloseWatcher;
+}
+
+// Whether the browser sends close requests to a CloseWatcher. Safari does not.
+export function hasCloseWatcher(): boolean {
+  return browserWatcher() !== undefined;
 }
 
 /**

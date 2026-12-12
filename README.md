@@ -386,6 +386,8 @@ Each module streams the answer and shows each tool call while it runs. A web add
 
 On a screen up to 640 pixels wide, the side panel and the popup take the whole screen. While they are open there, the page behind them holds its scroll and its position, so a swipe on the module leaves the page in place, and the module sits on the part of the screen the keyboard leaves visible. On a touch screen, opening a module focuses the module itself, and the keyboard opens when the visitor taps the question box. On a wider screen, the page beside the panel and the popup stays usable. The full page mode holds the page's scroll on every screen. A site needs no scroll lock of its own around them.
 
+While a module takes the whole screen, Back on an Android phone closes it and leaves the visitor on the page, with the conversation kept for the next opening. The module holds a [`CloseWatcher`](https://developer.mozilla.org/docs/Web/API/CloseWatcher), which also takes Escape, so a `<dialog>` your page opens over the module closes first. Safari has no `CloseWatcher`, so on an iPhone Back still leaves the page, and the module answers Escape itself.
+
 | Prop | What it sets |
 | --- | --- |
 | `system` | The instructions the visitor's model gets before the first question. |
@@ -400,8 +402,31 @@ On a screen up to 640 pixels wide, the side panel and the popup take the whole s
 | `footer` | Your own line under the question box, such as a privacy note, drawn before the credit. Nothing is drawn without it. |
 | `attachments` | Images, PDFs and text files the visitor drops, pastes or attaches, and dictation. `{}` takes every kind. |
 | `analytics` | A name for the module's actions in your click analytics. |
+| `persist` | A name to keep the conversation under for the rest of the tab's visit, so the chat of the next page takes it back. The Web Components take `persist="<name>"`. See [Keep a conversation across pages](#keep-a-conversation-across-pages). |
 
 The [modules guide](https://tensorpass.app/docs/modules) documents each form and its opening options.
+
+### Keep a conversation across pages
+
+On a site where each link loads a new page, such as a WordPress site, a chat starts empty on every page. Give it `persist` with a name, and the conversation follows the visitor from page to page:
+
+```html
+<aiconnect-chat variant="popup" mcp="/api/mcp" persist="shop" system="You recommend books from this site's catalog."></aiconnect-chat>
+```
+
+```tsx
+<AiChatPopup system={SYSTEM} mcp="/api/mcp" persist="shop" />
+```
+
+1. The chat keeps the conversation in the tab's `sessionStorage`, under `aiconnect:chat:<name>`, each time an answer ends and as the page goes. An answer still streaming when the visitor leaves is kept as stopped. The record holds the questions, the answers and what your tools returned, so every script of your origin can read it while the tab keeps it.
+2. The next page takes it back once the visitor's AI is connected, under that page's own `system`. A side panel or a popup the visitor left open opens again on a wider screen, and `onOpenChange` gets `{ restored: true }`, as the `aiconnect-toggle` event's `detail` does, so your analytics can tell it from an opening by the visitor. On a phone, where it would cover the new page, it stays closed until the visitor opens it.
+3. The record names the web account that answered, or the wallet. A page whose visitor is connected through another account forgets the conversation in place of sending it to that account.
+4. Chats with the same name on different pages share the conversation. The chats of one page each take a name of their own, and a second chat of a page under a name already taken is reported in the console. The name is read once, as the chat starts; `<aiconnect-chat>` mounts again when its `persist` changes. The search bar keeps none.
+5. The files the visitor attached are kept as their name and size, without their data, and so are the images your tools returned. A failed answer is left out. Past one million characters, the oldest exchanges give way.
+6. The conversation is forgotten when the visitor presses New chat, signs out of a web account or disconnects your site in the wallet, and when the page cannot connect an AI. The browser keeps `sessionStorage` on disk with the tab, so a tab reopened with Ctrl+Shift+T or Cmd+Shift+T, and a browser that restores its last session, take the conversation back.
+7. A site that signs its own visitors out forgets the conversation at that moment, so the next person at that computer does not see the answers of the signed in account: `forgetConversation(name)` from `@tensorpass/aiconnect-react`, or `forget()` on the `<aiconnect-chat>` element. Either one also starts over the chats of the page kept under that name. A page with no chat removes `aiconnect:chat:<name>` from `sessionStorage`. The WordPress plugin adds a hash of the signed in user's ID to the name, so each user of a tab keeps their own conversation.
+
+`useAiChat` takes the same `persist` option and returns `restored`, true once the page took a conversation back. A turn whose answer failed carries `failed: true`.
 
 ## Theming with the `--aic-*` tokens
 
@@ -452,7 +477,7 @@ AI Wallet holds the accounts and translates one chat format to each provider's A
 
 The [providers page](https://tensorpass.app/docs/providers) gives each account's default model, its model list and how its sign in finishes. A missing provider can be proposed with the [connector form](https://tensorpass.app/connectors/propose).
 
-AI Wallet runs in desktop Chrome, Edge, Brave and Opera from the [Chrome Web Store](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge), and in desktop Firefox from [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/). Since 2 December 2026, Safari on an iPhone or an iPad runs it through the [TensorPass app](https://apps.apple.com/app/tensorpass/id6840627315), whose own browser gives its pages `window.aiwallet` too. On 10 December 2026, the App Store offers Mac users the app's iPad build 0.2.0, marked Designed for iPad and Not verified for macOS, on macOS 27.2 or later with an Apple M1 chip or later. Whether its Safari extension runs in Safari on a Mac has not been verified, and the app built for the Mac is not on the App Store yet. In Safari on a Mac, the install button reads "Add to Safari". On an iPhone, the wallet comes with the TensorPass app. The connect window takes the device from `client.walletRoute`. In Safari, the window shows the TensorPass app. In Chrome, Firefox or Edge, it shows how to open the page in Safari (iOS 17 and later, through `x-safari-https://`) or in the app's own browser (through `https://tensorpass.app/open?url=` and the page's address). A question the visitor sent before connecting rides in the fragment of the Safari link (`#aiconnect-draft=`), which stays in the browser, and comes back in Safari's question box as a draft for the visitor to send. The app link carries the page's address alone, since the tensorpass.app page that opens when the app is missing would receive the question in its query. The hand over leaves the question behind on a page whose address already has a fragment, and when its encoded form passes 4,096 bytes. In Safari, on a Mac as on an iPhone, a line under the button tells a visitor who already added the wallet to click AI Wallet in Safari's toolbar and choose Always Allow on Every Website among Safari's own options, since Safari runs an extension only on the sites the visitor allowed. On Android, Chrome, Samsung Internet, Edge, Opera, Brave and the other Chromium browsers offer Use TensorPass, which calls `client.handOverToApp()`: the page makes a session of its tab and an ECDH P-256 key pair with WebCrypto and opens the TensorPass app through an intent address, or its [Google Play listing](https://play.google.com/store/apps/details?id=app.tensorpass.aiwallet), public since 7 December 2026, when the app is missing. Back in the browser, the page reaches the app on the phone's loopback (ports 47760 to 47769) over a WebSocket whose frames are numbered and sealed with AES-GCM, and the SDK uses the wallet the app answers with as it uses `window.aiwallet`, with `host: 'local'`, again after a reload while the app keeps the session. Chrome asks the visitor once whether the site may access other apps and services on the device. After Block, `client.localAccess` reads `denied` from the Permissions API's `loopback-network` (Chrome 145 and later), the step tells the visitor where to allow the site again (More, Site controls, Permissions, Apps on device), `handOverToApp` keeps the visitor on the page, and `client.onLocalAccessChange` brings Use TensorPass back once the site is allowed. Before Chrome asked, the step says to tap Allow. A module's TensorPass credit stays on such a page. Inside the app's own browser, whose wallet returns `host: 'app'`, the credit is left out. In Firefox for Android, the visitor adds the wallet from Firefox Add-ons. In a web view inside another app, the connect window links to the AI Wallet page.
+AI Wallet runs in desktop Chrome, Edge, Brave and Opera from the [Chrome Web Store](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge), and in desktop Firefox from [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/). Since 2 December 2026, Safari on an iPhone or an iPad runs it through the [TensorPass app](https://apps.apple.com/app/tensorpass/id6840627315), whose own browser gives its pages `window.aiwallet` too. On 10 December 2026, the App Store offers Mac users the app's iPad build 0.2.0, marked Designed for iPad and Not verified for macOS, on macOS 27.2 or later with an Apple M1 chip or later. Whether its Safari extension runs in Safari on a Mac has not been verified, and the app built for the Mac is not on the App Store yet. In Safari on a Mac, the install button reads "Add to Safari". On an iPhone, the wallet comes with the TensorPass app. The connect window takes the device from `client.walletRoute`. In Safari, the window shows the TensorPass app, and on an iPad presenting as a Mac the app's own browser as a second choice, since Firefox on an iPad sends the same user agent. In Chrome, Firefox or Edge, it shows how to open the page in Safari (iOS 17 and later, through `x-safari-https://`) or in the app's own browser (through `https://tensorpass.app/open?url=` and the page's address). A question the visitor sent before connecting rides in the fragment of the Safari link (`#aiconnect-draft=`), which stays in the browser, and comes back in Safari's question box as a draft for the visitor to send. The app link carries the page's address alone, since the tensorpass.app page that opens when the app is missing would receive the question in its query. The hand over leaves the question behind on a page whose address already has a fragment, and when its encoded form passes 4,096 bytes. In Safari, on a Mac as on an iPhone, a line under the button tells a visitor who already added the wallet to click AI Wallet in Safari's toolbar and choose Always Allow on Every Website among Safari's own options, since Safari runs an extension only on the sites the visitor allowed. On Android, Chrome, Samsung Internet, Edge, Opera, Brave and the other Chromium browsers offer Use TensorPass, which calls `client.handOverToApp()`: the page makes a session of its tab and an ECDH P-256 key pair with WebCrypto and opens the TensorPass app through an intent address, or its [Google Play listing](https://play.google.com/store/apps/details?id=app.tensorpass.aiwallet), public since 7 December 2026, when the app is missing. Back in the browser, the page reaches the app on the phone's loopback (ports 47760 to 47769) over a WebSocket whose frames are numbered and sealed with AES-GCM, and the SDK uses the wallet the app answers with as it uses `window.aiwallet`, with `host: 'local'`, again after a reload while the app keeps the session. Chrome asks the visitor once whether the site may access other apps and services on the device. After Block, `client.localAccess` reads `denied` from the Permissions API's `loopback-network` (Chrome 145 and later), the step tells the visitor where to allow the site again (More, Site controls, Permissions, Apps on device), `handOverToApp` keeps the visitor on the page, and `client.onLocalAccessChange` brings Use TensorPass back once the site is allowed. Before Chrome asked, the step says to tap Allow. A module's TensorPass credit stays on such a page. Inside the app's own browser, whose wallet returns `host: 'app'`, the credit is left out. In Firefox for Android, the visitor adds the wallet from Firefox Add-ons. In a web view inside another app, the connect window links to the AI Wallet page.
 
 ## Security and privacy model
 
@@ -469,6 +494,35 @@ The wallet keeps the accounts in an encrypted vault on the visitor's computer or
 A web account, which a visitor without the wallet signs in to on the page, works another way: its credential is kept in the site's `localStorage`, where the site's scripts can read it, and the page calls OpenRouter or TensorPass's gateway itself. A TensorPass token from a site lasts 15 minutes, answers chats only and only from that site's origin, and the visitor removes the site's access from their TensorPass account page.
 
 The modules and `useAiChat` run guards on each conversation, and they need no setup. Each conversation draws a random salt that marks the start and the end of your instructions and of each tool result. Text planted in your data therefore reaches the model as data. A question that tries to replace your instructions stops before it reaches the model. The question guard reads English, French, Hebrew, Arabic and simplified Chinese, and `questionPatterns` in `guards` adds your own patterns for the other languages your visitors write in. An answer stops at its first unsafe piece, and your safe answer replaces it. Unsafe pieces include a repeat of your instructions, a link outside the hosts you allow and a name you keep internal. The [security model](https://tensorpass.app/docs/security) and the [guards page](https://tensorpass.app/docs/modules/guards) describe each check.
+
+## Content Security Policy
+
+A site that sends a Content-Security-Policy lets its pages reach, in `connect-src`, every address AI Connect calls from the browser:
+
+1. the site's MCP server, usually on its own origin (`'self'`);
+2. `https://openrouter.ai` and `https://plan.tensorpass.app`, when the site offers the web accounts (Sign in with OpenRouter and Sign in with TensorPass);
+3. the TensorPass app on an Android phone, which Use TensorPass reaches over a WebSocket on the phone's loopback, on one of the ports 47760 to 47769.
+
+Since 0.1.21, `@tensorpass/aiconnect/local-connection` exports those ports as `LOCAL_PORTS` and the matching sources as `LOCAL_CONNECT_SOURCES`. The module holds no browser code, so `next.config.ts`, a `.mjs` config or a server middleware imports it:
+
+```ts
+import { LOCAL_CONNECT_SOURCES } from '@tensorpass/aiconnect/local-connection';
+
+const connectSources = ["'self'", 'https://openrouter.ai', 'https://plan.tensorpass.app', ...LOCAL_CONNECT_SOURCES];
+const connectSrc = `connect-src ${connectSources.join(' ')}`;
+```
+
+A policy written in a server's config file, such as a Caddyfile or an nginx configuration, takes the line the command prints:
+
+```bash
+npx @tensorpass/aiconnect local-sources
+```
+
+```text
+ws://127.0.0.1:47760 ws://127.0.0.1:47761 ws://127.0.0.1:47762 ws://127.0.0.1:47763 ws://127.0.0.1:47764 ws://127.0.0.1:47765 ws://127.0.0.1:47766 ws://127.0.0.1:47767 ws://127.0.0.1:47768 ws://127.0.0.1:47769
+```
+
+Each port is listed alone. A wildcard such as `ws://127.0.0.1:*` would also let the page reach every other service on the phone's loopback. A page whose policy leaves these sources out still offers Use TensorPass on Android, and the visitor comes back from the app to a page that cannot reach it.
 
 ## The wallet protocol
 
@@ -524,8 +578,8 @@ Desktop Chrome, Edge, Brave and Opera run the same build from the Chrome Web Sto
 | Chrome, Edge, Brave or Opera on a computer | "Add to Chrome", or the name of the visitor's browser | [Chrome Web Store](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge) |
 | Firefox on a computer | "Add to Firefox" | [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/) |
 | Safari on a Mac | "Add to Safari", which opens https://tensorpass.app/wallet?browser=safari, and a line on Always Allow on Every Website for a visitor who already added the wallet | The App Store's iPad build of the TensorPass app, Designed for iPad and Not verified for macOS; the app built for the Mac is not on the store yet |
-| Safari on an iPhone or an iPad | "Get the TensorPass app", and the same Always Allow line | [App Store](https://apps.apple.com/app/tensorpass/id6840627315), iOS and iPadOS 27.2 or later |
-| Chrome, Firefox, Edge or another browser on an iPhone or an iPad | "Open in Safari" and "Open in AI Wallet" on iOS 17 and later, "Open in AI Wallet" alone before | The TensorPass app |
+| Safari on an iPhone or an iPad | "Get the TensorPass app", and the same Always Allow line. On an iPad presenting as a Mac, "Open in AI Wallet" too, since Firefox on an iPad sends the same user agent and gets this step | [App Store](https://apps.apple.com/app/tensorpass/id6840627315), iOS and iPadOS 27.2 or later |
+| Chrome, Firefox, Edge or another browser on an iPhone, and Chrome, Edge or another browser on an iPad | "Open in Safari" and "Open in AI Wallet" on iOS 17 and later, "Open in AI Wallet" alone before, and alone on an iPad presenting as a Mac, the default, whose user agent names no iPadOS version | The TensorPass app |
 | Chrome, Samsung Internet, Edge, Opera, Brave or another Chromium browser on Android | "Use TensorPass", which opens the TensorPass app, or its Google Play listing when the app is missing | [Google Play](https://play.google.com/store/apps/details?id=app.tensorpass.aiwallet) |
 | Firefox for Android | "Add to Firefox" | [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/) |
 | A web view inside another app | "Install AI Wallet", which opens https://tensorpass.app/wallet | None in the web view |
