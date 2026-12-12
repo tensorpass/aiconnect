@@ -3,14 +3,13 @@
 // attribute, which the element sets and clears itself as the visitor opens and closes them, and
 // announce each change with an `aiconnect-toggle` event, whose `restored` is true when the chat opens again because
 // the visitor left it open on the page before. The chat keeps its conversation for the rest of the tab's visit, so
-// the chat of the next page takes it back. `visitor` names the visitor signed in to the site's own accounts: each
-// visitor's conversation is kept apart, and a new `visitor` mounts the chat again, with that visitor's conversation.
+// the chat of the next page takes it back.
 
 import type { ComponentType } from 'react';
 import type { ToolSource } from '@tensorpass/aiconnect';
 import { AiChatInline, AiChatPage, AiChatPanel, AiChatPopup } from '@tensorpass/aiconnect-react';
 import type { AiChatPanelProps } from '@tensorpass/aiconnect-react';
-import { moduleProps, SHARED_ATTRIBUTES, visitorOf } from './moduleAttributes.ts';
+import { moduleProps, SHARED_ATTRIBUTES } from './moduleAttributes.ts';
 import { ModuleElement } from './ModuleElement.tsx';
 
 const OVERLAYS: Record<string, ComponentType<AiChatPanelProps>> = {
@@ -20,7 +19,7 @@ const OVERLAYS: Record<string, ComponentType<AiChatPanelProps>> = {
 };
 
 export class ChatElement extends ModuleElement {
-  static observedAttributes = [...SHARED_ATTRIBUTES, 'variant', 'open', 'hide-launcher', 'launcher-label', 'visitor'];
+  static observedAttributes = [...SHARED_ATTRIBUTES, 'variant', 'open', 'hide-launcher', 'launcher-label'];
 
   get open(): boolean {
     return this.hasAttribute('open');
@@ -47,9 +46,9 @@ export class ChatElement extends ModuleElement {
 
   protected module(tools: ToolSource | undefined) {
     const variant = this.getAttribute('variant') ?? 'inline';
-    const props = { ...moduleProps(this), tools, footer: this.footer(), visitor: visitorOf(this) };
+    const props = { ...moduleProps(this), tools, footer: this.footer() };
     if (variant === 'inline') {
-      return <AiChatInline key={props.visitor} {...props} />;
+      return <AiChatInline {...props} />;
     }
     const Overlay = OVERLAYS[variant];
     if (!Overlay) {
@@ -58,7 +57,7 @@ export class ChatElement extends ModuleElement {
     }
     const launcherLabel = this.getAttribute('launcher-label') ?? undefined;
     return (
-      <Overlay key={props.visitor} {...props} open={this.open} onOpenChange={this.#openChange}
+      <Overlay {...props} open={this.open} onOpenChange={this.#openChange}
         hideLauncher={this.hasAttribute('hide-launcher')} launcherLabel={launcherLabel} />
     );
   }

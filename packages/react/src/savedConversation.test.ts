@@ -54,17 +54,11 @@ const system: ChatMessage = { role: 'system', content: 'You answer about books.'
 const SHOP = conversationKey({ variant: 'popup', system: 'You answer about books.' });
 const HELP = conversationKey({ variant: 'popup', system: 'You answer about returns.' });
 
-test('the key names the chat\'s form and a hash of its instructions and visitor, the same on every page', () => {
+test('the key names the chat\'s form and a hash of its instructions, the same on every page', () => {
   assert.match(SHOP, /^aiconnect:chat:popup:[0-9a-z]+$/);
   assert.equal(conversationKey({ variant: 'popup', system: 'You answer about books.' }), SHOP, 'the next page');
-  const others = [
-    HELP,
-    conversationKey({ variant: 'inline', system: 'You answer about books.' }),
-    conversationKey({ variant: 'popup', system: 'You answer about books.', visitor: '3f9a0c' }),
-    conversationKey({ variant: 'popup', system: 'You answer about books.', visitor: '7b21e4' }),
-  ];
-  assert.equal(new Set([SHOP, ...others]).size, 5);
-  assert.doesNotMatch(others[2], /3f9a0c/, 'the visitor is hashed');
+  const others = [HELP, conversationKey({ variant: 'inline', system: 'You answer about books.' })];
+  assert.equal(new Set([SHOP, ...others]).size, 3);
 });
 
 function exchange(question: string, answer: string): ChatMessage[] {

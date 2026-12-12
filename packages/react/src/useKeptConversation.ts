@@ -44,19 +44,10 @@ interface KeptProgress {
 }
 
 // The key the chat keeps its conversation under, read once as the chat starts, as its instructions are: a chat whose
-// key changed would write one conversation under another's key. A null variant keeps none. A site whose visitor
-// changes mounts the chat again, as `<aiconnect-chat>` does when its `visitor` changes.
-export function useConversationKey(variant: ChatVariant | null, system: string, visitor?: string): string | null {
-  const [start] = useState(() => ({
-    visitor, key: variant ? conversationKey({ variant, system, visitor }) : null,
-  }));
-  useEffect(() => {
-    if (start.key && visitor !== start.visitor) {
-      console.error('A chat keeps its conversation for the visitor it started with. Mount the chat again, with a new '
-        + 'key, when the site\'s visitor changes.');
-    }
-  }, [visitor, start]);
-  return start.key;
+// key changed would write one conversation under another's key. A null variant keeps none.
+export function useConversationKey(variant: ChatVariant | null, system: string): string | null {
+  const [key] = useState(() => (variant ? conversationKey({ variant, system }) : null));
+  return key;
 }
 
 // Puts a kept conversation back, before any question this page already sent, under this page's instructions. Its

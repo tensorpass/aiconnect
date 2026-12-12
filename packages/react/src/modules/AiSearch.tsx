@@ -29,7 +29,7 @@ import { useModuleHandle } from './parts/useModuleHandle.ts';
 import type { ModuleChat } from './parts/useModuleChat.ts';
 import type { AiModuleProps } from './types.ts';
 
-export type AiSearchProps = Omit<AiModuleProps, 'title' | 'intro' | 'visitor'>;
+export type AiSearchProps = Omit<AiModuleProps, 'title' | 'intro'>;
 
 // The answer's card: the answer, or the connection step while the question waits for it, then the
 // account that answers once the visitor's AI is connected.

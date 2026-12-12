@@ -5,15 +5,13 @@
 // restores its last session, gets it back. New chat, signing out of a web account and a wallet that stops connecting
 // a page it connected forget it (useKeptConversation.ts).
 //
-// The key is `aiconnect:chat:<variant>:<hash>`, the hash taken over the chat's instructions and the site's visitor.
-// Each is stable from page to page and needs nothing from the site. The variant (`inline`, `panel`, `popup`, `page`,
-// or `hook` for `useAiChat` in the site's own interface) keeps a popup and an inline chat of one page apart. The
-// instructions keep two chats of one variant apart, such as a shop's assistant and its returns desk, and a site
-// whose chat on the next page has the same instructions finds the same conversation there. `visitor`, the site's own
-// name for the visitor signed in to its accounts, keeps the conversation of each of them apart in a shared tab: the
-// WordPress plugin gives a hash of the user's ID, so after a sign out the next person in that tab starts empty. Two
-// chats of one page under one key would each write over the other's conversation, so the second one keeps none and
-// is reported in the console (`claimConversation`).
+// The key is `aiconnect:chat:<variant>:<hash>`, the hash taken over the chat's instructions. Both are stable from page
+// to page and need nothing from the site. The variant (`inline`, `panel`, `popup`, `page`, or `hook` for `useAiChat`
+// in the site's own interface) keeps a popup and an inline chat of one page apart. The instructions keep two chats of
+// one variant apart, such as a shop's assistant and its returns desk, and a site whose chat on the next page has the
+// same instructions finds the same conversation there. The record names the AI account that answered it, and a page
+// connected through another account forgets it (`belongsTo`). Two chats of one page under one key would each write
+// over the other's conversation, so the second one keeps none and is reported in the console (`claimConversation`).
 //
 // It keeps what the conversation needs to go on, in a size that leaves the tab's storage to the rest of the page,
 // whose web account sign in waits in the same storage. The files the visitor attached and the images the tools
@@ -78,7 +76,6 @@ export type ChatVariant = 'inline' | 'panel' | 'popup' | 'page' | 'hook';
 export interface ChatIdentity {
   variant: ChatVariant;
   system: string;
-  visitor?: string;
 }
 
 // A 53 bit hash of `text` in base 36 (cyrb53): short, and the same in every browser. It names a record and guards
@@ -97,8 +94,8 @@ function textHash(text: string): string {
 }
 
 // The key a chat keeps its conversation under in the tab's storage, as the header describes.
-export function conversationKey({ variant, system, visitor }: ChatIdentity): string {
-  return `${KEY_PREFIX}${variant}:${textHash(JSON.stringify([system, visitor ?? null]))}`;
+export function conversationKey({ variant, system }: ChatIdentity): string {
+  return `${KEY_PREFIX}${variant}:${textHash(system)}`;
 }
 
 // A file the visitor attached without its data: its chip keeps the name, the size and the kind. `source`, the PDF

@@ -21,7 +21,6 @@ export interface ModuleChatOptions {
   mcp?: string;
   guards?: GuardPolicy;
   toolImages?: boolean;
-  visitor?: string;
   // The module's form, which names the key its conversation is kept under, or null for one that keeps none.
   variant: ChatVariant | null;
 }
@@ -143,9 +142,9 @@ function useResetOnSignOut(reset: () => void) {
   }), [client, reset]);
 }
 
-export function useModuleChat({ system, tools, mcp, guards, toolImages, visitor, variant }: ModuleChatOptions) {
+export function useModuleChat({ system, tools, mcp, guards, toolImages, variant }: ModuleChatOptions) {
   const toolSource = useMemo(() => tools ?? (mcp ? mcpTools(mcp) : undefined), [tools, mcp]);
-  const keptAs = useConversationKey(variant, system, visitor);
+  const keptAs = useConversationKey(variant, system);
   const chat = useChatKeptUnder({ system, tools: toolSource, guards, toolImages }, keptAs);
   const { pendingQuestion, ask, forget } = usePendingQuestion(chat.send);
   const draft = useCarriedDraft();

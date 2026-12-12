@@ -1,6 +1,6 @@
 // The conversation every chat keeps for the rest of the tab's visit (useKeptConversation.ts), read from `useAiChat` on
 // the stand-ins of React (chatHook.testing.ts): what a page takes back, keeps and forgets as the visitor's AI connects,
-// disconnects or changes account, and as the site's visitor changes.
+// disconnects or changes account.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -243,21 +243,14 @@ for (const status of ['noWallet', 'disconnected'] as const) {
   });
 }
 
-test('each visitor of the site keeps a conversation of their own, and a chat reports a later visitor', async (t) => {
+test('a chat keeps its conversation under the key it started with when its instructions change', async (t) => {
   const tab = openTab(t);
-  const errors = t.mock.method(console, 'error', () => undefined);
-  const before = conversationKey({ variant: 'hook', system: BOOKS, visitor: '3f9a0c' });
-  tab.set(before, keptShop);
   const { session } = bookSession('Try Piranesi.');
   connect(session);
-  const chat = useRenderedChat({ system: BOOKS, visitor: '7b21e4' });
+  const chat = useRenderedChat(options);
   await settle();
-  assert.equal(cells.values[restoredCell], false);
   await chat.send('Which book next?');
-  useRenderedChat({ system: BOOKS, visitor: '3f9a0c' });
+  useRenderedChat({ system: 'You answer about returns.' });
   await settle();
-  const after = conversationKey({ variant: 'hook', system: BOOKS, visitor: '7b21e4' });
-  assert.deepEqual([...tab.keys()].toSorted(), [before, after].toSorted());
-  assert.equal(tab.get(before), keptShop);
-  assert.ok(errors.mock.calls.some(({ arguments: [text] }) => /visitor it started with/.test(String(text))));
+  assert.deepEqual([...tab.keys()], [SHOP]);
 });

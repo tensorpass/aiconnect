@@ -65,11 +65,6 @@ export interface AiModuleProps {
   // A name for the module's actions in the site's click analytics: the install and connect buttons, the
   // send button and the suggestions carry `data-analytics` with it, such as `chat-install` or `chat-send`.
   analytics?: string;
-  // The site's own name for the visitor signed in to its accounts, such as a hash of their user ID, left out for a
-  // visitor who is not signed in. Every chat keeps its conversation for the rest of the tab's visit, so the next page
-  // of the site takes it back, and each visitor's conversation is kept apart: after the site signs one out, the next
-  // person in that tab starts empty. Read once, as the module starts.
-  visitor?: string;
   // Receives the module's handle, for a field or a button of the site's own that sends the module a
   // question, such as an ask bar in the page's opening that opens the side panel.
   ref?: Ref<AiModuleHandle>;

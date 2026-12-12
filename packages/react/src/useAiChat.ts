@@ -67,10 +67,6 @@ export interface UseAiChatOptions {
   // Whether the images the site's tools return reach a model that reads them; on unless `false`. The guards read
   // text only, so a site whose tools return images it does not control turns them off.
   toolImages?: boolean;
-  // The site's own name for the visitor signed in to its accounts, such as a hash of their user ID, left out for a
-  // visitor who is not signed in. The conversation of each visitor is kept apart, so after the site signs one out
-  // the next person in that tab starts empty. Read once, as the chat starts.
-  visitor?: string;
 }
 
 // Before the first question there is no answer, so no link to draw.
@@ -362,5 +358,5 @@ export function useChatKeptUnder({ system, tools, guards, toolImages = true }: U
 }
 
 export function useAiChat(options: UseAiChatOptions) {
-  return useChatKeptUnder(options, useConversationKey('hook', options.system, options.visitor));
+  return useChatKeptUnder(options, useConversationKey('hook', options.system));
 }

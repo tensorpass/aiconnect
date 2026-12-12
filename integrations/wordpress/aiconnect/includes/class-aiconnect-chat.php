@@ -4,9 +4,8 @@
  * block. Both take the same settings and point the chat at the site's own MCP server, so the visitor's model
  * answers from the site's posts and pages. Every chat carries the site key of the plugin's settings, if any, and
  * the plugin's sign in return page. Every chat keeps its conversation as the visitor moves from page to page, until
- * they start a new chat or close the tab, and the browser keeps it in a tab it reopens. For a signed in user the
- * element carries a hash of the user's ID as its `visitor`, which keeps each user's conversation apart, so after a
- * sign out the next person in that tab starts empty.
+ * they start a new chat or close the tab, and the browser keeps it in a tab it reopens. The conversation goes on only
+ * with the AI account that answered it.
  *
  * @package AIConnect
  */
@@ -81,23 +80,12 @@ final class AIConnect_Chat {
 			'locale'           => self::locale(),
 			'site-key'         => AIConnect_Settings::site_key(),
 			'sign-in-callback' => AIConnect_Script::sign_in_page(),
-			'visitor'          => self::visitor(),
 		);
 		$html    = '<aiconnect-chat';
 		foreach ( array_filter( $element, 'strlen' ) as $name => $value ) {
 			$html .= sprintf( ' %s="%s"', $name, esc_attr( $value ) );
 		}
 		return $html . '></aiconnect-chat>';
-	}
-
-	/**
-	 * The chat's `visitor`: a hash of the signed in user's ID, so a conversation kept while one user was signed in
-	 * stays out of the chat of the visitor or the user who follows in that tab. Empty for a visitor who is not signed
-	 * in.
-	 */
-	private static function visitor(): string {
-		$user = get_current_user_id();
-		return 0 === $user ? '' : substr( wp_hash( 'aiconnect-chat-' . $user ), 0, 12 );
 	}
 
 	private static function default_instructions(): string {
