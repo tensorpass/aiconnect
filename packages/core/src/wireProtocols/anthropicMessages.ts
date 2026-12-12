@@ -5,8 +5,10 @@
 // before the first text, and counts nothing yet, since the wallet reports usage once the answer ends. A tool result
 // carries its text and its images.
 // HONOURED lists the top level fields the reader takes into the request, the output format with a check of its value.
-// IGNORED lists the fields it leaves out because they change neither the shape nor the content of the answer. Any
-// other field gets a 400 that names it, a field Anthropic adds later too, until someone adds it to one of the lists.
+// IGNORED lists the fields it leaves out: those that change neither the shape nor the content of the answer, and
+// `thinking` and `top_k`, which tune how the model reasons and samples with settings the wallet's chat format has no
+// place for. The `effort` inside `output_config` is left out for the same reason. Any other field gets a 400 that
+// names it, a field Anthropic adds later too, until someone adds it to one of the lists.
 
 import { dataUrl, encodeBase64Text, textOf } from '../chatContent.ts';
 import type {
@@ -75,9 +77,13 @@ const HONOURED = new Set([
   'stop_sequences', 'stream',
 ]);
 
-// The model is the one the visitor picked for the site in the wallet. The others tag, bill, cache or place the
-// request on Anthropic's side.
-const IGNORED = new Set(['model', 'metadata', 'service_tier', 'cache_control', 'inference_geo']);
+// The model is the one the visitor picked for the site in the wallet. The next fields tag, bill, cache or place the
+// request on Anthropic's side. `thinking` gives the model a budget of tokens to think, and `top_k` narrows its
+// sampling: the model answers on the thinking effort the visitor set in the wallet and on its account's defaults, and
+// its answer holds no thinking blocks.
+const IGNORED = new Set([
+  'model', 'metadata', 'service_tier', 'cache_control', 'inference_geo', 'thinking', 'top_k',
+]);
 
 const FIELDS: RequestFields = { honoured: HONOURED, ignored: IGNORED };
 

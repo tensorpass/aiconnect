@@ -8,9 +8,12 @@
 // reference as the assistant message it names. Nothing is written to storage, so a chat restored
 // after a reload names messages the fetch never saw: the site sets `store: false` for those.
 // HONOURED lists the top level fields the reader takes into the request, `include` with a check of its value. IGNORED
-// lists the fields it leaves out because they change neither the shape nor the content of the answer. Any other field
-// gets a 400 that names it, a field OpenAI adds later too, until someone adds it to one of the lists. Among them are
-// `previous_response_id`, `conversation` and `prompt`, which name what OpenAI stores and the wallet keeps none of.
+// lists the fields it leaves out: those that change neither the shape nor the content of the answer, and `reasoning`
+// and `truncation`, which tune how the model reasons and how much of a long input it reads, with settings the
+// wallet's chat format has no place for. The `verbosity` inside `text` is left out for the same reason. Any other
+// field gets a 400 that names it, a field OpenAI adds later too, until someone adds it to one of the lists. Among
+// them are `previous_response_id`, `conversation` and `prompt`, which name what OpenAI stores and the wallet keeps
+// none of, and `background`, which asks OpenAI to keep the answer for a later call.
 
 import { textOf } from '../chatContent.ts';
 import type {
@@ -80,11 +83,13 @@ const HONOURED = new Set([
   'top_p', 'stream', 'include',
 ]);
 
-// The model is the one the visitor picked for the site in the wallet. The others name, store, cache or bill the
+// The model is the one the visitor picked for the site in the wallet. The next fields name, store, cache or bill the
 // request on OpenAI's side, pad the stream's events, or cap the calls of built-in tools, which the reader refuses.
+// `reasoning` sets the reasoning effort and its summary, and `truncation` lets OpenAI drop the middle of an input too
+// long for the model: the model answers on the thinking effort the visitor set in the wallet and reads the whole input.
 const IGNORED = new Set([
   'model', 'user', 'safety_identifier', 'metadata', 'store', 'service_tier', 'prompt_cache_key',
-  'prompt_cache_retention', 'prompt_cache_options', 'stream_options', 'max_tool_calls',
+  'prompt_cache_retention', 'prompt_cache_options', 'stream_options', 'max_tool_calls', 'reasoning', 'truncation',
 ]);
 
 const FIELDS: RequestFields = { honoured: HONOURED, ignored: IGNORED };

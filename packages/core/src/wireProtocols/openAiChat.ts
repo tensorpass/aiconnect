@@ -2,8 +2,10 @@
 // the Vercel AI SDK's `openai.chat()` speak it. Streamed answers go as `chat.completion.chunk`
 // events ending with `[DONE]`; tool calls and the finish reason come on the last chunks.
 // HONOURED lists the top level fields the reader takes into the request, some of them with a check of their value.
-// IGNORED lists the fields it leaves out because they change neither the shape nor the content of the answer. Any
-// other field gets a 400 that names it, a field OpenAI adds later too, until someone adds it to one of the lists.
+// IGNORED lists the fields it leaves out: those that change neither the shape nor the content of the answer, and the
+// generation settings the wallet's chat format has no place for, such as `seed`, the penalties and `reasoning_effort`,
+// which the model answers without. Any other field gets a 400 that names it, a field OpenAI adds later too, until
+// someone adds it to one of the lists.
 
 import { textOf } from '../chatContent.ts';
 import type {
@@ -87,11 +89,14 @@ const HONOURED = new Set([
   'temperature', 'top_p', 'stop', 'stream', 'stream_options', 'logprobs', 'n', 'modalities',
 ]);
 
-// The model is the one the visitor picked for the site in the wallet. The others name, store, cache, bill or speed up
-// the request on OpenAI's side: `prediction` gives text OpenAI expects in the answer, so it answers sooner.
+// The model is the one the visitor picked for the site in the wallet. The next fields name, store, cache, bill or
+// speed up the request on OpenAI's side: `prediction` gives text OpenAI expects in the answer, so it answers sooner.
+// The last ones tune the sampling and the reasoning of the model, which answers on its account's defaults and on the
+// thinking effort the visitor set in the wallet, since the chat format carries none of them.
 const IGNORED = new Set([
   'model', 'user', 'safety_identifier', 'metadata', 'store', 'service_tier', 'prompt_cache_key',
   'prompt_cache_retention', 'prompt_cache_options', 'prediction',
+  'seed', 'frequency_penalty', 'presence_penalty', 'logit_bias', 'reasoning_effort', 'verbosity',
 ]);
 
 const FIELDS: RequestFields = { honoured: HONOURED, ignored: IGNORED };

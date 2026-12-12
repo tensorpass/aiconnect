@@ -123,6 +123,20 @@ test('a cache stored by Google is refused, since the model would answer without 
   });
 });
 
+test('a setting of generationConfig no list holds is refused with a 400 naming it, and an ignored one passes', () => {
+  const read = (generationConfig: Record<string, unknown>) => geminiContents.read(
+    { contents: QUESTION, generationConfig }, URL_GENERATE,
+  ).request.options;
+  assert.throws(() => read({ logprobs: 3 }), {
+    status: 400, message: 'AI Wallet does not take the field generationConfig.logprobs',
+  });
+  assert.throws(() => read({ speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } } }), {
+    status: 400, message: 'AI Wallet does not take the field generationConfig.speechConfig',
+  });
+  const options = read({ temperature: 0.4, seed: 7, topK: 40, thinkingConfig: { thinkingBudget: 1024 } });
+  assert.equal(options?.temperature, 0.4);
+});
+
 test('a function response carries the images of its parts after its response, and refuses a file there', () => {
   const contents = [
     ...QUESTION,

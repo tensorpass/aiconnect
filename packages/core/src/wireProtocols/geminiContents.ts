@@ -4,9 +4,12 @@
 // finish reason and the token counts. Gemini may leave tool call ids out: calls then get one in
 // order, and each result answers the first open call of its name. A function response carries its images in its
 // `parts`. A failure once the stream began is one more data event holding the error in Google's shape.
-// HONOURED lists the top level fields the reader takes into the request, `generationConfig` with checks of its values.
-// IGNORED lists the fields it leaves out because they change neither the shape nor the content of the answer. Any
-// other field gets a 400 that names it, a field Google adds later too, until someone adds it to one of the lists.
+// HONOURED lists the top level fields the reader takes into the request, and IGNORED the fields it leaves out: those
+// that change neither the shape nor the content of the answer, and `safetySettings`, which tunes Google's filters with
+// a setting the wallet's chat format has no place for. The settings inside `generationConfig` have their own two
+// lists, GENERATION_HONOURED with checks of their values, and GENERATION_IGNORED for `seed`, `topK`, the penalties and
+// `thinkingConfig`, which the model answers without. Any other field, at the top level or inside `generationConfig`,
+// gets a 400 that names it, a field Google adds later too, until someone adds it to one of the lists.
 
 import { textOf } from '../chatContent.ts';
 import type {
@@ -85,10 +88,28 @@ const TEXT_MODALITIES = new Set(['TEXT', 'MODALITY_UNSPECIFIED']);
 // is named by the path.
 const HONOURED = new Set(['contents', 'systemInstruction', 'tools', 'toolConfig', 'generationConfig']);
 
-// The others label the request, pick its service tier or say whether Google logs it.
-const IGNORED = new Set(['labels', 'serviceTier', 'store']);
+// The first ones label the request, pick its service tier or say whether Google logs it. `safetySettings` sets how
+// strictly Google's filters block an answer: the account's own filters apply.
+const IGNORED = new Set(['labels', 'serviceTier', 'store', 'safetySettings']);
 
 const FIELDS: RequestFields = { honoured: HONOURED, ignored: IGNORED };
+
+// The settings of `generationConfig` the reader takes, the answer's type and count with checks of their values.
+const GENERATION_HONOURED = new Set([
+  'maxOutputTokens', 'temperature', 'topP', 'stopSequences', 'responseLogprobs', 'candidateCount', 'responseMimeType',
+  'responseSchema', 'responseJsonSchema', 'responseModalities',
+]);
+
+// `seed`, `topK`, the penalties and `thinkingConfig` tune the sampling and the thinking of the model, which answers on
+// its account's defaults and on the thinking effort the visitor set in the wallet. `mediaResolution` sets how many
+// tokens an image costs, `enableEnhancedCivicAnswers` asks Google's models for fuller answers on elections, and the
+// routing settings pick the model on Google's side, as the path's model does.
+const GENERATION_IGNORED = new Set([
+  'seed', 'topK', 'presencePenalty', 'frequencyPenalty', 'thinkingConfig', 'mediaResolution',
+  'enableEnhancedCivicAnswers', 'routingConfig', 'modelSelectionConfig',
+]);
+
+const GENERATION_FIELDS: RequestFields = { honoured: GENERATION_HONOURED, ignored: GENERATION_IGNORED };
 
 const TOOL_MODES: Record<string, ToolMode> = { AUTO: 'auto', NONE: 'none', ANY: 'required', VALIDATED: 'auto' };
 
@@ -274,6 +295,7 @@ function refuseUntakenConfig(raw: Record<string, unknown>): void {
     throw unsupported(`answers of type ${mimeType}; ask for application/json with a schema instead`);
   }
   refuseUnlistedFields(raw, FIELDS);
+  refuseUnlistedFields(generation as Record<string, unknown>, GENERATION_FIELDS, 'generationConfig');
 }
 
 function read(raw: Record<string, unknown>, url: URL): WireRequest {

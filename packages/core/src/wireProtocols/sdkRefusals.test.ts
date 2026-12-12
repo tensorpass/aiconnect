@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import Anthropic from '@anthropic-ai/sdk';
-import { ApiError, GoogleGenAI, HarmCategory, Modality, Type } from '@google/genai';
+import { ApiError, GoogleGenAI, Modality, Type } from '@google/genai';
 import OpenAI from 'openai';
 import { scriptedWallet, textReply } from './scriptedWallet.testing.ts';
 
@@ -123,15 +123,25 @@ test('a field no reader lists gets a 400 naming it in each SDK, and a field a re
   const named = (field: string) => (error: unknown) => (error as { status?: number }).status === 400
     && (error as Error).message.includes(`AI Wallet does not take the field ${field}`);
 
-  await assert.rejects(openai.chat.completions.create({ model: 'x', messages, seed: 7 }), named('seed'));
-  await assert.rejects(openai.responses.create({ model: 'x', input: 'Hi', reasoning: { effort: 'low' } }),
-    named('reasoning'));
-  await assert.rejects(anthropic.messages.create({
-    model: 'x', max_tokens: 2000, messages, thinking: { type: 'enabled', budget_tokens: 1024 },
-  }), named('thinking'));
+  await assert.rejects(openai.chat.completions.create({ model: 'x', messages, top_logprobs: 3 }),
+    named('top_logprobs'));
+  await assert.rejects(openai.chat.completions.create({
+    model: 'x', messages, audio: { voice: 'alloy', format: 'wav' },
+  }), named('audio'));
+  await assert.rejects(openai.responses.create({ model: 'x', input: 'Hi', background: true }), named('background'));
+  await assert.rejects(openai.responses.create({ model: 'x', input: 'Hi', previous_response_id: 'resp_1' }),
+    named('previous_response_id'));
+  await assert.rejects(openai.responses.create({ model: 'x', input: 'Hi', conversation: 'conv_1' }),
+    named('conversation'));
+  await assert.rejects(anthropic.messages.create({ model: 'x', max_tokens: 100, messages, container: 'container_1' }),
+    named('container'));
+  await assert.rejects(google.models.generateContent({ model: 'x', contents: 'Hi', config: { cachedContent: 'c/1' } }),
+    named('cachedContent'));
   await assert.rejects(google.models.generateContent({
-    model: 'x', contents: 'Hi', config: { safetySettings: [{ category: HarmCategory.HARM_CATEGORY_HARASSMENT }] },
-  }), named('safetySettings'));
+    model: 'x',
+    contents: 'Hi',
+    config: { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } } },
+  }), named('generationConfig.speechConfig'));
   assert.equal(wallet.requests.length, 0);
 
   const tagged = { metadata: { order: '42' }, store: false, service_tier: 'auto' as const, prompt_cache_key: 'shop' };

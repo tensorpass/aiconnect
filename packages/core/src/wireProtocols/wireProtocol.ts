@@ -65,8 +65,10 @@ export function unsupported(what: string): WalletRequestError {
   return new WalletRequestError(`AI Wallet does not take ${what}`, 400);
 }
 
-// The top level fields a reader takes: those it honours, and those it knowingly ignores because they leave the
-// answer's shape and content unchanged.
+// The fields a reader takes: those it honours, and those it knowingly ignores. An ignored field either leaves the
+// answer's shape and content unchanged, or tunes how the model generates (sampling, reasoning effort, safety filters)
+// with a setting the wallet's chat format has no place for, so the account's model answers on its own defaults and on
+// the thinking effort the visitor set in the wallet.
 export interface RequestFields {
   honoured: ReadonlySet<string>;
   ignored: ReadonlySet<string>;
@@ -77,14 +79,15 @@ function asksNothing(value: unknown): boolean {
   return value === undefined || value === null || (Array.isArray(value) && value.length === 0);
 }
 
-// Any other top level field is refused with a 400 that names it: the wallet would answer without what it asks, and a
-// field a provider adds later gets the same 400 until a reader lists it.
-export function refuseUnlistedFields(body: Record<string, unknown>, fields: RequestFields): void {
+// Any other field is refused with a 400 that names it: the wallet would answer without what it asks, and a field a
+// provider adds later gets the same 400 until a reader lists it. `parent` names the object holding a nested field, as
+// `generationConfig` holds Gemini's settings.
+export function refuseUnlistedFields(body: Record<string, unknown>, fields: RequestFields, parent?: string): void {
   const unlisted = Object.keys(body).find((field) => (
     !fields.honoured.has(field) && !fields.ignored.has(field) && !asksNothing(body[field])
   ));
   if (unlisted !== undefined) {
-    throw unsupported(`the field ${unlisted}`);
+    throw unsupported(`the field ${parent ? `${parent}.${unlisted}` : unlisted}`);
   }
 }
 
