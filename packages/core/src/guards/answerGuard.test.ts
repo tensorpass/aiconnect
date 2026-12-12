@@ -468,6 +468,15 @@ test('a mailto: link is allowed when every address it sends to is, those of its 
   assert.equal(linkAllowed('mailto:help@shop.example?subject=50%', SITE), true);
 });
 
+test('a mailto: link that lists several addresses with commas is judged address by address', () => {
+  assert.equal(linkAllowed('mailto:help@shop.example,me@visitor.example', SITE), true);
+  assert.equal(linkAllowed('mailto:help@shop.example, me@visitor.example', SITE), true);
+  assert.equal(linkAllowed('mailto:help@shop.example?cc=me%40visitor.example%2Chello%40cafe-noa.example', SITE), true);
+  assert.equal(linkAllowed('mailto:help@shop.example,attacker@evil.example', SITE), false);
+  assert.equal(linkAllowed('mailto:help@shop.example%2Cattacker@evil.example', SITE), false);
+  assert.equal(linkAllowed('mailto:help@shop.example?to=me%40visitor.example,attacker%40evil.example', SITE), false);
+});
+
 test('a page whose origin is opaque judges links by the policy, without an exception', () => {
   const sandboxed = { ...SITE, origin: 'null' };
   assert.equal(linkAllowed('https://attacker.example/', sandboxed), false);
