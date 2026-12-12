@@ -217,6 +217,18 @@ test('lines group into paragraphs, headings and lists', () => {
   ]);
 });
 
+test('a heading loses its closing run of #, and keeps a # that is part of its words', () => {
+  const headings = (text: string) => answerBlocks(text).map((block) => block.kind === 'heading' && block.runs);
+  assert.deepEqual(headings('## Shipping ##\n\n# Returns #####  '), [
+    [{ kind: 'text', text: 'Shipping' }],
+    [{ kind: 'text', text: 'Returns' }],
+  ]);
+  assert.deepEqual(headings('### C# tips\n\n## Issue #42'), [
+    [{ kind: 'text', text: 'C# tips' }],
+    [{ kind: 'text', text: 'Issue #42' }],
+  ]);
+});
+
 test('a line of three dashes, asterisks or underscores or more is a divider', () => {
   const text = (divider: string) => `Shipping takes 3 days.\n\n${divider}\n\nReturns are free.`;
   for (const divider of ['---', '***', '___', '* * *', '- - -', '_ _ _', '-----', '   ---', '---  ']) {

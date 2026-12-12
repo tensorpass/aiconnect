@@ -83,7 +83,9 @@ const LABEL_END = /[\]\n]/g;
 const MARK_STARTS = new Set(['*', '\x60', '!', '[', 'h', 'H', 'w', 'W']);
 const BULLET = /^\s*[-*•]\s+(.*)$/;
 const NUMBERED = /^\s*(\d+)[.)]\s+(.*)$/;
-const HEADING = /^\s*#{1,6}\s+(.*)$/;
+// A heading's closing run of `#` after a space is not part of its text, as in CommonMark: `## Shipping ##` reads
+// `Shipping`, while `### C# tips` and `## Issue #42` keep theirs.
+const HEADING = /^\s*#{1,6}\s+(.*?)(?:\s+#+)?\s*$/;
 // A divider, as CommonMark reads one (a thematic break): three or more of the same mark, with spaces between
 // them or not, indented by three spaces at most. It is read before a list item, since `* * *` and `- - -`
 // start as bullets.
