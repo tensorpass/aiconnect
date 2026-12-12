@@ -255,3 +255,20 @@ test('a tool result holding an image is refused with a 400 where the wallet or t
     assert.equal(wallet.requests.length, 1);
   }
 });
+
+test('a function_call_output\'s text items reach the model an item to a line, so `42` and `17` stay apart', () => {
+  const input = [
+    { role: 'user', content: 'How many orders?' },
+    { type: 'function_call', call_id: 'call_1', name: 'orders', arguments: '{}' },
+    {
+      type: 'function_call_output',
+      call_id: 'call_1',
+      output: [{ type: 'input_text', text: 'open orders: 42' }, { type: 'input_text', text: 'closed orders: 17' }],
+    },
+  ];
+  const url = new URL('https://api.openai.com/v1/responses');
+  const { request } = createOpenAiResponses().read({ input, store: false }, url);
+  assert.deepEqual(request.messages.at(-1), {
+    role: 'tool', toolCallId: 'call_1', name: 'orders', content: 'open orders: 42\nclosed orders: 17',
+  });
+});

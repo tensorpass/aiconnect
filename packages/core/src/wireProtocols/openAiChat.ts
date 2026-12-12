@@ -2,7 +2,7 @@
 // the Vercel AI SDK's `openai.chat()` speak it. Streamed answers go as `chat.completion.chunk`
 // events ending with `[DONE]`; tool calls and the finish reason come on the last chunks.
 
-import { textOf } from '../chatContent.ts';
+import { resultText, textOf } from '../chatContent.ts';
 import type {
   ChatMessage, ChatResponse, ContentPart, FinishReason, JsonSchema, ResponseFormat, ToolCall, ToolChoice,
   ToolDefinition, Usage,
@@ -112,7 +112,7 @@ function toolMessageText(parts: ContentPart[]): string {
   if (parts.some((part) => part.type === 'file')) {
     throw unsupported('files inside tool results');
   }
-  return textOf(parts);
+  return resultText(parts);
 }
 
 function assistantMessage(message: WireMessage, names: Map<string, string>): ChatMessage {
