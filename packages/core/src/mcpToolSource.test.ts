@@ -120,7 +120,8 @@ function serverWithHangingTool() {
   });
 }
 
-// A server that describes one tool with a title and every annotation hint, and another with neither.
+// A server that describes one tool with a title and every annotation hint, one with its title among the annotations,
+// one with a title in both places, and one with neither.
 function serverWithAnnotatedTool() {
   return createServer(async (request, response) => {
     const server = new McpServer({ name: 'bookshop', version: '1.0.0' });
@@ -128,6 +129,12 @@ function serverWithAnnotatedTool() {
       title: 'Search the shelves',
       description: 'Search the catalog',
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }, async () => ({ content: [] }));
+    server.registerTool('stock', {
+      description: 'Stock of a book', annotations: { title: 'Check the stock', readOnlyHint: true },
+    }, async () => ({ content: [] }));
+    server.registerTool('reviews', {
+      title: 'Read the reviews', description: 'Reviews of a book', annotations: { title: 'Reviews' },
     }, async () => ({ content: [] }));
     server.registerTool('order', { description: 'Order a book' }, async () => ({ content: [] }));
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
@@ -433,12 +440,24 @@ test('an answer may link to the address of a resource link the tool returned', a
 
 test('a listed tool keeps the title and the annotations the server gave it', async (context) => {
   const source = new McpToolSource(await listening(serverWithAnnotatedTool(), context));
-  const [search, order] = await source.listTools();
+  const [search] = await source.listTools();
   assert.equal(search.title, 'Search the shelves');
   assert.deepEqual(search.annotations, {
     readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false,
   });
-  // A tool the server gave no hints has none, so it never reads as read only.
-  assert.equal(order.title, undefined);
-  assert.equal(order.annotations, undefined);
+});
+
+test('a title among the annotations is the tool\'s title when it has none of its own', async (context) => {
+  const source = new McpToolSource(await listening(serverWithAnnotatedTool(), context));
+  const [, stock, reviews] = await source.listTools();
+  assert.equal(stock.title, 'Check the stock');
+  assert.deepEqual(stock.annotations, { readOnlyHint: true });
+  assert.equal(reviews.title, 'Read the reviews');
+  assert.equal('annotations' in reviews, false);
+});
+
+test('a tool the server gave no title and no annotations has neither key', async (context) => {
+  const source = new McpToolSource(await listening(serverWithAnnotatedTool(), context));
+  const order = (await source.listTools()).at(-1)!;
+  assert.deepEqual(Object.keys(order).toSorted(), ['description', 'inputSchema', 'name']);
 });
