@@ -120,6 +120,22 @@ function serverWithHangingTool() {
   });
 }
 
+// A server that describes one tool with a title and every annotation hint, and another with neither.
+function serverWithAnnotatedTool() {
+  return createServer(async (request, response) => {
+    const server = new McpServer({ name: 'bookshop', version: '1.0.0' });
+    server.registerTool('search', {
+      title: 'Search the shelves',
+      description: 'Search the catalog',
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }, async () => ({ content: [] }));
+    server.registerTool('order', { description: 'Order a book' }, async () => ({ content: [] }));
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    await server.connect(transport);
+    await transport.handleRequest(request, response);
+  });
+}
+
 async function listening(http: Server, context: { after: (fn: () => void) => void }): Promise<string> {
   http.listen(0, '127.0.0.1');
   context.after(() => {
@@ -413,4 +429,16 @@ test('an answer may link to the address of a resource link the tool returned', a
     session, tools: source, guard: createChatGuard(), messages: [{ role: 'user', content: 'the shelf manual' }],
   });
   assert.equal(added.at(-1)?.content, 'Here is [the manual](https://shop.example/manual.pdf).');
+});
+
+test('a listed tool keeps the title and the annotations the server gave it', async (context) => {
+  const source = new McpToolSource(await listening(serverWithAnnotatedTool(), context));
+  const [search, order] = await source.listTools();
+  assert.equal(search.title, 'Search the shelves');
+  assert.deepEqual(search.annotations, {
+    readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false,
+  });
+  // A tool the server gave no hints has none, so it never reads as read only.
+  assert.equal(order.title, undefined);
+  assert.equal(order.annotations, undefined);
 });

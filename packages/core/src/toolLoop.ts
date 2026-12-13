@@ -120,6 +120,15 @@ function startRun(options: ConversationOptions): ConversationRun {
   return { options, added: [], signal, watch: watchStream(guard, options.onText, () => cut.abort()) };
 }
 
+// The tool list as the model should receive it: its name, description and inputSchema.
+function modelTools(tools?: ToolDefinition[]): ToolDefinition[] | undefined {
+  return tools?.map((tool) => ({
+    name: tool.name,
+    description: tool.description,
+    inputSchema: tool.inputSchema,
+  }));
+}
+
 async function askModel(run: ConversationRun, tools?: ToolDefinition[]): Promise<ChatResponse> {
   const { options, signal, watch } = run;
   const messages = toolResultsForModel([...options.messages, ...run.added], options.toolImages === true);
@@ -127,7 +136,7 @@ async function askModel(run: ConversationRun, tools?: ToolDefinition[]): Promise
   try {
     response = await options.session.chat({
       messages: options.guard ? options.guard.forModel(messages) : messages,
-      tools,
+      tools: modelTools(tools),
       signal,
       onText: watch ? watch.onText : options.onText,
     });

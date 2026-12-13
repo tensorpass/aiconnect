@@ -140,7 +140,9 @@ export class McpToolSource implements ToolSource {
     this.listedFor = authorization;
     return tools.map((tool) => ({
       name: tool.name,
+      title: tool.title,
       description: tool.description ?? '',
+      annotations: tool.annotations,
       inputSchema: tool.inputSchema,
     }));
   }
