@@ -13,9 +13,7 @@ permissions: {}
 
 jobs:
   trace:
-    if: >-
-      github.event.pull_request.state == 'open' &&
-      !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)
+    if: github.event.pull_request.state == 'open'
     runs-on: ubuntu-24.04
     permissions:
       pull-requests: write
@@ -26,7 +24,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           NUMBER: ${{ github.event.pull_request.number }}
           BODY: ${{ github.event.pull_request.body }}
+          ASSOCIATION: ${{ github.event.pull_request.author_association }}
         run: |
+          case "$ASSOCIATION" in
+            OWNER|MEMBER|COLLABORATOR) echo "A maintainer's pull request."; exit 0 ;;
+          esac
           files=$(gh api "repos/$GH_REPO/pulls/$NUMBER/files" --paginate -q '.[].filename')
           if ! printf '%s\n' "$files" | grep -q '^packages/core/src/guards/'; then
             echo "No guard file changes."
