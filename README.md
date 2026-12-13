@@ -196,6 +196,23 @@ export function Chat() {
 
 The answer is Markdown. Each turn also lists the tool calls in `turn.tools`, for the site's own cards.
 
+Then render the chat in `src/App.tsx`, in place of the popup:
+
+```tsx
+// src/App.tsx
+import { Chat } from './Chat.tsx';
+
+export function App() {
+  return (
+    <>
+      {/* YourSite stands for your site's own components. */}
+      <YourSite />
+      <Chat />
+    </>
+  );
+}
+```
+
 The [React quickstart](https://tensorpass.app/docs/quickstart/react) and the [Next.js quickstart](https://tensorpass.app/docs/quickstart/nextjs) cover the connect button, the states and server rendering.
 
 ## Web Components quickstart for sites without React
