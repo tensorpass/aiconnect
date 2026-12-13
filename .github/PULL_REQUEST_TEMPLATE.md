@@ -23,6 +23,8 @@ A change to the public surface of a package (its src/index.ts) says so here, sin
 * [ ] `npm run typecheck`
 * [ ] `npm run build`
 * [ ] `npm test`
+* [ ] `npm run release:check`
+* [ ] `npm run release:smoke`
 * [ ] This pull request has one subject.
 
 ## Leak trace
