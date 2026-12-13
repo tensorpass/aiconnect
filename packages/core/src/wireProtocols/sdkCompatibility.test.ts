@@ -226,6 +226,21 @@ test('the Vercel AI SDK reads an Anthropic answer its provider counted no tokens
   assert.deepEqual(errors, []);
 });
 
+// The provider sends the first system message as Anthropic's `system` field, and each later one among the messages.
+test('a system message the Vercel AI SDK sends to Anthropic after the first reaches the wallet as one', async () => {
+  const wallet = scriptedWallet(textReply('Hello'));
+  const anthropic = createAnthropic({ apiKey: 'aiwallet', fetch: wallet.fetch });
+  const messages = [
+    { role: 'system' as const, content: 'You are the bookshop assistant.' },
+    { role: 'user' as const, content: 'Hi' },
+    { role: 'assistant' as const, content: 'Hello!' },
+    { role: 'system' as const, content: 'The visitor is signed in. Never quote member prices.' },
+    { role: 'user' as const, content: 'How much is Gilead?' },
+  ];
+  await generateText({ model: anthropic('claude-anything'), maxRetries: 0, allowSystemInMessages: true, messages });
+  assert.deepEqual(wallet.requests[0].messages, messages);
+});
+
 test('Google Gen AI streams content and runs a function call round trip', async () => {
   const wallet = scriptedWallet(textReply('Bonjour'), toolReply(weatherCall));
   const client = new GoogleGenAI({ apiKey: 'aiwallet', httpOptions: { fetch: wallet.fetch } });

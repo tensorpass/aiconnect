@@ -3,7 +3,7 @@
 // content block per text and per tool call, then `message_delta` with the stop reason and the
 // usage. `message_start` names the model of the account that answers, which the wallet tells
 // before the first text, and counts nothing yet, since the wallet reports usage once the answer ends. A tool result
-// carries its text and its images.
+// carries its text and its images. A system message among the messages keeps the site's instructions at its place.
 // HONOURED lists the top level fields the reader takes into the request, the output format with a check of its value.
 // IGNORED lists the fields it leaves out: those that change neither the shape nor the content of the answer, and
 // `thinking` and `top_k`, which tune how the model reasons and samples with settings the wallet's chat format has no
@@ -40,8 +40,9 @@ interface WireBlock {
 }
 
 interface WireMessage {
-  role: 'user' | 'assistant';
-  content: string | WireBlock[];
+  role: 'user' | 'assistant' | 'system';
+  content?: string | WireBlock[];
+  clear_at?: string | null;
 }
 
 interface WireTool {
@@ -176,12 +177,33 @@ function readAssistant(blocks: WireBlock[], names: Map<string, string>): ChatMes
   return { role: 'assistant', content, ...(toolCalls.length ? { toolCalls } : {}) };
 }
 
+// A system message among the messages gives the site's instructions at its place in the conversation, as the Vercel
+// AI SDK's anthropic() models send each system message after the first. One without text, such as one that only sets
+// the effort, adds nothing. `clear_at` other than `never` asks Anthropic to hide the message once a later user message
+// follows, and a tool result is a user message too: it is refused rather than read one way the beta may not mean.
+function readSystem(message: WireMessage): ChatMessage[] {
+  if (message.clear_at && message.clear_at !== 'never') {
+    throw unsupported(`a system message with clear_at ${message.clear_at}`);
+  }
+  const instructions = textOf(blocksOf(message.content).map(partOf));
+  return instructions ? [{ role: 'system', content: instructions }] : [];
+}
+
+function readMessage(message: WireMessage, names: Map<string, string>): ChatMessage[] {
+  switch (message.role) {
+    case 'assistant':
+      return [readAssistant(blocksOf(message.content), names)];
+    case 'system':
+      return readSystem(message);
+    default:
+      return readUser(blocksOf(message.content), names);
+  }
+}
+
 function readMessages(body: MessagesBody): ChatMessage[] {
   const names = new Map<string, string>();
   const system = textOf(blocksOf(body.system, 'system').map(partOf));
-  const conversation = objectList(body.messages, 'messages').flatMap((message) => (message.role === 'assistant'
-    ? [readAssistant(blocksOf(message.content), names)]
-    : readUser(blocksOf(message.content), names)));
+  const conversation = objectList(body.messages, 'messages').flatMap((message) => readMessage(message, names));
   return system ? [{ role: 'system', content: system }, ...conversation] : conversation;
 }
 

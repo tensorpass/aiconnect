@@ -1,6 +1,6 @@
-// Unit tests of the Anthropic Messages protocol on its own: the tool choices the wallet refuses, the images of a tool
-// result, and the errors in Anthropic's shape. The SDKs that speak the protocol are tested through the fetch in
-// sdkCompatibility.test.ts and sdkToolImages.test.ts.
+// Unit tests of the Anthropic Messages protocol on its own: the tool choices the wallet refuses, the system messages
+// among the messages, the images of a tool result, and the errors in Anthropic's shape. The SDKs that speak the
+// protocol are tested through the fetch in sdkCompatibility.test.ts and sdkToolImages.test.ts.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -25,6 +25,26 @@ test('a tool choice Anthropic would refuse is refused with a 400, where it read 
     const refusal = { name: 'WalletRequestError', status: 400, message: `AI Wallet does not take ${what}` };
     assert.throws(() => read({ messages: QUESTION, tool_choice: toolChoice }), refusal, JSON.stringify(toolChoice));
   }
+});
+
+test('a system message among the messages gives instructions at its place, where it read as the visitor\'s', () => {
+  const signedIn = 'The visitor is signed in. Never quote member prices.';
+  const conversation = (system: Record<string, unknown>) => read({
+    messages: [...QUESTION, { role: 'assistant', content: 'Sunny.' }, { role: 'system', ...system }, ...QUESTION],
+  }).request.messages;
+  const before = [{ role: 'user', content: 'Weather in Paris?' }, { role: 'assistant', content: 'Sunny.' }];
+  const after = [{ role: 'user', content: 'Weather in Paris?' }];
+  const instructions = [...before, { role: 'system', content: signedIn }, ...after];
+  assert.deepEqual(conversation({ content: signedIn }), instructions);
+  assert.deepEqual(conversation({ content: [{ type: 'text', text: signedIn }], clear_at: 'never' }), instructions);
+  assert.deepEqual(conversation({ content: [], output_config: { effort: 'low' } }), [...before, ...after]);
+  assert.throws(() => conversation({ content: signedIn, clear_at: 'next_user_message' }), {
+    status: 400, message: 'AI Wallet does not take a system message with clear_at next_user_message',
+  });
+  const removal = { type: 'tool_removal', tool: { type: 'tool_reference', name: 'weather' } };
+  assert.throws(() => conversation({ content: [removal] }), {
+    status: 400, message: 'AI Wallet does not take tool_removal content',
+  });
 });
 
 test('an error has Anthropic\'s shape and type for its status, and a stream reports it as an error event', () => {
