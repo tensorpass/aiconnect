@@ -162,6 +162,28 @@ test('a function response carries the images of its parts after its response, an
   });
 });
 
+test('a function response with an error reads as a failed tool\'s result, as Gemini reads its error key', () => {
+  const resultOf = (functionResponse: Record<string, unknown>) => geminiContents.read({
+    contents: [
+      ...QUESTION,
+      { role: 'model', parts: [{ functionCall: { id: 'c1', name: 'cover', args: {} } }] },
+      { role: 'user', parts: [{ functionResponse: { id: 'c1', name: 'cover', ...functionResponse } }] },
+    ],
+  }, URL_GENERATE).request.messages.at(-1)?.content;
+  assert.equal(resultOf({ response: { name: 'cover', error: 'No such cover' } }),
+    'Tool error: {"name":"cover","error":"No such cover"}');
+  // Google's Gen AI SDK sends an MCP tool's failed result as the error.
+  const failure = { error: { content: [{ type: 'text', text: 'No such cover' }], isError: true } };
+  assert.equal(resultOf({ response: failure }), `Tool error: ${JSON.stringify(failure)}`);
+  for (const error of [null, '', false]) {
+    assert.equal(resultOf({ response: { title: 'Dune', error } }), JSON.stringify({ title: 'Dune', error }));
+  }
+  const image = { inlineData: { mimeType: 'image/png', data: 'iVBO' } };
+  assert.deepEqual(resultOf({ response: { error: 'Blurred' }, parts: [image] }), [
+    { type: 'text', text: 'Tool error: {"error":"Blurred"}' }, { type: 'image', url: 'data:image/png;base64,iVBO' },
+  ]);
+});
+
 test('an image or audio answer is refused with a 400, since the wallet answers in text only', () => {
   for (const modality of ['IMAGE', 'AUDIO']) {
     const generationConfig = { responseModalities: ['TEXT', modality] };

@@ -398,6 +398,24 @@ test('a tool that throws in the Vercel AI SDK\'s Anthropic loop reaches the mode
   assert.match(result.role === 'tool' ? result.content : '', /^Tool error: .*The weather service is down/);
 });
 
+test('a tool that throws in the Vercel AI SDK\'s Google loop reaches the model as a tool error', async () => {
+  const wallet = scriptedWallet(toolReply(weatherCall), textReply('Paris is not available'));
+  const google = createGoogleGenerativeAI({ apiKey: 'aiwallet', fetch: wallet.fetch });
+  const weather = tool({
+    description: 'Weather of a city',
+    inputSchema: jsonSchema<{ city: string }>({ type: 'object', properties: { city: { type: 'string' } } }),
+    execute: async (): Promise<string> => {
+      throw new Error('The weather service is down');
+    },
+  });
+  await generateText({
+    model: google('gemini-anything'), prompt: 'Weather?', tools: { weather }, stopWhen: stepCountIs(3),
+  });
+  const result = wallet.requests[1].messages.at(-1);
+  assert.equal(result?.role, 'tool');
+  assert.match(result.role === 'tool' ? result.content : '', /^Tool error: .*The weather service is down/);
+});
+
 test('Google Gen AI sends a PDF inline', async () => {
   const wallet = scriptedWallet(textReply('Read'));
   const client = new GoogleGenAI({ apiKey: 'aiwallet', httpOptions: { fetch: wallet.fetch } });
