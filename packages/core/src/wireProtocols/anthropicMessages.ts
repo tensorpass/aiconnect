@@ -41,8 +41,7 @@ interface WireBlock {
 
 interface WireMessage {
   role: 'user' | 'assistant' | 'system';
-  content?: string | WireBlock[];
-  clear_at?: string | null;
+  content: string | WireBlock[];
 }
 
 interface WireTool {
@@ -177,24 +176,15 @@ function readAssistant(blocks: WireBlock[], names: Map<string, string>): ChatMes
   return { role: 'assistant', content, ...(toolCalls.length ? { toolCalls } : {}) };
 }
 
-// A system message among the messages gives the site's instructions at its place in the conversation, as the Vercel
-// AI SDK's anthropic() models send each system message after the first. One without text, such as one that only sets
-// the effort, adds nothing. `clear_at` other than `never` asks Anthropic to hide the message once a later user message
-// follows, and a tool result is a user message too: it is refused rather than read one way the beta may not mean.
-function readSystem(message: WireMessage): ChatMessage[] {
-  if (message.clear_at && message.clear_at !== 'never') {
-    throw unsupported(`a system message with clear_at ${message.clear_at}`);
-  }
-  const instructions = textOf(blocksOf(message.content).map(partOf));
-  return instructions ? [{ role: 'system', content: instructions }] : [];
-}
-
 function readMessage(message: WireMessage, names: Map<string, string>): ChatMessage[] {
   switch (message.role) {
     case 'assistant':
       return [readAssistant(blocksOf(message.content), names)];
-    case 'system':
-      return readSystem(message);
+    case 'system': {
+      // The AI SDK's anthropic() sends each system message after the first here; one setting only effort is empty.
+      const instructions = textOf(blocksOf(message.content).map(partOf));
+      return instructions ? [{ role: 'system', content: instructions }] : [];
+    }
     default:
       return readUser(blocksOf(message.content), names);
   }

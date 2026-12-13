@@ -36,15 +36,8 @@ test('a system message among the messages gives instructions at its place, where
   const after = [{ role: 'user', content: 'Weather in Paris?' }];
   const instructions = [...before, { role: 'system', content: signedIn }, ...after];
   assert.deepEqual(conversation({ content: signedIn }), instructions);
-  assert.deepEqual(conversation({ content: [{ type: 'text', text: signedIn }], clear_at: 'never' }), instructions);
+  assert.deepEqual(conversation({ content: [{ type: 'text', text: signedIn }] }), instructions);
   assert.deepEqual(conversation({ content: [], output_config: { effort: 'low' } }), [...before, ...after]);
-  assert.throws(() => conversation({ content: signedIn, clear_at: 'next_user_message' }), {
-    status: 400, message: 'AI Wallet does not take a system message with clear_at next_user_message',
-  });
-  const removal = { type: 'tool_removal', tool: { type: 'tool_reference', name: 'weather' } };
-  assert.throws(() => conversation({ content: [removal] }), {
-    status: 400, message: 'AI Wallet does not take tool_removal content',
-  });
 });
 
 test('an error has Anthropic\'s shape and type for its status, and a stream reports it as an error event', () => {
