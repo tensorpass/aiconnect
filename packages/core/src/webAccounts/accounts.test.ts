@@ -249,6 +249,33 @@ test('a TensorPass account without a plan reads the plans and the billing page w
   assert.ok(gateway.calls.every((call) => call.headers.get('authorization') === 'Bearer tpp-1'));
 });
 
+test('a plan call the page cannot send says the gateway could not be reached', async () => {
+  const fetch: HttpFetch = async () => {
+    throw new TypeError('Failed to fetch');
+  };
+  const store = new WebAccountStore(null);
+  store.save({ account: 'tensorpass', accessToken: 'tpp-1', refreshToken: 'tpr-1', expiresAt: Date.now() + 600_000 });
+  const access = tensorPassAccount({ ...PLAN, fetch }).plan!(store, () => assert.fail('signed out'));
+  const unreachable = { status: 502, code: 'provider_unreachable', message: 'TensorPass: Failed to fetch' };
+  await assert.rejects(access.subscription(), unreachable);
+  await assert.rejects(access.billingPage('pro'), unreachable);
+});
+
+test('a plan reply whose body is not a JSON object fails with a wallet error, not a TypeError', async () => {
+  const store = new WebAccountStore(null);
+  store.save({ account: 'tensorpass', accessToken: 'tpp-1', refreshToken: 'tpr-1', expiresAt: Date.now() + 600_000 });
+  const planOf = (answer: () => Response) =>
+    tensorPassAccount({ ...PLAN, fetch: played(answer).fetch }).plan!(store, () => undefined);
+  for (const body of ['null', '42', '"down"', '[]']) {
+    const failed = planOf(() => new Response(body, { status: 500, headers: { 'Content-Type': 'application/json' } }));
+    await assert.rejects(failed.subscription(),
+      { name: 'WalletRequestError', status: 500, code: 'provider_down', message: 'TensorPass: the plan answered 500' });
+    const empty = planOf(() => new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    await assert.rejects(empty.billingPage('pro'),
+      { status: 502, code: 'provider_down', message: 'TensorPass: the plan sent no billing page' });
+  }
+});
+
 test('a developer\'s devId goes with the sign in and in a header on every call to the gateway', async () => {
   const devId = 'CkGjwUJL7S9F2FYyvFnh1ShgznwmoafdqD2BXZMzNnca';
   const gateway = played((call) => (call.url.endsWith('/_plan/web/subscription')
