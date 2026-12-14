@@ -68,7 +68,7 @@ The model reads only names, descriptions and input schemas. Everything it needs 
 
 ## 5. Annotate what each tool does
 
-Give every tool the MCP annotations of what it does. A chat with tool approval reads them: a tool annotated `readOnlyHint: true` runs with no card and no classifier, and every other tool counts as one that changes data. Set `readOnlyHint: true` on searches, lists and lookups; `destructiveHint: true` on a tool that deletes or overwrites; `idempotentHint: true` when a second identical call changes nothing more; `openWorldHint: true` when the tool reaches outside the site, such as an email or a payment provider. Give each tool a `title`, which the approval card shows.
+Give every tool the MCP annotations of what it does. A chat with tool approval reads them: a tool annotated `readOnlyHint: true` runs with no card and no classifier unless the model judges that a call changes data, and every other tool counts as one that changes data. Never put `readOnlyHint: true` on a tool that writes: the model reads the label as a claim and sends such a call to the card, and the label then only hides what the tool does. Set `readOnlyHint: true` on searches, lists and lookups; `destructiveHint: true` on a tool that deletes or overwrites; `idempotentHint: true` when a second identical call changes nothing more; `openWorldHint: true` when the tool reaches outside the site, such as an email or a payment provider. Give each tool a `title`, which the approval card shows.
 
 ```ts
 server.registerTool('search_events', {
