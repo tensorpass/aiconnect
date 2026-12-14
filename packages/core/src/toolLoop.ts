@@ -12,9 +12,11 @@
 // only with `toolImages`, drawn again and within one budget per request (toolResults.ts); without it, the model
 // reads a text stand in for each one, and so does `onToolResult`. With `approval`, each call the loop may run passes
 // the approval gate first (approval/approvalGate.ts), and the model reads the SDK's approval instructions after the
-// site's own.
+// site's own. A conversation that fails once a step ran its tools rejects with a `ConversationFailure`, which carries
+// those steps (conversationFailure.ts).
 
 import { answerPiece } from './answerSteps.ts';
+import { ConversationFailure } from './conversationFailure.ts';
 import { DENIED, gateToolCall, memoryOf } from './approval/approvalGate.ts';
 import type { ConversationApproval } from './approval/approvalGate.ts';
 import { withApprovalInstructions } from './approval/approvalInstructions.ts';
@@ -83,6 +85,8 @@ interface ConversationRun {
   // The messages the model reads before the run's own: the site's, with the approval instructions when it has any.
   history: ChatMessage[];
   added: ChatMessage[];
+  // How many messages of `added` belong to the steps that ran to their end, each call with its result.
+  settled: number;
   approvalMemory?: ApprovalMemory;
   signal?: AbortSignal;
   watch?: StreamWatch;
@@ -131,7 +135,7 @@ function startRun(options: ConversationOptions): ConversationRun {
   const history = approval ? withApprovalInstructions(options.messages) : options.messages;
   const approvalMemory = approval ? memoryOf(approval) : undefined;
   if (!guard) {
-    return { options, history, added: [], approvalMemory, signal: options.signal };
+    return { options, history, added: [], settled: 0, approvalMemory, signal: options.signal };
   }
   guard.remember(options.messages);
   const question = options.messages.findLast((message) => message.role === 'user');
@@ -142,7 +146,7 @@ function startRun(options: ConversationOptions): ConversationRun {
   const cut = new AbortController();
   const signal = options.signal ? AbortSignal.any([options.signal, cut.signal]) : cut.signal;
   const watch = watchStream(guard, options.onText, () => cut.abort());
-  return { options, history, added: [], approvalMemory, signal, watch };
+  return { options, history, added: [], settled: 0, approvalMemory, signal, watch };
 }
 
 // The model receives each tool's name, description and input schema. A tool's title and annotations are for the
@@ -316,15 +320,15 @@ async function runAllowedCall(run: ConversationRun, tools: ToolSource, call: Too
   const result = await runToolCall(tools, call, run);
   run.options.guard?.remember([result]);
   run.added.push({ ...result, toolCallId: sent.id });
+  run.settled = run.added.length;
   if (run.approvalMemory) {
     noteApproval(run.approvalMemory);
   }
 }
 
-// Returns the messages the conversation gained: assistant turns and tool results, ending with
-// the final assistant answer.
-export async function runConversation(options: ConversationOptions): Promise<ChatMessage[]> {
-  const run = startRun(options);
+// The steps of the conversation, until the model answers in plain text.
+async function runSteps(run: ConversationRun): Promise<ChatMessage[]> {
+  const { options } = run;
   const { tools } = options;
   if (tools && options.allowedCall) {
     await runAllowedCall(run, tools, options.allowedCall);
@@ -349,8 +353,30 @@ export async function runConversation(options: ConversationOptions): Promise<Cha
     }
     run.added.push(message);
     run.added.push(...await answerToolCalls(run, message.toolCalls, { source: tools, definitions: offered }));
+    run.settled = run.added.length;
   }
   return run.added;
+}
+
+// What a conversation that failed rejects with. Once a step ran its tools, the failure carries the steps that ran to
+// their end. A guard's stop and the caller's own stop reject as they are, as before any step: the guard's safe answer
+// takes the answer's place, and a caller that stopped the conversation asked for its end.
+function failureOf(run: ConversationRun, error: unknown): unknown {
+  if (run.settled === 0 || error instanceof GuardStop || run.options.signal?.aborted) {
+    return error;
+  }
+  return new ConversationFailure(run.added.slice(0, run.settled), error);
+}
+
+// Returns the messages the conversation gained: assistant turns and tool results, ending with
+// the final assistant answer.
+export async function runConversation(options: ConversationOptions): Promise<ChatMessage[]> {
+  const run = startRun(options);
+  try {
+    return await runSteps(run);
+  } catch (error) {
+    throw failureOf(run, error);
+  }
 }
 
 export function finalAnswer(messages: ChatMessage[]): AssistantMessage | null {

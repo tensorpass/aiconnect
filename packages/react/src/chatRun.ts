@@ -1,11 +1,13 @@
 // The run of one question of a chat, from the moment it is sent to its outcome: the answer as it streams and the
 // tools as they run, written into the last turn; the guard's safe answer; or the failure in the visitor's words. A
-// blocked call the visitor allows anyway continues the last turn with the same run's machinery. The conversation is
-// kept in `transcript` once a run ends; a run that was stopped writes nothing more.
+// blocked call the visitor allows anyway continues the last turn with the same run's machinery, and so does Try again
+// once an answer failed after its tools ran. The conversation is kept in `transcript` once a run ends, with the steps
+// whose tools ran before a failure; a run that was stopped writes nothing more.
 
 import type { Dispatch, RefObject, SetStateAction } from 'react';
-import { appendAnswer, failureCodeOf, GuardStop, runConversation, takesToolImages, toolResultsForModel } from
-  '@tensorpass/aiconnect';
+import {
+  appendAnswer, ConversationFailure, failureCodeOf, GuardStop, runConversation, takesToolImages, toolResultsForModel,
+} from '@tensorpass/aiconnect';
 import type {
   AiConnect, ApprovalMemory, ApprovalSetting, ChatGuard, ChatMessage, ConnectionState, ContentPart, ConversationHooks,
   ConversationOptions, ProviderSession, ReadableParts, ToolCall, ToolSource, WalletFailureCode,
@@ -51,32 +53,58 @@ function runWrites(
   };
 }
 
-// Writes the conversation's progress into the last turn, as the answer streams and the tools run. The
-// words the model writes after a tool call start a paragraph of their own: `appendAnswer` joins them after
-// the same tool calls as the answer guard does, so the guard reads the answer as the turn shows it. A call the
-// visitor approved on a card keeps its activity, which the card opened.
-function lastTurnHooks(updateTurn: RunWrites['updateTurn'], guard: ChatGuard): ConversationHooks & {
+// The hooks that write a run into the last turn, with what the run's own failure takes back.
+interface TurnHooks extends Required<Pick<ConversationHooks, 'onText' | 'onToolCall' | 'onToolResult'>> {
   // A call the visitor saw on a card or as a block, which did not run: the text after it opens a paragraph too.
   callShown: () => void;
-} {
-  let newStep = false;
+  // Takes the words streamed since the turn's last call out of its answer.
+  takeBackText: () => void;
+}
+
+// The answer without the words streamed since the turn's last call: their text, and the paragraph break the first of
+// them opened, which `appendAnswer` adds after text that does not end in white space.
+function withoutWords(answer: string, words: string, opened: boolean): string {
+  const kept = answer.slice(0, answer.length - words.length);
+  return opened && kept.endsWith('\n\n') ? kept.slice(0, -2) : kept;
+}
+
+// Writes the conversation's progress into the last turn, as the answer streams and the tools run. The
+// words the model writes after a tool call start a paragraph of their own: `appendAnswer` joins them after
+// the same tool calls as the answer guard does, so the guard reads the answer as the turn shows it. A run's first
+// words open one too, since a run that continues a turn answers the results it ends on. A call the visitor approved
+// on a card keeps its activity, which the card opened. The words since the last call belong to a request that has
+// not ended: one that fails adds them to no conversation, so the turn takes them back and shows what the model reads.
+function lastTurnHooks(updateTurn: RunWrites['updateTurn'], guard: ChatGuard): TurnHooks {
+  let newStep = true;
+  let words = '';
+  let opened = false;
+  const settle = () => {
+    newStep = true;
+    words = '';
+    opened = false;
+  };
   return {
-    callShown: () => {
-      newStep = true;
-    },
+    callShown: settle,
     onText: (delta) => {
       const opensStep = newStep;
       newStep = false;
+      words += delta;
+      opened ||= opensStep;
       updateTurn((turn) => ({ ...turn, answer: appendAnswer(turn.answer, delta, opensStep) }));
     },
     onToolCall: (call) => {
-      newStep = true;
+      settle();
       updateTurn((turn) => withActivity(turn, call, (activity) => ({ ...activity, result: null }),
         guard.toolVisible(call.name)));
     },
     onToolResult: (call, result) => updateTurn((turn) => ({
       ...turn, tools: turn.tools.map((activity) => (activity.call.id === call.id ? { ...activity, result } : activity)),
     })),
+    takeBackText: () => {
+      const [taken, paragraph] = [words, opened];
+      settle();
+      updateTurn((turn) => ({ ...turn, answer: withoutWords(turn.answer, taken, paragraph) }));
+    },
   };
 }
 
@@ -99,19 +127,19 @@ interface QuestionRun {
   asked: ChatMessage | null;
   signal: AbortSignal;
   writes: RunWrites;
+  turn: TurnHooks;
   approval?: ChatApproval;
 }
 
 // The options every run of the chat gives the conversation loop. The tools' images of earlier questions count in the
 // request as the model will read them, so they give way before the visitor's attachments do.
 function conversationOf(run: QuestionRun, messages: ChatMessage[]): ConversationOptions {
-  const { session, tools, guard, toolImages, signal, writes, approval } = run;
-  const { callShown, ...hooks } = lastTurnHooks(writes.updateTurn, guard);
+  const { session, tools, guard, toolImages, signal, writes, approval, turn } = run;
+  const { onText, onToolCall, onToolResult, callShown } = turn;
   return {
-    session, tools, guard, toolImages, signal,
+    session, tools, guard, toolImages, signal, onText, onToolCall, onToolResult,
     messages: withinRequestBudget(toolResultsForModel(messages, toolImages)),
     approval: approval && runApproval({ ...approval, guard, updateTurn: writes.updateTurn, callShown }),
-    ...hooks,
   };
 }
 
@@ -191,6 +219,24 @@ async function settledReads(run: QuestionRun, context: SendContext): Promise<Rea
   return connection.reads ?? UNKNOWN_READS;
 }
 
+// Shows an answer that failed. The steps whose tools ran before the failure stay in the conversation, so the model
+// reads what they did, such as an order placed, and Try again continues the turn from their results in place of
+// running them again; the turn keeps their calls and loses the words of the request that failed. A question that
+// added nothing to the conversation leaves its turn failed, and Try again asks it again. A run that continues a turn,
+// after Allow anyway or Try again, continues an exchange the conversation already holds.
+function showFailure(reason: unknown, run: QuestionRun, context: SendContext) {
+  const { steps, cause } = reason instanceof ConversationFailure ? reason : { steps: [], cause: reason };
+  if (steps.length > 0) {
+    run.writes.keep([...(run.asked ? [run.asked] : []), ...steps]);
+  }
+  if (run.asked && steps.length === 0) {
+    run.writes.updateTurn((turn) => ({ ...turn, failed: true }));
+  } else {
+    run.turn.takeBackText();
+  }
+  context.setFailure(answerFailure(cause, context));
+}
+
 // Runs `work` as the chat's one running answer and writes its outcome: the answer, the guard's safe answer, or the
 // failure. Starting a run stops the one that runs, as `stop` does: it would otherwise go on writing into the new
 // run's turn, and join the transcript after it once it ends. `turns` gives the turns the run starts from.
@@ -204,8 +250,9 @@ async function runOnChat(context: SendContext, turns: (current: ChatTurn[]) => C
   setBusy(true);
   setFailure(null);
   setTurns(turns);
-  const run: QuestionRun = { session: connection.session, toolImages: false, tools, guard, transcript, signal,
-    writes: runWrites(signal, setTurns, transcript), asked: null, approval };
+  const writes = runWrites(signal, setTurns, transcript);
+  const run: QuestionRun = { session: connection.session, toolImages: false, tools, guard, transcript, signal, writes,
+    turn: lastTurnHooks(writes.updateTurn, guard), asked: null, approval };
   try {
     await work(run);
   } catch (reason) {
@@ -213,8 +260,7 @@ async function runOnChat(context: SendContext, turns: (current: ChatTurn[]) => C
       showStop(reason, run, copy);
     } else if (!signal.aborted) {
       // An answer the site stopped itself ends without an error.
-      run.writes.updateTurn((turn) => ({ ...turn, failed: true }));
-      setFailure(answerFailure(reason, context));
+      showFailure(reason, run, context);
     }
   } finally {
     // A run started after a stop has taken over; its own end clears `busy`. A run that ended is no longer the one
@@ -245,17 +291,27 @@ export function sendQuestion(question: AskedQuestion, context: SendContext): Pro
   });
 }
 
+// Continues the last turn from the conversation the model reads, with the tools offered, and with `allowedCall` run
+// first when there is one.
+function continueLast(context: SendContext, change: (turn: ChatTurn) => ChatTurn, allowedCall?: ToolCall) {
+  return runOnChat(context, (current) => updateLast(current, change), async (run) => {
+    await settledReads(run, context);
+    const added = await runConversation({ ...conversationOf(run, context.transcript.current), allowedCall });
+    run.writes.keep(added);
+  });
+}
+
 // Runs a call the Auto classifier blocked, once, because the visitor allowed it anyway, and continues the last turn
 // with the model's answer to its result.
 export function allowCall(call: ToolCall, context: SendContext): Promise<void> {
   const allowed = (turn: ChatTurn) => withActivity({ ...turn, stopped: false, failed: false }, call, (activity) => ({
     ...activity, approval: { ...activity.approval, status: 'approved' }, allowAnyway: undefined,
   }), context.guard.toolVisible(call.name));
-  return runOnChat(context, (current) => updateLast(current, allowed), async (run) => {
-    await settledReads(run, context);
-    const added = await runConversation({
-      ...conversationOf(run, context.transcript.current), allowedCall: call,
-    });
-    run.writes.keep(added);
-  });
+  return continueLast(context, allowed, call);
+}
+
+// Answers the last turn again, whose answer failed once its tools ran: the conversation holds their calls and results,
+// so the model answers those results, with the tools still offered, and runs none of them again.
+export function continueTurn(context: SendContext): Promise<void> {
+  return continueLast(context, (turn) => turn);
 }

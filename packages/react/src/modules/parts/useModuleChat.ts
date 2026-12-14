@@ -149,7 +149,7 @@ export function useModuleChat({ system, tools, mcp, guards, toolImages, approval
   const chat = useChatKeptUnder({ system, tools: toolSource, guards, toolImages, approval }, keptAs);
   const { pendingQuestion, ask, forget } = usePendingQuestion(chat.send);
   const draft = useCarriedDraft();
-  const { turns, reset: resetChat, dropFailedTurn } = chat;
+  const { turns, reset: resetChat, dropFailedTurn, retry: answerAgain } = chat;
 
   const reset = useCallback(() => {
     resetChat();
@@ -157,14 +157,17 @@ export function useModuleChat({ system, tools, mcp, guards, toolImages, approval
   }, [resetChat, forget]);
   useResetOnSignOut(reset);
 
-  // Asks the last question again in place of its failed turn.
+  // Try again. A turn that failed before any of its tools ran is asked again in its place through `ask`, which
+  // connects the site first when the visitor's AI left the page; the chat continues a turn whose tools ran.
   const retry = useCallback(() => {
     const last = turns.at(-1);
-    if (last) {
+    if (last?.failed) {
       dropFailedTurn();
       ask(last.question, last.attachments);
+    } else {
+      void answerAgain();
     }
-  }, [turns, ask, dropFailedTurn]);
+  }, [turns, ask, dropFailedTurn, answerAgain]);
 
   return { ...chat, ask, reset, retry, pendingQuestion, draft, keptAs };
 }

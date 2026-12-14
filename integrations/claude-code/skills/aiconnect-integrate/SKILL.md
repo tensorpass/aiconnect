@@ -138,6 +138,8 @@ Read the project's `package.json`. If it depends on `openai`, `@anthropic-ai/sdk
 
    Each turn holds the question, the answer as Markdown while it streams, and in `turn.tools` every tool call with its result, for the site's own cards.
 
+   Next to `error`, offer a Try again button that calls `retry()`. An answer that failed after its tools ran keeps their calls and results in the conversation, so `retry()` continues the turn from those results and an order the tools placed is not placed twice. A question that failed before any tool ran is asked again.
+
    `openPicker` shows the connect window, which offers a visitor without the wallet its install and the web sign ins. `send` does not queue questions: disable the send button while `busy` is true.
 
 6. Serve the site's tools as an MCP server on the site's own origin (for example `/api/mcp`). Use the `aiconnect-mcp-tools` skill for the server and the tool design rules, and the `aiconnect-rag-chatbot` skill for a chat that answers from the site's pages.
