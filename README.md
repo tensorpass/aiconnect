@@ -214,7 +214,7 @@ With the Web Components, one script tag adds every module to a page, and no buil
   suggestions='["A calm book for tonight", "Something funny"]'></aiconnect-search>
 ```
 
-The script is `dist/aiconnect-elements.js` of the npm package `@tensorpass/aiconnect-elements`. Load it from jsDelivr as in [Add it to your site](#add-it-to-your-site), or host the file with your site's files. Version 0.1.21 weighs 937 KB on jsDelivr, about 267 KB with gzip. A page with a tight script budget can load `aiconnect-loader.js` first. This file, under 10 KB and about 4 KB with gzip, draws the chat's button and loads the full script when the visitor points at the button or presses it. The [Web Components guide](https://tensorpass.app/docs/modules/web-components) lists every attribute.
+The script is `dist/aiconnect-elements.js` of the npm package `@tensorpass/aiconnect-elements`. Load it from jsDelivr as in [Add it to your site](#add-it-to-your-site), or host the file with your site's files. Version 0.1.23 weighs 974 KB on jsDelivr, about 279 KB with gzip. A page with a tight script budget can load `aiconnect-loader.js` first. This file, under 10 KB and about 4 KB with gzip, draws the chat's button and loads the full script when the visitor points at the button or presses it. The [Web Components guide](https://tensorpass.app/docs/modules/web-components) lists every attribute.
 
 A page built with plain JavaScript and a bundler can use `AiConnect` and `runConversation` without React. The [JavaScript quickstart](https://tensorpass.app/docs/quickstart/javascript) shows how to build the connect button and the chat yourself.
 
@@ -334,6 +334,15 @@ A server of the 2026-07-28 revision may give its tool list a cache lifetime (`ca
 The tool loop of `useAiChat` and `runConversation` calls the tools the model asks for, in order, and sends the results back until the model answers in plain text, for 6 steps by default. When a tool throws, the model receives a `Tool error:` result and the conversation goes on. Your MCP server is reachable without the page, so it should validate each argument and check each result before returning it. The [MCP guide](https://tensorpass.app/docs/guides/mcp-tools) shows how to serve and design your tools.
 
 A site built in GoHighLevel, Webflow, Wix, Squarespace or Framer takes the script and the chat as pasted code, and has no way to serve `/api/mcp` on its own domain. Point `mcp` at a server on another origin. That server answers the browser's preflight with 204, `Access-Control-Allow-Origin` set to the site or to `*`, `POST` as the method, the request headers the preflight names and an `Access-Control-Max-Age`, and it exposes `mcp-session-id`. The client sends `mcp-method` and `mcp-name` since the MCP revision of 28 July 2026, so a fixed list of headers that leaves them out blocks its first request. The MCP specification asks a server to answer 403 to a request whose `Origin` it does not allow. A server behind OAuth also allows `authorization` and exposes `www-authenticate`. The [web components example](examples/web-components) does all this when `ALLOWED_ORIGIN` names the site.
+
+### Let apps find your MCP server
+
+The TensorPass app's browser finds the MCP server of a page it opens, offers its tools to the user's agents, and runs them from the page with the user's approval, so a site that never added the SDK gets an AI that acts on it. A site publishes its server in one of two ways, which the app reads in this order:
+
+1. A `<link rel="mcp" href="/mcp/server-card">` in the page, whose address serves the server's [Server Card](https://github.com/modelcontextprotocol/experimental-ext-server-card).
+2. An AI Catalog at `/.well-known/ai-catalog.json`, the domain wide discovery of MCP Server Cards ([SEP-2127](https://modelcontextprotocol.io/seps/2127-mcp-server-cards), with the status Final on 13 December 2026). Its entry of type `application/mcp-server-card+json` links the card by `url` or holds it in `data`.
+
+The card names the server and lists a `remotes` entry of type `streamable-http` with the endpoint's full address. `discoverMcpServer({ origin, links, fetch })` reads both ways and returns the first endpoint a client can open with nothing to fill in, and `serverOfCard` and `cardEntriesOf` read one document. The [discovery guide](https://tensorpass.app/docs/guides/app-discovery) gives the documents to publish.
 
 ### Images in tool results
 

@@ -29,6 +29,10 @@ export type {
   Dictation, DictationEvent, DictationRequest, DictationSession, DictationStart,
 } from './dictation.ts';
 export * from './guards/index.ts';
+export {
+  AI_CATALOG_PATH, AI_CATALOG_TYPE, cardEntriesOf, discoverMcpServer, MCP_LINK_REL, SERVER_CARD_TYPE, serverOfCard,
+} from './mcpDiscovery.ts';
+export type { CatalogCardEntry, DiscoveredMcpServer, McpDiscoveryOptions } from './mcpDiscovery.ts';
 export { McpToolSource } from './mcpToolSource.ts';
 export type { McpFetch, McpToolSourceOptions } from './mcpToolSource.ts';
 export {
