@@ -1,0 +1,74 @@
+// The step both peer review workflows run. It posts the notice of the rule once on a pull request a contributor
+// opens, then sets or removes the label peer-approved on each pull request the event names. It reads the pull
+// request and its reviews through the API and never reads the pull request's code.
+// Environment: GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_SERVER_URL, DEFAULT_BRANCH, and either NUMBER with the
+// pull_request_target ACTION, or HEAD_SHA, the head commit of the pull request whose review ended the run.
+
+import { PEER_APPROVED_LABEL, peerApproval } from './peerReview.mjs';
+import {
+  ensureLabel, gitHubClient, hasCommentWith, isMaintainer, openPullsAt, reviewsOf, setLabel,
+} from './peerReviewGitHub.mjs';
+
+const NOTICE_MARKER = '<!-- peer-review-notice -->';
+const NOTICE_ACTIONS = new Set(['opened', 'reopened']);
+const LABEL = {
+  name: PEER_APPROVED_LABEL,
+  color: '1D76DB',
+  description: 'Two peers approved the latest commit: one technical review and one direction review',
+};
+
+function noticeText(env) {
+  const rule = `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/blob/${env.DEFAULT_BRANCH}/CONTRIBUTING.md`
+    + '#how-a-pull-request-gets-considered';
+  return [
+    NOTICE_MARKER,
+    'Thanks for this pull request.',
+    '',
+    'It is taken into consideration once two people other than you have approved its latest commit with a GitHub'
+      + ' review: one technical review, which says what the reviewer ran and tested, and one direction review, which'
+      + ' says with arguments which rule of the project\'s direction the change follows. A maintainer then reviews it'
+      + ' and decides. Anyone may review, friends included, and a new commit needs the two approvals again.',
+    '',
+    `CONTRIBUTING.md gives the rule and the review template: ${rule}`,
+  ].join('\n');
+}
+
+async function postNotice(client, { pull, env }) {
+  if (await hasCommentWith(client, pull.number, NOTICE_MARKER)) {
+    console.log(`#${pull.number} already carries the notice.`);
+    return;
+  }
+  await client.call('POST', `/issues/${pull.number}/comments`, { body: noticeText(env) });
+  console.log(`#${pull.number}: notice posted.`);
+}
+
+async function updateLabel(client, pull) {
+  const reviews = await reviewsOf(client, pull.number);
+  const result = peerApproval({ author: pull.user.login, headSha: pull.head.sha, reviews });
+  console.log(`#${pull.number} at ${pull.head.sha}: ${JSON.stringify(result)}`);
+  if (result.approved) {
+    await ensureLabel(client, LABEL);
+  }
+  await setLabel(client, { number: pull.number, labels: pull.labels, name: LABEL.name, wanted: result.approved });
+}
+
+async function handle(client, { number, env }) {
+  const pull = await client.call('GET', `/pulls/${number}`);
+  if (pull.state !== 'open') {
+    return;
+  }
+  if (NOTICE_ACTIONS.has(env.ACTION)) {
+    const author = { login: pull.user.login, association: pull.author_association };
+    if (!(await isMaintainer(client, author))) {
+      await postNotice(client, { pull, env });
+    }
+  }
+  await updateLabel(client, pull);
+}
+
+const env = process.env;
+const client = gitHubClient({ token: env.GITHUB_TOKEN, repository: env.GITHUB_REPOSITORY });
+const numbers = env.NUMBER ? [Number(env.NUMBER)] : await openPullsAt(client, env.HEAD_SHA);
+for (const number of numbers) {
+  await handle(client, { number, env });
+}
