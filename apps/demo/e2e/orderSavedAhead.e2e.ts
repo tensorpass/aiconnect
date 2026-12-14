@@ -19,7 +19,8 @@ const UNKNOWN = 'I cannot tell whether order 1 went through. Shall I order it ag
 const INTERRUPTED = /This action was interrupted\. Its outcome is unknown; check before doing it again\./;
 
 // The result the model read for the call `id`, or undefined when it read no such call.
-const resultOf = (request: PlayedRequest, id: string) => request.messages.find((message) => message.tool_call_id === id);
+const resultOf = (request: PlayedRequest, id: string) => request.messages.find(
+  (message) => message.tool_call_id === id);
 
 // The played model. It asks for `calls` for the question, and answers the follow up from the conversation it reads: a
 // result of the order says it is placed, an interrupted one makes it ask before ordering again, and a model that reads
