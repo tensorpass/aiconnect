@@ -15,12 +15,14 @@ import type { ToolCall, ToolDefinition } from '../types.ts';
 // by email or text message.
 export type SecondFactorKind = 'passkey' | 'code';
 
-// The call a `verify` rule holds back, with the code the visitor typed for a factor of kind `code`.
+// The call a `verify` rule holds back, with the code the visitor typed for a factor of kind `code`. `signal` aborts
+// when the card's delay ends before the factor settled, with a `TimeoutError`, or when the visitor stops the answer:
+// pass it to `navigator.credentials.get` and to the request to the site's server, so the prompt closes.
 export interface VerifyRequest {
   call: ToolCall;
   tool: ToolDefinition;
   code?: string;
-  signal?: AbortSignal;
+  signal: AbortSignal;
 }
 
 // The call a `cosign` rule hands to the site, and when the request expires. `approvalToken` is the visitor's token
@@ -50,7 +52,9 @@ export interface SecondFactorPolicy {
   // The factor of a `verify` rule's card. A policy with `verifyAction` names it.
   factor?: SecondFactorKind;
   // Runs the factor for the call, a passkey through WebAuthn or the typed code, has the site's server check it, and
-  // resolves to the approval token the server issued. It rejects when the factor failed.
+  // resolves to the approval token the server issued. It rejects when the factor failed. It settles within the card's
+  // delay, `timeoutMs`, counted from when the card appeared; a factor still open then, or a token that is not a non
+  // empty string, counts as declined.
   verifyAction?: (request: VerifyRequest) => Promise<string>;
   // Hands the call to the site, which asks the second person, and resolves to the site's id and that person's name.
   requestCosign?: (request: CosignRequest) => Promise<Pick<CosignTicket, 'id' | 'approver'>>;

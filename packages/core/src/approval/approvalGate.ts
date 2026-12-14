@@ -3,7 +3,8 @@
 // Auto classifier, the visitor's second factor, the second person, or a refusal. A call that does not run gives the
 // model a tool error that says why, so the model can explain it to the visitor or take another way, and a call handed
 // to a second person gives it the name of the person it waits for. A call the factor confirmed runs with the approval
-// token the site's server issued. Stop rejects a card that waits, and the conversation ends.
+// token the site's server issued, and the card's delay covers the factor too. Stop rejects a card that waits, and the
+// conversation ends.
 
 import { toolError } from '../toolError.ts';
 import type { ChatMessage, ProviderSession, ToolCall, ToolDefinition } from '../types.ts';
@@ -19,6 +20,7 @@ import { decideApproval } from './decideApproval.ts';
 import {
   DEFAULT_COSIGN_TIMEOUT_MS, NO_COSIGN, NO_FACTOR, UNSENT_COSIGN, waitingForApproval,
 } from './secondFactor.ts';
+import type { SecondFactorPolicy, VerifyRequest } from './secondFactor.ts';
 
 // What a conversation with approval takes. `ask` shows the card and resolves with the visitor's answer; the gate
 // enforces the delay and Stop, so a card left open is no concern of the interface. `onUpdate` tells the interface
@@ -76,13 +78,16 @@ function policyNow({ policy }: ConversationApproval, memory: ApprovalMemory): Ap
   return policy.mode === 'auto' && memory.fellBack ? { ...policy, mode: 'ask' } : policy;
 }
 
-// Resolves to `'expired'` after `delayMs`, chaining timers when the delay exceeds `MAX_TIMER_MS`.
-function scheduleExpiry(delayMs: number): { promise: Promise<'expired'>; cancel: () => void } {
+// What a wait resolves to once its delay passed. A symbol, so no answer of the visitor or token of the site equals it.
+const EXPIRED = Symbol('expired');
+
+// Resolves to `EXPIRED` after `delayMs`, chaining timers when the delay exceeds `MAX_TIMER_MS`.
+function scheduleExpiry(delayMs: number): { promise: Promise<typeof EXPIRED>; cancel: () => void } {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cancelled = false;
   let remaining = delayMs;
 
-  const promise = new Promise<'expired'>((resolve) => {
+  const promise = new Promise<typeof EXPIRED>((resolve) => {
     const step = () => {
       if (cancelled) {
         return;
@@ -97,7 +102,7 @@ function scheduleExpiry(delayMs: number): { promise: Promise<'expired'>; cancel:
           step();
           return;
         }
-        resolve('expired');
+        resolve(EXPIRED);
       }, chunk);
     };
     step();
@@ -111,9 +116,11 @@ function scheduleExpiry(delayMs: number): { promise: Promise<'expired'>; cancel:
   return { promise, cancel };
 }
 
-// The visitor's answer, `expired` once the delay passes, or Stop's reason as soon as the visitor stops. A card whose
-// delay is Infinity waits with no timer; checkApprovalPolicy refuses a delay that is not above 0.
-async function answerWithin(answer: Promise<ApprovalAnswer>, timeoutMs: number, signal?: AbortSignal) {
+// The visitor's answer or the site's, `EXPIRED` once the delay passes, or Stop's reason as soon as the visitor stops.
+// A card whose delay is Infinity waits with no timer; checkApprovalPolicy refuses a delay that is not above 0.
+async function answerWithin<T>(
+  answer: Promise<T>, timeoutMs: number, signal?: AbortSignal,
+): Promise<T | typeof EXPIRED> {
   if (signal?.aborted || timeoutMs === Infinity) {
     return untilStopped(answer, signal);
   }
@@ -129,7 +136,7 @@ async function askVisitor(context: GateContext, request: ApprovalRequest): Promi
   const { approval, memory } = context;
   const timeoutMs = approval.policy.timeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS;
   const answer = await answerWithin(approval.ask(request), timeoutMs, context.signal);
-  if (answer === 'expired') {
+  if (answer === EXPIRED) {
     approval.onUpdate?.(request.call, { status: 'expired' }, request.tool);
     return expired(timeoutMs);
   }
@@ -164,8 +171,35 @@ export type GateOutcome = { refusal: string } | { approvalToken?: string };
 const RUN: GateOutcome = {};
 const outcomeOf = (refusal: string | null): GateOutcome => (refusal === null ? RUN : { refusal });
 
-// The card at the factor's step, then the site's check of the factor. A declined card, a wrong code and a closed
-// passkey prompt all count as declined; Stop ends the conversation.
+// The site's check of the factor, within what is left of the card's delay: the token its server issued, or the
+// reason the call was declined. The signal the site receives aborts when the delay ends, so a passkey prompt left
+// open closes, and when the visitor stops. A factor that did not settle in time, a failed factor and anything but a
+// non empty token count as declined, since the call would have no token to run with.
+type FactorCheck = { token: string } | { declined: string | undefined };
+
+async function checkFactor(context: GateContext, verifyAction: NonNullable<SecondFactorPolicy['verifyAction']>,
+  request: Omit<VerifyRequest, 'signal'>, deadline: number): Promise<FactorCheck> {
+  const remainingMs = deadline - Date.now();
+  if (remainingMs <= 0) {
+    return { declined: undefined };
+  }
+  const ended = new AbortController();
+  const signal = context.signal ? AbortSignal.any([context.signal, ended.signal]) : ended.signal;
+  try {
+    const token: unknown = await answerWithin(verifyAction({ ...request, signal }), remainingMs, context.signal);
+    if (token === EXPIRED) {
+      ended.abort(new DOMException('The approval card\'s delay ended.', 'TimeoutError'));
+    }
+    return typeof token === 'string' && token !== '' ? { token } : { declined: undefined };
+  } catch (error) {
+    context.signal?.throwIfAborted();
+    return { declined: error instanceof Error ? error.message : undefined };
+  }
+}
+
+// The card at the factor's step, then the site's check of the factor, both within the card's delay. A declined card,
+// a wrong code, a closed passkey prompt and a factor still open when the delay ends all count as declined; Stop ends
+// the conversation.
 async function verifyVisitor(context: GateContext, call: ToolCall, tool: ToolDefinition): Promise<GateOutcome> {
   const { approval, signal } = context;
   const { verifyAction, factor } = approval.policy;
@@ -173,9 +207,10 @@ async function verifyVisitor(context: GateContext, call: ToolCall, tool: ToolDef
     return { refusal: NO_FACTOR };
   }
   const timeoutMs = approval.policy.timeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS;
+  const deadline = Date.now() + timeoutMs;
   const request: ApprovalRequest = { call, tool, reason: 'rule', fellBack: false, step: 'verify', factor, signal };
   const answer = await answerWithin(approval.ask(request), timeoutMs, signal);
-  if (answer === 'expired') {
+  if (answer === EXPIRED) {
     approval.onUpdate?.(call, { status: 'expired' }, tool);
     return { refusal: expired(timeoutMs) };
   }
@@ -184,15 +219,13 @@ async function verifyVisitor(context: GateContext, call: ToolCall, tool: ToolDef
     return { refusal: DECLINED };
   }
   const code = typeof answer === 'object' ? answer.code : undefined;
-  try {
-    const approvalToken = await untilStopped(verifyAction({ call, tool, code, signal }), signal);
-    approval.onUpdate?.(call, { status: 'approved' }, tool);
-    return { approvalToken };
-  } catch (error) {
-    signal?.throwIfAborted();
-    approval.onUpdate?.(call, { status: 'declined', reason: error instanceof Error ? error.message : undefined }, tool);
+  const checked = await checkFactor(context, verifyAction, { call, tool, code }, deadline);
+  if ('declined' in checked) {
+    approval.onUpdate?.(call, { status: 'declined', reason: checked.declined }, tool);
     return { refusal: DECLINED };
   }
+  approval.onUpdate?.(call, { status: 'approved' }, tool);
+  return { approvalToken: checked.token };
 }
 
 // Hands the call to the site for the second person. The model reads whom it waits for, and the interface follows the

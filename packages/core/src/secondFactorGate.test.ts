@@ -1,6 +1,7 @@
 // The second factor and the second person in the conversation loop (approval/secondFactor.ts): a verified call runs
-// with the token the site's server issued, a wrong code, a closed passkey prompt, a declined card and a card left
-// past its delay run nothing and the model reads that the visitor declined, Auto and Trust never skip either check, a
+// with the token the site's server issued, a wrong code, a closed passkey prompt, a declined card, a card left past its
+// delay, a factor still open when the delay ends and a token that is not a non empty string run nothing and the model
+// reads that the visitor declined or did not answer, Auto and Trust never skip either check, a
 // call handed to a second person tells the model whom it waits for, and a rule asking for both hands the visitor's
 // token to the second person.
 
@@ -95,6 +96,7 @@ test('a verified call runs once with the token the site\'s server issued, in Ask
     assert.equal(cards[0].step, 'verify');
     assert.equal(cards[0].factor, 'code');
     assert.equal(site.checked[0].code, '123456');
+    assert.equal(site.checked[0].signal.aborted, false);
     const runs = ran.map(({ name, options }) => [name, options?.approvalToken]);
     assert.deepEqual(runs, [['refund_order', 'token-for-r1']]);
     assert.deepEqual(updates.map((update) => update.status), ['approved']);
@@ -126,6 +128,43 @@ test('a wrong code, a closed passkey prompt, a declined card and a card past its
     assert.equal(updates.at(-1)?.status, answer === 'never' ? 'expired' : 'declined');
   }
 });
+
+test('a factor still open when the card\'s delay ends counts as declined, and its signal aborts to close the prompt',
+  async () => {
+    const { tools, ran } = shop();
+    let signal: AbortSignal | undefined;
+    const verifyAction = (request: VerifyRequest) => {
+      signal = request.signal;
+      return new Promise<string>(() => undefined);
+    };
+    const { session, requests } = playedSession([calling(REFUND), says('Not refunded.')]);
+    const { approval, updates } = answering({
+      mode: 'trust', timeoutMs: 30, rules: [{ tool: 'refund_order', effect: 'verify' }], factor: 'passkey',
+      verifyAction,
+    }, ['verify']);
+    await runConversation({ session, tools, messages: QUESTION, approval });
+    assert.equal(signal?.aborted, true);
+    assert.equal((signal?.reason as DOMException).name, 'TimeoutError');
+    assert.equal(ran.length, 0);
+    assert.deepEqual(updates.map((update) => update.status), ['declined']);
+    assert.equal(requests[1].messages.at(-1)?.content, DECLINED);
+  });
+
+test('an empty token or a token that is not a string counts as declined, so no call runs without a token',
+  async () => {
+    for (const token of ['', undefined, null, 42, {}]) {
+      const { tools, ran } = shop();
+      const verifyAction = async () => token as string;
+      const { session, requests } = playedSession([calling(REFUND), says('Not refunded.')]);
+      const { approval, updates } = answering({
+        mode: 'trust', rules: [{ tool: 'refund_order', effect: 'verify' }], factor: 'passkey', verifyAction,
+      }, ['verify']);
+      await runConversation({ session, tools, messages: QUESTION, approval });
+      assert.equal(ran.length, 0, String(token));
+      assert.deepEqual(updates.map((update) => update.status), ['declined']);
+      assert.equal(requests[1].messages.at(-1)?.content, DECLINED);
+    }
+  });
 
 test('a call handed to a second person tells the model whom it waits for, and runs nothing in the page', async () => {
   for (const mode of ['ask', 'auto', 'trust'] as const) {
