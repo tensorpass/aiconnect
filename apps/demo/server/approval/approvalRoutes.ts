@@ -103,10 +103,10 @@ const ROUTES: Record<string, Route> = {
     const id = new URL(request.url ?? '', originOf(request)).searchParams.get('id') ?? '';
     streamOutcome(request, response, visitor, id);
   },
-  'GET /desk': (_request, response) => json(response, 200, { requests: waitingRequests() }),
-  'POST /desk/decide': async (request, response) => {
+  'GET /desk': (_request, response, visitor) => json(response, 200, { requests: waitingRequests(visitor) }),
+  'POST /desk/decide': async (request, response, visitor) => {
     const { id, decision } = await bodyOf<{ id: string; decision: 'approve' | 'refuse' }>(request);
-    await decide(id, decision);
+    await decide(id, decision, visitor);
     json(response, 204);
   },
 };
