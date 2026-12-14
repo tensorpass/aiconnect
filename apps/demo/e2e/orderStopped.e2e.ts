@@ -1,6 +1,7 @@
 // An answer stopped after the bookshop's order ran, the gateway played: by the answer guard, which shows the safe
-// answer in place of the stopped text, and by the visitor's Stop. The turn keeps the order's card, the next question's
-// model reads the order, so the order runs once, and the next page after a reload shows the card and reads the order.
+// answer in place of the stopped text, by the visitor's Stop, and by the visitor who leaves the page while it runs.
+// The turn keeps the order's card, the next question's model reads the order, so the order runs once, and the next
+// page after a reload, or after the visitor comes back, shows the card and reads the order.
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -45,9 +46,11 @@ const placedOrders = (page: Page) => page.evaluate(
 
 const roles = (request: PlayedRequest) => request.messages.map((message) => message.role);
 
+const CHAT_PAGE = `/?module=inline&approval=ask&siteKey=${SITE_KEY}`;
+
 // Asks the question of the inline chat and approves its order for the conversation.
 async function askOrder(page: Page) {
-  await page.goto(`/?module=inline&approval=ask&siteKey=${SITE_KEY}`);
+  await page.goto(CHAT_PAGE);
   await page.getByRole('textbox', { name: 'Ask a question' }).fill(QUESTION);
   await page.keyboard.press('Enter');
   await page.getByRole('button', { name: 'Always approve in this chat' }).click();
@@ -102,4 +105,24 @@ test('an answer the visitor stopped after the order ran keeps the order', async 
   expect(roles(requests.at(-1)!)).toEqual(['system', 'user', 'assistant', 'tool', 'user']);
   expect(await placedOrders(page)).toHaveLength(1);
   await reloadAndAsk(page, requests);
+});
+
+test('an answer running as the visitor leaves the page after the order ran keeps the order', async ({
+  page, context,
+}) => {
+  const { plan, requests } = playedShop('Your order 1 is placed.', true);
+  await playGateway(context, plan);
+  await signedIn(page);
+  await askOrder(page);
+  await expect(page.locator('.aic-tool[data-status="done"]')).toHaveCount(1);
+  expect(await placedOrders(page)).toHaveLength(1);
+  await page.goto('/approvals.html');
+  plan.hold = false;
+  await page.goto(CHAT_PAGE);
+  await expect(page.locator('.aic-question').first()).toHaveText(new RegExp(`${QUESTION}$`));
+  await expect(page.locator('.aic-turn').last()).toContainText('Answer stopped');
+  await expect(page.locator('.aic-tool[data-status="done"]')).toHaveCount(1);
+  await askFollowUp(page, requests);
+  expect(roles(requests.at(-1)!)).toEqual(['system', 'user', 'assistant', 'tool', 'user']);
+  expect(await placedOrders(page)).toHaveLength(0);
 });

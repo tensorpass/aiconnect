@@ -1,7 +1,8 @@
 // What `useAiChat` does with the conversation every chat keeps for the rest of the tab's visit
 // (savedConversation.ts): the key, read once as the chat starts; taking back what an earlier page kept once an AI
-// answers the page; keeping the conversation each time an answer ends and as the page goes; and forgetting it when the
-// page loses the AI it had.
+// answers the page; keeping the conversation each time an answer ends, each time a step whose tools ran joins it, and
+// as the page goes; and forgetting it when the page loses the AI it had. An answer that runs as the page goes, or as
+// the chat leaves it, is kept as stopped with the steps its tools ran, so the next page's model reads what they did.
 //
 // A page forgets the conversation only once it was connected during this visit and then lost the connection, as when
 // the visitor signs out of a web account or disconnects the site in the wallet. A page that has not connected yet keeps
@@ -16,6 +17,7 @@ import {
   belongsTo, claimConversation, conversationKey, forgetSaved, keptConversation, readConversation, writeConversation,
 } from './savedConversation.ts';
 import type { ChatVariant, SavedConversation } from './savedConversation.ts';
+import type { RunningAnswer } from './chatRun.ts';
 import type { ChatTurn } from './useAiChat.ts';
 
 // The states of a page that lost the AI it had: no wallet and no web account, or a wallet that does not connect the
@@ -33,7 +35,16 @@ export interface KeptChat {
   activeGuard: RefObject<ChatGuard | null>;
   setGuard: Dispatch<SetStateAction<ChatGuard | null>>;
   setTurns: Dispatch<SetStateAction<ChatTurn[]>>;
-  running: { turns: ChatTurn[]; busy: boolean };
+  running: KeptRun;
+}
+
+// What the chat shows and runs: its turns, whether an answer runs and the answer itself, and the count of its writes
+// to the transcript.
+interface KeptRun {
+  turns: ChatTurn[];
+  busy: boolean;
+  transcriptWrites: number;
+  answer: RefObject<RunningAnswer | null>;
 }
 
 // What the page knows of its conversation: whether it was connected during this visit, and whether this chat holds
@@ -71,7 +82,10 @@ function save(key: string, kept: KeptChat): void {
     return;
   }
   const open = readConversation(key)?.open ?? false;
-  const conversation = keptConversation({ ...kept.running, transcript: kept.transcript.current });
+  const { turns, busy, answer } = kept.running;
+  const asKept = busy ? answer.current?.asKept : undefined;
+  const shown = asKept && turns.length > 0 ? turns.with(-1, asKept(turns.at(-1)!)) : turns;
+  const conversation = keptConversation({ turns: shown, busy, transcript: kept.transcript.current });
   writeConversation(key, { ...conversation, open, account: state.account ?? null });
 }
 
@@ -122,15 +136,19 @@ function useTakeBack(key: string | null, client: AiConnect, latest: RefObject<Ke
   return restored;
 }
 
-// Keeps the conversation each time an answer ends and as the page goes, once the page took back what an earlier
-// page kept: the empty conversation a page opens with replaces nothing.
-function useSaving(key: string | null, { turns, busy }: KeptChat['running'], latest: RefObject<KeptChat>,
+// Keeps the conversation each time an answer ends, each time the transcript gains a step while an answer runs, and as
+// the page goes, once the page took back what an earlier page kept: the empty conversation a page opens with replaces
+// nothing. A step is kept at the render that follows it, whose turns show its results, so a chat that leaves the page
+// keeps it too, with no `pagehide`.
+function useSaving(key: string | null, { turns, busy, transcriptWrites }: KeptRun, latest: RefObject<KeptChat>,
   { connectedRef, ownsRef }: KeptProgress) {
+  const savedWrites = useRef(transcriptWrites);
   useEffect(() => {
-    if (key && connectedRef.current && ownsRef.current && !busy) {
+    if (key && connectedRef.current && ownsRef.current && (!busy || transcriptWrites !== savedWrites.current)) {
+      savedWrites.current = transcriptWrites;
       save(key, latest.current);
     }
-  }, [key, turns, busy, latest, connectedRef, ownsRef]);
+  }, [key, turns, busy, transcriptWrites, latest, connectedRef, ownsRef]);
   useEffect(() => {
     if (!key || typeof window === 'undefined') {
       return undefined;

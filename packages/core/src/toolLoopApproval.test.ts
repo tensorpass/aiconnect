@@ -508,14 +508,18 @@ test('a blocked call the visitor allows anyway runs once with its arguments, the
   const { session, requests } = playedSession([says('Your order went through.')]);
   const auto = answering({ mode: 'auto' });
   const shown: string[] = [];
+  const steps: unknown[] = [];
   await runConversation({ session, tools, messages: QUESTION, approval: auto.approval, allowedCall: ORDER,
-    onToolCall: (call) => shown.push(call.id), onToolResult: (call, result) => shown.push(`${call.id}:${result}`) });
+    onToolCall: (call) => shown.push(call.id), onToolResult: (call, result) => shown.push(`${call.id}:${result}`),
+    onStep: (step) => steps.push(step) });
   assert.deepEqual(ran, [{ name: 'place_order', title: 'Piranesi' }]);
   assert.deepEqual(shown, ['o1', 'o1:place_order done']);
   const [call, result] = requests[0].messages.slice(-2);
   assert.deepEqual(call, { role: 'assistant', content: '', toolCalls: [{ ...ORDER, id: 'o1_allowed' }] });
   assert.deepEqual(result, { role: 'tool', toolCallId: 'o1_allowed', name: 'place_order',
     content: 'place_order done' });
+  // The allowed call is a step of its own, which the caller keeps as the model read it.
+  assert.deepEqual(steps, [[call, result]]);
 });
 
 test('verify, cosign and combined rules of a policy with no factor or cosign fail closed with no card and no run',

@@ -4,10 +4,12 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AiConnect, ChatMessage, ConnectionState } from '@tensorpass/aiconnect';
+import type {
+  AiConnect, ChatMessage, ChatRequest, ChatResponse, ConnectionState, ProviderSession, ToolSource,
+} from '@tensorpass/aiconnect';
 import { conversationKey } from './savedConversation.ts';
 import type { ChatTurn, UseAiChatOptions } from './useAiChat.ts';
-import { bookSession, cells, connect, runCleanups, useAiChat } from './chatHook.testing.ts';
+import { answer, bookSession, cells, connect, runCleanups, useAiChat } from './chatHook.testing.ts';
 
 // A page's tab, whose sessionStorage a test reads and writes in the map it returns. The page never goes.
 function openTab(t: { after: (cleanup: () => void) => void }): Map<string, string> {
@@ -51,11 +53,11 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 // The cells of the hook, in the order it asks for them: the key, read once, comes first, then the transcript, the
 // running answer, the guard's ref and state and the turns; whether the page took the conversation back follows the
-// ref of the conversation's approvals, the count of its restarts, the ref of whether the chat left the page and the
-// three refs of the kept conversation: whether the page connected, whether this chat holds the key, and the latest
-// values of the hook.
+// ref of the conversation's approvals, the count of its restarts, the count of its writes to the transcript, the ref
+// of whether the chat left the page and the three refs of the kept conversation: whether the page connected, whether
+// this chat holds the key, and the latest values of the hook.
 const turnsCell = 5;
-const restoredCell = 14;
+const restoredCell = 15;
 
 const BOOKS = 'You answer about books.';
 const options: UseAiChatOptions = { system: BOOKS };
@@ -255,3 +257,71 @@ test('a chat keeps its conversation under the key it started with when its instr
   await settle();
   assert.deepEqual([...tab.keys()], [SHOP]);
 });
+
+// The shop's order, which runs once for each time the model asks for it.
+function orderingShop() {
+  const orders: string[] = [];
+  const tools: ToolSource = {
+    listTools: async () => [{ name: 'place_order', description: 'Order a book', inputSchema: { type: 'object' } }],
+    callTool: async () => `{"order":${orders.push('Piranesi')}}`,
+  };
+  return { orders, shop: { system: BOOKS, tools } };
+}
+
+const ORDERING: ChatResponse = { message: { role: 'assistant', content: 'Ordering.', toolCalls: [
+  { id: 'o1', name: 'place_order', arguments: { title: 'Piranesi' } }] }, finishReason: 'toolCalls', model: 'm' };
+
+// The model of the shop: it orders the book for the question, holds its answer to the order's result until the chat
+// stops it, and answers a later question from the conversation, ordering again when it reads no order.
+function orderingSession() {
+  const requests: ChatRequest[] = [];
+  let reached = () => {};
+  const held = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  const session: ProviderSession = { providerId: 'aiwallet', model: 'm', chat: async (request) => {
+    requests.push(request);
+    const last = request.messages.at(-1)!;
+    const ordered = request.messages.some((message) => message.role === 'tool');
+    if (last.role === 'user') {
+      request.onText?.(ordered ? '' : 'Ordering.');
+      return ordered ? answer(request, 'Order 1 is placed.') : ORDERING;
+    }
+    reached();
+    request.onText?.('Your ord');
+    return new Promise((_resolve, reject) => request.signal?.addEventListener('abort',
+      () => reject(request.signal?.reason)));
+  } };
+  return { session, requests, held };
+}
+
+test('a chat that leaves the page while the answer after an order runs keeps the order for the next page',
+  async (t) => {
+    const tab = openTab(t);
+    const { orders, shop } = orderingShop();
+    const first = orderingSession();
+    connect(first.session);
+    const chat = useRenderedChat(shop);
+    await settle();
+    const sent = chat.send('Order Piranesi');
+    await first.held;
+    // The render that follows the order's step keeps it, without the words written since, and the chat then leaves
+    // the page.
+    useRenderedChat(shop);
+    runCleanups();
+    await sent;
+    const kept = JSON.parse(tab.get(SHOP)!) as { turns: ChatTurn[]; transcript: ChatMessage[] };
+    assert.deepEqual(kept.turns.map(({ answer: text, stopped, tools: calls }) => [text, stopped, calls.length]),
+      [['Ordering.', true, 1]]);
+    assert.deepEqual(kept.transcript.map(({ role }) => role), ['user', 'assistant', 'tool']);
+    const next = orderingSession();
+    connect(next.session);
+    useRenderedChat(shop);
+    await settle();
+    const again = useRenderedChat(shop);
+    await settle();
+    await again.send('Did it go through?');
+    assert.deepEqual(orders, ['Piranesi']);
+    assert.deepEqual(next.requests[0].messages.map(({ role }) => role),
+      ['system', 'user', 'assistant', 'tool', 'user']);
+  });

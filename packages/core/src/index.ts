@@ -45,7 +45,6 @@ export {
 } from './walletRoute.ts';
 export type { AndroidBrowser, WalletRoute } from './walletRoute.ts';
 export { appendAnswer } from './answerSteps.ts';
-export { ConversationFailure } from './conversationFailure.ts';
 export { isToolError, toolError } from './toolError.ts';
 export { finalAnswer, runConversation } from './toolLoop.ts';
 export { TOOL_IMAGE_LIMITS, toolResultsForModel, toolResultStandIn } from './toolResults.ts';

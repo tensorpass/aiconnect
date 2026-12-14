@@ -4,8 +4,6 @@
 // failure stays as it was, for sites that read it. A wallet older than the codes sends none; its failures are
 // read from their reason and their status, as far as those say.
 
-import { ConversationFailure } from './conversationFailure.ts';
-
 export const WALLET_FAILURE_CODES = [
   // TensorPass's plan, as its gateway refuses: no active subscription, the month's budget spent, or a level of
   // intelligence the plan does not include.
@@ -72,14 +70,8 @@ const WALLET_UPDATED_STATUS = 410;
 const TOO_MANY_REQUESTS = 429;
 const SERVER_ERROR = 500;
 
-/**
- * The code of a failure, read from its own code, or from the reason and status of an older wallet's. A conversation
- * that failed after its tools ran has the code of what it failed with.
- */
+/** The code of a failure, read from its own code, or from the reason and status of an older wallet's. */
 export function failureCodeOf(error: unknown): WalletFailureCode | null {
-  if (error instanceof ConversationFailure) {
-    return failureCodeOf(error.cause);
-  }
   const { code, reason, status } = (error ?? {}) as { code?: unknown; reason?: unknown; status?: unknown };
   if (isFailureCode(code)) {
     return code;

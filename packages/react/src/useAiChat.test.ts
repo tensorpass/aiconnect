@@ -387,6 +387,8 @@ test('a question sent while the answer after an order runs reads the order the s
   const shop = useShopAfterOrder(held);
   const sent = shop.chat.send('Order Piranesi');
   await asked;
+  // The order's step joined the conversation as it ended, while the answer that follows it runs.
+  assert.deepEqual(shop.transcript().map(({ role }) => role), ['system', 'user', 'assistant', 'tool']);
   await shop.chat.send('Did it go through?');
   await sent;
   assert.deepEqual(shop.orders, ['Piranesi']);
