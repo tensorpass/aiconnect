@@ -87,6 +87,51 @@ test('a <br> breaks the line of a paragraph, a heading and a list item', () => {
   ]);
 });
 
+test('a backslash that ends a line before more words is a line break and is not drawn', () => {
+  const lineBreak = { kind: 'text', text: '\n' };
+  assert.deepEqual(answerBlocks('12 Marina Road\\\nLagos'), [
+    { kind: 'paragraph', runs: [{ kind: 'text', text: '12 Marina Road' }, lineBreak, { kind: 'text', text: 'Lagos' }] },
+  ]);
+  assert.deepEqual(answerBlocks('12 Marina Road\\\n  \tLagos'), [
+    { kind: 'paragraph', runs: [{ kind: 'text', text: '12 Marina Road' }, lineBreak, { kind: 'text', text: 'Lagos' }] },
+  ]);
+  // The backslash after bold words leaves no empty text, and a line under an item joins it without its indentation.
+  assert.deepEqual(answerBlocks('**Road**\\\nLagos'), [
+    {
+      kind: 'paragraph',
+      runs: [{ kind: 'strong', runs: [{ kind: 'text', text: 'Road' }] }, lineBreak, { kind: 'text', text: 'Lagos' }],
+    },
+  ]);
+  assert.deepEqual(answerBlocks('- Ship to:\\\n  14 Allen Avenue\\\nIkeja'), [
+    {
+      kind: 'list', ordered: false, dir: 'ltr',
+      items: [{
+        runs: [
+          { kind: 'text', text: 'Ship to:' }, lineBreak, { kind: 'text', text: '14 Allen Avenue' }, lineBreak,
+          { kind: 'text', text: 'Ikeja' },
+        ],
+      }],
+    },
+  ]);
+  assert.deepEqual(answerBlocks('- Road\\\nLagos'), [
+    {
+      kind: 'list', ordered: false, dir: 'ltr',
+      items: [{ runs: [{ kind: 'text', text: 'Road' }, lineBreak, { kind: 'text', text: 'Lagos' }] }],
+    },
+  ]);
+});
+
+test('a backslash stays where CommonMark draws it: escaped, closing a block, in a heading or in code', () => {
+  const paragraph = (text: string) => answerBlocks(text).map((block) => block.kind === 'paragraph' && block.runs);
+  const escaped = paragraph('Road\\\\\nLagos')[0] || [];
+  assert.deepEqual(escaped.map((run) => run.kind === 'text' && run.text), ['Road', '\\', '\n', 'Lagos']);
+  assert.deepEqual(paragraph('Road\\\n\nLagos')[0], [{ kind: 'text', text: 'Road\\' }]);
+  assert.deepEqual(paragraph('Road\\\n| a | b |\n| - | - |')[0], [{ kind: 'text', text: 'Road\\' }]);
+  assert.deepEqual(paragraph('Road\\'), [[{ kind: 'text', text: 'Road\\' }]]);
+  assert.deepEqual(answerBlocks('## Road\\\nLagos')[0], { kind: 'heading', runs: [{ kind: 'text', text: 'Road\\' }] });
+  assert.deepEqual(answerBlocks('```\na\\\nb\n```'), [{ kind: 'code', language: '', text: 'a\\\nb' }]);
+});
+
 test('a line of three dashes, asterisks or underscores or more is a divider', () => {
   const text = (divider: string) => `Shipping takes 3 days.\n\n${divider}\n\nReturns are free.`;
   for (const divider of ['---', '***', '___', '* * *', '- - -', '_ _ _', '-----', '   ---', '---  ']) {

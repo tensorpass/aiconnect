@@ -10,8 +10,7 @@
 // belong to the reading, which rereads a list from its first item when the stream resumes, so they are never
 // carried from a reading before.
 
-import { inlineRuns } from './answerInline.ts';
-import type { InlineRun } from './answerInline.ts';
+import { inlineRuns, joinLine } from './answerInline.ts';
 import type { AnswerBlock, ListItem } from './answerMarkdown.ts';
 import { firstStrongDirection, listDirection, runsText } from './textDirection.ts';
 
@@ -26,7 +25,6 @@ const TAB_STOP = 4;
 // Past four spaces after the marker, the item's words start one space after it, as in CommonMark, and the other
 // spaces belong to the words.
 const WIDEST_GAP = 4;
-const LINE_BREAK: InlineRun = { kind: 'text', text: '\n' };
 
 /** A line that opens a list item. */
 export interface ListItemLine {
@@ -131,30 +129,37 @@ export function addListItem(blocks: AnswerBlock[], open: OpenItem[], line: ListI
   return [...path.slice(0, depth), { list, item, column: line.column }];
 }
 
+/** A line that opens no block of its own, as it is read under the list items still open. */
+export interface PlainLine {
+  text: string;
+  // The line right above, whose closing backslash is a hard line break when this line joins its item.
+  above: string;
+  // Whether a blank line, or the start of the text, came right before it.
+  afterBlank: boolean;
+}
+
 /**
  * Adds a line that opens no block of its own to the open item it belongs to, and returns the items open after it,
  * or null when it belongs to none. Right under an item, the line joins the deepest one. After a blank line, it
  * joins the deepest item whose words its indentation reaches: on a line of its own in that item's words, or in a
  * paragraph after the lists inside that item, which it closes.
  */
-export function addItemLine(
-  blocks: AnswerBlock[], open: OpenItem[], line: string, afterBlank: boolean,
-): OpenItem[] | null {
+export function addItemLine(blocks: AnswerBlock[], open: OpenItem[], line: PlainLine): OpenItem[] | null {
   const path = openIn(blocks, open);
-  const depth = afterBlank ? depthAt(path, columnsOf(INDENT.exec(line)?.[0] ?? '')) : path.length;
+  const depth = line.afterBlank ? depthAt(path, columnsOf(INDENT.exec(line.text)?.[0] ?? '')) : path.length;
   if (depth === 0) {
     return null;
   }
   const { item } = path[depth - 1];
-  const runs = inlineRuns(line.trim());
+  const words = line.text.trim();
   const inner = item.blocks;
   const last = inner?.at(-1);
   if (!inner || !last) {
-    item.runs.push(LINE_BREAK, ...runs);
+    joinLine(item.runs, line.above, words);
   } else if (last.kind === 'paragraph') {
-    last.runs.push(LINE_BREAK, ...runs);
+    joinLine(last.runs, line.above, words);
   } else {
-    inner.push({ kind: 'paragraph', runs });
+    inner.push({ kind: 'paragraph', runs: inlineRuns(words) });
   }
   return path.slice(0, depth);
 }

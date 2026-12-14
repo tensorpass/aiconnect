@@ -12,7 +12,7 @@
 // `thinkingConfig`, which the model answers without. Any other field, at the top level or inside `generationConfig`,
 // gets a 400 that names it, a field Google adds later too, until someone adds it to one of the lists.
 
-import { textOf } from '../chatContent.ts';
+import { instructionsText, textOf } from '../chatContent.ts';
 import type {
   ChatMessage, ChatResponse, ContentPart, FinishReason, JsonSchema, ToolCall, ToolDefinition, ToolResultPart, Usage,
 } from '../types.ts';
@@ -228,16 +228,32 @@ function readUser(reading: Reading, parts: WirePart[]): void {
   }
 }
 
+// Consecutive model contents are one answer: a chat of Google's Gen AI SDK keeps a streamed answer in its history as
+// one content per chunk, so their parts are read as one assistant message rather than one message per piece of text.
+// The contents are copied, so the app's body stays as it sent it.
+function turns(contents: WireContent[]): WireContent[] {
+  const merged: WireContent[] = [];
+  for (const content of contents) {
+    const last = merged.at(-1);
+    if (last?.role === 'model' && content.role === 'model') {
+      last.parts = [...objectList(last.parts, 'parts'), ...objectList(content.parts, 'parts')];
+    } else {
+      merged.push({ ...content });
+    }
+  }
+  return merged;
+}
+
 // Thought parts hold the provider's own reasoning, which another account cannot read.
 function readMessages(body: GenerateBody): ChatMessage[] {
   const reading: Reading = { messages: [], open: [], calls: 0 };
   const system = typeof body.systemInstruction === 'string'
     ? body.systemInstruction
-    : textOf(objectList(body.systemInstruction?.parts, 'parts').map(partOf));
+    : instructionsText(objectList(body.systemInstruction?.parts, 'parts').map(partOf));
   if (system) {
     reading.messages.push({ role: 'system', content: system });
   }
-  for (const content of objectList(body.contents, 'contents')) {
+  for (const content of turns(objectList(body.contents, 'contents'))) {
     const parts = objectList(content.parts, 'parts').filter((part) => !part.thought);
     if (content.role === 'model') {
       readModel(reading, parts);
@@ -354,13 +370,16 @@ function chunk(context: AnswerContext, model: string, parts: WirePart[], respons
   };
 }
 
+// The last event never has empty parts: Google's Gen AI SDK takes a chunk with no part for an invalid answer, and a
+// chat of that SDK then keeps an empty turn in its history in place of the whole answer streamed before it.
 async function stream(answer: WalletAnswer, write: EventWriter, context: AnswerContext): Promise<void> {
   const { model } = await answer.started;
   for await (const text of answer.texts()) {
     write.send(chunk(context, model, [{ text }]));
   }
   const response = await answer.result;
-  write.send(chunk(context, response.model, callParts(response.message.toolCalls), response));
+  const calls = callParts(response.message.toolCalls);
+  write.send(chunk(context, response.model, calls.length ? calls : [{ text: '' }], response));
 }
 
 function body(response: ChatResponse, context: AnswerContext) {
