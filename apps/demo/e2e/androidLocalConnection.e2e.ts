@@ -4,7 +4,9 @@
 // sealed frames; the answer streams into the module, and a reload connects again on the same session. Another
 // app holding the first port, which greets every page, is passed over for the app on the next port. The app of
 // protocol 1, the TensorPass app 0.2.2 on Google Play, still answers the page until the first release after
-// 28 December 2026, for the transition to protocol 2 decided on 14 December 2026. After
+// 28 December 2026, for the transition to protocol 2 decided on 14 December 2026. An app that declares the
+// liveness events and then stops answering fails the chat in 10 seconds with the phone's words, and one that thinks
+// for 3 minutes with its keepalives keeps its answer, with the page's clock moved on by Playwright. After
 // Block on Chrome's prompt to access apps on the device, played through the Permissions API, the step tells the
 // visitor how to allow the site and offers Use TensorPass again once they do.
 // Chrome on Android is emulated in Chromium from Playwright's device list.
@@ -12,7 +14,7 @@
 import { devices, expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { handOverOf, PlayedSquatter, PlayedTensorPassApp } from './playedTensorPassApp.ts';
-import type { PlayedProtocol, PlayedRequest } from './playedTensorPassApp.ts';
+import type { PlayedOptions, PlayedRequest, RequestPlay } from './playedTensorPassApp.ts';
 
 const PIXEL = devices['Pixel 7'];
 const ORIGIN = 'http://localhost:4615';
@@ -114,9 +116,26 @@ test('before Chrome asked, the connect window says to tap Allow under Use Tensor
     + 'device, tap Allow.')).toBeVisible();
 });
 
-// The app of the hand over Use TensorPass makes on the page, speaking `protocol`, with the function that lets
-// the chat's second half stream.
-async function handOverToPlayedApp(page: Page, protocol: PlayedProtocol) {
+// The app answers a link to the site, and answers a chat only once the test lets it, in one piece.
+function thinkerOf(thought: Promise<void>): RequestPlay {
+  return async function* play(request: PlayedRequest): AsyncGenerator<object> {
+    if (request.method !== 'chat') {
+      yield { kind: 'result', result: LINK };
+      return;
+    }
+    await thought;
+    yield { kind: 'start', providerName: LINK.providerName, model: LINK.model };
+    yield { kind: 'text', delta: 'Try Piranesi.' };
+    yield {
+      kind: 'result',
+      result: { message: { role: 'assistant', content: 'Try Piranesi.' }, finishReason: 'stop', model: LINK.model },
+    };
+  };
+}
+
+// The app of the hand over Use TensorPass makes on the page, with `options`, and the function that lets the chat
+// go on: its second half, or with `thinks` its whole answer.
+async function handOverToPlayedApp(page: Page, options: PlayedOptions, thinks = false) {
   await page.goto(PAGE);
   const address = await handOverAddress(page, () => page.getByRole('button', { name: 'Use TensorPass' }).click());
   const handOver = handOverOf(address);
@@ -124,10 +143,30 @@ async function handOverToPlayedApp(page: Page, protocol: PlayedProtocol) {
   expect(Buffer.from(handOver.session, 'base64url')).toHaveLength(16);
   expect(Buffer.from(handOver.key, 'base64url')).toHaveLength(65);
   let release = () => undefined as void;
-  const app = new PlayedTensorPassApp(handOver, playOf(new Promise((resolve) => {
+  const halfway = new Promise<void>((resolve) => {
     release = resolve;
-  })), protocol);
+  });
+  const app = new PlayedTensorPassApp(handOver, thinks ? thinkerOf(halfway) : playOf(halfway), options);
   return { handOver, app, release: () => release() };
+}
+
+// The page's clock runs on while the test reads it, so it stops one second ahead of the time read, and only
+// runFor moves the page's time on from there.
+const PAUSE_AHEAD_MS = 1_000;
+
+async function pauseClock(page: Page): Promise<void> {
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + PAUSE_AHEAD_MS);
+}
+
+// The tab becomes visible again and the visitor asks; the request reaches the app. `connected` runs once the app
+// received the page's status request.
+async function ask(page: Page, app: PlayedTensorPassApp, connected = (): void => undefined): Promise<PlayedRequest> {
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await app.request('status');
+  connected();
+  await page.getByRole('textbox', { name: 'Ask a question' }).fill('A book about the sea');
+  await page.getByRole('button', { name: 'Send' }).click();
+  return app.request('chat');
 }
 
 // The tab becomes visible again, the visitor asks, and the app's answer streams into the module.
@@ -144,7 +183,7 @@ async function askOverTheConnection(page: Page, release: () => void): Promise<vo
 }
 
 test('Use TensorPass hands over to the app, and the answer streams over the local connection', async ({ page }) => {
-  const { handOver, app, release } = await handOverToPlayedApp(page, 2);
+  const { handOver, app, release } = await handOverToPlayedApp(page, { protocol: 2 });
   const squatter = new PlayedSquatter();
   await squatter.listen(FIRST_PORT);
   await app.listen(FIRST_PORT + 1);
@@ -167,13 +206,53 @@ test('Use TensorPass hands over to the app, and the answer streams over the loca
 });
 
 test('the app of protocol 1 still answers the page during the transition to protocol 2', async ({ page }) => {
-  const { app, release } = await handOverToPlayedApp(page, 1);
+  const { app, release } = await handOverToPlayedApp(page, { protocol: 1 });
   await app.listen(FIRST_PORT);
   try {
     await askOverTheConnection(page, release);
     const methods = app.received.map((message) => (message as { request?: PlayedRequest }).request?.method);
     expect(methods).toEqual(expect.arrayContaining(['status', 'chat']));
     expect(app.received).not.toContainEqual({ ready: true });
+  } finally {
+    await app.close();
+  }
+});
+
+test('an app that declares liveness and stops answering fails the chat in 10 seconds with the phone\'s words',
+  async ({ page }) => {
+    await page.clock.install();
+    const { app } = await handOverToPlayedApp(page, { liveness: true });
+    await app.listen(FIRST_PORT);
+    try {
+      // The page connects and the app answers its status, then the system stops the app with its socket open.
+      const chat = await ask(page, app, () => app.freeze());
+      await pauseClock(page);
+      await page.clock.runFor(8_000 - PAUSE_AHEAD_MS);
+      await expect(page.getByRole('alert')).toHaveCount(0);
+      await page.clock.runFor(2_000);
+      await expect(page.getByText('TensorPass stopped answering on this phone. Open TensorPass, then try again.'))
+        .toBeVisible();
+      await app.closed();
+      expect(app.received).toContainEqual({ cancel: chat.id });
+    } finally {
+      await app.close();
+    }
+  });
+
+test('an app that thinks for 3 minutes with a keepalive every 15 seconds keeps its answer', async ({ page }) => {
+  await page.clock.install();
+  const { app, release } = await handOverToPlayedApp(page, { liveness: true }, true);
+  await app.listen(FIRST_PORT);
+  try {
+    await ask(page, app);
+    await pauseClock(page);
+    for (let second = 15; second <= 180; second += 15) {
+      await page.clock.runFor(15_000);
+      app.keepAlive();
+    }
+    await expect(page.getByText('TensorPass stopped answering', { exact: false })).toHaveCount(0);
+    release();
+    await expect(page.locator('.aic-answer')).toHaveText('Try Piranesi.');
   } finally {
     await app.close();
   }
