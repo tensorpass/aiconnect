@@ -49,20 +49,24 @@ export interface Follow {
   controller: AbortController;
 }
 
-// Follows one ticket until it is settled: the site's outcome, the visitor's withdrawal or the ticket's expiry, the
-// first one that comes.
+// Follows one ticket until the site's outcome or the visitor's withdrawal, the first one that comes. A ticket whose
+// time passed shows as expired and still waits for the site's outcome, since the second person may have approved it
+// in time while the visitor was away.
 export function followTicket({ ticket, policy, setTurns, controller }: Follow): void {
   const { signal } = controller;
-  const settle = (status: ApprovalStatus, result?: string) => {
+  const show = (status: ApprovalStatus, result?: string) => {
     if (signal.aborted) {
       return;
     }
-    controller.abort();
     setTurns((turns) => withTicket(turns, ticket, (activity) => ({
       ...activity,
       approval: { ...activity.approval, status, ...(result === undefined ? {} : { result }) } as ToolApproval,
       withdraw: undefined,
     })));
+  };
+  const settle = (status: ApprovalStatus, result?: string) => {
+    show(status, result);
+    controller.abort();
   };
   const { withdrawCosign, cosignOutcome } = policy;
   if (withdrawCosign) {
@@ -71,7 +75,7 @@ export function followTicket({ ticket, policy, setTurns, controller }: Follow): 
     };
     setTurns((turns) => withTicket(turns, ticket, (activity) => ({ ...activity, withdraw })));
   }
-  atTime(ticket.expiresAt, signal, () => settle('expired'));
+  atTime(ticket.expiresAt, signal, () => show('expired'));
   cosignOutcome?.(ticket, signal).then((outcome) => {
     const status = { approved: 'cosigned', refused: 'refused', expired: 'expired' } as const;
     settle(status[outcome.status], outcome.status === 'approved' ? outcome.result : undefined);

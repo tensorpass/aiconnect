@@ -213,3 +213,24 @@ test('a ticket settles as refused, or expires at its time when the second person
   context.mock.timers.tick(30 * 24 * 60 * 60_000 - 2_147_483_647);
   assert.equal(later(), 'expired');
 });
+
+test('a visitor back after the ticket\'s time still reads what the second person decided in time', async () => {
+  const run = async (outcome: CosignOutcome) => {
+    const ticket: CosignTicket = { id: 'c9', approver: 'Dana', expiresAt: Date.now() - 1 };
+    let state: ChatTurn[] = [{ question: 'Delete', answer: '', tools: [{
+      call: DELETE, result: null, approval: { status: 'cosigning', ticket },
+    }] }];
+    const controller = new AbortController();
+    followTicket({ ticket, policy: { cosignOutcome: async () => outcome }, controller, setTurns: (change) => {
+      state = typeof change === 'function' ? change(state) : change;
+    } });
+    await until(() => controller.signal.aborted);
+    const { approval } = state[0].tools[0];
+    return { status: approval?.status, result: approval?.result };
+  };
+
+  const approved = await run({ status: 'approved', result: 'Order 7 was deleted.' });
+  assert.deepEqual(approved, { status: 'cosigned', result: 'Order 7 was deleted.' });
+  assert.deepEqual(await run({ status: 'refused' }), { status: 'refused', result: undefined });
+  assert.deepEqual(await run({ status: 'expired' }), { status: 'expired', result: undefined });
+});
