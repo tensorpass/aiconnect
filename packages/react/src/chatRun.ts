@@ -1,8 +1,9 @@
 // The run of one question of a chat, from the moment it is sent to its outcome: the answer as it streams and the
 // tools as they run, written into the last turn; the guard's safe answer; or the failure in the visitor's words. A
 // blocked call the visitor allows anyway continues the last turn with the same run's machinery, and so does Try again
-// once an answer failed after its tools ran. The conversation is kept in `transcript` once a run ends, with the steps
-// whose tools ran before a failure; a run that was stopped writes nothing more.
+// once an answer failed after its tools ran. The conversation is kept in `transcript` once a run ends. The steps whose
+// tools ran stay in it however the run ended: a failure, a guard's stop or the visitor's stop. What those tools did
+// has happened, such as an order placed, so the model reads it and the turn shows it.
 
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import {
@@ -23,45 +24,74 @@ function updateLast(turns: ChatTurn[], change: (turn: ChatTurn) => ChatTurn): Ch
   return [...turns.slice(0, -1), change(turns.at(-1)!)];
 }
 
-// The writes of one question's run. A run that was stopped, by `stop`, by `reset` or by a question sent while it
-// ran, writes nothing more: the last turn may by then be another question's, and a session may end a stopped
-// answer with the text it had in place of an error. The transcript keeps the exchanges of the runs that ended.
-// The run flags its turn as stopped the moment it stops, when that turn is still the last: a question sent while
-// it ran stops it before adding its own turn.
-interface RunWrites {
+// The answer a chat runs, which `stop`, `reset` and the next run stop: its controller, and the end of its run once it
+// wrote what it keeps.
+export interface RunningAnswer {
+  controller: AbortController;
+  ended: Promise<void>;
+}
+
+interface TurnWrites {
   updateTurn: (change: (turn: ChatTurn) => ChatTurn) => void;
   keep: (messages: ChatMessage[]) => void;
 }
 
-function runWrites(
-  signal: AbortSignal, setTurns: Dispatch<SetStateAction<ChatTurn[]>>, transcript: RefObject<ChatMessage[]>,
-): RunWrites {
-  signal.addEventListener('abort', () => {
-    // A card that waited has nothing left to answer, so it loses `decide`.
-    setTurns((current) => updateLast(current, (turn) => ({
-      ...turn, stopped: true, tools: turn.tools.map((activity) => ({ ...activity, decide: undefined })),
-    })));
-  }, { once: true });
+// The writes of one question's run. A run that was stopped, by `stop`, by `reset` or by a question sent while it
+// ran, writes nothing more as it goes on: a session may end a stopped answer with the text it had in place of an
+// error. What it keeps once it stopped goes through `stopped`, which a conversation that started again since, by
+// `reset`, ignores. The next run waits for the stopped one to end, so the last turn is still the stopped run's.
+// The transcript keeps the exchanges of the runs that ended. The run flags its turn as stopped the moment it stops,
+// when that turn is still the last: a question sent while it ran stops it before adding its own turn.
+interface RunWrites extends TurnWrites {
+  stopped: TurnWrites;
+}
+
+interface WriteTargets {
+  setTurns: Dispatch<SetStateAction<ChatTurn[]>>;
+  transcript: RefObject<ChatMessage[]>;
+  // Counts the times the conversation started again.
+  restarts: RefObject<number>;
+}
+
+function turnWrites({ setTurns, transcript }: WriteTargets, live: () => boolean): TurnWrites {
   return {
     updateTurn: (change) => {
-      if (!signal.aborted) {
+      if (live()) {
         setTurns((current) => updateLast(current, change));
       }
     },
     keep: (messages) => {
-      if (!signal.aborted) {
+      if (live()) {
         transcript.current = [...transcript.current, ...messages];
       }
     },
   };
 }
 
-// The hooks that write a run into the last turn, with what the run's own failure takes back.
+// The writes of a run on `targets`. A run stopped while it waited for the run it stopped to end starts stopped.
+function runWrites(signal: AbortSignal, targets: WriteTargets): RunWrites {
+  const flagStopped = () => targets.setTurns((current) => updateLast(current, (turn) => ({
+    // A card that waited has nothing left to answer, so it loses `decide`.
+    ...turn, stopped: true, tools: turn.tools.map((activity) => ({ ...activity, decide: undefined })),
+  })));
+  if (signal.aborted) {
+    flagStopped();
+  } else {
+    signal.addEventListener('abort', flagStopped, { once: true });
+  }
+  const conversation = targets.restarts.current;
+  return {
+    ...turnWrites(targets, () => !signal.aborted),
+    stopped: turnWrites(targets, () => targets.restarts.current === conversation),
+  };
+}
+
+// The hooks that write a run into the last turn, with what the run's own end takes back.
 interface TurnHooks extends Required<Pick<ConversationHooks, 'onText' | 'onToolCall' | 'onToolResult'>> {
   // A call the visitor saw on a card or as a block, which did not run: the text after it opens a paragraph too.
   callShown: () => void;
-  // Takes the words streamed since the turn's last call out of its answer.
-  takeBackText: () => void;
+  // The change that takes the words streamed since the turn's last call out of its answer.
+  takeBackText: () => (turn: ChatTurn) => ChatTurn;
 }
 
 // The answer without the words streamed since the turn's last call: their text, and the paragraph break the first of
@@ -76,8 +106,9 @@ function withoutWords(answer: string, words: string, opened: boolean): string {
 // the same tool calls as the answer guard does, so the guard reads the answer as the turn shows it. A run's first
 // words open one too, since a run that continues a turn answers the results it ends on. A call the visitor approved
 // on a card keeps its activity, which the card opened. The words since the last call belong to a request that has
-// not ended: one that fails adds them to no conversation, so the turn takes them back and shows what the model reads.
-function lastTurnHooks(updateTurn: RunWrites['updateTurn'], guard: ChatGuard): TurnHooks {
+// not ended: one that fails or stops adds them to no conversation, so the turn takes them back and shows what the
+// model reads.
+function lastTurnHooks(updateTurn: TurnWrites['updateTurn'], guard: ChatGuard): TurnHooks {
   let newStep = true;
   let words = '';
   let opened = false;
@@ -106,7 +137,7 @@ function lastTurnHooks(updateTurn: RunWrites['updateTurn'], guard: ChatGuard): T
     takeBackText: () => {
       const [taken, paragraph] = [words, opened];
       settle();
-      updateTurn((turn) => ({ ...turn, answer: withoutWords(turn.answer, taken, paragraph) }));
+      return (turn) => ({ ...turn, answer: withoutWords(turn.answer, taken, paragraph) });
     },
   };
 }
@@ -146,14 +177,41 @@ function conversationOf(run: QuestionRun, messages: ChatMessage[]): Conversation
   };
 }
 
+// How a run ended before its answer did: the steps whose tools ran, which a `ConversationFailure` carries, and what
+// ended it.
+interface RunEnd {
+  steps: ChatMessage[];
+  cause: unknown;
+}
+
+// The visitor's message, for a run that asked one, followed by `messages`.
+const withAsked = (run: QuestionRun, messages: ChatMessage[]) => [...(run.asked ? [run.asked] : []), ...messages];
+
 // Shows the safe answer in place of what a guard stopped: the site's own, or the module's words for a
-// stopped question or answer. A stopped answer stays in the transcript as the safe answer, so the model
-// reads the exchange without the text it should not have written; a stopped question never reaches it.
-function showStop(stop: GuardStop, run: QuestionRun, copy: ModuleMessages) {
+// stopped question or answer. A stopped answer stays in the transcript as the safe answer, after the steps whose
+// tools ran before it, so the model reads the exchange without the text it should not have written; a stopped
+// question never reaches it. The turn keeps those steps' calls and words, and the safe answer takes the place of the
+// words of the request the guard stopped.
+function showStop(stop: GuardStop, { steps }: RunEnd, run: QuestionRun, copy: ModuleMessages) {
   const safeAnswer = run.guard.policy.safeAnswer ?? (stop.stage === 'question' ? copy.guardQuestion : copy.guardAnswer);
-  run.writes.updateTurn((turn) => ({ ...turn, answer: safeAnswer, blocked: stop.stage }));
+  const takeBack = run.turn.takeBackText();
+  run.writes.updateTurn((turn) => {
+    const kept = takeBack(turn);
+    return { ...kept, answer: appendAnswer(kept.answer, safeAnswer, true), blocked: stop.stage };
+  });
   if (stop.stage === 'answer') {
-    run.writes.keep([...(run.asked ? [run.asked] : []), { role: 'assistant', content: safeAnswer }]);
+    run.writes.keep(withAsked(run, [...steps, { role: 'assistant', content: safeAnswer }]));
+  }
+}
+
+// Keeps what an answer the visitor stopped, or a question sent while it ran, leaves: the steps whose tools ran stay
+// in the conversation with the question, so the next question's model reads what they did, such as an order placed,
+// and the turn loses the words of the request that was stopped, which no model reads. A run stopped before any
+// step ran its tools keeps nothing, and its turn keeps the words written until then.
+function keepStopped({ steps }: RunEnd, run: QuestionRun) {
+  if (steps.length > 0) {
+    run.writes.stopped.keep(withAsked(run, steps));
+    run.writes.stopped.updateTurn(run.turn.takeBackText());
   }
 }
 
@@ -176,7 +234,8 @@ export interface SendContext {
   tools?: ToolSource;
   approval?: ChatApproval;
   transcript: RefObject<ChatMessage[]>;
-  abort: RefObject<AbortController | null>;
+  restarts: RefObject<number>;
+  running: RefObject<RunningAnswer | null>;
   setTurns: Dispatch<SetStateAction<ChatTurn[]>>;
   setFailure: Dispatch<SetStateAction<AnswerFailure | null>>;
   setBusy: Dispatch<SetStateAction<boolean>>;
@@ -227,51 +286,84 @@ async function settledReads(run: QuestionRun, context: SendContext): Promise<Rea
 // running them again; the turn keeps their calls and loses the words of the request that failed. A question that
 // added nothing to the conversation leaves its turn failed, and Try again asks it again. A run that continues a turn,
 // after Allow anyway or Try again, continues an exchange the conversation already holds.
-function showFailure(reason: unknown, run: QuestionRun, context: SendContext) {
-  const { steps, cause } = reason instanceof ConversationFailure ? reason : { steps: [], cause: reason };
+function showFailure({ steps, cause }: RunEnd, run: QuestionRun, context: SendContext) {
   if (steps.length > 0) {
-    run.writes.keep([...(run.asked ? [run.asked] : []), ...steps]);
+    run.writes.keep(withAsked(run, steps));
   }
   if (run.asked && steps.length === 0) {
     run.writes.updateTurn((turn) => ({ ...turn, failed: true }));
   } else {
-    run.turn.takeBackText();
+    run.writes.updateTurn(run.turn.takeBackText());
   }
   context.setFailure(answerFailure(cause, context));
 }
 
+// Keeps the exchange a run added, which ends on the model's answer. A session may end an answer the visitor stopped
+// with the text it had, in place of an error: the steps whose tools ran before it stay, as for any stop, and that
+// text, which the turn takes back, does not.
+function keepAdded(run: QuestionRun, added: ChatMessage[]) {
+  if (run.signal.aborted) {
+    keepStopped({ steps: added.slice(0, -1), cause: null }, run);
+  } else {
+    run.writes.keep(withAsked(run, added));
+  }
+}
+
+// Writes how a run ended before its answer did: stopped by the visitor or by the next run, stopped by a guard, or
+// failed.
+function showEnd(reason: unknown, run: QuestionRun, context: SendContext) {
+  const end: RunEnd = reason instanceof ConversationFailure
+    ? { steps: reason.steps, cause: reason.cause }
+    : { steps: [], cause: reason };
+  if (run.signal.aborted) {
+    keepStopped(end, run);
+  } else if (end.cause instanceof GuardStop) {
+    showStop(end.cause, end, run, context.copy);
+  } else {
+    showFailure(end, run, context);
+  }
+}
+
 // Runs `work` as the chat's one running answer and writes its outcome: the answer, the guard's safe answer, or the
 // failure. Starting a run stops the one that runs, as `stop` does: it would otherwise go on writing into the new
-// run's turn, and join the transcript after it once it ends. `turns` gives the turns the run starts from.
-async function runOnChat(context: SendContext, turns: (current: ChatTurn[]) => ChatTurn[],
+// run's turn, and join the transcript after it once it ends. The new run starts once the stopped one kept the steps
+// whose tools ran, so its model reads them, and a chat that started again meanwhile starts nothing. `turns` gives the
+// turns the run starts from.
+function runOnChat(context: SendContext, turns: (current: ChatTurn[]) => ChatTurn[],
   work: (run: QuestionRun) => Promise<void>): Promise<void> {
-  const { connection, guard, tools, approval, transcript, abort, setTurns, setFailure, setBusy, copy } = context;
-  abort.current?.abort();
+  const { running, restarts, setBusy } = context;
+  const previous = running.current;
+  previous?.controller.abort();
   const controller = new AbortController();
-  const { signal } = controller;
-  abort.current = controller;
+  const conversation = restarts.current;
+  const begin = () => (restarts.current === conversation
+    ? runAnswer(context, controller.signal, turns, work)
+    : undefined);
+  const ended = (previous ? previous.ended.then(begin) : Promise.resolve(begin())).finally(() => {
+    // A run started after a stop has taken over; its own end clears `busy`. A run that ended is no longer the one
+    // `stop` or the next question stops.
+    if (running.current?.controller === controller) {
+      running.current = null;
+      setBusy(false);
+    }
+  });
+  running.current = { controller, ended };
   setBusy(true);
+  return ended;
+}
+
+async function runAnswer(context: SendContext, signal: AbortSignal, turns: (current: ChatTurn[]) => ChatTurn[],
+  work: (run: QuestionRun) => Promise<void>): Promise<void> {
+  const { connection, guard, tools, approval, setTurns, setFailure } = context;
   setFailure(null);
   setTurns(turns);
-  const writes = runWrites(signal, setTurns, transcript);
-  const run: QuestionRun = { session: connection.session, toolImages: false, tools, guard, transcript, signal, writes,
-    turn: lastTurnHooks(writes.updateTurn, guard), asked: null, approval };
+  const writes = runWrites(signal, context);
+  const run: QuestionRun = { session: connection.session, toolImages: false, tools, guard, signal, writes,
+    transcript: context.transcript, turn: lastTurnHooks(writes.updateTurn, guard), asked: null, approval };
   try {
     await work(run);
   } catch (reason) {
-    if (reason instanceof GuardStop) {
-      showStop(reason, run, copy);
-    } else if (!signal.aborted) {
-      // An answer the site stopped itself ends without an error.
-      showFailure(reason, run, context);
-    }
-  } finally {
-    // A run started after a stop has taken over; its own end clears `busy`. A run that ended is no longer the one
-    // `stop` or the next question stops.
-    if (abort.current === controller) {
-      abort.current = null;
-      setBusy(false);
-    }
+    showEnd(reason, run, context);
   }
 }
 
@@ -289,8 +381,7 @@ export function sendQuestion(question: AskedQuestion, context: SendContext): Pro
     run.asked = await askedMessage(question, reads, run.writes.updateTurn);
     // A question stopped while its files were read asks the model nothing.
     run.signal.throwIfAborted();
-    const added = await runConversation(conversationOf(run, [...context.transcript.current, run.asked]));
-    run.writes.keep([run.asked, ...added]);
+    keepAdded(run, await runConversation(conversationOf(run, [...context.transcript.current, run.asked])));
   });
 }
 
@@ -299,8 +390,7 @@ export function sendQuestion(question: AskedQuestion, context: SendContext): Pro
 function continueLast(context: SendContext, change: (turn: ChatTurn) => ChatTurn, allowedCall?: ToolCall) {
   return runOnChat(context, (current) => updateLast(current, change), async (run) => {
     await settledReads(run, context);
-    const added = await runConversation({ ...conversationOf(run, context.transcript.current), allowedCall });
-    run.writes.keep(added);
+    keepAdded(run, await runConversation({ ...conversationOf(run, context.transcript.current), allowedCall }));
   });
 }
 

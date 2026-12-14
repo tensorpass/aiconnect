@@ -318,3 +318,23 @@ test('a conversation goes on with the account that answered it, and an empty one
   assert.equal(belongsTo({ ...conversation, account: null }, null), true);
   assert.equal(belongsTo({ turns: [], transcript: [], open: true, account: 'openrouter' }, 'tensorpass'), true);
 });
+
+test('a stopped turn whose order ran before the stop takes its exchange, and goes with it past the limit', () => {
+  const call = { id: 'o1', name: 'place_order', arguments: { title: 'Piranesi' } };
+  const ordered: ChatTurn = { question: 'Order Piranesi', answer: 'Ordering.', stopped: true,
+    tools: [{ call, result: '{"order":1}' }] };
+  const orderExchange: ChatMessage[] = [{ role: 'user', content: 'Order Piranesi' },
+    { role: 'assistant', content: 'Ordering.', toolCalls: [call] },
+    { role: 'tool', toolCallId: 'o1', name: 'place_order', content: '{"order":1}' }];
+  const conversation: SavedConversation = {
+    turns: [turn('First?', 'One.'), { ...turn('Stopped?', 'Hal'), stopped: true }, ordered, turn('Next?', 'Two.')],
+    transcript: [...exchange('First?', 'One.'), ...orderExchange, ...exchange('Next?', 'Two.')],
+    open: false,
+    account: null,
+  };
+  const limit = storedText({ ...conversation, turns: conversation.turns.slice(2),
+    transcript: conversation.transcript.slice(2) })!.length;
+  const fitted = JSON.parse(storedText(conversation, limit)!) as SavedConversation;
+  assert.deepEqual(fitted.turns.map(({ question }) => question), ['Order Piranesi', 'Next?']);
+  assert.deepEqual(fitted.transcript, [...orderExchange, ...exchange('Next?', 'Two.')]);
+});

@@ -118,10 +118,16 @@ export function keptConversation({ turns, transcript, busy }: RunningConversatio
   return { turns: ended.filter((turn) => !turn.failed).map(turnWithoutFiles), transcript: messages };
 }
 
-// Whether a turn's exchange reached the transcript: a turn that was stopped or failed, or whose question the guard
-// stopped, added nothing to it.
-function reachedTranscript(turn: ChatTurn): boolean {
-  return !turn.stopped && !turn.failed && turn.blocked !== 'question';
+// Whether a turn's exchange reached the transcript, `next` being the newest exchange that no newer turn took. A turn
+// that failed, or whose question the guard stopped, added nothing to it. A turn that was stopped holds its exchange
+// when the steps whose tools ran before the stop stayed in it, or when the run stopped continued an exchange that was
+// already there; either holds a result of one of the turn's calls.
+function reachedTranscript(turn: ChatTurn, next: ChatMessage[]): boolean {
+  if (turn.failed || turn.blocked === 'question') {
+    return false;
+  }
+  const calls = new Set(turn.tools.map((activity) => activity.call.id));
+  return !turn.stopped || next.some((message) => message.role === 'tool' && calls.has(message.toolCallId));
 }
 
 // The transcript in exchanges, each a visitor's message with what answered it.
@@ -172,7 +178,8 @@ export function storedText(conversation: SavedConversation, limit = SAVED_CONVER
   const keptTurns = new JoinedList();
   const keptMessages = new JoinedList();
   for (const turn of turns.toReversed()) {
-    const exchange = reachedTranscript(turn) ? exchanges.pop() ?? [] : [];
+    const next = exchanges.at(-1);
+    const exchange = next && reachedTranscript(turn, next) ? exchanges.pop()! : [];
     const turnText = [JSON.stringify(turn)];
     const messageTexts = exchange.toReversed().map((message) => JSON.stringify(message));
     if (base + keptTurns.lengthWith(turnText) + keptMessages.lengthWith(messageTexts) > limit) {

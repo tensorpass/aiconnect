@@ -1,7 +1,8 @@
-// A conversation that failed after some of its steps ran their tools. What a tool did has happened, such as an order
-// placed, so the failure carries those steps for the caller to keep in the conversation: a model asked again without
-// them reads the question with no sign of the order, and places it again. `cause` is what the conversation failed
-// with, as the wallet, the provider or the loop threw it.
+// A conversation that failed or stopped after some of its steps ran their tools. What a tool did has happened, such as
+// an order placed, so the failure carries those steps for the caller to keep in the conversation: a model asked again
+// without them reads the question with no sign of the order, and places it again. `cause` is what ended the
+// conversation, as the wallet, the provider or the loop threw it: an error, a guard's `GuardStop`, or the reason of the
+// caller's own signal once it aborted.
 
 import type { ChatMessage } from './types.ts';
 

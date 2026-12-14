@@ -4,16 +4,16 @@
 // the site's tools. With the conversation's guards, the loop stops a question that tries to take over
 // the model before it leaves the page, sends the instructions and the tool results in their salted
 // envelopes, and checks the answer at each piece it streams: from the first piece that trips a guard,
-// the text stops reaching the page, the model's answer is cut, and the loop throws a `GuardStop`. The
-// pieces before that one already reached the page, and the visitor's browser holds the whole answer:
-// what must stay out of a visitor's reach is held back on the site's server (see `checkToolResult`). An answer
-// that reached its token limit while it wrote tool calls runs none of them and ends with `answer_interrupted`,
-// as does an answer that ends without any text where the visitor expects one. A tool's images reach the model
-// only with `toolImages`, drawn again and within one budget per request (toolResults.ts); without it, the model
-// reads a text stand in for each one, and so does `onToolResult`. With `approval`, each call the loop may run passes
-// the approval gate first (approval/approvalGate.ts), and the model reads the SDK's approval instructions after the
-// site's own. A conversation that fails once a step ran its tools rejects with a `ConversationFailure`, which carries
-// those steps (conversationFailure.ts).
+// the text stops reaching the page, the model's answer is cut, and the loop throws a `GuardStop`, as the cause of a
+// `ConversationFailure` once a step ran its tools. The pieces before that one already reached the page, and the
+// visitor's browser holds the whole answer: what must stay out of a visitor's reach is held back on the site's server
+// (see `checkToolResult`). An answer that reached its token limit while it wrote tool calls runs none of them and ends
+// with `answer_interrupted`, as does an answer that ends without any text where the visitor expects one. A tool's
+// images reach the model only with `toolImages`, drawn again and within one budget per request (toolResults.ts);
+// without it, the model reads a text stand in for each one, and so does `onToolResult`. With `approval`, each call
+// the loop may run passes the approval gate first (approval/approvalGate.ts), and the model reads the SDK's approval
+// instructions after the site's own. A conversation that fails or stops once a step ran its tools rejects with a
+// `ConversationFailure`, which carries those steps (conversationFailure.ts).
 
 import { answerPiece } from './answerSteps.ts';
 import { ConversationFailure } from './conversationFailure.ts';
@@ -374,13 +374,11 @@ async function runSteps(run: ConversationRun): Promise<ChatMessage[]> {
 }
 
 // What a conversation that failed rejects with. Once a step ran its tools, the failure carries the steps that ran to
-// their end. A guard's stop and the caller's own stop reject as they are, as before any step: the guard's safe answer
-// takes the answer's place, and a caller that stopped the conversation asked for its end.
+// their end, whatever ended it: an error, a guard's stop or the caller's own stop. What those tools did has happened,
+// such as an order placed, so the caller keeps them in the conversation in each case. Before any step, the error
+// rejects as it is.
 function failureOf(run: ConversationRun, error: unknown): unknown {
-  if (run.settled === 0 || error instanceof GuardStop || run.options.signal?.aborted) {
-    return error;
-  }
-  return new ConversationFailure(run.added.slice(0, run.settled), error);
+  return run.settled === 0 ? error : new ConversationFailure(run.added.slice(0, run.settled), error);
 }
 
 // Returns the messages the conversation gained: assistant turns and tool results, ending with

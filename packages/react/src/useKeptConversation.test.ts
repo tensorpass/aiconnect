@@ -50,11 +50,12 @@ function useRenderedChat(options: UseAiChatOptions) {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 // The cells of the hook, in the order it asks for them: the key, read once, comes first, then the transcript, the
-// abort, the guard's ref and state and the turns; whether the page took the conversation back follows the ref of
-// the conversation's approvals, the ref of whether the chat left the page and the three refs of the kept
-// conversation: whether the page connected, whether this chat holds the key, and the latest values of the hook.
+// running answer, the guard's ref and state and the turns; whether the page took the conversation back follows the
+// ref of the conversation's approvals, the count of its restarts, the ref of whether the chat left the page and the
+// three refs of the kept conversation: whether the page connected, whether this chat holds the key, and the latest
+// values of the hook.
 const turnsCell = 5;
-const restoredCell = 13;
+const restoredCell = 14;
 
 const BOOKS = 'You answer about books.';
 const options: UseAiChatOptions = { system: BOOKS };

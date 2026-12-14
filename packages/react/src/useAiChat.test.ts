@@ -8,6 +8,7 @@ import type {
   AiConnect, ChatMessage, ChatRequest, ChatResponse, ConnectionState, ProviderSession, ToolCallOptions, ToolSource,
 } from '@tensorpass/aiconnect';
 import { WalletRequestError } from '@tensorpass/aiconnect';
+import { builtInModuleMessages } from './moduleMessages.ts';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import type { AnswerFailure, ChatTurn, UseAiChatOptions } from './useAiChat.ts';
 import {
@@ -221,7 +222,9 @@ function useTryAgain(options: UseAiChatOptions): Promise<void> {
 
 // The played shop: an order that runs, a session whose answers the test scripts by the last message the model reads,
 // and every request it was sent.
-function useOrderingChat(answerTo: (last: ChatMessage, request: ChatRequest) => ChatResponse) {
+function useOrderingChat(
+  answerTo: (last: ChatMessage, request: ChatRequest) => ChatResponse | Promise<ChatResponse>,
+) {
   const requests: ChatRequest[] = [];
   const session: ProviderSession = { providerId: 'aiwallet', model: 'm', chat: async (request) => {
     requests.push(request);
@@ -306,6 +309,102 @@ test('a question that failed before any tool ran is failed, keeps nothing and is
   assert.deepEqual(shop.turns().map(({ question, answer: text }) => [question, text]),
     [['Order Piranesi', 'Which edition?']]);
   assert.deepEqual(shop.transcript().map(({ role }) => role), ['system', 'user', 'assistant']);
+});
+
+// The played shop, whose answer to the order's result is `afterOrder`, and whose later questions are answered from
+// the conversation: a model that reads no order places it again.
+function useShopAfterOrder(afterOrder: (request: ChatRequest) => ChatResponse | Promise<ChatResponse>) {
+  return useOrderingChat((last, request) => {
+    if (last.content === 'Order Piranesi') {
+      request.onText?.('Ordering.');
+      return ORDERING;
+    }
+    if (last.role === 'tool') {
+      return afterOrder(request);
+    }
+    const ordered = request.messages.some((message) => message.role === 'tool');
+    return ordered ? answer(request, 'Order 1 is placed.') : ORDERING;
+  });
+}
+
+const RECEIPT = 'Your order 1 is placed. ![receipt](https://receipts.example/1.png)';
+
+test('an answer the guard stopped after its order ran keeps the order, the safe answer after its words', async () => {
+  const shop = useShopAfterOrder((request) => answer(request, RECEIPT));
+  await shop.chat.send('Order Piranesi');
+  const [ordered] = shop.turns();
+  assert.equal(ordered.blocked, 'answer');
+  assert.equal(ordered.answer, `Ordering.\n\n${builtInModuleMessages.en.guardAnswer}`);
+  assert.deepEqual(ordered.tools.map(({ result }) => result), ['{"order":1}']);
+  assert.deepEqual(shop.transcript().map(({ role, content }) => [role, content]), [
+    ['system', 'You sell books.'], ['user', 'Order Piranesi'], ['assistant', 'Ordering.'], ['tool', '{"order":1}'],
+    ['assistant', builtInModuleMessages.en.guardAnswer]]);
+  await shop.chat.send('Did it go through?');
+  assert.deepEqual(shop.orders, ['Piranesi']);
+  assert.equal(shop.turns()[1].answer, 'Order 1 is placed.');
+});
+
+// The answer to the order's result, which streams its first words and then runs until the chat stops it, to end as
+// `stopped` says: with the stop's error, as the built in sessions do, or with the text it had, as a session may.
+// `asked` resolves once the request reached the session.
+function heldAfterOrder(stopped: 'error' | 'text' = 'error') {
+  let reached = () => {};
+  const asked = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  const held = (request: ChatRequest) => {
+    reached();
+    request.onText?.('Your ord');
+    return new Promise<ChatResponse>((resolve, reject) => request.signal?.addEventListener('abort', () => (
+      stopped === 'error'
+        ? reject(request.signal?.reason)
+        : resolve({ message: { role: 'assistant', content: 'Your ord' }, finishReason: 'stop', model: 'm' }))));
+  };
+  return { asked, held };
+}
+
+for (const stopped of ['error', 'text'] as const) {
+  test(`an answer stopped after its order ran keeps the order, without the stopped request's words (${stopped})`,
+    async () => {
+      const { asked, held } = heldAfterOrder(stopped);
+      const shop = useShopAfterOrder(held);
+      const sent = shop.chat.send('Order Piranesi');
+      await asked;
+      assert.equal(shop.turns()[0].answer, 'Ordering.\n\nYour ord');
+      shop.chat.stop();
+      await sent;
+      assert.deepEqual(shop.turns().map(({ answer: text, stopped: flag }) => [text, flag]), [['Ordering.', true]]);
+      assert.deepEqual(shop.transcript().map(({ role }) => role), ['system', 'user', 'assistant', 'tool']);
+      await shop.chat.send('Did it go through?');
+      assert.deepEqual(shop.orders, ['Piranesi']);
+      assert.deepEqual(shop.requests[2].messages.map(({ role }) => role),
+        ['system', 'user', 'assistant', 'tool', 'user']);
+    });
+}
+
+test('a question sent while the answer after an order runs reads the order the stopped answer kept', async () => {
+  const { asked, held } = heldAfterOrder();
+  const shop = useShopAfterOrder(held);
+  const sent = shop.chat.send('Order Piranesi');
+  await asked;
+  await shop.chat.send('Did it go through?');
+  await sent;
+  assert.deepEqual(shop.orders, ['Piranesi']);
+  assert.deepEqual(shop.turns().map(({ answer: text, stopped }) => [text, stopped]),
+    [['Ordering.', true], ['Order 1 is placed.', undefined]]);
+  assert.deepEqual(shop.transcript().map(({ role }) => role),
+    ['system', 'user', 'assistant', 'tool', 'user', 'assistant']);
+});
+
+test('New chat while the answer after an order runs keeps nothing of it', async () => {
+  const { asked, held } = heldAfterOrder();
+  const shop = useShopAfterOrder(held);
+  const sent = shop.chat.send('Order Piranesi');
+  await asked;
+  shop.chat.reset();
+  await sent;
+  assert.deepEqual(shop.turns(), []);
+  assert.deepEqual(shop.transcript().map(({ role }) => role), ['system']);
 });
 
 // A session that calls the cover tool, then answers, on a connection that takes tool images, and the options each
