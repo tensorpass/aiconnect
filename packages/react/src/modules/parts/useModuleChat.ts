@@ -146,10 +146,10 @@ function useResetOnSignOut(reset: () => void) {
 export function useModuleChat({ system, tools, mcp, guards, toolImages, approval, variant }: ModuleChatOptions) {
   const toolSource = useMemo(() => tools ?? (mcp ? mcpTools(mcp) : undefined), [tools, mcp]);
   const keptAs = useConversationKey(variant, system);
-  const chat = useChatKeptUnder({ system, tools: toolSource, guards, toolImages, approval }, keptAs);
+  const { chat, continueTurn } = useChatKeptUnder({ system, tools: toolSource, guards, toolImages, approval }, keptAs);
   const { pendingQuestion, ask, forget } = usePendingQuestion(chat.send);
   const draft = useCarriedDraft();
-  const { turns, reset: resetChat, dropFailedTurn, retry: answerAgain } = chat;
+  const { turns, reset: resetChat, dropFailedTurn } = chat;
 
   const reset = useCallback(() => {
     resetChat();
@@ -164,10 +164,10 @@ export function useModuleChat({ system, tools, mcp, guards, toolImages, approval
     if (last?.failed) {
       dropFailedTurn();
       ask(last.question, last.attachments);
-    } else {
-      void answerAgain();
+    } else if (last) {
+      void continueTurn();
     }
-  }, [turns, ask, dropFailedTurn, answerAgain]);
+  }, [turns, ask, dropFailedTurn, continueTurn]);
 
   return { ...chat, ask, reset, retry, pendingQuestion, draft, keptAs };
 }

@@ -138,7 +138,7 @@ Read the project's `package.json`. If it depends on `openai`, `@anthropic-ai/sdk
 
    Each turn holds the question, the answer as Markdown while it streams, and in `turn.tools` every tool call with its result, for the site's own cards.
 
-   Next to `error`, offer a Try again button that calls `retry()`. An answer that failed after its tools ran keeps their calls and results in the conversation, so `retry()` continues the turn from those results and an order the tools placed is not placed twice. A question that failed before any tool ran is asked again.
+   Next to `error`, when the last turn has `failed: true`, offer a Try again button that calls `dropFailedTurn()` and sends the turn's question again. An answer that failed after its tools ran leaves no failed turn: the conversation keeps their calls and results, so the visitor's next question reads what they did and an order the tools placed is not placed twice.
 
    `openPicker` shows the connect window, which offers a visitor without the wallet its install and the web sign ins. `send` does not queue questions: disable the send button while `busy` is true.
 

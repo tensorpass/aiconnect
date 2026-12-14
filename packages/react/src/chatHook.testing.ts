@@ -66,7 +66,13 @@ registerHooks({
   },
 });
 
-export const { useAiChat } = await import('./useAiChat.ts');
+export const { useAiChat, useChatKeptUnder } = await import('./useAiChat.ts');
+const { useConversationKey } = await import('./useKeptConversation.ts');
+
+// The chat as the modules hold it, under the cells `useAiChat` takes, with the continuation of their Try again.
+export function useModuleCells(options: Parameters<typeof useAiChat>[0]) {
+  return useChatKeptUnder(options, useConversationKey('hook', options.system));
+}
 const { builtInModuleMessages } = await import('./moduleMessages.ts');
 export const { builtInFailureMessages } = await import('./messages.ts');
 

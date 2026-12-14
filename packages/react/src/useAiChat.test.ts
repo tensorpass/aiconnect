@@ -11,7 +11,7 @@ import { WalletRequestError } from '@tensorpass/aiconnect';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import type { AnswerFailure, ChatTurn, UseAiChatOptions } from './useAiChat.ts';
 import {
-  answer, bookSession, builtInFailureMessages, cells, connect, runCleanups, useAiChat,
+  answer, bookSession, builtInFailureMessages, cells, connect, runCleanups, useAiChat, useModuleCells,
 } from './chatHook.testing.ts';
 
 // A session whose first chat runs until it is stopped, then ends as `stopped` says: with the text it had, as a
@@ -166,7 +166,7 @@ test('stop flags the turn it cut, and a stop or a question once the answer ended
   assert.deepEqual(turns().map(({ stopped }) => stopped), [true, undefined, undefined]);
 });
 
-test('an answer filtered to no text after its tool ran keeps the tool\'s step, and retry continues it', async () => {
+test('an answer filtered to no text after its tool ran keeps the tool\'s step, which Try again continues', async () => {
   const replies: ChatResponse[] = [
     { message: { role: 'assistant', content: '', toolCalls: [{ id: 'c1', name: 'search', arguments: {} }] },
       finishReason: 'toolCalls', model: 'm' },
@@ -197,7 +197,7 @@ test('an answer filtered to no text after its tool ran keeps the tool\'s step, a
   const { cause, ...failure } = cells.values[7] as AnswerFailure;
   assert.deepEqual(failure, { text: builtInFailureMessages.en.codes.answer_interrupted, code: 'answer_interrupted' });
   assert.equal((cause as Error).message, 'The answer ended without any text, with the finish reason contentFilter');
-  await useRendered(options).retry();
+  await useTryAgain(options);
   assert.deepEqual(searched, ['search']);
   assert.deepEqual(requests[2].messages.map(({ role }) => role), ['system', 'user', 'assistant', 'tool']);
   assert.equal(requests[2].tools?.[0].name, 'search');
@@ -212,10 +212,11 @@ function nextRender(): void {
   cells.effects = [];
 }
 
-// The hook as React renders it again, which reads the turns and the failure of that moment.
-function useRendered(options: UseAiChatOptions) {
+// The modules' Try again on a turn whose tools ran before its answer failed, on the chat as React renders it again,
+// which reads the turns and the failure of that moment.
+function useTryAgain(options: UseAiChatOptions): Promise<void> {
   nextRender();
-  return useAiChat(options);
+  return useModuleCells(options).continueTurn();
 }
 
 // The played shop: an order that runs, a session whose answers the test scripts by the last message the model reads,
@@ -260,10 +261,10 @@ test('an order that ran before its answer failed runs once across two failed tri
   await shop.chat.send('Order Piranesi');
   assert.equal(shop.turns()[0].answer, 'Ordering.');
   assert.equal(shop.turns()[0].failed, undefined);
-  await useRendered(shop.options).retry();
+  await useTryAgain(shop.options);
   assert.equal(shop.turns()[0].answer, 'Ordering.');
   assert.equal((cells.values[7] as AnswerFailure).code, 'provider_down');
-  await useRendered(shop.options).retry();
+  await useTryAgain(shop.options);
   assert.deepEqual(shop.orders, ['Piranesi']);
   assert.equal(shop.turns()[0].answer, 'Ordering.\n\nYour order 1 is placed.');
   assert.deepEqual(shop.transcript().map(({ role }) => role), ['system', 'user', 'assistant', 'tool', 'assistant']);
@@ -288,7 +289,7 @@ test('a new question after an answer that failed once its order ran reads the or
   assert.deepEqual(shop.turns().map(({ failed }) => failed), [undefined, undefined]);
 });
 
-test('a question that failed before any tool ran is failed, keeps nothing and is asked again by retry', async () => {
+test('a question that failed before any tool ran is failed, keeps nothing and is asked again', async () => {
   let fails = true;
   const shop = useOrderingChat((last, request) => {
     if (fails) {
@@ -300,7 +301,8 @@ test('a question that failed before any tool ran is failed, keeps nothing and is
   await shop.chat.send('Order Piranesi');
   assert.equal(shop.turns()[0].failed, true);
   assert.equal(shop.transcript().length, 1);
-  await useRendered(shop.options).retry();
+  shop.chat.dropFailedTurn();
+  await shop.chat.send('Order Piranesi');
   assert.deepEqual(shop.turns().map(({ question, answer: text }) => [question, text]),
     [['Order Piranesi', 'Which edition?']]);
   assert.deepEqual(shop.transcript().map(({ role }) => role), ['system', 'user', 'assistant']);

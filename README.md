@@ -196,7 +196,7 @@ export function Chat() {
 
 The answer is Markdown. Each turn also lists the tool calls in `turn.tools`, for the site's own cards.
 
-After an `error`, `retry()` answers the last turn again, as the modules' Try again does. When the answer failed after some of its tools ran, the conversation keeps their calls and results, so the retry continues the turn from those results with the tools still offered. The model then reads what those tools did, such as an order placed, and does not run them again. A question that failed before any tool ran is asked again.
+An answer that fails before any of its tools ran leaves its turn with `failed: true`: `dropFailedTurn()` takes the turn back and `send` asks its question again. When the answer failed after some of its tools ran, the turn is not failed. The conversation keeps their calls and results, and the turn shows them without the words of the request that failed, so the next question reads what those tools did, such as an order placed, and the model does not run them again. The modules' Try again continues such a turn from those results with the tools still offered.
 
 The [React quickstart](https://tensorpass.app/docs/quickstart/react) and the [Next.js quickstart](https://tensorpass.app/docs/quickstart/nextjs) cover the connect button, the states and server rendering.
 
