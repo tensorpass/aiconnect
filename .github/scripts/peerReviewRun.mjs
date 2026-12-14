@@ -1,14 +1,15 @@
 // The step both peer review workflows run. It posts the notice of the rule once on a pull request a contributor
-// opens, then sets or removes the label peer-approved on each pull request the event names. It reads the pull
-// request and its reviews through the API and never reads the pull request's code.
+// opens, then sets or removes the label peer-approved and sets the commit status Peer review on each pull request the
+// event names. It reads the pull request and its reviews through the API and never reads the pull request's code.
 // Environment: GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_SERVER_URL, DEFAULT_BRANCH, and one of: NUMBER with the
 // pull_request_target ACTION; ALL_OPEN set to true with ACTION opened, which a maintainer's manual run uses to post
 // the notice on every pull request opened before the rule; or HEAD_SHA, the head commit of the pull request whose
 // review ended the run.
 
-import { PEER_APPROVED_LABEL, peerApproval } from './peerReview.mjs';
+import { PEER_APPROVED_LABEL, peerApproval, peerReviewStatus } from './peerReview.mjs';
 import {
   ensureLabel, gitHubClient, hasCommentWith, isMaintainer, openPullNumbers, openPullsAt, reviewsOf, setLabel,
+  setPeerReviewStatus,
 } from './peerReviewGitHub.mjs';
 
 const NOTICE_MARKER = '<!-- peer-review-notice -->';
@@ -19,9 +20,13 @@ const LABEL = {
   description: 'Two peers approved the latest commit: one technical review and one direction review',
 };
 
-function noticeText(env) {
-  const rule = `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/blob/${env.DEFAULT_BRANCH}/CONTRIBUTING.md`
+function ruleUrl(env) {
+  return `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/blob/${env.DEFAULT_BRANCH}/CONTRIBUTING.md`
     + '#how-a-pull-request-gets-considered';
+}
+
+function noticeText(env) {
+  const rule = ruleUrl(env);
   return [
     NOTICE_MARKER,
     'Thanks for this pull request.',
@@ -44,10 +49,13 @@ async function postNotice(client, { pull, env }) {
   console.log(`#${pull.number}: notice posted.`);
 }
 
-async function updateLabel(client, pull) {
+// The label and the Peer review status of the head commit, from the reviews of that commit.
+async function updateLabel(client, { pull, maintainerPull, env }) {
   const reviews = await reviewsOf(client, pull.number);
   const result = peerApproval({ author: pull.user.login, headSha: pull.head.sha, reviews });
   console.log(`#${pull.number} at ${pull.head.sha}: ${JSON.stringify(result)}`);
+  const status = peerReviewStatus(result, { maintainerPull });
+  await setPeerReviewStatus(client, { sha: pull.head.sha, status, targetUrl: ruleUrl(env) });
   if (result.approved) {
     await ensureLabel(client, LABEL);
   }
@@ -59,13 +67,12 @@ async function handle(client, { number, env }) {
   if (pull.state !== 'open') {
     return;
   }
-  if (NOTICE_ACTIONS.has(env.ACTION)) {
-    const author = { login: pull.user.login, association: pull.author_association };
-    if (!(await isMaintainer(client, author))) {
-      await postNotice(client, { pull, env });
-    }
+  const author = { login: pull.user.login, association: pull.author_association };
+  const maintainerPull = await isMaintainer(client, author);
+  if (NOTICE_ACTIONS.has(env.ACTION) && !maintainerPull) {
+    await postNotice(client, { pull, env });
   }
-  await updateLabel(client, pull);
+  await updateLabel(client, { pull, maintainerPull, env });
 }
 
 const env = process.env;

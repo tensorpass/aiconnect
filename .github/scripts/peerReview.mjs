@@ -47,9 +47,7 @@ function latestPeerVerdicts({ author, reviews }) {
 
 // The pair of two distinct reviewers, one technical and one direction, or null. A reviewer whose approval holds both
 // sections may fill either role, never both.
-function pairOf(approvals) {
-  const technical = approvals.filter((review) => sectionText(review.body, TECHNICAL_HEADING) !== '');
-  const direction = approvals.filter((review) => sectionText(review.body, DIRECTION_HEADING) !== '');
+function pairOf({ technical, direction }) {
   for (const tech of technical) {
     const other = direction.find((review) => review.login !== tech.login);
     if (other) {
@@ -64,11 +62,42 @@ function pairOf(approvals) {
 export function peerApproval({ author, headSha, reviews }) {
   const approvals = latestPeerVerdicts({ author, reviews })
     .filter((review) => review.state === 'APPROVED' && review.commitId === headSha);
-  const pair = pairOf(approvals);
+  const technical = approvals.filter((review) => sectionText(review.body, TECHNICAL_HEADING) !== '');
+  const direction = approvals.filter((review) => sectionText(review.body, DIRECTION_HEADING) !== '');
+  const pair = pairOf({ technical, direction });
   return {
     approved: pair !== null,
     approvers: approvals.map((review) => review.login),
+    hasTechnical: technical.length > 0,
+    hasDirection: direction.length > 0,
     technical: pair?.technical ?? null,
     direction: pair?.direction ?? null,
   };
+}
+
+// GitHub cuts a commit status description at 140 characters.
+const STATUS_DESCRIPTION_LIMIT = 140;
+
+// The commit status the pull request's checks show under the name Peer review: success once the rule holds or for a
+// maintainer's pull request, pending with what is missing otherwise.
+export function peerReviewStatus(result, { maintainerPull }) {
+  if (maintainerPull) {
+    return { state: 'success', description: 'A maintainer\'s pull request needs no peer review.' };
+  }
+  if (result.approved) {
+    const done = `2 of 2 peer approvals: technical by ${result.technical}, direction by ${result.direction}.`;
+    const description = `${done} A maintainer reviews it next.`;
+    return { state: 'success', description: description.slice(0, STATUS_DESCRIPTION_LIMIT) };
+  }
+  const count = Math.min(result.approvers.length, 1);
+  const missing = [];
+  if (!result.hasTechnical) {
+    missing.push('a technical review');
+  }
+  if (!result.hasDirection) {
+    missing.push('a direction review');
+  }
+  const need = missing.length > 0 ? missing.join(' and ') : 'a second person for the other review';
+  const description = `${count} of 2 peer approvals on the latest commit. Missing: ${need}.`;
+  return { state: 'pending', description: description.slice(0, STATUS_DESCRIPTION_LIMIT) };
 }

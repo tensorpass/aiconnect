@@ -33,6 +33,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      statuses: write
     concurrency:
       group: peer-review-${{ github.event.pull_request.number }}
       cancel-in-progress: false

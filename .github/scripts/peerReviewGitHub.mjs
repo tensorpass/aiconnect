@@ -108,3 +108,8 @@ export async function setLabel(client, { number, labels, name, wanted }) {
     await client.call('DELETE', `/issues/${number}/labels/${encodeURIComponent(name)}`);
   }
 }
+
+// The commit status of the rule on the pull request's head commit, under the name the checks show.
+export async function setPeerReviewStatus(client, { sha, status, targetUrl }) {
+  await client.call('POST', `/statuses/${sha}`, { ...status, context: 'Peer review', target_url: targetUrl });
+}

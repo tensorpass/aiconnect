@@ -21,6 +21,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      statuses: write
     concurrency:
       group: peer-review-label-${{ github.event.workflow_run.head_sha }}
       cancel-in-progress: false

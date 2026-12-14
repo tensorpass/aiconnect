@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isMaintainerAssociation, peerApproval, sectionText } from './peerReview.mjs';
+import { isMaintainerAssociation, peerApproval, peerReviewStatus, sectionText } from './peerReview.mjs';
 
 const AUTHOR = 'author';
 const HEAD = 'head-sha';
@@ -20,7 +20,10 @@ function verdict(reviews) {
 
 test('a technical review and a direction review by two peers on the head commit pass', () => {
   const result = verdict([approval('ana', TECHNICAL), approval('ben', DIRECTION)]);
-  assert.deepEqual(result, { approved: true, approvers: ['ana', 'ben'], technical: 'ana', direction: 'ben' });
+  assert.deepEqual(result, {
+    approved: true, approvers: ['ana', 'ben'], hasTechnical: true, hasDirection: true,
+    technical: 'ana', direction: 'ben',
+  });
 });
 
 test("the author's own approval is ignored", () => {
@@ -50,7 +53,10 @@ test('one reviewer whose approval holds both sections counts once', () => {
   const both = `${TECHNICAL}\n\n${DIRECTION}`;
   assert.equal(verdict([approval('ana', both)]).approved, false);
   const result = verdict([approval('ana', both), approval('ben', TECHNICAL)]);
-  assert.deepEqual(result, { approved: true, approvers: ['ana', 'ben'], technical: 'ben', direction: 'ana' });
+  assert.deepEqual(result, {
+    approved: true, approvers: ['ana', 'ben'], hasTechnical: true, hasDirection: true,
+    technical: 'ben', direction: 'ana',
+  });
 });
 
 test('a later request for changes or a dismissal withdraws the approval', () => {
@@ -73,4 +79,24 @@ test('the owner, members and collaborators are maintainers', () => {
     ['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR', 'NONE'].map(isMaintainerAssociation),
     [true, true, true, false, false],
   );
+});
+
+test('the Peer review status says how many peer approvals the latest commit has and what is missing', () => {
+  assert.deepEqual(peerReviewStatus(verdict([]), { maintainerPull: false }), {
+    state: 'pending',
+    description: '0 of 2 peer approvals on the latest commit. Missing: a technical review and a direction review.',
+  });
+  assert.deepEqual(peerReviewStatus(verdict([approval('ana', TECHNICAL)]), { maintainerPull: false }), {
+    state: 'pending',
+    description: '1 of 2 peer approvals on the latest commit. Missing: a direction review.',
+  });
+  const both = approval('ana', `${TECHNICAL}\n\n${DIRECTION}`);
+  assert.equal(peerReviewStatus(verdict([both]), { maintainerPull: false }).description,
+    '1 of 2 peer approvals on the latest commit. Missing: a second person for the other review.');
+  const done = peerReviewStatus(verdict([approval('ana', TECHNICAL), approval('ben', DIRECTION)]), {
+    maintainerPull: false,
+  });
+  assert.equal(done.state, 'success');
+  assert.match(done.description, /^2 of 2 peer approvals: technical by ana, direction by ben\./);
+  assert.equal(peerReviewStatus(verdict([]), { maintainerPull: true }).state, 'success');
 });
