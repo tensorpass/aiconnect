@@ -12,24 +12,27 @@
 // the client's 60 second limit, with no total limit. A call that hears nothing for 60 seconds is cancelled on the
 // server and reads to the model as interrupted with an unknown outcome, since the tool may have acted. A server that
 // runs tools as tasks (MCP Tasks, mcpTasks/) answers a call with a task it keeps, and the client waits for the task's
-// result without asking for its state in a loop: through `subscriptions/listen` on a server of the 2026-07-28
-// revision (modernTasks.ts), and through `tasks/result` on one of 2025-11-25 (legacyTasks.ts). The client reports the
-// task's id through `onTask`, which the conversation keeps, and a page that loads again passes it back as
-// `resumeTask`: the client then waits for that task's result and runs nothing again.
+// result: through `subscriptions/listen` on a server of the 2026-07-28 revision (modernTasks.ts), and through
+// `tasks/result` on one of 2025-11-25 (legacyTasks.ts). The source records each task under the id of the model's
+// call (`callId`, mcpTasks/taskRecord.ts) until it ends, and `resume` waits for the task of a call whose result never
+// reached the conversation, as after a page that loaded again, with no `tools/call`. The visitor's Stop cancels a
+// task, and a signal aborted for another reason, as a chat that leaves the page, stops the waiting and leaves the task
+// to run and in the record.
 
 import {
   Client, SdkError, SdkErrorCode, SdkHttpError, StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
 import { APPROVAL_TOKEN_META } from './approvalTokenMeta.ts';
-import { legacyResult, runsAsTask, startTask } from './mcpTasks/legacyTasks.ts';
-import { awaitTask, callOnChannel } from './mcpTasks/modernTasks.ts';
+import { cancelLegacyTask, legacyResult, runsAsTask, startTask } from './mcpTasks/legacyTasks.ts';
+import { awaitTask, callOnChannel, cancelTask } from './mcpTasks/modernTasks.ts';
 import { TaskChannel } from './mcpTasks/taskChannel.ts';
-import { TASKS_EXTENSION } from './mcpTasks/taskShapes.ts';
-import type { TaskEnd, TaskState, ToolCallParams } from './mcpTasks/taskShapes.ts';
+import { TaskRecord } from './mcpTasks/taskRecord.ts';
+import { stoppedByVisitor, TASKS_EXTENSION } from './mcpTasks/taskShapes.ts';
+import type { CallOutcome, TaskState, ToolCallParams } from './mcpTasks/taskShapes.ts';
 import { toolResultContent, toolResultText } from './mcpToolResult.ts';
-import { toolError } from './toolError.ts';
+import { INTERRUPTED, toolError } from './toolError.ts';
 import type {
-  ToolAnnotations, ToolCallOptions, ToolDefinition, ToolListOptions, ToolResultPart, ToolSource,
+  ToolAnnotations, ToolCallOptions, ToolDefinition, ToolListOptions, ToolResultPart, ToolResumeOptions, ToolSource,
 } from './types.ts';
 
 // The fetch the client sends its requests with, called with the server's address and the request.
@@ -38,6 +41,9 @@ export type McpFetch = (url: string | URL, init?: RequestInit) => Promise<Respon
 export interface McpToolSourceOptions {
   fetch?: McpFetch;
 }
+
+// The version the client gives of itself.
+const CLIENT_VERSION = '0.1.0';
 
 // The status a server of the Streamable HTTP transport answers a request with when it no longer holds its session.
 const SESSION_NOT_FOUND = 404;
@@ -79,9 +85,6 @@ function endConnection(connection: Connection): void {
   closeIfDone(connection);
 }
 
-// The result of a tool call whose answer never came, the words of the React package's kept conversation (#508): the
-// tool may have acted, so the model checks before doing it again.
-const INTERRUPTED = toolError('This action was interrupted. Its outcome is unknown; check before doing it again.');
 
 // The client asks the server for progress only when a call has a callback for it, so a tool call passes this one.
 // The SDK shows the progress nowhere, so neither its token nor its message reaches the model or the visitor.
@@ -116,19 +119,28 @@ function offersTasks(client: Client): boolean {
 
 // A task an earlier page started, as known before its first state arrives.
 function resumedTask(taskId: string): TaskState {
-  return { taskId, status: 'working', createdAt: '', ttlMs: null };
+  return { taskId, status: 'working', ttlMs: null };
 }
 
-// What the client gave for a call: the tool's result or a task's end, or null when the outcome is unknown.
-type CallOutcome = TaskEnd | null;
-
-// The call as the source sends it, with what the conversation passed.
+// The call as the source sends it, with what the conversation passed, and where it records the task the server runs
+// the call as.
 interface CallPlan {
   name: string;
   params: ToolCallParams;
   signal?: AbortSignal;
-  onTask?: (taskId: string) => void;
-  resumeTask?: string;
+  onTask: (taskId: string) => void;
+}
+
+// The model reads what a call gave: the tool's result, a task's failure as a tool error, or the interrupted result.
+function readOutcome(outcome: CallOutcome, images: boolean): string | ToolResultPart[] {
+  if (!outcome) {
+    return INTERRUPTED;
+  }
+  if ('error' in outcome) {
+    return toolError(outcome.error);
+  }
+  const { result } = outcome;
+  return result.isError ? toolError(toolResultText(result)) : toolResultContent(result, images);
 }
 
 // The hints the server gave the tool, or nothing when it gave none.
@@ -145,6 +157,7 @@ export class McpToolSource implements ToolSource {
   private connection: Promise<Connection> | null = null;
   // How each tool of the last catalog runs as a task on a server of 2025-11-25: `optional`, `required` or neither.
   private readonly taskSupport = new Map<string, string | undefined>();
+  private readonly tasks: TaskRecord;
   // The count of the visitor's sign ins and sign outs the site reported, and the one the last list was read in.
   private authorization = 0;
   private listedFor = 0;
@@ -156,6 +169,7 @@ export class McpToolSource implements ToolSource {
     this.url = page || URL.canParse(url) ? new URL(url, page) : url;
     this.clientName = clientName;
     this.fetch = options.fetch;
+    this.tasks = new TaskRecord(String(this.url));
   }
 
   // The connection is kept once made. A failed attempt is forgotten, so the next call asks the server again.
@@ -167,8 +181,12 @@ export class McpToolSource implements ToolSource {
     return this.connection;
   }
 
+  private get clientInfo() {
+    return { name: this.clientName, version: CLIENT_VERSION };
+  }
+
   private async connect(): Promise<Connection> {
-    const client = new Client({ name: this.clientName, version: '0.1.0' }, { versionNegotiation: { mode: 'auto' } });
+    const client = new Client(this.clientInfo, { versionNegotiation: { mode: 'auto' } });
     await client.connect(new StreamableHTTPClientTransport(new URL(this.url), { fetch: this.fetch }));
     return { client, hasSession: Boolean(client.transport?.sessionId), running: 0, ended: false };
   }
@@ -178,10 +196,6 @@ export class McpToolSource implements ToolSource {
   // that get the same 404 share that new connection. A request whose answer a restart cut gets no 404: it fails
   // at the client's timeout of 60 seconds, and the dropped connection is closed once it has.
   private async request<T>(send: (client: Client) => Promise<T>): Promise<T> {
-    return this.requestOn((connection) => send(connection.client));
-  }
-
-  private async requestOn<T>(send: (connection: Connection) => Promise<T>): Promise<T> {
     const current = this.connected();
     const connection = await current;
     try {
@@ -198,10 +212,10 @@ export class McpToolSource implements ToolSource {
     }
   }
 
-  private async runOn<T>(connection: Connection, send: (connection: Connection) => Promise<T>): Promise<T> {
+  private async runOn<T>(connection: Connection, send: (client: Client) => Promise<T>): Promise<T> {
     connection.running += 1;
     try {
-      return await send(connection);
+      return await send(connection.client);
     } finally {
       connection.running -= 1;
       closeIfDone(connection);
@@ -246,71 +260,103 @@ export class McpToolSource implements ToolSource {
     });
   }
 
-  // A call to a server of the 2026-07-28 revision that offers tasks, on the connection's task channel.
-  private onChannel(connection: Connection, { params, signal, onTask, resumeTask }: CallPlan): Promise<CallOutcome> {
-    const { client } = connection;
-    const version = client.getNegotiatedProtocolVersion() ?? '';
-    connection.channel ??= new TaskChannel({ url: new URL(this.url), fetch: this.fetch, protocolVersion: version,
-      clientName: this.clientName });
-    return resumeTask
-      ? awaitTask(connection.channel, resumedTask(resumeTask), signal)
-      : callOnChannel(connection.channel, { params, signal, onTask });
+  // The connection's task channel, for a server of the 2026-07-28 revision that offers tasks, made once.
+  private channelOf(connection: Connection): TaskChannel {
+    connection.channel ??= new TaskChannel({ url: new URL(this.url), fetch: this.fetch, clientInfo: this.clientInfo,
+      protocolVersion: connection.client.getNegotiatedProtocolVersion() ?? '' });
+    return connection.channel;
   }
 
   // A call a server of 2025-11-25 runs as a task. Only the request that starts the task runs again on a new session,
-  // when the server refused it for its own: the wait for the result never starts the tool again.
+  // when the server refused it for its own, and the wait for the result sends no `tools/call`.
   private async asLegacyTask({ params, signal, onTask }: CallPlan): Promise<CallOutcome> {
     const started = await this.request(
       (client) => unlessSilent(startTask(client, params, callOptions(signal)), signal),
     );
-    if (!started || 'result' in started) {
+    if (!started || !('task' in started)) {
       return started;
     }
-    onTask?.(started.task.taskId);
+    onTask(started.task.taskId);
     return legacyResult((await this.connected()).client, started.task, signal);
   }
 
-  // The call as the server runs it: on the task channel, as a task of 2025-11-25, or as an ordinary call. A task an
-  // earlier page started is awaited, and never run again: a server that no longer offers tasks leaves its outcome
-  // unknown.
+  // The call as the server runs it: on the task channel, as a task of 2025-11-25, or as an ordinary call.
   private async outcome(plan: CallPlan): Promise<CallOutcome> {
     const connection = await this.connected();
-    const { client } = connection;
-    if (offersTasks(client)) {
-      return this.onChannel(connection, plan);
+    if (offersTasks(connection.client)) {
+      return callOnChannel(this.channelOf(connection), plan);
     }
-    if (plan.resumeTask) {
-      const legacy = client.getServerCapabilities()?.tasks !== undefined;
-      return legacy ? legacyResult(client, resumedTask(plan.resumeTask), plan.signal) : null;
-    }
-    if (runsAsTask(client, this.taskSupport.get(plan.name))) {
+    if (runsAsTask(connection.client, this.taskSupport.get(plan.name))) {
       return this.asLegacyTask(plan);
     }
-    const result = await this.request((each) => unlessSilent(each.callTool(plan.params, callOptions(plan.signal)),
+    const result = await this.request((client) => unlessSilent(client.callTool(plan.params, callOptions(plan.signal)),
       plan.signal));
     return result && { result };
+  }
+
+  // Runs `work` for the call `callId`, whose task stays in the record until its outcome is known: a chat that leaves
+  // the page stops waiting and leaves the task there for the next page.
+  private async tracked(callId: string | undefined, signal: AbortSignal | undefined,
+    work: () => Promise<CallOutcome>): Promise<CallOutcome> {
+    try {
+      return await work();
+    } finally {
+      const left = signal?.aborted === true && !stoppedByVisitor(signal);
+      if (callId !== undefined && !left) {
+        this.tasks.delete(callId);
+      }
+    }
   }
 
   // A stopped answer aborts the call's request, which rejects at once in place of the client's timeout. A server that
   // sends progress keeps the call open for as long as it works, and one silent for 60 seconds ends it with the
   // interrupted result, since the tool may have acted before the client gave up. A task the server runs the call as is
-  // reported through `onTask` and awaited until it ends. Every block of the result reaches the model (see
+  // recorded under `callId` and awaited until it ends. Every block of the result reaches the model (see
   // mcpToolResult.ts): its images as images when `images` says the model reads them, and as text otherwise. A result
   // marked as an error stays a tool error, in text, and so do a task's failure and its cancellation. A call the
   // visitor's second factor confirmed carries its approval token in `_meta`, for the server to verify before it writes.
   async callTool(name: string, args: Record<string, unknown>,
-    { signal, images = false, approvalToken, onTask, resumeTask }: ToolCallOptions = {},
+    { signal, images = false, approvalToken, callId }: ToolCallOptions = {},
   ): Promise<string | ToolResultPart[]> {
     const meta = approvalToken ? { _meta: { [APPROVAL_TOKEN_META]: approvalToken } } : {};
     const params: ToolCallParams = { name, arguments: args, ...meta };
-    const outcome = await this.outcome({ name, params, signal, onTask, resumeTask });
-    if (!outcome) {
+    const onTask = (taskId: string) => callId !== undefined && this.tasks.set(callId, taskId);
+    const outcome = await this.tracked(callId, signal, () => this.outcome({ name, params, signal, onTask }));
+    return readOutcome(outcome, images);
+  }
+
+  // Cancels the task of a resumed call the visitor declined, on the server that runs it.
+  private cancelHeld(connection: Connection, taskId: string): void {
+    if (offersTasks(connection.client)) {
+      cancelTask(this.channelOf(connection), taskId);
+    } else {
+      cancelLegacyTask(connection.client, taskId);
+    }
+  }
+
+  // Gives the result of the call `callId` whose task this source recorded, on this page or an earlier one, with no
+  // `tools/call`, or null when it recorded none. A task the server no longer knows, and a server that no longer runs
+  // tools as tasks, give the interrupted result. A signal the visitor's Stop already aborted cancels the task.
+  async resume(callId: string, { signal, images = false }: ToolResumeOptions = {}):
+    Promise<string | ToolResultPart[] | null> {
+    const taskId = this.tasks.get(callId);
+    if (taskId === null) {
+      return null;
+    }
+    const connection = await this.connected();
+    if (stoppedByVisitor(signal)) {
+      this.cancelHeld(connection, taskId);
+      this.tasks.delete(callId);
       return INTERRUPTED;
     }
-    if ('error' in outcome) {
-      return toolError(outcome.error);
-    }
-    const { result } = outcome;
-    return result.isError ? toolError(toolResultText(result)) : toolResultContent(result, images);
+    const { client } = connection;
+    const task = resumedTask(taskId);
+    const outcome = await this.tracked(callId, signal, async () => {
+      if (offersTasks(client)) {
+        return awaitTask(this.channelOf(connection), task, signal);
+      }
+      return client.getServerCapabilities()?.tasks === undefined ? null : legacyResult(client, task, signal);
+    });
+    return readOutcome(outcome, images);
   }
 }

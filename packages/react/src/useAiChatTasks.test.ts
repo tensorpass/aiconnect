@@ -1,6 +1,8 @@
-// A call the site's MCP server runs as a task, read from `useAiChat` on the stand-ins of React (chatHook.testing.ts):
-// the conversation keeps the task's id with the call while it runs, and a page that loads again waits for that task's
-// result, continues the turn with the model's answer and runs the tool no second time.
+// A call whose tool source can resume it (`ToolSource.resume`), as `McpToolSource` does for a task its server keeps,
+// read from `useAiChat` on the stand-ins of React (chatHook.testing.ts): a page that loads while the call runs asks the
+// source for its result, continues the turn with the model's answer and runs the tool no second time; a chat that
+// leaves the page, as on a route change, leaves the call waiting for the page that shows it next; and a source with no
+// `resume` gives such a call the interrupted result.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -65,61 +67,85 @@ function session(...answers: ((request: ChatRequest) => ChatResponse)[]) {
   return { session: played, requests };
 }
 
-function source(callTool: ToolSource['callTool']): ToolSource {
-  return { listTools: async () => [{ name: 'report', description: 'Build the report', inputSchema: {} }], callTool };
+// The shop's report tool, which runs until the page goes, and whose source resumes a call with `resumed` when given.
+function source(resumed?: (callId: string) => Promise<string | null>) {
+  const runs: ToolCallOptions[] = [];
+  const tools: ToolSource = {
+    listTools: async () => [{ name: 'report', description: 'Build the report', inputSchema: {} }],
+    callTool: (_name, _args, options = {}) => {
+      runs.push(options);
+      return new Promise(() => {});
+    },
+    ...(resumed && { resume: (callId: string) => resumed(callId) }),
+  };
+  return { tools, runs };
 }
 
 interface Kept {
-  tasks?: Record<string, string>;
-  exchanges: { role: string; toolCallId?: string }[][];
+  exchanges: { role: string; toolCallId?: string; content?: unknown }[][];
 }
 
-test('a page that loads while a call runs as a task waits for that task and runs the tool once', async (t) => {
+const keptOf = (tab: Map<string, string>) => JSON.parse(tab.get(KEY)!) as Kept;
+const toolMessages = (kept: Kept) => kept.exchanges.flat().filter(({ role }) => role === 'tool');
+
+
+test('a page that loads while a call runs asks its source for the result and runs the tool once', async (t) => {
   const tab = openTab(t);
   const first = session(() => asking([REPORT]));
-  const started: string[] = [];
-  const running = source((_name, _args, options: ToolCallOptions = {}) => {
-    started.push(String(options.resumeTask ?? 'run'));
-    options.onTask?.('task-7');
-    return new Promise(() => {});
-  });
+  const before = source(async () => null);
   connect(first.session);
-  const page = useRenderedChat({ system: SYSTEM, tools: running });
+  const page = useRenderedChat({ system: SYSTEM, tools: before.tools });
   await settle();
   void page.send('Build the yearly report');
   await settle();
   const left = tab.get(KEY)!;
-  const kept = JSON.parse(left) as Kept;
-  assert.deepEqual(kept.tasks, { r1: 'task-7' });
-  assert.equal(kept.exchanges.flat().some(({ role }) => role === 'tool'), false, 'the call waits for its task');
+  assert.deepEqual(toolMessages(keptOf(tab)), [], 'the call waits for its result');
+  assert.equal(before.runs[0].callId, 'r1');
 
   const second = session((request) => answer(request, 'Here is the yearly report.'));
-  const resumed: string[] = [];
-  const waiting = source(async (_name, _args, options: ToolCallOptions = {}) => {
-    resumed.push(String(options.resumeTask ?? 'run'));
+  const asked: string[] = [];
+  const after = source(async (callId) => {
+    asked.push(callId);
     return 'Report: 12 pages';
   });
   connect(second.session);
   tab.set(KEY, left);
-  useRenderedChat({ system: SYSTEM, tools: waiting });
+  useRenderedChat({ system: SYSTEM, tools: after.tools });
   await settle();
-  useRenderedChat({ system: SYSTEM, tools: waiting });
+  useRenderedChat({ system: SYSTEM, tools: after.tools });
   await settle();
   await settle();
-  assert.deepEqual(started, ['run']);
-  assert.deepEqual(resumed, ['task-7']);
-  const read = second.requests[0].messages.filter(({ role }) => role === 'tool').map(({ content }) => content);
-  assert.deepEqual(read.map(String).map((text) => text.includes('Report: 12 pages')), [true]);
+  assert.deepEqual(asked, ['r1']);
+  assert.deepEqual(after.runs, [], 'the tool does not run again');
+  const read = second.requests[0].messages.filter(({ role }) => role === 'tool').map(({ content }) => String(content));
+  assert.equal(read.length, 1);
+  assert.match(read[0], /Report: 12 pages/);
   const turns = cells.values[5] as ChatTurn[];
   assert.equal(turns.at(-1)?.answer.endsWith('Here is the yearly report.'), true);
   assert.equal(turns.at(-1)?.tools[0].result, 'Report: 12 pages');
-  assert.equal((JSON.parse(tab.get(KEY)!) as Kept).tasks, undefined);
 });
 
-test('a page with no tools gives a call left running as a task the interrupted result', async (t) => {
+test('a chat that leaves the page leaves the call waiting, stopped for another reason than Stop', async (t) => {
+  const tab = openTab(t);
+  const first = session(() => asking([REPORT]));
+  const before = source(async () => null);
+  connect(first.session);
+  const page = useRenderedChat({ system: SYSTEM, tools: before.tools });
+  await settle();
+  void page.send('Build the yearly report');
+  await settle();
+  connect(session(() => answer({} as ChatRequest, 'unused')).session);
+  await settle();
+  const reason: unknown = before.runs[0].signal?.reason;
+  assert.equal(before.runs[0].signal?.aborted, true);
+  assert.equal(reason instanceof DOMException && reason.name === 'AbortError', false, 'leaving is not a Stop');
+  assert.deepEqual(toolMessages(keptOf(tab)), [], 'no interrupted result is kept for the call');
+});
+
+test('a page whose source has no resume gives a call left running the interrupted result', async (t) => {
   const tab = openTab(t);
   tab.set(KEY, JSON.stringify({
-    format: 2, account: null, open: false, tasks: { r1: 'task-7' },
+    format: 2, account: null, open: false,
     turns: [{ question: 'Build the yearly report', answer: 'Building.', tools: [], stopped: true }],
     exchanges: [[
       { role: 'user', content: 'Build the yearly report' },
@@ -128,12 +154,14 @@ test('a page with no tools gives a call left running as a task the interrupted r
   }));
   const later = session((request) => answer(request, 'I cannot tell yet.'));
   connect(later.session);
-  const chat = useRenderedChat({ system: SYSTEM });
+  const plain = source();
+  const chat = useRenderedChat({ system: SYSTEM, tools: plain.tools });
   await settle();
-  useRenderedChat({ system: SYSTEM });
+  useRenderedChat({ system: SYSTEM, tools: plain.tools });
   await settle();
   await chat.send('Is it ready?');
   const read = later.requests[0].messages.filter(({ role }) => role === 'tool').map(({ content }) => String(content));
   assert.equal(read.length, 1);
   assert.match(read[0], /interrupted/);
+  assert.deepEqual(plain.runs, []);
 });

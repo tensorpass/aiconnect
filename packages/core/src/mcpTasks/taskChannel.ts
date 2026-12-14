@@ -1,7 +1,8 @@
 // The requests of the tasks extension (taskShapes.ts) to a server of the 2026-07-28 revision, sent on a Streamable
-// HTTP transport of their own. The MCP client reads a `resultType` other than `complete` as a result it cannot
-// consume, and it refuses to send `tasks/get` and `tasks/cancel`, which the base revision no longer defines, so the
-// tool calls that may become tasks and the requests about tasks go through this channel. Each request is one POST in
+// HTTP transport of their own. The MCP client reads a `tools/call` answered with `resultType: "task"` as a result it
+// cannot consume, and it gives the notifications of a subscription only to handlers of methods it knows, so the tool
+// calls that may become tasks and the subscriptions that follow them go through this channel, and `tasks/get` and
+// `tasks/cancel` go with them in the same framing. Each request is one POST in
 // the revision's stateless framing: the `_meta` envelope names the protocol version, the client and its capabilities,
 // the tasks extension among them, and the transport derives the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name`
 // headers from it. The answer comes as JSON or on the request's event stream, whose notifications, a call's progress
@@ -14,17 +15,6 @@ import {
 import type { JSONRPCMessage, JSONRPCNotification } from '@modelcontextprotocol/client';
 import type { McpFetch } from '../mcpToolSource.ts';
 import { TASKS_EXTENSION } from './taskShapes.ts';
-
-// The error a server answered a request with, with its JSON-RPC code.
-export class TaskRequestError extends Error {
-  readonly code: number;
-
-  constructor(code: number, message: string) {
-    super(message);
-    this.name = 'TaskRequestError';
-    this.code = code;
-  }
-}
 
 // What one request hears: the notifications on its event stream, and the stream's end before its answer, as when the
 // server closes a subscription or the network drops it.
@@ -41,7 +31,7 @@ export interface ChannelIdentity {
   url: URL;
   fetch: McpFetch | undefined;
   protocolVersion: string;
-  clientName: string;
+  clientInfo: { name: string; version: string };
 }
 
 interface Pending {
@@ -82,17 +72,17 @@ export class TaskChannel {
       return;
     }
     if (isJSONRPCErrorResponse(message)) {
-      pending.settle({ error: new TaskRequestError(message.error.code, message.error.message) });
+      pending.settle({ error: new Error(message.error.message) });
     } else if (isJSONRPCResultResponse(message)) {
       pending.settle({ result: message.result as Record<string, unknown> });
     }
   }
 
   private envelope(): Record<string, unknown> {
-    const { protocolVersion, clientName } = this.identity;
+    const { protocolVersion, clientInfo } = this.identity;
     return {
       [PROTOCOL_VERSION_META_KEY]: protocolVersion,
-      [CLIENT_INFO_META_KEY]: { name: clientName, version: '0.1.0' },
+      [CLIENT_INFO_META_KEY]: clientInfo,
       [CLIENT_CAPABILITIES_META_KEY]: { extensions: { [TASKS_EXTENSION]: {} } },
     };
   }

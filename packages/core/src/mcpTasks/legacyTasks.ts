@@ -2,15 +2,16 @@
 // its `tasks.requests.tools.call` capability, and each tool whether it may (`optional`) or must (`required`) run as one
 // in `execution.taskSupport`. The client asks for a task with the call's `task` field, and the server answers with the
 // task in place of the result. The result then comes through `tasks/result`, one request the server answers once the
-// task ended, so the client never asks for the task's state in a loop. That request is not bound by the client's 60
-// seconds, since the task works on with no word sent: it lasts as long as the server keeps the task. A task the
-// server keeps with no time to live is awaited until the visitor stops the answer. The visitor's Stop sends
-// `tasks/cancel`.
+// task ended. That request is not bound by the client's 60 seconds, since the task works on with no word sent: it
+// lasts as long as the server keeps the task, from the moment the client received it. An error of `tasks/result` is
+// the tool's failure only when the task failed: the client reads the task once, and a task the server no longer knows,
+// as a server with sessions forgets the tasks of a session that ended, leaves the outcome unknown. The visitor's Stop
+// sends `tasks/cancel`.
 
 import { ProtocolError } from '@modelcontextprotocol/client';
-import type { CallToolResult, Client, RequestOptions, StandardSchemaV1 } from '@modelcontextprotocol/client';
-import { createdLegacyTask, taskExpiry } from './taskShapes.ts';
-import type { TaskEnd, TaskState, ToolCallParams } from './taskShapes.ts';
+import type { Client, RequestOptions, StandardSchemaV1 } from '@modelcontextprotocol/client';
+import { createdLegacyTask, isCallToolResult, readTask, stoppedByVisitor } from './taskShapes.ts';
+import type { CallOutcome, TaskState, ToolCallParams } from './taskShapes.ts';
 
 // The longest delay a timer of the browser or Node takes, about 24.8 days. A task kept with no time to live is
 // awaited that long, which the visitor's Stop or the page's end comes well before.
@@ -34,39 +35,49 @@ export function runsAsTask(client: Client, support: string | undefined): boolean
   return tasks?.requests?.tools?.call !== undefined && (support === 'optional' || support === 'required');
 }
 
-// The wait for the task's result: until the server may forget the task.
-function waitFor(task: TaskState): number {
-  const expiry = taskExpiry(task);
-  return expiry === null ? LONGEST_WAIT_MS : Math.min(LONGEST_WAIT_MS, Math.max(0, expiry - Date.now()));
-}
-
-function cancel(client: Client, taskId: string): void {
+export function cancelLegacyTask(client: Client, taskId: string): void {
   client.request({ method: 'tasks/cancel', params: { taskId } }, ANY_RESULT).catch(() => {});
 }
 
-// The result of the task, or the words of a task that failed: the server answers `tasks/result` with the JSON-RPC error
-// of the request the task ran. A wait that ends with no answer, as when the server forgot the task or lost the session
-// it belonged to, leaves the outcome unknown (null), since the task may have acted. A stopped answer cancels the task.
-export async function legacyResult(client: Client, task: TaskState,
-  signal: AbortSignal | undefined): Promise<TaskEnd | null> {
+// What an error of `tasks/result` means: the failure of a task the server says failed, or an unknown outcome.
+async function failureOf(client: Client, taskId: string, error: ProtocolError): Promise<CallOutcome> {
   try {
-    const options: RequestOptions = { signal, timeout: waitFor(task) };
+    const task = readTask(await client.request({ method: 'tasks/get', params: { taskId } }, ANY_RESULT));
+    return task?.status === 'failed' ? { error: error.message } : null;
+  } catch {
+    return null;
+  }
+}
+
+// The result of the task, as `tasks/result` gives it, or the outcome of a task that failed or that the server no
+// longer knows. A wait that ends with no answer leaves the outcome unknown (null), since the task may have acted. The
+// visitor's Stop cancels the task, and a page that leaves stops waiting.
+export async function legacyResult(client: Client, task: TaskState,
+  signal: AbortSignal | undefined): Promise<CallOutcome> {
+  try {
+    const timeout = task.ttlMs === null ? LONGEST_WAIT_MS : Math.min(LONGEST_WAIT_MS, task.ttlMs);
+    const options: RequestOptions = { signal, timeout };
     const result = await client.request({ method: 'tasks/result', params: { taskId: task.taskId } }, ANY_RESULT,
       options);
-    return { result: result as CallToolResult };
+    return isCallToolResult(result) ? { result } : null;
   } catch (error) {
     if (signal?.aborted) {
-      cancel(client, task.taskId);
+      if (stoppedByVisitor(signal)) {
+        cancelLegacyTask(client, task.taskId);
+      }
       throw error;
     }
-    return error instanceof ProtocolError ? { error: error.message } : null;
+    return error instanceof ProtocolError ? failureOf(client, task.taskId, error) : null;
   }
 }
 
 // Sends the call with a request for a task. The server answers with the task, or with the result at once.
 export async function startTask(client: Client, params: ToolCallParams,
-  options: RequestOptions): Promise<{ task: TaskState } | { result: CallToolResult }> {
+  options: RequestOptions): Promise<{ task: TaskState } | CallOutcome> {
   const answer = await client.request({ method: 'tools/call', params: { ...params, task: {} } }, ANY_RESULT, options);
   const task = createdLegacyTask(answer);
-  return task ? { task } : { result: answer as CallToolResult };
+  if (task) {
+    return { task };
+  }
+  return isCallToolResult(answer) ? { result: answer } : null;
 }

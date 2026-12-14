@@ -10,15 +10,13 @@
 // it, whatever it answers until then: a locked wallet answers `disconnected` until the visitor unlocks it, and an
 // Android phone answers `noWallet` until the TensorPass app answers the page. New chat forgets it too.
 //
-// A call the site's MCP server runs as a task is kept with the task's id until its result comes. The page that takes
-// the conversation back holds those ids, for the chat to wait for the tasks' results (chatRun.ts), and a page with no
-// tools to wait with gives such calls the interrupted result.
+// A chat whose tool source can resume a call (`ToolSource.resume`) takes the calls of the last answer back waiting for
+// their result, for the chat to ask the source for them (chatRun.ts); any other chat gives them the interrupted result.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import { createChatGuard } from '@tensorpass/aiconnect';
 import type { AiConnect, ChatGuard, ChatMessage, ConnectionState, GuardPolicy } from '@tensorpass/aiconnect';
-import { resumableCalls, withInterruptedResults } from './interruptedCalls.ts';
 import {
   belongsTo, claimConversation, conversationKey, forgetSaved, keptConversation, readConversation, writeConversation,
 } from './savedConversation.ts';
@@ -40,9 +38,8 @@ export interface KeptChat {
   transcript: RefObject<ChatMessage[]>;
   // Where the messages of each turn begin in the transcript, turn by turn.
   turnStarts: RefObject<number[]>;
-  // The tasks of the calls waiting for their result, by call id, and whether the chat has tools to wait for them with.
-  tasks: RefObject<Map<string, string>>;
-  resumesTasks: boolean;
+  // Whether the chat's tool source can resume a call that started without a result.
+  resumes: boolean;
   activeGuard: RefObject<ChatGuard | null>;
   setGuard: Dispatch<SetStateAction<ChatGuard | null>>;
   setTurns: Dispatch<SetStateAction<ChatTurn[]>>;
@@ -86,18 +83,12 @@ function startsOf(exchanges: ChatMessage[][]): number[] {
 // turn with its exchange. Its guard reads what the visitor wrote and what the tools returned, so the answers taken
 // back draw their links.
 function putBack(saved: SavedConversation, kept: KeptChat): void {
-  const exchanges = kept.resumesTasks
-    ? saved.exchanges
-    : saved.exchanges.map((exchange) => withInterruptedResults(exchange));
-  const messages = exchanges.flat();
-  if (kept.resumesTasks) {
-    kept.tasks.current = new Map([...kept.tasks.current, ...Object.entries(saved.tasks ?? {})]);
-  }
+  const messages = saved.exchanges.flat();
   kept.transcript.current = [
     { role: 'system', content: kept.system }, ...messages, ...kept.transcript.current.slice(1),
   ];
   kept.turnStarts.current = [
-    ...startsOf(exchanges), ...kept.turnStarts.current.map((start) => start + messages.length),
+    ...startsOf(saved.exchanges), ...kept.turnStarts.current.map((start) => start + messages.length),
   ];
   const guard = kept.activeGuard.current ?? createChatGuard(kept.guards);
   guard.remember(kept.transcript.current);
@@ -121,15 +112,13 @@ function save(key: string, kept: KeptChat): void {
   const shown = asKept && turns.length > 0 ? turns.with(-1, asKept(turns.at(-1)!)) : turns;
   const conversation = keptConversation({ turns: shown, busy: running !== null, transcript: kept.transcript.current,
     starts: kept.turnStarts.current });
-  const waiting = resumableCalls(conversation.exchanges.flat(), kept.tasks.current);
-  const tasks = Object.fromEntries(waiting.map(({ call, taskId }) => [call.id, taskId]));
-  writeConversation(key, { ...conversation, open, account: state.account ?? null, tasks });
+  writeConversation(key, { ...conversation, open, account: state.account ?? null });
 }
 
 // Takes back what an earlier page kept under `key`, when the account that answers this page answered it. A
 // conversation of another account is forgotten, since its questions and its tools' results belong to that account.
 function takeBack(key: string, state: Extract<ConnectionState, { status: 'connected' }>, kept: KeptChat): boolean {
-  const saved = readConversation(key);
+  const saved = readConversation(key, undefined, kept.resumes);
   if (!saved) {
     return false;
   }

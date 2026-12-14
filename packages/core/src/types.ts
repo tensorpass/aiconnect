@@ -190,13 +190,14 @@ export interface ToolCallOptions {
   // before it writes (@tensorpass/aiconnect/approval-token). An MCP server receives it in the call's `_meta`, under
   // APPROVAL_TOKEN_META.
   approvalToken?: string;
-  // Called when the server runs the call as a task it keeps (MCP Tasks), with the task's id. The conversation keeps
-  // the id with the call, so a page that loads again waits for the task's result in place of running the tool again.
-  onTask?: (taskId: string) => void;
-  // The id of a task an earlier page started for this call: the source waits for that task's result and does not run
-  // the tool again.
-  resumeTask?: string;
+  // The id of the model's call, which the conversation loop passes on every call. A source that runs the call as a task
+  // its server keeps (MCP Tasks) records the task under it, so `resume` finds the task again once the page loaded.
+  callId?: string;
 }
+
+// What resuming a call receives: as for a call, `signal` aborts when the visitor stops the answer, and `images` says
+// the model reads images in a tool result.
+export type ToolResumeOptions = Pick<ToolCallOptions, 'signal' | 'images'>;
 
 // What a reading of the tool catalog receives. `signal` aborts when the visitor stops the answer while the
 // catalog loads: a source that passes it to its request cancels the reading, and the conversation stops waiting
@@ -208,4 +209,9 @@ export interface ToolListOptions {
 export interface ToolSource {
   listTools(options?: ToolListOptions): Promise<ToolDefinition[]>;
   callTool(name: string, args: Record<string, unknown>, options?: ToolCallOptions): Promise<string | ToolResultPart[]>;
+  // Gives the result of the call `callId` that this source started, on this page or an earlier one, and whose result
+  // never reached the conversation, or null when the source holds no such call. It runs no tool: `McpToolSource` waits
+  // for the task its server runs the call as. A signal the visitor's Stop aborted, already aborted when it is passed,
+  // cancels that task. A source without `resume` leaves such a call to the interrupted result.
+  resume?(callId: string, options?: ToolResumeOptions): Promise<string | ToolResultPart[] | null>;
 }

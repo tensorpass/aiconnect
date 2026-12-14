@@ -5,8 +5,9 @@
 // the model's answer that asks for tools as it arrives, each tool's result as it returns, and the answer once the run
 // ends. What those tools did has happened, such as an order placed, so they stay whatever ends the run, a failure, a
 // guard's stop, the visitor's stop or the page that goes, and the next model reads them while the turn shows them. A
-// call the site's MCP server runs as a task keeps the task's id in `tasks` until its result comes, and a page that
-// took back a conversation with such a call waits for the task's result and continues the last turn (`resumeTasks`).
+// chat whose tool source can resume a call (`ToolSource.resume`) and that took back a last answer whose calls wait for
+// their result continues that turn (`resumeWaitingCalls`): the conversation loop passes each call through the approval
+// gate and asks the source for its result, running no tool.
 
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import {
@@ -14,7 +15,7 @@ import {
 } from '@tensorpass/aiconnect';
 import type {
   AiConnect, ApprovalMemory, ApprovalSetting, ChatGuard, ChatMessage, ConnectionState, ContentPart,
-  ConversationOptions, ProviderSession, ReadableParts, ResumedCall, ToolCall, ToolSource, WalletFailureCode,
+  ConversationOptions, ProviderSession, ReadableParts, ToolCall, ToolSource, WalletFailureCode,
 } from '@tensorpass/aiconnect';
 import { partsForModel, UNKNOWN_READS } from '@tensorpass/aiconnect/attachments';
 import { runApproval, withActivity } from './chatApproval.ts';
@@ -25,6 +26,11 @@ import { withinRequestBudget } from './transcriptBudget.ts';
 import { lastTurnHooks } from './turnHooks.ts';
 import type { TurnHooks } from './turnHooks.ts';
 import type { AskedQuestion, ChatTurn, ToolActivity } from './useAiChat.ts';
+
+// The reason a chat that leaves the page stops its answer with. The visitor's Stop aborts with the default reason,
+// which cancels a task the site's MCP server runs; leaving stops the waiting and leaves the task to run, for the page
+// that shows the chat next to resume the call.
+export const PAGE_LEFT = new Error('The chat left the page');
 
 function updateLast(turns: ChatTurn[], change: (turn: ChatTurn) => ChatTurn): ChatTurn[] {
   return [...turns.slice(0, -1), change(turns.at(-1)!)];
@@ -118,9 +124,6 @@ interface QuestionRun {
   guard: ChatGuard;
   // What the run writes into the conversation as it goes, after the visitor's message when it asked one.
   record: RunRecord;
-  // The tasks of the calls waiting for their result, by call id, which the conversation keeps for the next page.
-  tasks: Map<string, string>;
-  keep: () => void;
   signal: AbortSignal;
   writes: RunWrites;
   turn: TurnHooks;
@@ -131,7 +134,7 @@ interface QuestionRun {
 // run's record follows it. The tools' images of earlier questions count in the request as the model will read them, so
 // they give way before the visitor's attachments do.
 function conversationOf(run: QuestionRun, messages: ChatMessage[]): ConversationOptions {
-  const { session, tools, guard, toolImages, signal, writes, approval, turn, record, tasks, keep } = run;
+  const { session, tools, guard, toolImages, signal, writes, approval, turn, record } = run;
   const { onText, callShown } = turn;
   const sent = withinRequestBudget(toolResultsForModel(messages, toolImages));
   return {
@@ -142,13 +145,8 @@ function conversationOf(run: QuestionRun, messages: ChatMessage[]): Conversation
       turn.onToolCall(call);
     },
     onToolResult: (call, result) => {
-      tasks.delete(call.id);
       turn.onToolResult(call, result);
       record.returned(call, result);
-    },
-    onToolTask: (call, taskId) => {
-      tasks.set(call.id, taskId);
-      keep();
     },
     approval: approval && runApproval({
       ...approval, guard, updateTurn: writes.updateTurn, callShown,
@@ -180,7 +178,7 @@ function showStop(stop: GuardStop, run: QuestionRun, copy: ModuleMessages) {
 // placed, and the turn loses the words written since, which no model reads. A run that saved nothing keeps nothing,
 // and its turn keeps the words written until then.
 function showStopped(run: QuestionRun) {
-  run.record.interrupted();
+  run.record.interrupted(run.signal.reason === PAGE_LEFT && run.tools?.resume !== undefined);
   if (run.record.kept) {
     run.writes.lasting.updateTurn(run.turn.takeBackText());
   }
@@ -208,8 +206,6 @@ export interface SendContext {
   // Where the messages of each turn begin in the transcript, turn by turn, so the conversation kept for the next page
   // gives each turn its own (savedConversation.ts).
   turnStarts: RefObject<number[]>;
-  // The tasks of the calls waiting for their result, by call id.
-  tasks: RefObject<Map<string, string>>;
   keep: () => void;
   restarts: RefObject<number>;
   running: RefObject<RunningAnswer | null>;
@@ -365,7 +361,7 @@ async function runAnswer(context: SendContext, answer: RunningAnswer, opening: T
   const turn = lastTurnHooks(writes.updateTurn, guard);
   const record = new RunRecord({ write: writes.lasting.record, settle: turn.settle, unsettle: turn.unsettle });
   const run: QuestionRun = { session: connection.session, toolImages: false, tools, guard, signal, writes, turn, record,
-    approval, tasks: context.tasks.current, keep: context.keep };
+    approval };
   answer.asKept = (shown) => keptTurn(shown, run);
   try {
     await work(run);
@@ -412,14 +408,13 @@ export function continueTurn(context: SendContext): Promise<void> {
   return continueLast(context, (turn) => turn);
 }
 
-// Waits for the results of the calls an earlier page left running as tasks (`resumed`), and continues the last turn
-// with the model's answer to them: none of the calls runs again. The turn, kept as stopped when the page left, runs
-// again until its answer ends.
-export function resumeTasks(context: SendContext, resumed: ResumedCall[]): Promise<void> {
+// Continues the last turn, whose answer's calls an earlier run left without a result (`waiting`): the conversation
+// loop passes each one through the approval gate and asks the tool source for its result, running no tool, then asks
+// the model. The turn, kept as stopped when the page left, runs again until its answer ends.
+export function resumeWaitingCalls(context: SendContext, waiting: ToolCall[]): Promise<void> {
   return runOnChat(context, { continued: (turn) => ({ ...turn, stopped: false }) }, async (run) => {
-    run.record.resuming(resumed.map(({ call }) => call));
+    run.record.resuming(waiting);
     await settledReads(run, context);
-    const options = conversationOf(run, context.transcript.current);
-    keepAnswer(run, await runConversation({ ...options, resumedCalls: resumed }));
+    keepAnswer(run, await runConversation(conversationOf(run, context.transcript.current)));
   });
 }

@@ -53,7 +53,8 @@ export class RunRecord {
   private readonly sentIds = new Map<string, string>();
   // The answer saved since the last request, whose calls may not have started.
   private lastReply: AssistantMessage | null = null;
-  // The calls an earlier page started as tasks, whose results the run waits for, by id: the conversation holds them.
+  // The calls an earlier run left without a result, whose results the run asks the source for, by id: the
+  // conversation holds them.
   private readonly resumed = new Map<string, ToolCall>();
   private readonly writes: RecordWrites;
 
@@ -73,7 +74,7 @@ export class RunRecord {
     this.writes.settle();
   }
 
-  // The calls the run waits for, which an earlier page started as tasks.
+  // The calls the run asks the source to resume, which an earlier run left without a result.
   resuming(calls: ToolCall[]): void {
     for (const call of calls) {
       this.resumed.set(call.id, call);
@@ -81,7 +82,7 @@ export class RunRecord {
   }
 
   // A call about to run. A call no saved answer holds is the one the visitor allowed anyway, which the loop runs
-  // under an id of its own in an answer of its own, unless the run waits for its task: the conversation holds it.
+  // under an id of its own in an answer of its own, unless the run resumes it: the conversation holds it.
   started(call: ToolCall): void {
     this.settledIds.add(call.id);
     if (this.resumed.has(call.id)) {
@@ -128,8 +129,10 @@ export class RunRecord {
   }
 
   // The end of a run that failed or stopped: the calls of the last answer that neither started nor were blocked leave
-  // it, and each call that started without a result gets the interrupted result, a resumed one included.
-  interrupted(): void {
+  // it, and each call that started without a result gets the interrupted result, a resumed one included, unless the
+  // run leaves them waiting (`leavesWaiting`): a chat that left the page leaves them to the page that shows it next,
+  // which asks the source to resume them.
+  interrupted(leavesWaiting = false): void {
     const reply = this.lastReply;
     this.lastReply = null;
     const settled = reply?.toolCalls?.filter((call) => this.settledIds.has(call.id)) ?? [];
@@ -139,6 +142,10 @@ export class RunRecord {
       this.writes.unsettle();
     } else if (reply && settled.length < reply.toolCalls!.length) {
       entries = entries.map((message) => (message === reply ? { ...reply, toolCalls: settled } : message));
+    }
+    if (leavesWaiting) {
+      this.save(entries);
+      return;
     }
     const answered = new Set(entries.flatMap((message) => (message.role === 'tool' ? [message.toolCallId] : [])));
     const waited = [...this.resumed.values()].filter((call) => !answered.has(call.id)).map(interruptedResult);

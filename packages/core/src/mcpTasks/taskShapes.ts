@@ -6,7 +6,6 @@
 // `tasks/result`. These functions read either shape and say what the model reads once a task ended.
 
 import type { CallToolResult } from '@modelcontextprotocol/client';
-import { toolError } from '../toolError.ts';
 
 // The extension of the 2026-07-28 revision, which the client names in a request's capabilities and the server in its
 // own.
@@ -26,7 +25,6 @@ export type TaskStatus = 'working' | 'input_required' | 'completed' | 'failed' |
 export interface TaskState {
   taskId: string;
   status: TaskStatus;
-  createdAt: string;
   ttlMs: number | null;
   result?: CallToolResult;
   error?: string;
@@ -35,6 +33,18 @@ export interface TaskState {
 // How a task ended for the chat: the tool's result, or the words of a task that failed, was cancelled or asked for
 // input the chat cannot give. Such a task still runs on the server (`open`), which the client then asks to cancel it.
 export type TaskEnd = { result: CallToolResult } | { error: string; open?: boolean };
+
+// What a call gives: the tool's result or its task's end, or null when the outcome is unknown, as for a call silent
+// for 60 seconds or a task the client lost.
+export type CallOutcome = TaskEnd | null;
+
+// Whether the visitor's Stop aborted `signal`: its reason is the `AbortError` an `AbortController` gives by default. A
+// signal aborted for another reason, as a chat that leaves the page gives, stops the waiting and leaves the task to
+// run, for the page that shows the chat next to wait for it.
+export function stoppedByVisitor(signal: AbortSignal | undefined): boolean {
+  const reason: unknown = signal?.reason;
+  return signal?.aborted === true && reason instanceof DOMException && reason.name === 'AbortError';
+}
 
 const STATUSES = new Set<unknown>(['working', 'input_required', 'completed', 'failed', 'cancelled']);
 
@@ -48,7 +58,7 @@ function failureWords(task: Record<string, unknown>): string {
   return typeof message === 'string' && message ? message : 'the task failed';
 }
 
-function isCallToolResult(value: unknown): value is CallToolResult {
+export function isCallToolResult(value: unknown): value is CallToolResult {
   return isRecord(value) && Array.isArray(value.content);
 }
 
@@ -61,7 +71,6 @@ export function readTask(value: unknown): TaskState | null {
   const state: TaskState = {
     taskId: value.taskId,
     status: value.status as TaskStatus,
-    createdAt: typeof value.createdAt === 'string' ? value.createdAt : '',
     ttlMs: typeof ttl === 'number' ? ttl : null,
   };
   if (state.status === 'completed' && isCallToolResult(value.result)) {
@@ -98,16 +107,4 @@ export function taskEnd(task: TaskState): TaskEnd | null {
     default:
       return { error: task.error ?? 'the task failed' };
   }
-}
-
-// The time after which the server may have forgotten the task, from its creation and its time to live, or null when
-// it keeps the task as long as it likes or gave no time the client reads.
-export function taskExpiry(task: TaskState): number | null {
-  const created = Date.parse(task.createdAt);
-  return task.ttlMs === null || Number.isNaN(created) ? null : created + task.ttlMs;
-}
-
-// The tool error a task that did not complete gives the model.
-export function taskError(end: Extract<TaskEnd, { error: string }>): string {
-  return toolError(end.error);
 }

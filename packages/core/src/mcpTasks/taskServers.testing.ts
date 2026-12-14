@@ -9,6 +9,7 @@
 // server of the 2025-11-25 revision is the SDK's own, with its task store: it answers `tasks/result` once the task
 // ended. It keeps no session, so a page that loads again reaches the tasks of the page before.
 
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
@@ -39,6 +40,9 @@ export interface TaskServer {
   cancels: () => string[];
   // Ends every open subscription stream, as a network that drops does.
   dropStreams: () => void;
+  // Forgets every task, as a server that restarted with its tasks in memory does. A request waiting for a task's
+  // result then ends.
+  forget: () => void;
 }
 
 // A call the server of 2026-07-28 holds open on its event stream in place of creating a task (`holdsCalls`): the test
@@ -276,41 +280,34 @@ export function modernTaskServer({ ttlMs = null, refusesListen = false, holdsCal
     finish: (text) => book.end({ status: 'completed', result: { content: [{ type: 'text', text }], isError: false } }),
     fail: (message) => book.end({ status: 'failed', error: { code: -32_603, message } }),
     dropStreams: () => book.dropStreams(),
+    forget: () => book.tasks.clear(),
   };
 }
 
-// A server of the 2025-11-25 revision, the SDK's own with a task store shared by every request, whose tool `report`
-// may run as a task.
-export function legacyTaskServer(): TaskServer {
-  const store = new InMemoryTaskStore();
-  const created = resolvers<string>();
-  const counts = { runs: 0 };
-  const answer = async (request: Request): Promise<Response> => {
-    if (request.method === 'GET') {
-      return new Response(null, { status: 405 });
-    }
-    const server = new McpServer({ name: 'reports', version: '1.0.0' }, {
-      capabilities: { tasks: { requests: { tools: { call: {} } }, cancel: {}, list: {} } }, taskStore: store,
-    });
-    server.experimental.tasks.registerToolTask('report', {
-      description: 'Build the yearly report', execution: { taskSupport: 'optional' },
-    }, {
-      createTask: async (extra) => {
-        counts.runs += 1;
-        const task = await extra.taskStore.createTask({ ttl: null });
-        created.resolve(task.taskId);
-        return { task };
-      },
-      getTask: (extra) => extra.taskStore.getTask(extra.taskId),
-      getTaskResult: (extra) => extra.taskStore.getTaskResult(extra.taskId) as never,
-    });
-    const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-    await server.connect(transport);
-    return transport.handleRequest(request);
-  };
+// The tool `report` of a server of the 2025-11-25 revision, which may run as a task kept in `store`.
+function legacyReportServer(store: InMemoryTaskStore, onCreated: (taskId: string) => void): McpServer {
+  const server = new McpServer({ name: 'reports', version: '1.0.0' }, {
+    capabilities: { tasks: { requests: { tools: { call: {} } }, cancel: {}, list: {} } }, taskStore: store,
+  });
+  server.experimental.tasks.registerToolTask('report', {
+    description: 'Build the yearly report', execution: { taskSupport: 'optional' },
+  }, {
+    createTask: async (extra) => {
+      const task = await extra.taskStore.createTask({ ttl: null });
+      onCreated(task.taskId);
+      return { task };
+    },
+    getTask: (extra) => extra.taskStore.getTask(extra.taskId),
+    getTaskResult: (extra) => extra.taskStore.getTaskResult(extra.taskId) as never,
+  });
+  return server;
+}
+
+// What a test does with a server of 2025-11-25 whose tasks live in `store`.
+function legacyControls(store: InMemoryTaskStore, created: Resolvers<string>,
+  counts: { runs: number }): Omit<TaskServer, 'http'> {
   const working = () => store.getAllTasks().filter((task) => task.status === 'working');
   return {
-    http: createServer(toNodeHandler({ fetch: answer })),
     created: created.promise,
     runs: () => counts.runs,
     gets: () => 0,
@@ -327,7 +324,59 @@ export function legacyTaskServer(): TaskServer {
       }
     },
     dropStreams: () => {},
+    forget: () => store.cleanup(),
   };
+}
+
+// A server of the 2025-11-25 revision, the SDK's own with a task store shared by every request, whose tool `report`
+// may run as a task. It keeps no session, so a page that loads again reaches the tasks of the page before.
+export function legacyTaskServer(): TaskServer {
+  const store = new InMemoryTaskStore();
+  const created = resolvers<string>();
+  const counts = { runs: 0 };
+  const onCreated = (taskId: string) => {
+    counts.runs += 1;
+    created.resolve(taskId);
+  };
+  const answer = async (request: Request): Promise<Response> => {
+    if (request.method === 'GET') {
+      return new Response(null, { status: 405 });
+    }
+    const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    await legacyReportServer(store, onCreated).connect(transport);
+    return transport.handleRequest(request);
+  };
+  const controls = legacyControls(store, created, counts);
+  return { http: createServer(toNodeHandler({ fetch: answer })), ...controls };
+}
+
+// A server of the 2025-11-25 revision with a session per client, the SDK's default: its task store binds each task to
+// the session that created it, so a page that loads again, on a session of its own, finds none of the tasks before.
+export function sessionedLegacyTaskServer(): TaskServer {
+  const store = new InMemoryTaskStore();
+  const sessions = new Map<string, WebStandardStreamableHTTPServerTransport>();
+  const created = resolvers<string>();
+  const counts = { runs: 0 };
+  const onCreated = (taskId: string) => {
+    counts.runs += 1;
+    created.resolve(taskId);
+  };
+  const answer = async (request: Request): Promise<Response> => {
+    const known = sessions.get(request.headers.get('mcp-session-id') ?? '');
+    if (known) {
+      return known.handleRequest(request);
+    }
+    if (request.method !== 'POST') {
+      return new Response(null, { status: 405 });
+    }
+    const transport = new WebStandardStreamableHTTPServerTransport({
+      sessionIdGenerator: randomUUID, onsessioninitialized: (id) => void sessions.set(id, transport),
+    });
+    await legacyReportServer(store, onCreated).connect(transport);
+    return transport.handleRequest(request);
+  };
+  const controls = legacyControls(store, created, counts);
+  return { http: createServer(toNodeHandler({ fetch: answer })), ...controls };
 }
 
 // The server's address once it listens. The test closes it as it ends.
