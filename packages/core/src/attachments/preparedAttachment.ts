@@ -40,6 +40,22 @@ async function pdfDataUrl(file: File, mediaType: string): Promise<string> {
   return blobDataUrl(file.slice(0, file.size, mediaType));
 }
 
+// The encoding a UTF-16 byte order mark names, or null for a file that opens with none.
+function utf16Encoding([first, second]: Uint8Array): string | null {
+  if (first === 0xff && second === 0xfe) {
+    return 'utf-16le';
+  }
+  return first === 0xfe && second === 0xff ? 'utf-16be' : null;
+}
+
+// The text of a file. Firefox and Node.js read every file as UTF-8 in `File.text()`, as the File API says, so a UTF-16
+// file, such as the Unicode Text that Excel saves, would reach the model as unreadable characters. Chrome and Safari
+// follow its byte order mark. The mark is read here, so every browser gives the model the same text.
+async function decodedText(file: File): Promise<string> {
+  const encoding = utf16Encoding(new Uint8Array(await file.slice(0, 2).arrayBuffer()));
+  return encoding ? new TextDecoder(encoding).decode(await file.arrayBuffer()) : file.text();
+}
+
 export async function prepareAttachment(
   file: File, kind: AttachmentKind, mediaType: string,
 ): Promise<PreparedAttachment> {
@@ -52,7 +68,7 @@ export async function prepareAttachment(
     const part: FilePart = { type: 'file', name: file.name, url: await pdfDataUrl(file, mediaType) };
     return { ...facts, part, bytes: file.size, source: file };
   }
-  const text = encodeBase64Text(await file.text());
+  const text = encodeBase64Text(await decodedText(file));
   const part: FilePart = { type: 'file', name: file.name, url: `data:${mediaType};base64,${text}` };
   return { ...facts, part, bytes: partBytes(part) };
 }

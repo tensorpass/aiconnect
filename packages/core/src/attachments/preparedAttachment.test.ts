@@ -51,3 +51,14 @@ test('a file named .pdf without the PDF signature in its first kilobyte is refus
   const late = new File([`${' '.repeat(1019)}${PDF}`], 'invoice.pdf', { type: '' });
   assert.ok((await prepareAttachment(late, 'pdf', 'application/pdf')).part.url.startsWith('data:application/pdf'));
 });
+
+test('a text file that opens with a UTF-16 byte order mark reaches the model as its text', async () => {
+  const text = 'Ürün\tFiyat\r\nIşık\t₺120\r\n';
+  const littleEndian = Buffer.from(`\uFEFF${text}`, 'utf16le');
+  const bigEndian = Buffer.from(littleEndian).swap16();
+  for (const bytes of [littleEndian, bigEndian, Buffer.from(`\uFEFF${text}`), Buffer.from(text)]) {
+    const file = new File([new Uint8Array(bytes)], 'prices.txt', { type: 'text/plain' });
+    const { part } = await prepareAttachment(file, 'text', 'text/plain');
+    assert.equal(Buffer.from(part.url.split(',')[1], 'base64').toString('utf8'), text);
+  }
+});
