@@ -3,7 +3,8 @@
 // (`getPublicKey()`, in SubjectPublicKeyInfo), with the signed client data. To confirm an action, the page asks for a
 // challenge, the browser signs it with the passkey, and the server checks the client data (its type, its challenge
 // and the page's origin), the authenticator data (the site's id and the visitor's presence) and the signature over
-// both. Each challenge serves once. The passkeys live in the server's memory, standing in for a site's database.
+// both. Each challenge serves once, and a passkey's id belongs to the first visitor who registers it. The passkeys
+// live in the server's memory, standing in for a site's database.
 
 import { createHash, randomBytes, verify } from 'node:crypto';
 
@@ -68,6 +69,9 @@ export function registerPasskey(visitor: string, registration: PasskeyRegistrati
     throw new Error('The passkey signs with an algorithm the demo does not take.');
   }
   const { id, publicKey, algorithm } = registration;
+  if (passkeys.has(id)) {
+    throw new Error('This passkey is already registered.');
+  }
   passkeys.set(id, { visitor, publicKey: bytes(publicKey), algorithm });
 }
 
