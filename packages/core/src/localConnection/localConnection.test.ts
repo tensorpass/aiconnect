@@ -1,3 +1,7 @@
+// The local connection to the TensorPass app on Android against a played app: the hand over, the scan of the
+// ports and the proofs it checks, protocol 1 with its probe during the transition, the sealed frames, the time
+// limits of an app that declares liveness, and the page's freeze, resume and reload.
+
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { WalletRequestError } from '../walletProvider.ts';
@@ -10,15 +14,18 @@ import type { PermissionQuery } from './localAccess.ts';
 import { LOCAL_PORTS } from './localPorts.ts';
 import { LocalConnection, localConnection } from './localConnection.ts';
 import { SESSION_LIFETIME_MS } from './localSession.ts';
+import { PROBE_WAIT_MS } from './protocolOneTransition.ts';
+import { FIRST_EVENT_WAIT_MS } from './requestLiveness.ts';
 
 const PAGE = 'https://shop.example/books?q=sea&lang=fr#top';
 const INTENT = /^intent:\/\/tensorpass\.app\/open\?url=([^&]+)&session=([\w-]+)&key=([\w-]+)#Intent;scheme=https;package=app\.tensorpass\.aiwallet;end$/;
 
-// `greet` is the app. `protocol1` is the app of protocol 1, the TensorPass app 0.2.2, whose hello proves nothing.
-// `squat` is another app holding the port that greets with a key of its own, `bare` one that greets in protocol 2
-// with no proof, `relay` one that passes on the hello the app makes on the next port, `replay` one that sends a
-// hello the app made for another socket, and `stall` one that takes the connection and never answers it.
-type PortPlay = 'refuse' | 'greet' | 'protocol1' | 'squat' | 'bare' | 'relay' | 'replay' | 'stall';
+// `greet` is the app. `protocol1` is the app of protocol 1, the TensorPass app 0.2.2, whose hello proves nothing
+// and which answers the page's probe. `squat` is another app holding the port that greets with a key of its own,
+// `squat1` one that does so in protocol 1, `bare` one that greets in protocol 2 with no proof, `relay` one that
+// passes on the hello the app makes on the next port, `replay` one that sends a hello the app made for another
+// socket, and `stall` one that takes the connection and never answers it.
+type PortPlay = 'refuse' | 'greet' | 'protocol1' | 'squat' | 'squat1' | 'bare' | 'relay' | 'replay' | 'stall';
 
 // The plays where the app itself answers on the socket.
 const APP_PLAYS: readonly PortPlay[] = ['greet', 'protocol1'];
@@ -63,6 +70,8 @@ class PlayedSocket extends EventTarget {
 class PlayedApp {
   readonly sockets: PlayedSocket[] = [];
   plays: Partial<Record<number, PortPlay>> = { [LOCAL_PORTS[0]]: 'greet' };
+  // Whether the app of protocol 2 declares the liveness events in its ready frame.
+  liveness = false;
   private keys = createPageKeys();
   private connectionKeys: Promise<ConnectionKeys> | null = null;
   private sentSeq = 0;
@@ -124,7 +133,12 @@ class PlayedApp {
     }
     if (play === 'greet') {
       assert.deepEqual(await this.read(), { ready: true });
-      await this.reply({ ready: true });
+      await this.reply(this.liveness ? { ready: true, liveness: 1 } : { ready: true });
+    }
+    if (play === 'protocol1') {
+      const { request } = await this.read() as { request: { id: string; method: string } };
+      assert.equal(request.method, 'status');
+      await this.reply({ event: { id: request.id, kind: 'result', result: { connected: true } } });
     }
   }
 
@@ -139,6 +153,8 @@ class PlayedApp {
       case 'squat':
         return { type: 'hello', key: toBase64url((await createPageKeys()).keys.publicKey), version: 2,
           proof: toBase64url(randomBytes(32)) };
+      case 'squat1':
+        return { type: 'hello', key: toBase64url((await createPageKeys()).keys.publicKey), version: 1 };
       case 'bare':
         return { type: 'hello', key, version: 2 };
       case 'relay':
@@ -286,6 +302,73 @@ test('the app of protocol 1 is taken once no port proves the session, and its fr
     const { request } = await app.read() as { request: { id: string } };
     await app.reply({ event: { id: request.id, kind: 'result', result: { connected: true } } });
     assert.deepEqual(await status, { connected: true });
+  });
+
+// Whether a promise settled once the work queued so far ran.
+async function settledYet(answer: Promise<unknown>): Promise<boolean> {
+  let settled = false;
+  answer.then(() => undefined, () => undefined).finally(() => {
+    settled = true;
+  });
+  await new Promise(setImmediate);
+  return settled;
+}
+
+test('another app that greets in protocol 1 and seals nothing fails the probe in 10 seconds, and the app is taken',
+  async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { app, connection } = await handedOver();
+    app.plays = { [LOCAL_PORTS[0]]: 'squat1', [LOCAL_PORTS[2]]: 'protocol1' };
+    const connecting = connection.connect();
+    await app.socketCount(LOCAL_PORTS.length);
+    const squatter = app.sockets[0];
+    // The scan ended with no app of protocol 2, so the page probes the first port of protocol 1.
+    await squatter.sentCount(1);
+    t.mock.timers.tick(PROBE_WAIT_MS - 1);
+    assert.equal(await settledYet(connecting), false);
+    assert.equal(squatter.closed, false);
+    t.mock.timers.tick(1);
+    const wallet = (await connecting)!;
+    assert.equal(squatter.closed, true);
+    assert.equal(new URL(app.socket.url).port, String(LOCAL_PORTS[2]));
+    const status = wallet.request('status');
+    const { request } = await app.read() as { request: { id: string } };
+    await app.reply({ event: { id: request.id, kind: 'result', result: { connected: true } } });
+    assert.deepEqual(await status, { connected: true });
+  });
+
+test('an app that declares liveness and stays silent on a chat fails it after 10 seconds, and its socket closes',
+  async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { app, connection } = await handedOver();
+    app.liveness = true;
+    const wallet = (await connection.connect())!;
+    const chat = wallet.request('chat', { messages: [] });
+    const { request } = await app.read() as { request: { id: string } };
+    t.mock.timers.tick(FIRST_EVENT_WAIT_MS - 1);
+    assert.equal(await settledYet(chat), false);
+    t.mock.timers.tick(1);
+    await assert.rejects(chat, (error: WalletRequestError) => error.status === 503 && error.reason === 'interrupted'
+      && error.code === 'wallet_stopped');
+    assert.deepEqual(await app.read(), { cancel: request.id });
+    assert.equal(app.socket.closed, true);
+  });
+
+test('the app of protocol 1, and an app of protocol 2 that declares no liveness, keep a chat through 3 silent minutes',
+  async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    for (const play of ['protocol1', 'greet'] as const) {
+      const { app, connection } = await handedOver();
+      app.plays = { [LOCAL_PORTS[0]]: play };
+      const wallet = (await connection.connect())!;
+      const chat = wallet.request('chat', { messages: [] });
+      const { request } = await app.read() as { request: { id: string } };
+      t.mock.timers.tick(3 * 60_000);
+      assert.equal(await settledYet(chat), false);
+      await app.reply({ event: { id: request.id, kind: 'result', result: { text: 'Piranesi.' } } });
+      assert.deepEqual(await chat, { text: 'Piranesi.' });
+      assert.equal(app.socket.closed, false);
+    }
   });
 
 test('a port that takes the connection and never answers costs 5 seconds once the browser allows the loopback',
