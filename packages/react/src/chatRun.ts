@@ -224,7 +224,8 @@ function conversationOf(run: QuestionRun, messages: ChatMessage[]): Conversation
 // question never reaches it. The turn keeps those steps' calls and words, and the safe answer takes the place of the
 // words written since.
 function showStop(stop: GuardStop, run: QuestionRun, copy: ModuleMessages) {
-  const safeAnswer = run.guard.policy.safeAnswer ?? (stop.stage === 'question' ? copy.guardQuestion : copy.guardAnswer);
+  const refusal = stop.reason === 'too-long' ? copy.guardTooLong : copy.guardQuestion;
+  const safeAnswer = run.guard.policy.safeAnswer ?? (stop.stage === 'question' ? refusal : copy.guardAnswer);
   const takeBack = run.turn.takeBackText();
   run.writes.updateTurn((turn) => {
     const kept = takeBack(turn);
