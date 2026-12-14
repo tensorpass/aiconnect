@@ -130,3 +130,14 @@ test('a failed request is a missing document, and a stopped discovery rejects', 
   };
   await assert.rejects(discoverMcpServer({ origin: 'https://example.com', fetch: aborting, signal: controller.signal }));
 });
+
+test('a required header whose {variable} nobody filled makes the remote unusable', () => {
+  const keyed = {
+    type: 'streamable-http',
+    url: 'https://example.com/keyed',
+    headers: [{ name: 'Authorization', isRequired: true, value: 'Bearer {api_key}' }],
+  };
+  const open = { type: 'streamable-http', url: 'https://example.com/open' };
+  const server = serverOfCard({ name: 'example.com/shop', description: 'd', remotes: [keyed, open] }, 'https://example.com');
+  assert.equal(server?.endpoint, 'https://example.com/open');
+});
