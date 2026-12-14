@@ -3,6 +3,9 @@
 # fails and the pull request is closed with the rule; once the trace is in the body, the author opens it again.
 # The job reads only the pull request's metadata and file list. It never checks out or runs the pull request's code,
 # which is what makes pull_request_target safe here. Maintainers' pull requests are exempt.
+# Since 2 December 2026 GitHub blocks pull_request_target on a public repository unless an Actions policy allows it.
+# The repository's policy "Guard proof runs on pull_request_target" (Settings, Actions, Policies) allows the event for
+# this file's path, so renaming the file needs the same path change in the policy.
 name: Guard proof
 
 on:
