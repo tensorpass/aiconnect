@@ -2,7 +2,9 @@
 # real model in its "Leak trace" section: the model, the request, the answer and what leaked. Without it the check
 # fails and the pull request is closed with the rule; once the trace is in the body, the author opens it again.
 # The job reads only the pull request's metadata and file list. It never checks out or runs the pull request's code,
-# which is what makes pull_request_target safe here. Maintainers' pull requests are exempt.
+# which is what makes pull_request_target safe here. A pull request whose author holds write, maintain or admin on the
+# repository is exempt. The job reads that permission from the API, since author_association says CONTRIBUTOR for an
+# organization member whose membership is private. The lookup needs only the Metadata read access every token has.
 # Since 2 December 2026 GitHub blocks pull_request_target on a public repository unless an Actions policy allows it.
 # The repository's policy "Guard proof runs on pull_request_target" (Settings, Actions, Policies) allows the event for
 # this file's path, so renaming the file needs the same path change in the policy.
@@ -27,10 +29,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           NUMBER: ${{ github.event.pull_request.number }}
           BODY: ${{ github.event.pull_request.body }}
-          ASSOCIATION: ${{ github.event.pull_request.author_association }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
-          case "$ASSOCIATION" in
-            OWNER|MEMBER|COLLABORATOR) echo "A maintainer's pull request."; exit 0 ;;
+          permission=$(gh api "repos/$GH_REPO/collaborators/$AUTHOR/permission" -q '.permission')
+          case "$permission" in
+            admin|maintain|write) echo "A maintainer's pull request ($AUTHOR has $permission)."; exit 0 ;;
           esac
           files=$(gh api "repos/$GH_REPO/pulls/$NUMBER/files" --paginate -q '.[].filename')
           if ! printf '%s\n' "$files" | grep -q '^packages/core/src/guards/'; then
