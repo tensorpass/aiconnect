@@ -52,8 +52,13 @@ async function handlePage(response) {
 }
 
 createServer((request, response) => {
-  const { pathname } = new URL(request.url ?? '/', 'http://localhost');
-  const handled = pathname === '/api/mcp' ? handleMcp(request, response) : handlePage(response);
+  // URL.parse returns null for a target such as `//`, which new URL would throw on and stop the server.
+  const url = URL.parse(request.url ?? '/', 'http://localhost');
+  if (url === null) {
+    response.writeHead(400).end();
+    return;
+  }
+  const handled = url.pathname === '/api/mcp' ? handleMcp(request, response) : handlePage(response);
   handled.catch((error) => {
     console.error(error);
     response.writeHead(500).end();
