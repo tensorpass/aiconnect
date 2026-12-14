@@ -2,7 +2,9 @@
 // app through an intent address, the app (played in Node, playedTensorPassApp.ts) listens on the loopback,
 // and once the tab is visible again the page connects, checks the app's hello and asks its question over
 // sealed frames; the answer streams into the module, and a reload connects again on the same session. Another
-// app holding the first port, which greets every page, is passed over for the app on the next port. After
+// app holding the first port, which greets every page, is passed over for the app on the next port. The app of
+// protocol 1, the TensorPass app 0.2.2 on Google Play, still answers the page until the first release after
+// 28 December 2026, for the transition to protocol 2 decided on 14 December 2026. After
 // Block on Chrome's prompt to access apps on the device, played through the Permissions API, the step tells the
 // visitor how to allow the site and offers Use TensorPass again once they do.
 // Chrome on Android is emulated in Chromium from Playwright's device list.
@@ -10,7 +12,7 @@
 import { devices, expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { handOverOf, PlayedSquatter, PlayedTensorPassApp } from './playedTensorPassApp.ts';
-import type { PlayedRequest } from './playedTensorPassApp.ts';
+import type { PlayedProtocol, PlayedRequest } from './playedTensorPassApp.ts';
 
 const PIXEL = devices['Pixel 7'];
 const ORIGIN = 'http://localhost:4615';
@@ -112,31 +114,42 @@ test('before Chrome asked, the connect window says to tap Allow under Use Tensor
     + 'device, tap Allow.')).toBeVisible();
 });
 
-test('Use TensorPass hands over to the app, and the answer streams over the local connection', async ({ page }) => {
+// The app of the hand over Use TensorPass makes on the page, speaking `protocol`, with the function that lets
+// the chat's second half stream.
+async function handOverToPlayedApp(page: Page, protocol: PlayedProtocol) {
   await page.goto(PAGE);
   const address = await handOverAddress(page, () => page.getByRole('button', { name: 'Use TensorPass' }).click());
   const handOver = handOverOf(address);
   expect(handOver.url).toBe(PAGE);
   expect(Buffer.from(handOver.session, 'base64url')).toHaveLength(16);
   expect(Buffer.from(handOver.key, 'base64url')).toHaveLength(65);
-
   let release = () => undefined as void;
   const app = new PlayedTensorPassApp(handOver, playOf(new Promise((resolve) => {
     release = resolve;
-  })));
+  })), protocol);
+  return { handOver, app, release: () => release() };
+}
+
+// The tab becomes visible again, the visitor asks, and the app's answer streams into the module.
+async function askOverTheConnection(page: Page, release: () => void): Promise<void> {
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.getByRole('textbox', { name: 'Ask a question' }).fill('A book about the sea');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.locator('.aic-answer')).toContainText('Try');
+  release();
+  await expect(page.locator('.aic-answer')).toHaveText('Try Piranesi.');
+  // Chrome is not the app's own browser: the wallet says host 'local' and the module keeps its credit.
+  await expect(page.locator('.aic-module-foot').getByRole('link', { name: 'AI features powered by TensorPass' }))
+    .toBeVisible();
+}
+
+test('Use TensorPass hands over to the app, and the answer streams over the local connection', async ({ page }) => {
+  const { handOver, app, release } = await handOverToPlayedApp(page, 2);
   const squatter = new PlayedSquatter();
   await squatter.listen(FIRST_PORT);
   await app.listen(FIRST_PORT + 1);
   try {
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-    await page.getByRole('textbox', { name: 'Ask a question' }).fill('A book about the sea');
-    await page.getByRole('button', { name: 'Send' }).click();
-    await expect(page.locator('.aic-answer')).toContainText('Try');
-    release();
-    await expect(page.locator('.aic-answer')).toHaveText('Try Piranesi.');
-    // Chrome is not the app's own browser: the wallet says host 'local' and the module keeps its credit.
-    await expect(page.locator('.aic-module-foot').getByRole('link', { name: 'AI features powered by TensorPass' }))
-      .toBeVisible();
+    await askOverTheConnection(page, release);
     expect(app.origins).toEqual([ORIGIN]);
     expect(squatter.reached).toHaveLength(1);
     const squatted = new URL(squatter.reached[0], 'ws://127.0.0.1');
@@ -150,5 +163,18 @@ test('Use TensorPass hands over to the app, and the answer streams over the loca
     expect(app.origins).toEqual([ORIGIN, ORIGIN]);
   } finally {
     await Promise.all([app.close(), squatter.close()]);
+  }
+});
+
+test('the app of protocol 1 still answers the page during the transition to protocol 2', async ({ page }) => {
+  const { app, release } = await handOverToPlayedApp(page, 1);
+  await app.listen(FIRST_PORT);
+  try {
+    await askOverTheConnection(page, release);
+    const methods = app.received.map((message) => (message as { request?: PlayedRequest }).request?.method);
+    expect(methods).toEqual(expect.arrayContaining(['status', 'chat']));
+    expect(app.received).not.toContainEqual({ ready: true });
+  } finally {
+    await app.close();
   }
 });

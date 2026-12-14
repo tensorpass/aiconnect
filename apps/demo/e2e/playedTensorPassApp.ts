@@ -4,6 +4,9 @@
 // challenge, greets the page with its public key and the proof of the challenge on its port, waits for the page's
 // ready frame and answers it, opens the page's sealed frames and answers the wallet's window protocol. Its
 // cryptography uses node:crypto's own ECDH, HKDF, HMAC and AES-GCM, apart from the SDK's WebCrypto code it tests.
+// With protocol 1, it plays the app 0.2.2 on Google Play for the transition to protocol 2 decided on 14 December
+// 2026: it reads no challenge, greets with its public key alone and takes the page's first sealed frame as a
+// request, as the app did before protocol 2.
 // PlayedSquatter plays another app of the phone that holds a port before TensorPass and greets every page.
 
 import {
@@ -36,6 +39,9 @@ export interface PlayedRequest {
 
 // The events the app answers a request with, in order, each sent once the previous promise settles.
 export type RequestPlay = (request: PlayedRequest) => AsyncIterable<object>;
+
+// The protocol of the local connection the app speaks.
+export type PlayedProtocol = 1 | 2;
 
 export function handOverOf(address: string): HandOver {
   const query = new URLSearchParams(INTENT.exec(address)?.[1] ?? '');
@@ -101,6 +107,7 @@ export class PlayedTensorPassApp {
   readonly received: unknown[] = [];
   private readonly handOver: HandOver;
   private readonly play: RequestPlay;
+  private readonly protocol: PlayedProtocol;
   private readonly ecdh = createECDH('prime256v1');
   private readonly key: Buffer;
   private readonly helloKey: Buffer;
@@ -112,9 +119,10 @@ export class PlayedTensorPassApp {
   // Whether the page's ready frame came on the open socket.
   private confirmed = false;
 
-  constructor(handOver: HandOver, play: RequestPlay) {
+  constructor(handOver: HandOver, play: RequestPlay, protocol: PlayedProtocol = 2) {
     this.handOver = handOver;
     this.play = play;
+    this.protocol = protocol;
     this.ecdh.generateKeys();
     const secret = this.ecdh.computeSecret(Buffer.from(handOver.key, 'base64url'));
     const salt = Buffer.from(handOver.session, 'base64url');
@@ -138,8 +146,9 @@ export class PlayedTensorPassApp {
     const origin = request.headers.origin ?? '';
     this.origins.push(origin);
     const challenge = Buffer.from(url.searchParams.get('challenge') ?? '', 'base64url');
+    const challenged = this.protocol === 1 || challenge.length === CHALLENGE_BYTES;
     const accepted = url.pathname === '/tensorpass' && url.searchParams.get('session') === this.handOver.session
-      && origin === new URL(this.handOver.url).origin && challenge.length === CHALLENGE_BYTES && !this.socket;
+      && origin === new URL(this.handOver.url).origin && challenged && !this.socket;
     if (!accepted) {
       socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
       return;
@@ -148,7 +157,7 @@ export class PlayedTensorPassApp {
     this.socket = socket;
     this.sent = 0;
     this.read = 0;
-    this.confirmed = false;
+    this.confirmed = this.protocol === 1;
     socket.on('data', (chunk: Buffer) => this.receive(chunk));
     socket.on('close', () => {
       this.socket = null;
@@ -156,12 +165,16 @@ export class PlayedTensorPassApp {
     socket.write(textFrame(JSON.stringify(this.hello(challenge))));
   }
 
-  // The hello: the app's public key, and the proof of the socket's challenge on the port it listens on.
+  // The hello: the app's public key, and in protocol 2 the proof of the socket's challenge on the port it listens on.
   private hello(challenge: Buffer): object {
+    const key = this.ecdh.getPublicKey().toString('base64url');
+    if (this.protocol === 1) {
+      return { type: 'hello', key, version: 1 };
+    }
     const port = Buffer.alloc(2);
     port.writeUInt16BE((this.server.address() as AddressInfo).port);
     const proof = createHmac('sha256', this.helloKey).update(Buffer.concat([challenge, port])).digest('base64url');
-    return { type: 'hello', key: this.ecdh.getPublicKey().toString('base64url'), version: 2, proof };
+    return { type: 'hello', key, version: 2, proof };
   }
 
   private receive(chunk: Buffer): void {
@@ -192,7 +205,7 @@ export class PlayedTensorPassApp {
     return frame.message;
   }
 
-  // The page's first frame is its ready frame, which the app answers with its own; requests follow.
+  // In protocol 2 the page's first frame is its ready frame, which the app answers with its own; requests follow.
   private take(message: unknown): void {
     if (this.confirmed) {
       void this.answer(message);
