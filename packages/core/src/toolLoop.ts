@@ -25,7 +25,8 @@ import { GuardStop } from './guards/chatGuard.ts';
 import type { ChatGuard } from './guards/chatGuard.ts';
 import type { AnswerStop } from './guards/policy.ts';
 import { toolError } from './toolError.ts';
-import { cancelResumed, interruptedResultOf, runAllowedCall, runToolCall, waitingCalls } from './toolLoopCalls.ts';
+import { interruptedResultOf, resumeWaiting, runAllowedCall, runToolCall, waitingCalls } from './toolLoopCalls.ts';
+import type { ResumedWait } from './toolLoopCalls.ts';
 import { toolResultsForModel } from './toolResults.ts';
 import type {
   AssistantMessage, ChatMessage, ChatResponse, ProviderSession, ToolCall, ToolDefinition, ToolSource,
@@ -254,11 +255,11 @@ async function approvalOf(
 }
 
 // Answers every call of one model answer, so each call keeps its result in the conversation. A stopped
-// conversation runs no further tool. The calls of an answer an earlier run left without results (`resumed`) pass the
-// approval gate as any call does, and the source gives each one's result without running the tool: a resumed call the
-// visitor declines, or whose card expires, has its task cancelled and reads the refusal.
+// conversation runs no further tool. The calls of an answer an earlier run left without results, which the source
+// holds (`resumed`), pass the approval gate as any call does, and the source gives each one's result without running
+// the tool: a resumed call the visitor declines, or whose card expires, has its task cancelled and reads the refusal.
 async function answerToolCalls(run: ConversationRun, calls: ToolCall[], tools: OfferedTools,
-  resumed = false): Promise<ChatMessage[]> {
+  resumed?: ReadonlyMap<string, ResumedWait | null>): Promise<ChatMessage[]> {
   const { options } = run;
   const limit = options.maxToolCalls ?? DEFAULT_MAX_TOOL_CALLS;
   const results: ChatMessage[] = [];
@@ -272,17 +273,17 @@ async function answerToolCalls(run: ConversationRun, calls: ToolCall[], tools: O
     const { call } = read;
     const refused = refusalOf(call, tools.definitions, ran < limit);
     const approved: Approved = refused ? { refusal: refused } : await approvalOf(run, read, tools, results);
+    const held = resumed?.get(call.id);
     if ('refusal' in approved) {
-      if (resumed) {
-        cancelResumed(tools.source, call);
-      }
+      held?.decline.abort();
       results.push(approved.refusal);
       continue;
     }
     ran += 1;
     // A refused call never reaches `onToolCall`, so the page opens no paragraph for it, and nor does the guard.
     run.watch?.toolCalled();
-    const result = await runToolCall(tools.source, call, run, { approvalToken: approved.approvalToken, resumed });
+    const result = await runToolCall(tools.source, call, run,
+      { approvalToken: approved.approvalToken, resumed: held?.waited });
     options.guard?.remember([result]);
     results.push(result);
   }
@@ -295,22 +296,21 @@ function concluding(message: AssistantMessage): AssistantMessage {
   return message.toolCalls?.length ? { role: 'assistant', content: message.content } : message;
 }
 
-// The calls the conversation's last answer holds with no result, as a page that loaded while they ran leaves them:
-// a source with `resume` gives each one's result through the approval gate, and any other leaves each to the
-// interrupted result, since the tool may have acted.
+// The calls the conversation's last answer holds with no result, as a page that loaded while they ran leaves them.
+// The source's `resume` says at once which ones it holds: each of those passes the approval gate and gets its result
+// from the source. Every other call, and every call when the source has no `resume`, gets the interrupted result with
+// no card, since the tool may have acted.
 async function answerWaitingCalls(run: ConversationRun,
   catalog: (source: ToolSource) => Promise<ToolDefinition[]>): Promise<void> {
   const { tools, messages } = run.options;
   const waiting = waitingCalls(messages);
-  if (waiting.length === 0) {
-    return;
+  const resumed = tools ? resumeWaiting(tools, waiting, run) : new Map<string, null>();
+  const held = waiting.filter((call) => resumed.get(call.id));
+  run.added.push(...waiting.filter((call) => !resumed.get(call.id)).map(interruptedResultOf));
+  if (tools && held.length > 0) {
+    const definitions = await untilStopped(catalog(tools), run.signal);
+    run.added.push(...await answerToolCalls(run, held, { source: tools, definitions }, resumed));
   }
-  if (!tools?.resume) {
-    run.added.push(...waiting.map(interruptedResultOf));
-    return;
-  }
-  const definitions = await untilStopped(catalog(tools), run.signal);
-  run.added.push(...await answerToolCalls(run, waiting, { source: tools, definitions }, true));
 }
 
 // Returns the messages the conversation gained: assistant turns and tool results, ending with

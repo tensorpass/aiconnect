@@ -209,9 +209,11 @@ export interface ToolListOptions {
 export interface ToolSource {
   listTools(options?: ToolListOptions): Promise<ToolDefinition[]>;
   callTool(name: string, args: Record<string, unknown>, options?: ToolCallOptions): Promise<string | ToolResultPart[]>;
-  // Gives the result of the call `callId` that this source started, on this page or an earlier one, and whose result
-  // never reached the conversation, or null when the source holds no such call. It runs no tool: `McpToolSource` waits
-  // for the task its server runs the call as. A signal the visitor's Stop aborted, already aborted when it is passed,
-  // cancels that task. A source without `resume` leaves such a call to the interrupted result.
-  resume?(callId: string, options?: ToolResumeOptions): Promise<string | ToolResultPart[] | null>;
+  // Resumes the call `callId` of the tool `name` that this source started, on this page or an earlier one, and whose
+  // result never reached the conversation. It returns null at once, with no request, when the source holds nothing for
+  // that call: the loop then gives the call the interrupted result and shows no card. Otherwise it returns the promise
+  // of the call's result, which runs no tool: `McpToolSource` waits for the task its server runs the call as. Aborting
+  // `signal` with the visitor's Stop, an `AbortError`, cancels that task, and any other reason stops the wait. A source
+  // without `resume` leaves such a call to the interrupted result.
+  resume?(name: string, callId: string, options?: ToolResumeOptions): Promise<string | ToolResultPart[]> | null;
 }

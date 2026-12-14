@@ -7,7 +7,7 @@ import { noteApproval } from './approval/approvalMemory.ts';
 import { INTERRUPTED, toolError } from './toolError.ts';
 import type { ConversationRun } from './toolLoop.ts';
 import { drawnToolResult, hasImages, toolResultStandIn } from './toolResults.ts';
-import type { ChatMessage, ToolCall, ToolCallOptions, ToolMessage, ToolResultPart, ToolSource } from './types.ts';
+import type { ChatMessage, ToolCall, ToolMessage, ToolResultPart, ToolSource } from './types.ts';
 import { untilStopped } from './untilStopped.ts';
 
 // Added to the id of a blocked call the visitor allowed anyway, for the second time it reaches the model.
@@ -21,22 +21,32 @@ async function keptResult(result: string | ToolResultPart[], images: boolean): P
   return images && hasImages(drawn) ? drawn : toolResultStandIn(result);
 }
 
-// How a call runs: with the approval token of a call the visitor's factor confirmed, or as a call an earlier run left
-// without a result (`resumed`).
+// How a call runs: with the approval token of a call the visitor's factor confirmed, or as the wait for the result of
+// a call an earlier run left without one (`resumed`), which the source's `resume` already started.
 interface CallRun {
   approvalToken?: string;
-  resumed?: boolean;
+  resumed?: Promise<string | ToolResultPart[]>;
 }
 
-// The call as the source runs it: the tool, or the result of the call the source started before. A source that holds
-// no such call gives the interrupted result, and runs nothing.
-async function sourceCall(tools: ToolSource, call: ToolCall, options: ToolCallOptions,
-  resumed: boolean): Promise<string | ToolResultPart[]> {
-  if (!resumed) {
-    return tools.callTool(call.name, call.arguments, options);
-  }
-  const { signal, images } = options;
-  return (await tools.resume?.(call.id, { signal, images })) ?? INTERRUPTED;
+// A call an earlier run left without a result, which the source holds: the wait for its result, and the controller
+// that stops that wait with the visitor's Stop, which cancels its task, should the visitor decline the call.
+export interface ResumedWait {
+  waited: Promise<string | ToolResultPart[]>;
+  decline: AbortController;
+}
+
+// Asks the source for each call an earlier run left without a result. A call the source holds nothing for gets null,
+// at once, and no request was sent.
+export function resumeWaiting(tools: ToolSource, calls: ToolCall[], run: ConversationRun):
+  Map<string, ResumedWait | null> {
+  const images = run.options.toolImages === true;
+  return new Map(calls.map((call) => {
+    const decline = new AbortController();
+    const signal = run.signal ? AbortSignal.any([run.signal, decline.signal]) : decline.signal;
+    const waited = tools.resume?.(call.name, call.id, { signal, images }) ?? null;
+    waited?.catch(() => {});
+    return [call.id, waited && { waited, decline }];
+  }));
 }
 
 // The interrupted result of a call, which the model reads as an action whose outcome is unknown.
@@ -57,26 +67,18 @@ export function waitingCalls(messages: ChatMessage[]): ToolCall[] {
   return answer.toolCalls.filter((call) => !answered.has(call.id));
 }
 
-// Asks the source to cancel the task of a resumed call the visitor declined: `resume` with a signal the visitor's Stop
-// already aborted cancels it.
-export function cancelResumed(tools: ToolSource, call: ToolCall): void {
-  const stopped = new AbortController();
-  stopped.abort();
-  tools.resume?.(call.id, { signal: stopped.signal }).catch(() => {});
-}
-
 // Runs one call with the run's signal and the call's id, under which a source that runs it as a task records the task.
 // A failing tool answers the model with a tool error, while a stopped run ends the conversation, so Stop does not wait
 // for a tool that hangs.
 export async function runToolCall(tools: ToolSource, call: ToolCall, run: ConversationRun,
-  { approvalToken, resumed = false }: CallRun = {}): Promise<ToolMessage> {
+  { approvalToken, resumed }: CallRun = {}): Promise<ToolMessage> {
   const { options: hooks, signal } = run;
   const images = hooks.toolImages === true;
   hooks.onToolCall?.(call);
   let content: string | ToolResultPart[];
   try {
     const callOptions = { signal, images, callId: call.id, ...(approvalToken ? { approvalToken } : {}) };
-    const result = await untilStopped(sourceCall(tools, call, callOptions, resumed), signal);
+    const result = await untilStopped(resumed ?? tools.callTool(call.name, call.arguments, callOptions), signal);
     content = await untilStopped(keptResult(result, images), signal);
   } catch (error) {
     signal?.throwIfAborted();

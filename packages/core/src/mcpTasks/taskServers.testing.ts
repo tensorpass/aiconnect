@@ -21,7 +21,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   WebStandardStreamableHTTPServerTransport,
 } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import { createMcpHandler, McpServer as ModernMcpServer } from '@modelcontextprotocol/server';
+import { createMcpHandler, fromJsonSchema, McpServer as ModernMcpServer } from '@modelcontextprotocol/server';
 import { TASKS_EXTENSION } from './taskShapes.ts';
 
 const SUBSCRIPTION_ID = 'io.modelcontextprotocol/subscriptionId';
@@ -32,7 +32,8 @@ export interface TaskServer {
   http: Server;
   // Resolves with the id of the first task the server created.
   created: Promise<string>;
-  finish: (text: string) => void;
+  // Completes the task with its text, and with `structured` as its structured content when given.
+  finish: (text: string, structured?: Record<string, unknown>) => void;
   fail: (message: string) => void;
   runs: () => number;
   // The `tasks/get` requests the server answered, and the task ids it was asked to cancel.
@@ -60,6 +61,8 @@ export interface ModernServerOptions {
   refusesListen?: boolean;
   // A server that answers calls on their event stream, as for a tool it runs at once, with no task.
   holdsCalls?: boolean;
+  // The output schema the catalog gives the tool `report`, a JSON Schema.
+  outputSchema?: Record<string, unknown>;
 }
 
 interface JsonRpcRequest {
@@ -161,9 +164,9 @@ class ExtensionTasks {
   readonly created = resolvers<string>();
   readonly held = resolvers<HeldCall>();
   readonly counts = { runs: 0, gets: 0, cancels: [] as string[] };
-  private readonly options: Required<ModernServerOptions>;
+  private readonly options: Required<Omit<ModernServerOptions, 'outputSchema'>>;
 
-  constructor(options: Required<ModernServerOptions>) {
+  constructor(options: Required<Omit<ModernServerOptions, 'outputSchema'>>) {
     this.options = options;
   }
 
@@ -241,11 +244,12 @@ class ExtensionTasks {
 }
 
 // The handshake and the catalog, through the MCP server library, with the extension among the capabilities.
-function libraryHandler(counts: ExtensionTasks['counts']) {
+function libraryHandler(counts: ExtensionTasks['counts'], outputSchema: Record<string, unknown> | undefined) {
   return toNodeHandler(createMcpHandler(() => {
     const server = new ModernMcpServer({ name: 'reports', version: '1.0.0' },
       { capabilities: { extensions: { [TASKS_EXTENSION]: {} } } });
-    server.registerTool('report', { description: 'Build the yearly report' }, () => {
+    const output = outputSchema && { outputSchema: fromJsonSchema(outputSchema as never) };
+    server.registerTool('report', { description: 'Build the yearly report', ...output }, () => {
       counts.runs += 1;
       return { content: [{ type: 'text' as const, text: 'Built at once' }] };
     });
@@ -254,10 +258,11 @@ function libraryHandler(counts: ExtensionTasks['counts']) {
 }
 
 // A server of the 2026-07-28 revision whose tool `report` runs as a task for a client that names the extension.
-export function modernTaskServer({ ttlMs = null, refusesListen = false, holdsCalls = false }: ModernServerOptions = {}):
-  TaskServer & { held: Promise<HeldCall> } {
+export function modernTaskServer(
+  { ttlMs = null, refusesListen = false, holdsCalls = false, outputSchema }: ModernServerOptions = {},
+): TaskServer & { held: Promise<HeldCall> } {
   const book = new ExtensionTasks({ ttlMs, refusesListen, holdsCalls });
-  const library = libraryHandler(book.counts);
+  const library = libraryHandler(book.counts, outputSchema);
   const http = createServer(async (request, response) => {
     const body = await bodyOf(request);
     const message = body ? JSON.parse(body) as JsonRpcRequest : undefined;
@@ -277,7 +282,11 @@ export function modernTaskServer({ ttlMs = null, refusesListen = false, holdsCal
   return {
     http, created: book.created.promise, held: book.held.promise, runs: () => counts.runs, gets: () => counts.gets,
     cancels: () => counts.cancels,
-    finish: (text) => book.end({ status: 'completed', result: { content: [{ type: 'text', text }], isError: false } }),
+    finish: (text, structured) => {
+      const content = [{ type: 'text', text }];
+      const structuredContent = structured && { structuredContent: structured };
+      book.end({ status: 'completed', result: { content, isError: false, ...structuredContent } });
+    },
     fail: (message) => book.end({ status: 'failed', error: { code: -32_603, message } }),
     dropStreams: () => book.dropStreams(),
     forget: () => book.tasks.clear(),

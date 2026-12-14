@@ -35,7 +35,7 @@ export function runsAsTask(client: Client, support: string | undefined): boolean
   return tasks?.requests?.tools?.call !== undefined && (support === 'optional' || support === 'required');
 }
 
-export function cancelLegacyTask(client: Client, taskId: string): void {
+function cancelLegacyTask(client: Client, taskId: string): void {
   client.request({ method: 'tasks/cancel', params: { taskId } }, ANY_RESULT).catch(() => {});
 }
 

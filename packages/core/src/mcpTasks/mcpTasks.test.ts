@@ -78,7 +78,7 @@ for (const [revision, serve] of SERVERS) {
     await server.created;
     await settle();
     const after = new McpToolSource(url);
-    const resumed = after.resume('c1');
+    const resumed = after.resume('report', 'c1');
     await settle();
     server.finish('The report is ready');
     assert.equal(await resumed, 'The report is ready');
@@ -101,7 +101,7 @@ for (const [revision, serve] of SERVERS) {
     assert.deepEqual(server.cancels(), [], 'leaving cancels nothing');
     assert.deepEqual([...tab.values()], [taskId], 'the next page finds the task');
     const stop = new AbortController();
-    const resumed = source.resume('c1', { signal: stop.signal });
+    const resumed = source.resume('report', 'c1', { signal: stop.signal });
     await settle();
     stop.abort();
     await assert.rejects(resumed);
@@ -129,7 +129,7 @@ for (const [revision, serve] of SERVERS) {
     await server.created;
     await settle();
     server.forget();
-    assert.equal(await new McpToolSource(url).resume('c1'), INTERRUPTED);
+    assert.equal(await new McpToolSource(url).resume('report', 'c1'), INTERRUPTED);
     assert.equal(server.runs(), 1);
   });
 }
@@ -143,18 +143,43 @@ test('a 2025-11-25 server with sessions resumes a page\'s call as interrupted, s
     await server.created;
     await settle();
     const after = await sourceOn(url);
-    assert.equal(await after.resume('c1'), INTERRUPTED);
+    assert.equal(await after.resume('report', 'c1'), INTERRUPTED);
     assert.equal(server.runs(), 1);
     server.forget();
   });
 
-test('a call the source never started as a task resumes as nothing it holds', async (t) => {
+test('a call the source never started as a task resumes as null, at once and with no request', async (t) => {
   openTab(t);
   const server = modernTaskServer();
   const source = await sourceOn(await listening(server.http, t));
-  assert.equal(await source.resume('never-started'), null);
+  assert.equal(source.resume('report', 'never-started'), null);
   assert.equal(server.runs(), 0);
 });
+
+const PAGES = { type: 'object', properties: { pages: { type: 'number' } }, required: ['pages'] };
+
+test('a task\'s result is checked against the tool\'s output schema, and fails as an ordinary call\'s does',
+  async (t) => {
+    openTab(t);
+    const cases = [
+      { structured: { pages: 12 }, fails: null },
+      { structured: undefined, fails: /has an output schema but did not return structured content/ },
+      { structured: { pages: 'twelve' }, fails: /does not match the tool's output schema/ },
+    ];
+    for (const { structured, fails } of cases) {
+      const server = modernTaskServer({ outputSchema: PAGES });
+      const source = await sourceOn(await listening(server.http, t));
+      const call = source.callTool('report', {});
+      await server.created;
+      await settle();
+      server.finish('Report ready', structured);
+      if (fails) {
+        await assert.rejects(call, fails);
+      } else {
+        assert.match(String(await call), /"structuredContent":\{"pages":12\}/);
+      }
+    }
+  });
 
 test('a 2026-07-28 task followed on its subscription costs one tasks/get, read as the server acknowledged it',
   async (t) => {

@@ -1,8 +1,8 @@
 // The conversation loop and the calls an earlier run left without a result (toolLoop.ts, toolLoopCalls.ts): the loop
-// passes the model's call id on every call; a conversation whose last answer holds calls with no result has each one
-// pass the approval gate, as any call does, and asks the source's `resume` for its result, running no tool; a declined
-// resumed call has its task cancelled; and a source without `resume` leaves each such call to the interrupted result,
-// with no card and no run.
+// passes the model's call id on every call; a conversation whose last answer holds calls with no result asks the
+// source's `resume` for each; a call the source holds passes the approval gate, as any call does, and gets its result
+// from the source, running no tool, and a declined one has its task cancelled; a call the source holds nothing for,
+// and every call of a source without `resume`, gets the interrupted result with no card and no run.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -33,20 +33,21 @@ function sessionAnswering(...answers: AssistantMessage[]) {
   return { session, requests };
 }
 
-// A source that keeps what each call and each resume received.
-function shop(resumes: boolean) {
+// A source that keeps what each call and each resume received, and that holds the calls of `held` with no `resume`
+// at all when `held` is left out.
+function shop(held?: string[]) {
   const calls: ToolCallOptions[] = [];
-  const resumed: [string, ToolResumeOptions][] = [];
+  const resumed: [string, string, ToolResumeOptions][] = [];
   const tools: ToolSource = {
     listTools: async () => [ORDER],
     callTool: async (_name, _args, options = {}) => {
       calls.push(options);
       return 'Order placed';
     },
-    ...(resumes && {
-      resume: async (callId: string, options: ToolResumeOptions = {}) => {
-        resumed.push([callId, options]);
-        return options.signal?.aborted ? null : 'Order 7 placed';
+    ...(held && {
+      resume: (name: string, callId: string, options: ToolResumeOptions = {}) => {
+        resumed.push([name, callId, options]);
+        return held.includes(callId) ? Promise.resolve('Order 7 placed') : null;
       },
     }),
   };
@@ -73,36 +74,46 @@ const toolResults = (request: ChatRequest) => request.messages.filter(({ role })
   .map(({ content }) => String(content));
 
 test('every call carries the model\'s call id', async () => {
-  const { tools, calls } = shop(false);
+  const { tools, calls } = shop();
   const { session } = sessionAnswering({ role: 'assistant', content: '', toolCalls: [CALL] });
   await runConversation({ session, tools, messages: [{ role: 'user', content: 'Order A1' }] });
   assert.deepEqual(calls.map(({ callId }) => callId), ['c1']);
 });
 
 test('a call left without a result passes the gate, and the source resumes it without running the tool', async () => {
-  const { tools, calls, resumed } = shop(true);
+  const { tools, calls, resumed } = shop(['c1']);
   const { approval, shown } = cards('approve');
   const { session, requests } = sessionAnswering({ role: 'assistant', content: 'Order 7 is placed.' });
   const added = await runConversation({ session, tools, approval, messages: left });
   assert.equal(shown.length, 1, 'the resumed call shows its card');
-  assert.deepEqual(resumed.map(([callId]) => callId), ['c1']);
+  assert.deepEqual(resumed.map(([name, callId]) => [name, callId]), [['place_order', 'c1']]);
   assert.deepEqual(calls, []);
   assert.match(toolResults(requests[0])[0], /Order 7 placed/);
   assert.deepEqual(added.map(({ role }) => role), ['tool', 'assistant']);
 });
 
-test('a resumed call the visitor declines has its task cancelled and reads the refusal', async () => {
-  const { tools, calls, resumed } = shop(true);
+test('a resumed call the visitor declines has its task cancelled with a Stop and reads the refusal', async () => {
+  const { tools, calls, resumed } = shop(['c1']);
   const { approval } = cards('decline');
   const { session, requests } = sessionAnswering({ role: 'assistant', content: 'I left the order.' });
   await runConversation({ session, tools, approval, messages: left });
   assert.deepEqual(calls, []);
-  assert.deepEqual(resumed.map(([callId, { signal }]) => [callId, signal?.aborted]), [['c1', true]]);
+  const reason: unknown = resumed[0][2].signal?.reason;
+  assert.equal(reason instanceof DOMException && reason.name, 'AbortError');
   assert.doesNotMatch(toolResults(requests[0])[0], /Order 7 placed/);
 });
 
+test('a call the source holds nothing for gets the interrupted result, with no card and no run', async () => {
+  const { tools, calls, resumed } = shop([]);
+  const { approval, shown } = cards('approve');
+  const { session, requests } = sessionAnswering({ role: 'assistant', content: 'I will check order A1.' });
+  await runConversation({ session, tools, approval, messages: left });
+  assert.deepEqual({ asked: resumed.length, runs: calls.length, cards: shown.length }, { asked: 1, runs: 0, cards: 0 });
+  assert.deepEqual(toolResults(requests[0]), [INTERRUPTED]);
+});
+
 test('a source without resume leaves the call to the interrupted result, with no card and no run', async () => {
-  const { tools, calls } = shop(false);
+  const { tools, calls } = shop();
   const { approval, shown } = cards('approve');
   const { session, requests } = sessionAnswering({ role: 'assistant', content: 'I will check order A1.' });
   await runConversation({ session, tools, approval, messages: left });

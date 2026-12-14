@@ -69,7 +69,7 @@ async function followTask(channel: TaskChannel, task: TaskState, signal: AbortSi
 }
 
 // Asks the server to cancel the task. The answer changes nothing for the page, which no longer waits.
-export function cancelTask(channel: TaskChannel, taskId: string): void {
+function cancelTask(channel: TaskChannel, taskId: string): void {
   channel.request('tasks/cancel', { taskId }).catch(() => {});
 }
 

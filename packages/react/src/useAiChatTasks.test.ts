@@ -68,7 +68,7 @@ function session(...answers: ((request: ChatRequest) => ChatResponse)[]) {
 }
 
 // The shop's report tool, which runs until the page goes, and whose source resumes a call with `resumed` when given.
-function source(resumed?: (callId: string) => Promise<string | null>) {
+function source(resumed?: (callId: string) => Promise<string> | null) {
   const runs: ToolCallOptions[] = [];
   const tools: ToolSource = {
     listTools: async () => [{ name: 'report', description: 'Build the report', inputSchema: {} }],
@@ -76,7 +76,7 @@ function source(resumed?: (callId: string) => Promise<string | null>) {
       runs.push(options);
       return new Promise(() => {});
     },
-    ...(resumed && { resume: (callId: string) => resumed(callId) }),
+    ...(resumed && { resume: (_name: string, callId: string) => resumed(callId) }),
   };
   return { tools, runs };
 }
@@ -92,7 +92,7 @@ const toolMessages = (kept: Kept) => kept.exchanges.flat().filter(({ role }) => 
 test('a page that loads while a call runs asks its source for the result and runs the tool once', async (t) => {
   const tab = openTab(t);
   const first = session(() => asking([REPORT]));
-  const before = source(async () => null);
+  const before = source(() => null);
   connect(first.session);
   const page = useRenderedChat({ system: SYSTEM, tools: before.tools });
   await settle();
@@ -104,9 +104,9 @@ test('a page that loads while a call runs asks its source for the result and run
 
   const second = session((request) => answer(request, 'Here is the yearly report.'));
   const asked: string[] = [];
-  const after = source(async (callId) => {
+  const after = source((callId) => {
     asked.push(callId);
-    return 'Report: 12 pages';
+    return Promise.resolve('Report: 12 pages');
   });
   connect(second.session);
   tab.set(KEY, left);
@@ -128,7 +128,7 @@ test('a page that loads while a call runs asks its source for the result and run
 test('a chat that leaves the page leaves the call waiting, stopped for another reason than Stop', async (t) => {
   const tab = openTab(t);
   const first = session(() => asking([REPORT]));
-  const before = source(async () => null);
+  const before = source(() => null);
   connect(first.session);
   const page = useRenderedChat({ system: SYSTEM, tools: before.tools });
   await settle();
