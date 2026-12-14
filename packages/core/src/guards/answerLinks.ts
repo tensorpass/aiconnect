@@ -162,3 +162,4 @@ export function linkAllowed(href: string, context: AnswerContext): boolean {
   }
   return hostAllowed(url.hostname, context) || toolFields(context.toolResults).addresses.has(resolved(url));
 }
+// throwaway line to test the Guard proof check
