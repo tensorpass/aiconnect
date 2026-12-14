@@ -41,11 +41,12 @@ test('a card gives its first Streamable HTTP endpoint with its name, title and d
   });
 });
 
-test('an endpoint with a variable or a required header the card does not fill is passed over', () => {
+test('an endpoint with a variable or a required header is passed over, even when the card gives the value', () => {
   const server = serverOfCard(card([
     streamable('https://{region}.example.com/mcp'),
     streamable('https://example.com/keyed', { headers: [{ name: 'Authorization', isRequired: true, isSecret: true }] }),
-    streamable('https://example.com/open', { headers: [{ name: 'X-Plan', isRequired: true, value: 'free' }] }),
+    streamable('https://example.com/plan', { headers: [{ name: 'X-Plan', isRequired: true, value: 'free' }] }),
+    streamable('https://example.com/open', { headers: [{ name: 'X-Trace', isRequired: false, value: 'on' }] }),
   ]), 'https://example.com');
   assert.equal(server?.endpoint, 'https://example.com/open');
 });

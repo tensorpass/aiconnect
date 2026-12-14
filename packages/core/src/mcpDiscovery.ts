@@ -62,10 +62,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> => (
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
 
-// Whether a remote's header must be given by someone before the server answers: it has no value, or its value
-// still holds a {variable} of the card that nobody filled.
+// Whether the card requires a remote's header. The client opens an endpoint by its address alone and sends no
+// header from the card, so an endpoint with a required header is passed over, whatever value the card gives it.
 function requiresHeader(header: unknown): boolean {
-  return isRecord(header) && header.isRequired === true && (!isText(header.value) || header.value.includes('{'));
+  return isRecord(header) && header.isRequired === true;
 }
 
 // The address of a remote the client opens as it is: Streamable HTTP, a full address on a scheme the page may
