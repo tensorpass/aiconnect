@@ -3,7 +3,7 @@ name: aiconnect-integrate
 description: Add AI Connect to a website so its AI features run on each visitor's own AI plan (ChatGPT, Claude, Gemini and others) through the AI Wallet browser extension or the TensorPass app, or on the visitor's OpenRouter or TensorPass account without them, with no API key on the server and no inference bill. Sets up the site's public TensorPass site key through the account MCP server at plan.tensorpass.app. Use when adding an AI chat, an AI mode or an assistant to a React, Next.js or plain JavaScript site with AI Connect, when moving a site that already uses the OpenAI SDK, the Anthropic SDK, Google Gen AI, the Vercel AI SDK, LangChain, LlamaIndex or Mastra onto the visitor's own AI, or when the user mentions AI Connect, AI Wallet, AiConnectProvider, AiChatPanel, AiChatPopup, AiChatInline, AiChatPage, AiSearch, aiconnect-chat, useAiChat, McpToolSource or aiconnect.fetch.
 metadata:
   author: TensorPass
-  version: "0.4.18"
+  version: "0.4.19"
 ---
 
 # Add AI Connect to a site
@@ -66,6 +66,7 @@ Read the project's `package.json`. If it depends on `openai`, `@anthropic-ai/sdk
      | WordPress, Shopify | none | the plugin's or the app embed's Site key setting |
 
      Add the same variable to the host's environment settings for production builds, and to `.env.example` when the project keeps one.
+   - When the developer builds the site for a client and wants the developer's share, ask for their payout address, a Solana address paid in USDC or a Bitcoin address paid in BTC, and pass it as `devId` beside the key: `new AiConnect({ siteKey, devId: '<address>' })`, `dev-id="<address>"` on each Web Component or `data-dev-id` on the elements script, or the Developer ID setting of the WordPress plugin and of the Shopify app embed. The site then earns 2.5 percent for 2 years and the developer 2.5 percent for as long as the site sends it. The developer checks the address and its earnings at https://plan.tensorpass.app/developers.
    - Give the sign ins a return page that does nothing else, and pass it as `signInCallback`, so the popup never loads the whole site. In Next.js, add `app/aiconnect/callback/page.tsx` with `robots` set to noindex, rendering a client component that calls `finishSignIn()` from `@tensorpass/aiconnect/callback` in a `useEffect`, and build the client with `new AiConnect({ siteKey, signInCallback: '/aiconnect/callback' })`. In Vite, add a second HTML entry, such as `callback.html`, whose module script imports and calls `finishSignIn()`. For Web Components, serve a static page with `<script src="/aiconnect-callback.js"></script>` (built beside the elements script) and set `data-sign-in-callback` on the elements script.
    - The provider returns to that page with `code` and `state` (or `error` and `state`) in the query string, as OAuth 2 with PKCE does, and the page that started the sign in receives them too when the browser blocks the popup. The client removes them from the address as it reads them. A project whose rules forbid query strings records an exception for these three parameters on those pages.
    - The key works on the domain and on `http://localhost` and `http://127.0.0.1` at once. The domain proof (`start_domain_proof`, `check_domain_proof`) is for the revenue share payouts only: offer it, and skip it unless the developer wants the payouts. The proof and the balance are also on https://plan.tensorpass.app/sites.
@@ -153,6 +154,25 @@ Read the project's `package.json`. If it depends on `openai`, `@anthropic-ai/sdk
    ```
 
    The module holds no browser code, so `next.config.ts`, a `.mjs` config and a server middleware import it. A policy written in a Caddyfile or an nginx configuration takes the line `npx @tensorpass/aiconnect local-sources` prints. Each port is listed alone: a wildcard such as `ws://127.0.0.1:*` would let the page reach every service on the phone's loopback.
+
+9. When a tool writes data, spends money, sends a message or changes an account, turn on tool approval. Pass `approval` to the module, to `useAiChat` or to `runConversation`. `'ask'` shows a card with Approve, Decline and "Always approve in this chat" for each call whose tool is not annotated `readOnlyHint: true`. `'auto'` lets a classifier on the visitor's own account allow or block each such call. `'trust'` runs them. Rules come first in every mode: `ask` shows a card even in Auto and Trust, and `deny` refuses the call even in Trust. Give `approvalDetails` to draw what a call will do from the site's own data.
+
+   ```tsx
+   <AiChatPanel
+     system="You help customers of this bookshop. Place an order only when the visitor asks to buy."
+     mcp="/api/mcp"
+     approval={{
+       mode: 'ask',
+       rules: [
+         { tool: 'refund_order', effect: 'ask' },
+         { tool: 'delete_account', effect: 'deny' },
+       ],
+     }}
+     approvalDetails={(call) => (call.name === 'place_order' ? <OrderSummary args={call.arguments} /> : undefined)}
+   />
+   ```
+
+   A Web Component takes `approval="ask"`, `"auto"` or `"trust"`, and a policy with rules through its `approval` property. With `useAiChat`, each `turn.tools` entry carries `approval.status` and `decide('approve' | 'decline' | 'approveKind')` while its card waits, and `allowAnyway()` on a call the classifier blocked, so the site draws the card itself. The SDK adds an instruction to the site's prompt that makes the model say what it is about to do before such a call. A site that passes no `approval` runs every call at once, as before.
 
 ## Sites that already use an AI SDK
 

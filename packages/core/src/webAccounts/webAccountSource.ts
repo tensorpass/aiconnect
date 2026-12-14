@@ -26,6 +26,9 @@ import type { WebAccountId, WebCredential } from './webAccountStore.ts';
 export interface WebAccountOptions {
   // The site's public key from TensorPass, which offers the TensorPass plan's sign in.
   siteKey?: string;
+  // The Solana or Bitcoin address of the developer who built the site's integration, which earns them a share
+  // of the plan payments of the subscribers the site brings. TensorPass's gateway checks the address.
+  devId?: string;
   planGateway?: string;
   openRouterModel?: string;
   planLevel?: PlanLevel;
@@ -59,7 +62,7 @@ function accountsOf(options: WebAccountOptions, fetchImpl?: HttpFetch): Map<WebA
   if (options.siteKey) {
     accounts.set('tensorpass', tensorPassAccount({
       gateway: options.planGateway ?? PLAN_GATEWAY, siteKey: options.siteKey, level: options.planLevel ?? 'quick',
-      fetch: fetchImpl,
+      devId: options.devId?.trim() || undefined, fetch: fetchImpl,
     }));
   }
   const model = options.openRouterModel ?? OPENROUTER_DEFAULT_MODEL;

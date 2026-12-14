@@ -23,6 +23,7 @@ wp core install --url=http://localhost:5046 --title='Sourdough Club' --admin_use
   --admin_password="$WP_ADMIN_PASSWORD" --admin_email=admin@example.com --skip-email
 wp rewrite structure '/%postname%/'
 wp plugin activate aiconnect
+wp option update aiconnect_dev_id CkGjwUJL7S9F2FYyvFnh1ShgznwmoafdqD2BXZMzNnca
 wp post create --post_type=post --post_status=publish --post_title='Feeding a sourdough starter' \
   --post_content='<!-- wp:paragraph --><p>Feed the starter twice a day with equal weights of flour and water.</p><!-- /wp:paragraph -->'
 wp post create --post_type=post --post_status=publish --post_title='Shaping a loaf' \

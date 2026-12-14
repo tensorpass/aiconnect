@@ -1,12 +1,14 @@
 // The props every interface module shares: what the visitor's AI is told, the site's tools and whether their images
 // reach the model, the copy the site sets for its own voice, the guards it tunes, the files and voice it takes, how
-// the site draws its tool results, the site's own line and the TensorPass credit under the question box, and the
-// handle its own controls ask through. The modules that float over the page add how they open.
+// the site draws its tool results, which tool calls wait for the visitor's approval, the site's own line and the
+// TensorPass credit under the question box, and the handle its own controls ask through. The modules that float over
+// the page add how they open.
 
 import type { ReactNode, Ref } from 'react';
-import type { GuardPolicy, ToolSource } from '@tensorpass/aiconnect';
+import type { ApprovalSetting, GuardPolicy, ToolSource } from '@tensorpass/aiconnect';
 import type { AttachmentPolicy, PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import type { ChatTurn } from '../useAiChat.ts';
+import type { ApprovalDetails } from './parts/ApprovalCard.tsx';
 import type { ModuleCredit } from './parts/moduleCredit.ts';
 
 // What the conversation holds when a turn's results are drawn.
@@ -52,6 +54,13 @@ export interface AiModuleProps {
   // or attached, and dictation into the question field. Leave it out to keep the question box text only;
   // `{}` turns on every kind with the default caps.
   attachments?: AttachmentPolicy;
+  // Tool approval, off unless the site sets it: `ask` shows a card for each call that is not read only, `auto` lets a
+  // classifier on the visitor's account settle each such call, `trust` runs them, and a policy adds the site's rules,
+  // such as `{ tool: 'place_order', effect: 'ask' }` for an action it always confirms (@tensorpass/aiconnect/approval).
+  approval?: ApprovalSetting;
+  // What a call that waits for the visitor will do, drawn from the site's own data, such as the book and the price of
+  // an order. The card shows the call's arguments as labelled fields without it.
+  approvalDetails?: ApprovalDetails;
   // Draws a turn's tool results the site's way, such as its own result cards, under the answer.
   // The turn holds the answer and every tool call with its raw result.
   renderToolResults?: (turn: ChatTurn, context: ToolResultsContext) => ReactNode;

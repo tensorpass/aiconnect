@@ -2,8 +2,8 @@
 /**
  * The chat, written as an <aiconnect-chat> element by the [aiconnect_chat] shortcode and the AI Connect Chat
  * block. Both take the same settings and point the chat at the site's own MCP server, so the visitor's model
- * answers from the site's posts and pages. Every chat carries the site key of the plugin's settings, if any, and
- * the plugin's sign in return page. Every chat keeps its conversation as the visitor moves from page to page, until
+ * answers from the site's posts and pages. Every chat carries the site key and the developer ID of the plugin's
+ * settings, if any, and the plugin's sign in return page. Every chat keeps its conversation as the visitor moves from page to page, until
  * they start a new chat or close the tab, and the browser keeps it in a tab it reopens. The conversation goes on only
  * with the AI account that answered it.
  *
@@ -79,6 +79,7 @@ final class AIConnect_Chat {
 			'placeholder'      => $settings['placeholder'],
 			'locale'           => self::locale(),
 			'site-key'         => AIConnect_Settings::site_key(),
+			'dev-id'           => AIConnect_Settings::dev_id(),
 			'sign-in-callback' => AIConnect_Script::sign_in_page(),
 		);
 		$html    = '<aiconnect-chat';

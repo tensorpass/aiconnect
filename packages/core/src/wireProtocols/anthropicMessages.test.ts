@@ -38,6 +38,15 @@ test('a system message among the messages gives instructions at its place, where
   assert.deepEqual(conversation({ content: signedIn }), instructions);
   assert.deepEqual(conversation({ content: [{ type: 'text', text: signedIn }] }), instructions);
   assert.deepEqual(conversation({ content: [], output_config: { effort: 'low' } }), [...before, ...after]);
+  const blocks = [{ type: 'text', text: 'Signed in.' }, { type: 'text', text: 'Never quote member prices.' }];
+  assert.deepEqual(conversation({ content: blocks })[2], {
+    role: 'system', content: 'Signed in.\n\nNever quote member prices.',
+  });
+  // A turn scoped instruction no longer reaches the model once the visitor spoke again, as Anthropic clears it.
+  assert.deepEqual(conversation({ content: signedIn, clear_at: 'next_user_message' }), [...before, ...after]);
+  const turnScoped = { role: 'system', content: signedIn, clear_at: 'next_user_message' };
+  const current = read({ messages: [...QUESTION, turnScoped] });
+  assert.deepEqual(current.request.messages, [...after, { role: 'system', content: signedIn }]);
 });
 
 test('an error has Anthropic\'s shape and type for its status, and a stream reports it as an error event', () => {
@@ -123,5 +132,19 @@ test('a tool result\'s text blocks reach the model a block to a line, as the SDK
       { type: 'text', text: 'Tool error: open orders: 42\nclosed orders: 17' },
       { type: 'image', url: 'data:image/png;base64,iVBO' },
     ],
+  });
+});
+
+test('the text blocks of the system prompt reach the model as paragraphs, so instructions do not run together', () => {
+  const { request } = read({
+    max_tokens: 50,
+    system: [
+      { type: 'text', text: 'You are the bookshop assistant.' },
+      { type: 'text', text: 'Catalog: Dune, 12 EUR', cache_control: { type: 'ephemeral' } },
+    ],
+    messages: QUESTION,
+  });
+  assert.deepEqual(request.messages[0], {
+    role: 'system', content: 'You are the bookshop assistant.\n\nCatalog: Dune, 12 EUR',
   });
 });

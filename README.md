@@ -214,7 +214,7 @@ With the Web Components, one script tag adds every module to a page, and no buil
   suggestions='["A calm book for tonight", "Something funny"]'></aiconnect-search>
 ```
 
-The script is `dist/aiconnect-elements.js` of the npm package `@tensorpass/aiconnect-elements`. Load it from jsDelivr as in [Add it to your site](#add-it-to-your-site), or host the file with your site's files. Version 0.1.21 weighs 937 KB on jsDelivr, about 267 KB with gzip. A page with a tight script budget can load `aiconnect-loader.js` first. This file, under 10 KB and about 4 KB with gzip, draws the chat's button and loads the full script when the visitor points at the button or presses it. The [Web Components guide](https://tensorpass.app/docs/modules/web-components) lists every attribute.
+The script is `dist/aiconnect-elements.js` of the npm package `@tensorpass/aiconnect-elements`. Load it from jsDelivr as in [Add it to your site](#add-it-to-your-site), or host the file with your site's files. Version 0.1.23 weighs 974 KB on jsDelivr, about 279 KB with gzip. A page with a tight script budget can load `aiconnect-loader.js` first. This file, under 10 KB and about 4 KB with gzip, draws the chat's button and loads the full script when the visitor points at the button or presses it. The [Web Components guide](https://tensorpass.app/docs/modules/web-components) lists every attribute.
 
 A page built with plain JavaScript and a bundler can use `AiConnect` and `runConversation` without React. The [JavaScript quickstart](https://tensorpass.app/docs/quickstart/javascript) shows how to build the connect button and the chat yourself.
 
@@ -233,6 +233,14 @@ npx @tensorpass/aiconnect site-key shop.example
 ```
 
 The Web Components take it as `data-site-key` on their script tag or `site-key` on the element, and the WordPress plugin as its TensorPass site key setting, under Settings, AI Connect. Coding agents get the key from TensorPass's account MCP server at https://plan.tensorpass.app/mcp.
+
+A developer who builds the integration for a client's site writes their own `devId`, the Solana or Bitcoin address their payouts go to. With it, the site earns 2.5 percent of each plan payment of a subscriber it brought, for 2 years from that subscriber's first payment, and the developer 2.5 percent for as long as the site sends that `devId`. Without it, the site earns 5 percent for 12 months. The client sends the `devId` with the TensorPass sign in on the page and with each call to the plan's gateway, and it hands the `devId` to AI Wallet with its status, connect and chats; the wallet sends it beside the site's origin on the plan's sign in and chats. The developer reads what the address earned at https://plan.tensorpass.app/developers:
+
+```ts
+const client = new AiConnect({ siteKey, devId: 'CkGjwUJL7S9F2FYyvFnh1ShgznwmoafdqD2BXZMzNnca' });
+```
+
+The Web Components take it as `dev-id` on the element or `data-dev-id` on their script tag, the WordPress plugin as its Developer ID setting, and the Shopify app embed as its Developer ID setting.
 
 Each sign in opens in a popup from the visitor's click, with PKCE and a checked state, and comes back to the site's return page. Give the client a page that does nothing else, so the popup never loads the whole site:
 
@@ -327,6 +335,15 @@ The tool loop of `useAiChat` and `runConversation` calls the tools the model ask
 
 A site built in GoHighLevel, Webflow, Wix, Squarespace or Framer takes the script and the chat as pasted code, and has no way to serve `/api/mcp` on its own domain. Point `mcp` at a server on another origin. That server answers the browser's preflight with 204, `Access-Control-Allow-Origin` set to the site or to `*`, `POST` as the method, the request headers the preflight names and an `Access-Control-Max-Age`, and it exposes `mcp-session-id`. The client sends `mcp-method` and `mcp-name` since the MCP revision of 28 July 2026, so a fixed list of headers that leaves them out blocks its first request. The MCP specification asks a server to answer 403 to a request whose `Origin` it does not allow. A server behind OAuth also allows `authorization` and exposes `www-authenticate`. The [web components example](examples/web-components) does all this when `ALLOWED_ORIGIN` names the site.
 
+### Let apps find your MCP server
+
+The TensorPass app's browser finds the MCP server of a page it opens, offers its tools to the user's agents, and runs them from the page with the user's approval, so a site that never added the SDK gets an AI that acts on it. A site publishes its server in one of two ways, which the app reads in this order:
+
+1. A `<link rel="mcp" href="/mcp/server-card">` in the page, whose address serves the server's [Server Card](https://github.com/modelcontextprotocol/experimental-ext-server-card).
+2. An AI Catalog at `/.well-known/ai-catalog.json`, the domain wide discovery of MCP Server Cards ([SEP-2127](https://modelcontextprotocol.io/seps/2127-mcp-server-cards), with the status Final on 13 December 2026). Its entry of type `application/mcp-server-card+json` links the card by `url` or holds it in `data`.
+
+The card names the server and lists a `remotes` entry of type `streamable-http` with the endpoint's full address. `discoverMcpServer({ origin, links, fetch })` reads both ways and returns the first endpoint a client can open with nothing to fill in, and `serverOfCard` and `cardEntriesOf` read one document. The [discovery guide](https://tensorpass.app/docs/guides/app-discovery) gives the documents to publish.
+
 ### Images in tool results
 
 A tool's images reach the visitor's model when four things hold: the site leaves them on, the wallet or the web account takes them in a tool result (`toolImages` in the connection state), the model reads images (`reads.image`), and the image fits the request's budget. The modules and `useAiChat` turn them on by default. A site turns them off with `toolImages={false}` on a module, `tool-images="false"` on a Web Component, or `toolImages: false` in `useAiChat`. The guards read text only, so words written inside an image from a third party MCP server, such as an instruction, reach the model unchecked: a site whose tools return images it does not produce turns them off. A headless site passes `toolImages: takesToolImages(client.state)` to `runConversation`, and its `ToolSource` reads `options.images` in `callTool` to know it may answer with image parts.
@@ -374,6 +391,40 @@ This repository is also the `tensorpass` plugin marketplace for Claude Code. Its
 
 From a shell, `claude plugin marketplace add tensorpass/aiconnect` and `claude plugin install aiconnect@tensorpass` do the same. Then ask Claude Code to add an AI chat to your site.
 
+### Tool approval
+
+Tool approval is off until a site passes `approval` to `runConversation`, `useAiChat`, a module or an element. A site that passes nothing keeps today's behaviour, where every tool the model asks for runs at once. The modes follow Claude Code's permission modes:
+
+| Mode | What happens to a call that nothing earlier settled |
+| --- | --- |
+| `ask`, the default once `approval` is set | The chat shows a card with Approve, Decline and "Always approve in this chat". A card left 10 minutes without an answer counts as declined, and Stop ends the conversation while a card waits. |
+| `auto` | One short request to the visitor's own model returns a JSON verdict. A blocked call does not run: the model reads the reason as the tool's result, and the visitor sees "Action blocked" with the reason and "Allow anyway", which runs that exact call once. 3 blocks in a row or 20 in a conversation switch the chat to Ask, an approval on the next card switches it back, and a failed or unreadable verdict counts as a block. |
+| `trust` | The call runs with no card and no classifier, for a site's internal tools. |
+
+Every mode follows the same decision order. A tool the model was not offered is refused. The site's rules come next, `{ tool, when?, effect: 'allow' | 'ask' | 'deny' }`, where the first rule that matches settles the call, `deny` holds in Trust and `ask` shows a card in Auto and Trust. A kind of call the visitor approved for the conversation runs next. A tool whose MCP server annotates it `readOnlyHint: true` runs with no card and no classifier. The mode settles what is left. `McpToolSource` keeps a tool's `title` and `annotations`, and the loop sends the model only the name, the description and the input schema.
+
+```tsx
+import { AiChatPanel } from '@tensorpass/aiconnect-react';
+
+<AiChatPanel
+  system="You help customers of this bookshop."
+  mcp="/api/mcp"
+  approval={{
+    mode: 'auto',
+    rules: [
+      { tool: 'refund_order', effect: 'ask' },
+      { tool: 'place_order', when: (args) => Number(args.total) > 100, effect: 'ask' },
+      { tool: 'delete_*', effect: 'deny' },
+    ],
+  }}
+  approvalDetails={(call) => (call.name === 'place_order' ? <OrderSummary args={call.arguments} /> : undefined)}
+/>
+```
+
+A site declares the actions it always confirms with `ask` rules. A tool flagged sensitive in its own code, as `sensitive: true` or `sensitive: (input) => boolean`, maps onto `{ tool, effect: 'ask' }` or `{ tool, when: sensitive, effect: 'ask' }`. `CONFIRMED_ACTIONS` in `@tensorpass/aiconnect/approval` lists the kinds of action the SDK advises a site to confirm, and the Auto classifier blocks them unless the visitor asked for exactly that call: an action that spends money or creates a charge, one that sends a message or an email to someone other than the visitor, a deletion, a change of permissions, team, account or settings, a public post, and anything that cannot be undone. With `approval` set, the SDK also adds a short block to the site's instructions. It tells the model to state in one sentence what it is about to do and why before a call that changes data, to ask which item the visitor means when several match, and to call a declined, expired or blocked action again only when the visitor asks.
+
+The classifier reads what Claude Code's classifier reads: the visitor's messages, the earlier calls whose tools are not read only, the site's `system` prompt, and the proposed call with its tool's description and annotations. The tools' results and the model's own text stay out of it, so text planted in a result cannot argue a call through. It runs on the visitor's account and adds one round trip before each call it judges. `useAiChat` gives each `ToolActivity` an `approval` (`pending`, `approved`, `declined`, `blocked` or `expired`, with the classifier's `reason` for a block), a `decide(answer)` while its card waits and an `allowAnyway()` on a blocked call of the last turn, so a site with its own interface draws the card itself. The Web Components take the mode as `approval="ask"`, `"auto"` or `"trust"`, and a whole policy with rules through the element's `approval` property. The approval runs in the visitor's page, and your MCP server still checks the visitor's rights on each call. The [tool approval guide](https://tensorpass.app/docs/guides/tool-approval) compares these choices with the approval of other agent SDKs.
+
 ## Interface modules
 
 The interface modules are ready made AI interfaces that connect to the visitor's wallet and to your MCP tools.
@@ -401,6 +452,8 @@ While a module takes the whole screen, Back on an Android phone closes it and le
 | `toolLabels` | A plain name per tool, shown while it runs. |
 | `guards` | Your values for the guards: internal names, allowed hosts, the safe answer. |
 | `toolImages` | On unless `false`: the images your tools return reach a model that reads them. The Web Components take `tool-images="false"`. See [Images in tool results](#images-in-tool-results). |
+| `approval` | Tool approval: `'ask'`, `'auto'`, `'trust'` or a policy with rules. Off when left out. See [Tool approval](#tool-approval). |
+| `approvalDetails` | What a call that waits for the visitor will do, drawn from your data. The card shows the call's arguments as labelled fields without it. |
 | `renderToolResults` | Your own cards for a turn's tool results. Its second argument holds every file the visitor added so far. |
 | `credit` | The TensorPass mark and the line "AI features powered by TensorPass" under the question box, in the page's language, linked to TensorPass with your host as the source. `{ href }` points the link at your own page. Inside the TensorPass app, where the visitor already is, it is left out. |
 | `footer` | Your own line under the question box, such as a privacy note, drawn before the credit. Nothing is drawn without it. |

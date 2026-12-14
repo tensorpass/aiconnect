@@ -63,9 +63,20 @@ export interface ToolMessage {
 
 export type ChatMessage = SystemMessage | UserMessage | AssistantMessage | ToolMessage;
 
+// The hints an MCP server gives about what a tool does, such as whether it only reads. They are the server's own
+// word, which nothing checks. See modelcontextprotocol.io/specification/2025-06-18/server/tools.
+export interface ToolAnnotations {
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
+  openWorldHint?: boolean;
+}
+
 export interface ToolDefinition {
   name: string;
+  title?: string;
   description: string;
+  annotations?: ToolAnnotations;
   inputSchema: JsonSchema;
 }
 

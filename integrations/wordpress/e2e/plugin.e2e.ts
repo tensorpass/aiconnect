@@ -15,6 +15,8 @@ const SITE = 'http://localhost:5046';
 const MCP_URL = `${SITE}/wp-json/aiconnect/v1/mcp`;
 const MISTRAL_CHAT = 'https://api.mistral.ai/v1/chat/completions';
 const POST_TITLE = 'Feeding a sourdough starter';
+// The developer ID that scripts/e2e.sh saves in the plugin's settings.
+const DEV_ID = 'CkGjwUJL7S9F2FYyvFnh1ShgznwmoafdqD2BXZMzNnca';
 const QUESTION = 'How often should I feed my starter?';
 const ANSWER = 'Twice a day, with equal weights of flour and water.';
 
@@ -121,7 +123,7 @@ test('the MCP server gives a post for members only the text its page shows a vis
   expect(page).not.toContain('14 hours');
 });
 
-test('the block writes the chat with the site\'s MCP server and return page, and loads its script', async ({
+test('the block writes the chat with the site\'s MCP server, return page and dev-id, and loads its script', async ({
   page,
 }) => {
   await page.goto(`${SITE}/ask-block/`);
@@ -130,6 +132,7 @@ test('the block writes the chat with the site\'s MCP server and return page, and
   await expect(element).toHaveAttribute('mcp', MCP_URL);
   await expect(element).toHaveAttribute('launcher-label', 'Ask the club');
   await expect(element).toHaveAttribute('sign-in-callback', `${SITE}/wp-content/plugins/aiconnect/sign-in.html`);
+  await expect(element).toHaveAttribute('dev-id', DEV_ID);
   await expect(page.getByRole('button', { name: 'Ask the club', exact: true })).toBeVisible();
   await expect(page.locator('script[src*="aiconnect-elements.js"]')).toHaveAttribute('defer', '');
 });

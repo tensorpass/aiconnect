@@ -154,7 +154,8 @@ export function AiSearch({ ref, ...props }: AiSearchProps) {
           <SearchBar bar={bar} input={input} chat={chat} started={started} placeholder={props.placeholder}
             analytics={props.analytics} voice={Boolean(props.attachments) && props.attachments?.voice !== false} />
           {started ? (
-            <SearchResult chat={chat} toolLabels={props.toolLabels} renderToolResults={props.renderToolResults} />
+            <SearchResult chat={chat} toolLabels={props.toolLabels} renderToolResults={props.renderToolResults}
+              approvalDetails={props.approvalDetails} />
           ) : <Suggestions items={props.suggestions} onPick={bar.search} />}
           <ModuleFoot credit={props.credit}>{props.footer}</ModuleFoot>
         </div>

@@ -6,11 +6,11 @@
 // the chat of the next page takes it back.
 
 import type { ComponentType } from 'react';
-import type { ToolSource } from '@tensorpass/aiconnect';
 import { AiChatInline, AiChatPage, AiChatPanel, AiChatPopup } from '@tensorpass/aiconnect-react';
 import type { AiChatPanelProps } from '@tensorpass/aiconnect-react';
-import { moduleProps, SHARED_ATTRIBUTES } from './moduleAttributes.ts';
+import { SHARED_ATTRIBUTES } from './moduleAttributes.ts';
 import { ModuleElement } from './ModuleElement.tsx';
+import type { SharedProps } from './ModuleElement.tsx';
 
 const OVERLAYS: Record<string, ComponentType<AiChatPanelProps>> = {
   panel: AiChatPanel,
@@ -44,9 +44,8 @@ export class ChatElement extends ModuleElement {
     }));
   };
 
-  protected module(tools: ToolSource | undefined) {
+  protected module(props: SharedProps) {
     const variant = this.getAttribute('variant') ?? 'inline';
-    const props = { ...moduleProps(this), tools, footer: this.footer() };
     if (variant === 'inline') {
       return <AiChatInline {...props} />;
     }
