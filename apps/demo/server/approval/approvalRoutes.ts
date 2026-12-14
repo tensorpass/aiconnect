@@ -15,7 +15,7 @@ import type { Connect } from 'vite';
 import { decide, onOutcome, openRequest, waitingRequests, withdraw } from './cosignDesk.ts';
 import { challengeFor, checkAssertion, passkeysOf, registerPasskey } from './passkeys.ts';
 import type { PasskeyAssertion, PasskeyRegistration } from './passkeys.ts';
-import { approvalTokenFor, MISLABELLED_TOOL, runShopAction, SHOP_ACTIONS } from './shopActions.ts';
+import { factorTokenFor, MISLABELLED_TOOL, runShopAction, SHOP_ACTIONS } from './shopActions.ts';
 import type { ShopCall } from './shopActions.ts';
 import { DEMO_TOTP_SECRET, spendTotp } from './totp.ts';
 
@@ -89,7 +89,7 @@ const ROUTES: Record<string, Route> = {
   'POST /verify': async (request, response, visitor) => {
     const body = await bodyOf<VerifyBody>(request);
     checkFactor(request, visitor, body);
-    json(response, 200, { token: approvalTokenFor(visitor, body.call) });
+    json(response, 200, { token: factorTokenFor(visitor, body.call) });
   },
   'POST /cosign': async (request, response, visitor) => {
     const { call, expiresAt } = await bodyOf<{ call: ShopCall; expiresAt: number }>(request);

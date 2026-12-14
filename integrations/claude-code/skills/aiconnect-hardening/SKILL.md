@@ -126,7 +126,7 @@ export const approval = {
 };
 ```
 
-1. The server signs the token with `issueApprovalToken` only after it checked the factor itself (the WebAuthn signature over its own challenge, or the code), or once the second person approved. It binds the tool, a hash of the arguments, the visitor of the session and an expiry of a few minutes.
+1. The server signs the token with `issueApprovalToken` only after it checked the factor itself (the WebAuthn signature over its own challenge, or the code), or once the second person approved. It binds the tool, a hash of the arguments, the visitor of the session and an expiry of a few minutes. After a factor, it signs only for the tools its rules put behind `verify`: a tool behind `cosign` gets its token from the second person's approval alone, or a visitor who passes the factor could sign the call the second person was meant to approve.
 2. The tool's endpoint calls `verifyApprovalToken` before the write, with the visitor of its own session, never one the page sends. A token for another tool, other arguments or another visitor is refused, and a token is spent once. Behind several processes, give it a shared store (Redis `SET NX` with the token's expiry).
 3. `McpToolSource` sends the token in the call's `_meta` under `app.tensorpass/approvalToken` (`APPROVAL_TOKEN_META`). An endpoint that receives no token for a `verify` tool refuses the call, which also covers a page that dropped the rule.
 4. The server runs a cosigned call itself once the second person approves, with a token it signs for the visitor's call, since the visitor's page may be closed. Keep the key out of the page and out of the repository.

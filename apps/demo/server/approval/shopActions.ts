@@ -56,6 +56,15 @@ export interface ShopCall {
   arguments: Record<string, unknown>;
 }
 
+// The token for a call the visitor's factor approved. The factor confirms the refund alone: the deletion waits for the
+// manager, so a factor that holds never signs a token for it, which would let the visitor skip the manager.
+export function factorTokenFor(visitor: string, call: ShopCall): string {
+  if (call.name !== REFUND_ORDER) {
+    throw new Error(`A second factor does not confirm ${call.name}.`);
+  }
+  return approvalTokenFor(visitor, call);
+}
+
 // The token for a call the visitor's factor or the manager approved.
 export function approvalTokenFor(visitor: string, call: ShopCall): string {
   const claims = { toolName: call.name, arguments: call.arguments, visitorId: visitor };
