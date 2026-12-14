@@ -480,3 +480,8 @@ test('a call the visitor\'s factor confirmed carries its approval token in the c
   assert.equal(await source.callTool('refund_order', {}), 'Refunded');
   assert.deepEqual(received, ['v1.data.signature', undefined]);
 });
+
+test('a relative address is taken without a page, as on a server render, and fails at the first request', async () => {
+  const source = new McpToolSource('/api/mcp');
+  await assert.rejects(source.listTools(), /Invalid URL/);
+});

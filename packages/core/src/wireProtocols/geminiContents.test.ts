@@ -214,3 +214,27 @@ test('the parts of the system instruction reach the model as paragraphs, so inst
   }, URL_GENERATE);
   assert.deepEqual(request.messages[0], { role: 'system', content: 'Answer in French.\n\nKeep it under 20 words.' });
 });
+
+test('consecutive model contents are one answer, as a chat keeps a streamed answer in one content per chunk', () => {
+  const { request } = geminiContents.read({
+    contents: [
+      ...QUESTION,
+      { role: 'model', parts: [{ text: 'Let me ' }] },
+      { role: 'model', parts: [{ text: 'look.' }] },
+      { role: 'model', parts: [{ functionCall: { name: 'search', args: { genre: 'novel' } } }] },
+      { role: 'user', parts: [{ functionResponse: { name: 'search', response: { title: 'Dune' } } }] },
+      { role: 'model', parts: [{ text: 'Dune.' }] },
+      { role: 'model', parts: [{ text: '' }] },
+    ],
+  }, URL_GENERATE);
+  assert.deepEqual(request.messages, [
+    { role: 'user', content: 'Find me a book' },
+    {
+      role: 'assistant',
+      content: 'Let me look.',
+      toolCalls: [{ id: 'call_1', name: 'search', arguments: { genre: 'novel' } }],
+    },
+    { role: 'tool', toolCallId: 'call_1', name: 'search', content: '{"title":"Dune"}' },
+    { role: 'assistant', content: 'Dune.' },
+  ]);
+});

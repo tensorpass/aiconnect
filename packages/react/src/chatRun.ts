@@ -216,7 +216,9 @@ async function runOnChat(context: SendContext, turns: (current: ChatTurn[]) => C
       showStop(reason, run, copy);
     } else if (!signal.aborted) {
       // An answer the site stopped itself ends without an error.
-      run.writes.updateTurn((turn) => ({ ...turn, failed: true }));
+      // A run with no question is an Allow anyway: the transcript already holds the turn's exchange, so the turn
+      // stays one that answered.
+      run.writes.updateTurn((turn) => ({ ...turn, failed: run.asked !== null }));
       setFailure(answerFailure(reason, context));
     }
   } finally {
