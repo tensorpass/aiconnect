@@ -33,6 +33,8 @@ export interface KeptChat {
   system: string;
   guards?: GuardPolicy;
   transcript: RefObject<ChatMessage[]>;
+  // Where the messages of each turn begin in the transcript, turn by turn.
+  turnStarts: RefObject<number[]>;
   activeGuard: RefObject<ChatGuard | null>;
   setGuard: Dispatch<SetStateAction<ChatGuard | null>>;
   setTurns: Dispatch<SetStateAction<ChatTurn[]>>;
@@ -62,11 +64,26 @@ export function useConversationKey(variant: ChatVariant | null, system: string):
   return key;
 }
 
-// Puts a kept conversation back, before any question this page already sent, under this page's instructions. Its
-// guard reads what the visitor wrote and what the tools returned, so the answers taken back draw their links.
+// Where each of `exchanges` begins in a transcript that holds them after its instructions.
+function startsOf(exchanges: ChatMessage[][]): number[] {
+  let start = 1;
+  return exchanges.map((exchange) => {
+    const begins = start;
+    start += exchange.length;
+    return begins;
+  });
+}
+
+// Puts a kept conversation back, before any question this page already sent, under this page's instructions, each
+// turn with its exchange. Its guard reads what the visitor wrote and what the tools returned, so the answers taken
+// back draw their links.
 function putBack(saved: SavedConversation, kept: KeptChat): void {
+  const messages = saved.exchanges.flat();
   kept.transcript.current = [
-    { role: 'system', content: kept.system }, ...saved.transcript, ...kept.transcript.current.slice(1),
+    { role: 'system', content: kept.system }, ...messages, ...kept.transcript.current.slice(1),
+  ];
+  kept.turnStarts.current = [
+    ...startsOf(saved.exchanges), ...kept.turnStarts.current.map((start) => start + messages.length),
   ];
   const guard = kept.activeGuard.current ?? createChatGuard(kept.guards);
   guard.remember(kept.transcript.current);
@@ -88,7 +105,8 @@ function save(key: string, kept: KeptChat): void {
   const running = kept.running.answer.current;
   const asKept = running?.asKept;
   const shown = asKept && turns.length > 0 ? turns.with(-1, asKept(turns.at(-1)!)) : turns;
-  const conversation = keptConversation({ turns: shown, busy: running !== null, transcript: kept.transcript.current });
+  const conversation = keptConversation({ turns: shown, busy: running !== null, transcript: kept.transcript.current,
+    starts: kept.turnStarts.current });
   writeConversation(key, { ...conversation, open, account: state.account ?? null });
 }
 

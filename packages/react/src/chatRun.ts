@@ -272,6 +272,9 @@ export interface SendContext {
   tools?: ToolSource;
   approval?: ChatApproval;
   transcript: RefObject<ChatMessage[]>;
+  // Where the messages of each turn begin in the transcript, turn by turn, so the conversation kept for the next page
+  // gives each turn its own (savedConversation.ts).
+  turnStarts: RefObject<number[]>;
   keep: () => void;
   restarts: RefObject<number>;
   running: RefObject<RunningAnswer | null>;
@@ -358,12 +361,33 @@ function showEnd(reason: unknown, run: QuestionRun, context: SendContext) {
   }
 }
 
+// The turn a run writes into: a question's own, which it adds, or the last turn, which a run that continues it
+// changes as it starts.
+type TurnOpening = { asked: ChatTurn } | { continued: (turn: ChatTurn) => ChatTurn };
+
+// A call stays allowed anyway from the last turn alone, so the turns before a new question lose the offer.
+const withoutAllowAnyway = (turn: ChatTurn): ChatTurn => (turn.tools.some((activity) => activity.allowAnyway)
+  ? { ...turn, tools: turn.tools.map((activity): ToolActivity => ({ ...activity, allowAnyway: undefined })) }
+  : turn);
+
+// Opens the run's turn. A question's turn holds the messages from the end of the transcript on, since the run
+// before it has ended and written all it keeps, whatever its calls became: run, refused by a rule, declined,
+// interrupted or never started.
+function openTurn({ setTurns, transcript, turnStarts }: SendContext, opening: TurnOpening): void {
+  if ('continued' in opening) {
+    setTurns((current) => updateLast(current, opening.continued));
+    return;
+  }
+  turnStarts.current = [...turnStarts.current, transcript.current.length];
+  setTurns((current) => [...current.map(withoutAllowAnyway), opening.asked]);
+}
+
 // Runs `work` as the chat's one running answer and writes its outcome: the answer, the guard's safe answer, or the
 // failure. Starting a run stops the one that runs, as `stop` does: it would otherwise go on writing into the new
 // run's turn, and join the transcript after it once it ends. The new run starts once the stopped one settled what it
-// saved, so its model reads what the tools did, and a chat that started again meanwhile starts nothing. `turns` gives
-// the turns the run starts from.
-function runOnChat(context: SendContext, turns: (current: ChatTurn[]) => ChatTurn[],
+// saved, so its model reads what the tools did, and a chat that started again meanwhile starts nothing. `opening`
+// gives the turn the run writes into.
+function runOnChat(context: SendContext, opening: TurnOpening,
   work: (run: QuestionRun) => Promise<void>): Promise<void> {
   const { running, restarts, setBusy } = context;
   const previous = running.current;
@@ -373,7 +397,7 @@ function runOnChat(context: SendContext, turns: (current: ChatTurn[]) => ChatTur
   running.current = answer;
   setBusy(true);
   const conversation = restarts.current;
-  const begin = () => (restarts.current === conversation ? runAnswer(context, answer, turns, work) : undefined);
+  const begin = () => (restarts.current === conversation ? runAnswer(context, answer, opening, work) : undefined);
   answer.ended = (previous ? previous.ended.then(begin) : Promise.resolve(begin())).finally(() => {
     // A run started after a stop has taken over; its own end clears `busy`. A run that ended is no longer the one
     // `stop` or the next question stops.
@@ -386,22 +410,22 @@ function runOnChat(context: SendContext, turns: (current: ChatTurn[]) => ChatTur
 }
 
 // The running turn as the conversation keeps it should the page go: once the run saved a message, without the words
-// written since, and with the calls of the answer saved last, which the turn may not show yet, so the next page pairs
-// the turn with its exchange.
+// written since, and with the calls of the answer saved last, which the turn may not show yet, so the next page shows
+// the calls its model reads.
 function keptTurn(turn: ChatTurn, run: QuestionRun): ChatTurn {
   const shown = run.record.kept ? run.turn.withoutUnsettled(turn) : turn;
   return run.record.askedCalls().reduce((kept, call) => withActivity(kept, call, (activity) => activity,
     run.guard.toolVisible(call.name)), shown);
 }
 
-// Runs `work` on the last turn of `turns`. Should the page go while it runs, the conversation keeps that turn as a
+// Runs `work` on the turn `opening` gives. Should the page go while it runs, the conversation keeps that turn as a
 // stop leaves it (`keptTurn`).
-async function runAnswer(context: SendContext, answer: RunningAnswer, turns: (current: ChatTurn[]) => ChatTurn[],
+async function runAnswer(context: SendContext, answer: RunningAnswer, opening: TurnOpening,
   work: (run: QuestionRun) => Promise<void>): Promise<void> {
-  const { connection, guard, tools, approval, setTurns, setFailure } = context;
+  const { connection, guard, tools, approval, setFailure } = context;
   const { signal } = answer.controller;
   setFailure(null);
-  setTurns(turns);
+  openTurn(context, opening);
   const writes = runWrites(signal, context);
   const turn = lastTurnHooks(writes.updateTurn, guard);
   const record = new RunRecord({ write: writes.lasting.record, settle: turn.settle, unsettle: turn.unsettle });
@@ -415,15 +439,10 @@ async function runAnswer(context: SendContext, answer: RunningAnswer, turns: (cu
   }
 }
 
-// A call stays allowed anyway from the last turn alone, so the turns before a new question lose the offer.
-const withoutAllowAnyway = (turn: ChatTurn): ChatTurn => (turn.tools.some((activity) => activity.allowAnyway)
-  ? { ...turn, tools: turn.tools.map((activity): ToolActivity => ({ ...activity, allowAnyway: undefined })) }
-  : turn);
-
 // Sends one question and keeps the exchange in the transcript. A question that was stopped or failed adds nothing.
 export function sendQuestion(question: AskedQuestion, context: SendContext): Promise<void> {
   const turn: ChatTurn = { question: question.text, attachments: question.attachments, answer: '', tools: [] };
-  return runOnChat(context, (current) => [...current.map(withoutAllowAnyway), turn], async (run) => {
+  return runOnChat(context, { asked: turn }, async (run) => {
     run.record.asked = { role: 'user', content: question.text };
     const reads = await settledReads(run, context);
     const asked = await askedMessage(question, reads, run.writes.updateTurn);
@@ -437,7 +456,7 @@ export function sendQuestion(question: AskedQuestion, context: SendContext): Pro
 // Continues the last turn from the conversation the model reads, with the tools offered, and with `allowedCall` run
 // first when there is one.
 function continueLast(context: SendContext, change: (turn: ChatTurn) => ChatTurn, allowedCall?: ToolCall) {
-  return runOnChat(context, (current) => updateLast(current, change), async (run) => {
+  return runOnChat(context, { continued: change }, async (run) => {
     await settledReads(run, context);
     keepAnswer(run, await runConversation({ ...conversationOf(run, context.transcript.current), allowedCall }));
   });

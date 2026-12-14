@@ -53,6 +53,7 @@ function shop() {
 
 const turns = () => cells.values[5] as ChatTurn[];
 const transcript = () => (cells.values[1] as { current: ChatMessage[] }).current;
+const turnStarts = () => (cells.values[11] as { current: number[] }).current;
 
 // Resolves once the last turn's first tool waits for an answer.
 async function card() {
@@ -187,9 +188,10 @@ test('a failed Allow anyway keeps its turn, so the next page shows the questions
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(ran, ['place_order']);
   assert.notEqual(turns()[1].failed, true);
-  const kept = keptConversation({ turns: turns(), transcript: transcript(), busy: false });
+  const kept = keptConversation({ turns: turns(), transcript: transcript(), starts: turnStarts(), busy: false });
   const next = JSON.parse(storedText({ ...kept, open: true, account: null })!) as SavedConversation;
-  const asked = next.transcript.flatMap((message) => (message.role === 'user' ? [message.content] : []));
+  const asked = next.exchanges.map((exchange) => exchange.flatMap((message) => (
+    message.role === 'user' ? [message.content] : [])));
   assert.deepEqual(next.turns.map(({ question }) => question), ['Hi', 'Is Piranesi in stock?']);
-  assert.deepEqual(asked, ['Hi', 'Is Piranesi in stock?']);
+  assert.deepEqual(asked, [['Hi'], ['Is Piranesi in stock?']]);
 });

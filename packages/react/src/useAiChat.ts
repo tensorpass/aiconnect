@@ -112,7 +112,8 @@ function useLeftPage(stop: () => void): RefObject<boolean> {
 // The state of a chat: its transcript, the times it started again, the answer it runs, the conversation's guard and
 // approvals, and its turns. The guard is created at the conversation's first question and kept until `reset`, in a
 // ref for the questions and in the state for the links the interface draws. The turns are also held in a ref, written
-// at each change, which the conversation kept for the next page reads at once, before the chat renders them again.
+// at each change, which the conversation kept for the next page reads at once, before the chat renders them again,
+// with where each turn's messages begin in the transcript, so it keeps each turn with its own.
 function useChatState(system: string) {
   const transcriptRef = useRef<ChatMessage[]>([{ role: 'system', content: system }]);
   const runningRef = useRef<RunningAnswer | null>(null);
@@ -124,13 +125,14 @@ function useChatState(system: string) {
   const approvalMemoryRef = useRef<ApprovalMemory>(createApprovalMemory());
   const restartsRef = useRef(0);
   const latestTurnsRef = useRef<ChatTurn[]>(turns);
+  const turnStartsRef = useRef<number[]>([]);
   const setTurns = useCallback((change: SetStateAction<ChatTurn[]>) => {
     latestTurnsRef.current = typeof change === 'function' ? change(latestTurnsRef.current) : change;
     setShownTurns(latestTurnsRef.current);
   }, [latestTurnsRef, setShownTurns]);
   return {
     transcriptRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef, guard, setGuard, turns, setTurns, busy,
-    setBusy, failure, setFailure, latestTurnsRef,
+    setBusy, failure, setFailure, latestTurnsRef, turnStartsRef,
   };
 }
 
@@ -142,7 +144,7 @@ type ChatState = ReturnType<typeof useChatState>;
 function useRunContext(options: UseAiChatOptions, chat: ChatState, left: RefObject<boolean>, keep: () => void) {
   const { client, moduleMessages, failureMessages } = useAiConnect();
   const { tools, guards, toolImages = true, approval } = options;
-  const { transcriptRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef } = chat;
+  const { transcriptRef, turnStartsRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef } = chat;
   const { setGuard, setTurns, setFailure, setBusy } = chat;
   return useCallback(function contextOf(connection: SendContext['connection']): SendContext {
     activeGuardRef.current ??= createChatGuard(guards);
@@ -157,10 +159,11 @@ function useRunContext(options: UseAiChatOptions, chat: ChatState, left: RefObje
       ? { setting: approval, memory: approvalMemoryRef.current, allowAnyway }
       : undefined;
     return { connection, toolImages, guard: activeGuardRef.current, tools, approval: chatApproval,
-      transcript: transcriptRef, keep, restarts: restartsRef, running: runningRef, setTurns, setFailure, setBusy,
-      copy: moduleMessages, failures: { client, messages: failureMessages } };
+      transcript: transcriptRef, turnStarts: turnStartsRef, keep, restarts: restartsRef, running: runningRef, setTurns,
+      setFailure, setBusy, copy: moduleMessages, failures: { client, messages: failureMessages } };
   }, [client, tools, guards, toolImages, approval, moduleMessages, failureMessages, left, keep, transcriptRef,
-    restartsRef, runningRef, activeGuardRef, approvalMemoryRef, setGuard, setTurns, setFailure, setBusy]);
+    turnStartsRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef, setGuard, setTurns, setFailure,
+    setBusy]);
 }
 
 // The runs a chat starts on the connection of that moment, unless the chat left the page: a question, and the last
@@ -186,6 +189,37 @@ function useRuns(contextOf: (connection: SendContext['connection']) => SendConte
   return { send, continueLast };
 }
 
+// What takes turns back: `reset` starts the conversation again, and the answer it ran and the one that answer stopped
+// keep nothing. `dropFailedTurn` takes back the last turn when it failed before the model asked for any tool and shows
+// no text of its answer, so asking it again does not repeat it; such a turn holds no message of the transcript. A
+// turn whose model asked for tools keeps their calls and results in the conversation.
+function useTakeBacks(chat: ChatState, system: string, forget: () => void) {
+  const { transcriptRef, turnStartsRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef } = chat;
+  const { setGuard, setTurns, setFailure, latestTurnsRef } = chat;
+  const reset = useCallback(() => {
+    restartsRef.current += 1;
+    runningRef.current?.controller.abort();
+    transcriptRef.current = [{ role: 'system', content: system }];
+    turnStartsRef.current = [];
+    activeGuardRef.current = null;
+    approvalMemoryRef.current = createApprovalMemory();
+    setGuard(null);
+    setTurns([]);
+    setFailure(null);
+    forget();
+  }, [system, forget, restartsRef, runningRef, transcriptRef, turnStartsRef, activeGuardRef, approvalMemoryRef,
+    setGuard, setTurns, setFailure]);
+  const dropFailedTurn = useCallback(() => {
+    const last = latestTurnsRef.current.at(-1);
+    if (last?.failed && !last.answer) {
+      setTurns((current) => current.slice(0, -1));
+      turnStartsRef.current = turnStartsRef.current.slice(0, -1);
+    }
+    setFailure(null);
+  }, [latestTurnsRef, turnStartsRef, setTurns, setFailure]);
+  return { reset, dropFailedTurn };
+}
+
 // The chat, with its conversation kept under `key` (useKeptConversation.ts), or under none when it is null. The
 // modules give a key of their own form, and their Try again continues a turn whose tools ran before its answer failed
 // with `continueTurn`, which `useAiChat` leaves out.
@@ -193,40 +227,16 @@ export function useChatKeptUnder(options: UseAiChatOptions, key: string | null) 
   const { system, guards } = options;
   const { client, state } = useAiConnect();
   const chat = useChatState(system);
-  const { transcriptRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef, setGuard, setTurns } = chat;
-  const { turns, busy, setFailure, latestTurnsRef } = chat;
+  const { transcriptRef, turnStartsRef, runningRef, activeGuardRef, setGuard, setTurns } = chat;
+  const { turns, busy, latestTurnsRef } = chat;
   const stop = useCallback(() => runningRef.current?.controller.abort(), [runningRef]);
   const left = useLeftPage(stop);
   const { restored, forget, keep } = useKeptConversation({ key, client, system, guards, transcript: transcriptRef,
-    activeGuard: activeGuardRef, setGuard, setTurns, running: { turns, busy, latestTurns: latestTurnsRef,
-      answer: runningRef } });
+    turnStarts: turnStartsRef, activeGuard: activeGuardRef, setGuard, setTurns, running: { turns, busy,
+      latestTurns: latestTurnsRef, answer: runningRef } });
   const { send, continueLast } = useRuns(useRunContext(options, chat, left, keep), left);
   useCosignWatch(turns, setTurns, options.approval);
-
-  // Starts the conversation again. The answer it ran and the one that answer stopped keep nothing.
-  const reset = useCallback(() => {
-    restartsRef.current += 1;
-    runningRef.current?.controller.abort();
-    transcriptRef.current = [{ role: 'system', content: system }];
-    activeGuardRef.current = null;
-    approvalMemoryRef.current = createApprovalMemory();
-    setGuard(null);
-    setTurns([]);
-    setFailure(null);
-    forget();
-  }, [system, forget, restartsRef, runningRef, transcriptRef, activeGuardRef, approvalMemoryRef, setGuard, setTurns,
-    setFailure]);
-
-  // Takes back the last turn when it failed before the model asked for any tool and shows no text of its answer, so
-  // asking it again does not repeat it. A turn whose model asked for tools keeps their calls and results in the
-  // conversation.
-  const dropFailedTurn = useCallback(() => {
-    setTurns((current) => {
-      const last = current.at(-1);
-      return last?.failed && !last.answer ? current.slice(0, -1) : current;
-    });
-    setFailure(null);
-  }, [setTurns, setFailure]);
+  const { reset, dropFailedTurn } = useTakeBacks(chat, system, forget);
 
   const aiChat = {
     turns, send, stop, reset, dropFailedTurn, busy, error: chat.failure?.text ?? null,

@@ -55,10 +55,10 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 // The cells of the hook, in the order it asks for them: the key, read once, comes first, then the transcript, the
 // running answer, the guard's ref and state and the turns; whether the page took the conversation back follows the
 // ref of the conversation's approvals, the count of its restarts, the ref of the turns as written last, the ref of
-// whether the chat left the page and the three refs of the kept conversation: whether the page connected, whether
-// this chat holds the key, and the latest values of the hook.
+// where each turn's messages begin, the ref of whether the chat left the page and the three refs of the kept
+// conversation: whether the page connected, whether this chat holds the key, and the latest values of the hook.
 const turnsCell = 5;
-const restoredCell = 15;
+const restoredCell = 16;
 
 const BOOKS = 'You answer about books.';
 const options: UseAiChatOptions = { system: BOOKS };
@@ -69,16 +69,16 @@ const PIRANESI = 'https://books.example/piranesi';
 
 // What an earlier page of the shop kept: one question, answered after a search that gave the book's address.
 const keptShop = JSON.stringify({
-  format: 1,
+  format: 2,
   account: null,
   open: true,
   turns: [{ question: 'Which book?', answer: `Try [Piranesi](${PIRANESI}).`, tools: [] }],
-  transcript: [
+  exchanges: [[
     { role: 'user', content: 'Which book?' },
     { role: 'assistant', content: '', toolCalls: [{ id: 'c1', name: 'search_books', arguments: {} }] },
     { role: 'tool', toolCallId: 'c1', name: 'search_books', content: JSON.stringify({ url: PIRANESI }) },
     { role: 'assistant', content: `Try [Piranesi](${PIRANESI}).` },
-  ],
+  ]],
 });
 
 test('a chat takes back an earlier page\'s conversation, under this page\'s instructions and links', async (t) => {
@@ -110,11 +110,11 @@ test('a chat keeps each exchange once its answer ends, and New chat forgets it',
   await chat.send('Which book next?');
   useRenderedChat(options);
   await settle();
-  const kept = JSON.parse(tab.get(SHOP)!) as { turns: ChatTurn[]; transcript: ChatMessage[] };
+  const kept = JSON.parse(tab.get(SHOP)!) as { turns: ChatTurn[]; exchanges: ChatMessage[][] };
   assert.deepEqual(kept.turns.map(({ question, answer: text }) => ({ question, text })), [
     { question: 'Which book next?', text: 'Try Piranesi.' },
   ]);
-  assert.deepEqual(kept.transcript.map(({ content }) => content), ['Which book next?', 'Try Piranesi.']);
+  assert.deepEqual(kept.exchanges.flat().map(({ content }) => content), ['Which book next?', 'Try Piranesi.']);
   chat.reset();
   useRenderedChat(options);
   await settle();
@@ -310,10 +310,10 @@ test('a chat that leaves the page while the answer after an order runs keeps the
     useRenderedChat(shop);
     runCleanups();
     await sent;
-    const kept = JSON.parse(tab.get(SHOP)!) as { turns: ChatTurn[]; transcript: ChatMessage[] };
+    const kept = JSON.parse(tab.get(SHOP)!) as { turns: ChatTurn[]; exchanges: ChatMessage[][] };
     assert.deepEqual(kept.turns.map(({ answer: text, stopped, tools: calls }) => [text, stopped, calls.length]),
       [['Ordering.', true, 1]]);
-    assert.deepEqual(kept.transcript.map(({ role }) => role), ['user', 'assistant', 'tool']);
+    assert.deepEqual(kept.exchanges.map((each) => each.map(({ role }) => role)), [['user', 'assistant', 'tool']]);
     const next = orderingSession();
     connect(next.session);
     useRenderedChat(shop);
@@ -343,8 +343,8 @@ test('a page that closes while the order runs keeps its call, which the next pag
   await settle();
   void chat.send('Order Piranesi');
   await settle();
-  const kept = JSON.parse(closedWith) as { turns: ChatTurn[]; transcript: ChatMessage[] };
-  assert.deepEqual(kept.transcript.map(({ role }) => role), ['user', 'assistant']);
+  const kept = JSON.parse(closedWith) as { turns: ChatTurn[]; exchanges: ChatMessage[][] };
+  assert.deepEqual(kept.exchanges.map((each) => each.map(({ role }) => role)), [['user', 'assistant']]);
   assert.deepEqual(kept.turns.map(({ stopped, tools }) => [stopped, tools.map(({ result }) => result)]),
     [[true, [null]]]);
   // The chat of the closed page leaves nothing more behind it: the tab holds what it kept when it closed.
@@ -359,4 +359,66 @@ test('a page that closes while the order runs keeps its call, which the next pag
   const asked = next.requests[0].messages;
   assert.deepEqual(asked.map(({ role }) => role), ['system', 'user', 'assistant', 'tool', 'user']);
   assert.ok(String(asked[3].content).includes(INTERRUPTED_RESULT));
+});
+
+const DELETING: ChatResponse = { message: { role: 'assistant', content: '', toolCalls: [
+  { id: 'd1', name: 'delete_account', arguments: {} }] }, finishReason: 'toolCalls', model: 'm' };
+
+// The shop whose rule refuses every call to delete the visitor's account, and the model of the shop: it answers the
+// first question, asks to delete the account for the second, holds its answer to the refusal until the chat stops it,
+// and answers a later question.
+function denyingShop() {
+  const requests: ChatRequest[] = [];
+  let reached = () => {};
+  const held = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  const session: ProviderSession = { providerId: 'aiwallet', model: 'm', chat: async (request) => {
+    requests.push(request);
+    const last = request.messages.at(-1)!;
+    if (last.role === 'user') {
+      return last.content === 'Delete my account' ? DELETING : answer(request, 'Try Piranesi.');
+    }
+    reached();
+    return new Promise((_resolve, reject) => request.signal?.addEventListener('abort',
+      () => reject(request.signal?.reason)));
+  } };
+  const shop: UseAiChatOptions = { system: BOOKS, approval: { mode: 'trust', rules: [{ tool: 'delete_*',
+    effect: 'deny' }] }, tools: {
+    listTools: async () => [{ name: 'delete_account', description: 'Delete the account', inputSchema: {} }],
+    callTool: async () => 'Deleted.',
+  } };
+  return { session, requests, held, shop };
+}
+
+test('a turn stopped after a rule denied its only call keeps its own exchange, so the next page shows what its model '
+  + 'reads', async (t) => {
+  const tab = openTab(t);
+  const first = denyingShop();
+  connect(first.session);
+  useRenderedChat(first.shop);
+  await settle();
+  await useRenderedChat(first.shop).send('Which book?');
+  const chat = useRenderedChat(first.shop);
+  const sent = chat.send('Delete my account');
+  await first.held;
+  chat.stop();
+  await sent;
+  useRenderedChat(first.shop);
+  const kept = JSON.parse(tab.get(SHOP)!) as { turns: ChatTurn[]; exchanges: ChatMessage[][] };
+  const asked = (messages: ChatMessage[]) => messages.flatMap(({ role, content }) => (
+    role === 'user' ? [content] : []));
+  assert.deepEqual(kept.turns.map(({ question, stopped }) => [question, stopped]),
+    [['Which book?', undefined], ['Delete my account', true]]);
+  assert.deepEqual(kept.exchanges.map(asked), [['Which book?'], ['Delete my account']]);
+  const next = denyingShop();
+  connect(next.session);
+  useRenderedChat(next.shop);
+  await settle();
+  const again = useRenderedChat(next.shop);
+  await settle();
+  await again.send('And another one?');
+  assert.deepEqual(asked(next.requests[0].messages), ['Which book?', 'Delete my account', 'And another one?']);
+  assert.deepEqual((cells.values[turnsCell] as ChatTurn[]).map(({ question }) => question),
+    ['Which book?', 'Delete my account', 'And another one?']);
 });
