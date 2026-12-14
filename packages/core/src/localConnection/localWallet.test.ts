@@ -1,7 +1,8 @@
 // The wallet over the app's socket: an event of a kind the page does not know leaves its request waiting for the
 // result, and a closed socket still ends it. On a socket whose app declared `liveness: 1`, a request fails 60
 // seconds after the app's last event, an app that sends `alive` every 15 seconds keeps a request that waits for
-// minutes, and the page that wakes gives each request its whole window again (requestLiveness.ts).
+// minutes, a request the app left silent fails without closing a socket that still carries another request's events,
+// and the page that wakes gives each request its whole window again (requestLiveness.ts).
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -102,6 +103,25 @@ test('an app that sends alive every 15 seconds while it thinks for 3 minutes kee
   assert.deepEqual(await answer, { text: 'Piranesi.' });
   // The site's listener receives the answer's events and none of the keepalives.
   assert.deepEqual(events.map((one) => (one as { kind: string }).kind), ['start', 'text']);
+});
+
+test('a request the app left silent fails alone while another request on the socket keeps it open', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { wallet, answer, settled, sent, id, lastId, closes } = await chatOnLiveSocket();
+  const other = wallet.provider.request('chat', {});
+  await new Promise(setImmediate);
+  const otherId = lastId();
+  assert.notEqual(otherId, id);
+  wallet.receive({ event: { id: otherId, kind: 'alive' } });
+  t.mock.timers.tick(9_999);
+  assert.equal(await settled(), false);
+  t.mock.timers.tick(1);
+  await assert.rejects(answer, { code: 'wallet_stopped' });
+  assert.deepEqual(sent.at(-1), { cancel: id });
+  // The other request's event came in the silent request's window, so the socket is alive and stays open.
+  assert.equal(closes(), 0);
+  wallet.receive({ event: { id: otherId, kind: 'result', result: { text: 'Hi!' } } });
+  assert.deepEqual(await other, { text: 'Hi!' });
 });
 
 test('a page that wakes gives each request its whole window again', async (t) => {
