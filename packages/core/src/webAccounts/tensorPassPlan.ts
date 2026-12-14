@@ -5,7 +5,6 @@
 
 import { refusalCodeOf } from '../failures.ts';
 import { WalletRequestError } from '../walletProvider.ts';
-import { unreachable } from './openAiCompatibleSession.ts';
 import type { HttpFetch } from './openAiCompatibleSession.ts';
 import { jsonOf, replyMessage, WEB_ACCOUNT_NAMES } from './webAccount.ts';
 
@@ -38,6 +37,7 @@ export interface PlanAccess {
 
 export interface PlanAccessConfig {
   gateway: string;
+  // A fetch that fails with `provider_unreachable` when the gateway cannot be reached (`reaching`).
   send: HttpFetch;
   // The headers of the current web token, renewed when it is close to its end.
   bearer: () => Promise<Record<string, string>>;
@@ -55,29 +55,29 @@ async function answerOf(response: Response): Promise<Record<string, unknown>> {
   return body;
 }
 
+// A reply of the gateway that lacks a part the plans card reads, such as `null` or `{}` answered with 200.
+function incomplete(part: string): WalletRequestError {
+  return new WalletRequestError(`${NAME}: the plan sent no ${part}`, 502, undefined, 'provider_down');
+}
+
 export function planAccess({ gateway, send, bearer }: PlanAccessConfig): PlanAccess {
-  // A call the page could not send fails as a chat call does: the gateway could not be reached.
-  const reach: HttpFetch = async (url, init) => {
-    try {
-      return await send(url, init);
-    } catch (failure) {
-      throw unreachable(NAME, failure);
-    }
-  };
   return {
     async subscription() {
-      const response = await reach(`${gateway}/_plan/web/subscription`, { headers: await bearer() });
-      return await answerOf(response) as unknown as PlanSubscription;
+      const answer = await answerOf(await send(`${gateway}/_plan/web/subscription`, { headers: await bearer() }));
+      if (typeof answer.status !== 'string' || !Array.isArray(answer.plans)) {
+        throw incomplete('plans');
+      }
+      return answer as unknown as PlanSubscription;
     },
     async billingPage(plan) {
-      const response = await reach(`${gateway}/_plan/web/billing-page`, {
+      const response = await send(`${gateway}/_plan/web/billing-page`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...await bearer() },
         body: JSON.stringify({ plan }),
       });
       const { url } = await answerOf(response);
       if (typeof url !== 'string') {
-        throw new WalletRequestError(`${NAME}: the plan sent no billing page`, 502, undefined, 'provider_down');
+        throw incomplete('billing page');
       }
       return url;
     },
