@@ -5,7 +5,6 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { INTERRUPTED_RESULT } from '@tensorpass/aiconnect';
 import type { ChatMessage } from '@tensorpass/aiconnect';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import {
@@ -13,6 +12,7 @@ import {
   readConversation, reopens, storedText, tabStorage, writeConversation,
 } from './savedConversation.ts';
 import type { SavedConversation } from './savedConversation.ts';
+import { INTERRUPTED_RESULT } from './interruptedCalls.ts';
 import type { ChatTurn } from './useAiChat.ts';
 
 // A tab storage in memory, whose writes a test reads in `values`.

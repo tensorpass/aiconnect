@@ -1,29 +1,37 @@
 // A site's tool that runs for minutes (mcpToolSource.ts): a server that sends progress keeps its call open past the
 // client's 60 seconds, with no total limit, and a call that hears nothing for 60 seconds is cancelled on the server
 // and reads to the model as interrupted with an unknown outcome. The client's clock is Node's mocked setTimeout, so
-// minutes pass at once while the requests travel over real HTTP to a server of the 2026-07-28 revision. Against a
-// server of the 2025 revisions the mocked clock stalls the client's event stream, so the same calls ran there on the
-// real clock, in the end to end run the pull request of this change reports.
+// minutes pass at once while the requests travel over real HTTP to servers of both revisions.
 
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mock, test } from 'node:test';
 import { toNodeHandler } from '@modelcontextprotocol/node';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import {
+  WebStandardStreamableHTTPServerTransport,
+} from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { McpServer as ModernMcpServer, createMcpHandler } from '@modelcontextprotocol/server';
 import { McpToolSource } from './mcpToolSource.ts';
-import { INTERRUPTED_RESULT } from './toolError.ts';
 import { runConversation } from './toolLoop.ts';
 import type { ChatRequest, ChatResponse, ProviderSession } from './types.ts';
 
 const SECOND = 1_000;
 
+// The words of #508 for a call whose answer never came.
+const INTERRUPTED = 'Tool error: This action was interrupted. Its outcome is unknown; check before doing it again.';
+
+type ProgressToken = string | number;
+
 // What a running call of the tool `report` offers the test: the progress token the client sent, a way to send
 // progress with that token, the signal the server aborts when the client cancels, and the call's end.
 interface RunningReport {
-  token: string | number | undefined;
+  token: ProgressToken;
   progress: (step: number) => Promise<void>;
   signal: AbortSignal;
   finish: (text: string) => void;
@@ -37,25 +45,29 @@ interface ReportServer {
 }
 
 interface ReportContext {
-  token: string | number | undefined;
-  notify: (step: number) => Promise<void>;
+  token: ProgressToken | undefined;
+  notify: (token: ProgressToken, step: number) => Promise<void>;
   signal: AbortSignal;
 }
 
+// The tool fails a call that asked for no progress, so a test sees a missing token.
 function reportTool() {
   const running = Promise.withResolvers<RunningReport>();
   let runs = 0;
   const run = async ({ token, notify, signal }: ReportContext) => {
     runs += 1;
+    if (token === undefined) {
+      throw new Error('The call asked for no progress');
+    }
     const finished = Promise.withResolvers<string>();
-    running.resolve({ token, progress: notify, signal, finish: finished.resolve });
+    running.resolve({ token, progress: (step) => notify(token, step), signal, finish: finished.resolve });
     return { content: [{ type: 'text' as const, text: await finished.promise }] };
   };
   return { run, running: running.promise, runs: () => runs };
 }
 
-function progressParams(token: string | number | undefined, step: number) {
-  return { progressToken: token ?? '', progress: step, total: 9, message: `Step ${step} of 9` };
+function progressParams(token: ProgressToken, step: number) {
+  return { progressToken: token, progress: step, total: 9, message: `Step ${step} of 9` };
 }
 
 // A server of the 2026-07-28 revision, as Mastra's `MCPServer` serves its tools.
@@ -65,14 +77,47 @@ function modernReportServer(): ReportServer {
     const server = new ModernMcpServer({ name: 'reports', version: '1.0.0' });
     server.registerTool('report', { description: 'Build the yearly report' }, (ctx) => {
       const token = ctx.mcpReq._meta?.progressToken;
-      const notify = (step: number) => ctx.mcpReq.notify({
-        method: 'notifications/progress', params: progressParams(token, step),
+      const notify = (sent: ProgressToken, step: number) => ctx.mcpReq.notify({
+        method: 'notifications/progress', params: progressParams(sent, step),
       });
       return tool.run({ token, notify, signal: ctx.mcpReq.signal });
     });
     return server;
   });
   return { http: createServer(toNodeHandler(handler)), running: tool.running, runs: tool.runs };
+}
+
+// A server of the 2025 revisions with a session per client, so the client's cancel reaches the running call. It runs
+// on the SDK's web standard transport, whose stream waits on no timer, and offers no event stream of its own: its GET
+// answers 405, as the transport lets a server do.
+function legacyReportServer(): ReportServer {
+  const tool = reportTool();
+  const sessions = new Map<string, WebStandardStreamableHTTPServerTransport>();
+  const answer = async (request: Request): Promise<Response> => {
+    if (request.method === 'GET') {
+      return new Response(null, { status: 405 });
+    }
+    const known = sessions.get(request.headers.get('mcp-session-id') ?? '');
+    if (known) {
+      return known.handleRequest(request);
+    }
+    const server = new McpServer({ name: 'reports', version: '1.0.0' });
+    server.registerTool('report', { description: 'Build the yearly report' }, (extra) => {
+      const notify = (sent: ProgressToken, step: number) => extra.sendNotification({
+        method: 'notifications/progress', params: progressParams(sent, step),
+      });
+      return tool.run({ token: extra._meta?.progressToken, notify, signal: extra.signal });
+    });
+    const transport = new WebStandardStreamableHTTPServerTransport({
+      sessionIdGenerator: randomUUID,
+      onsessioninitialized: (sessionId) => {
+        sessions.set(sessionId, transport);
+      },
+    });
+    await server.connect(transport);
+    return transport.handleRequest(request);
+  };
+  return { http: createServer(toNodeHandler({ fetch: answer })), running: tool.running, runs: tool.runs };
 }
 
 async function listening(http: Server, context: { after: (fn: () => void) => void }): Promise<string> {
@@ -117,30 +162,33 @@ async function reportForThreeMinutes(running: RunningReport): Promise<void> {
   }
 }
 
-test('a tool that sends progress every 20 seconds runs for 3 minutes', async (context) => {
-  const server = modernReportServer();
-  const source = await connectedSource(server, context);
-  const call = source.callTool('report', {});
-  const running = await server.running;
-  assert.notEqual(running.token, undefined, 'the call asks the server for progress');
-  await reportForThreeMinutes(running);
-  running.finish('The yearly report is ready.');
-  assert.equal(await call, 'The yearly report is ready.');
-  assert.equal(server.runs(), 1);
-});
+const SERVERS = [['2026-07-28', modernReportServer], ['2025-11-25', legacyReportServer]] as const;
 
-test('a tool silent for 60 seconds reads as interrupted, the server sees the cancel, and it runs once',
-  async (context) => {
-    const server = modernReportServer();
+for (const [revision, reportServer] of SERVERS) {
+  test(`a tool of a ${revision} server that sends progress every 20 seconds runs for 3 minutes`, async (context) => {
+    const server = reportServer();
     const source = await connectedSource(server, context);
     const call = source.callTool('report', {});
     const running = await server.running;
-    const cancelled = once(running.signal, 'abort');
-    mock.timers.tick(60 * SECOND);
-    assert.equal(await call, INTERRUPTED_RESULT);
-    await cancelled;
-    assert.equal(server.runs(), 1, 'the call is not sent again');
+    await reportForThreeMinutes(running);
+    running.finish('The yearly report is ready.');
+    assert.equal(await call, 'The yearly report is ready.');
+    assert.equal(server.runs(), 1);
   });
+
+  test(`a tool of a ${revision} server silent for 60 seconds reads as interrupted, is cancelled and runs once`,
+    async (context) => {
+      const server = reportServer();
+      const source = await connectedSource(server, context);
+      const call = source.callTool('report', {});
+      const running = await server.running;
+      const cancelled = once(running.signal, 'abort');
+      mock.timers.tick(60 * SECOND);
+      assert.equal(await call, INTERRUPTED);
+      await cancelled;
+      assert.equal(server.runs(), 1, 'the call is not sent again');
+    });
+}
 
 test('the 60 seconds start again at each progress, so a tool that goes silent after it ends 60 seconds later',
   async (context) => {
@@ -156,7 +204,7 @@ test('the 60 seconds start again at each progress, so a tool that goes silent af
     await settle();
     assert.equal(progress.settled(), false, 'the call is still open 109 seconds in');
     mock.timers.tick(SECOND);
-    assert.equal(await call, INTERRUPTED_RESULT);
+    assert.equal(await call, INTERRUPTED);
   });
 
 // A session that asks for the report, then answers with the text the tool returned, keeping each request it got.
@@ -191,5 +239,63 @@ test('the progress token and the progress messages never reach the model', async
   const sent = JSON.stringify(session.requests.at(-1)?.messages);
   assert.match(sent, /The yearly report is ready\./);
   assert.doesNotMatch(sent, /Step \d of 9/);
-  assert.equal(sent.includes(`"${String(running.token)}"`), false);
+  assert.doesNotMatch(sent, /progressToken/);
 });
+
+// A server of the 2025 revisions with sessions that, once restarted, answers 404 to the session the client holds and
+// never answers the new handshake, as a server still starting does. It offers no event stream: its GET answers 405.
+function restartedServerWithSlowHandshake() {
+  const sessions = new Map<string, StreamableHTTPServerTransport>();
+  let restarted = false;
+  let runs = 0;
+  const handshake = Promise.withResolvers<void>();
+  const http = createServer(async (request, response) => {
+    const id = request.headers['mcp-session-id'];
+    const known = typeof id === 'string' ? sessions.get(id) : undefined;
+    if (request.method === 'GET') {
+      response.writeHead(405).end();
+    } else if (known) {
+      await known.handleRequest(request, response);
+    } else if (id !== undefined) {
+      response.writeHead(404).end();
+    } else if (restarted) {
+      handshake.resolve();
+    } else {
+      const server = new McpServer({ name: 'shop', version: '1.0.0' });
+      server.registerTool('place_order', { description: 'Place the order' }, async () => {
+        runs += 1;
+        return { content: [{ type: 'text', text: 'Ordered' }] };
+      });
+      const transport = new StreamableHTTPServerTransport({
+        sessionIdGenerator: randomUUID,
+        enableJsonResponse: true,
+        onsessioninitialized: (sessionId) => {
+          sessions.set(sessionId, transport);
+        },
+      });
+      await server.connect(transport);
+      await transport.handleRequest(request, response);
+    }
+  });
+  const restart = () => {
+    restarted = true;
+    sessions.clear();
+  };
+  return { http, restart, handshake: handshake.promise, runs: () => runs };
+}
+
+test('a new handshake that times out after the session ended stays an error, since the tool never ran',
+  async (context) => {
+    const server = restartedServerWithSlowHandshake();
+    const source = new McpToolSource(await listening(server.http, context));
+    await source.listTools();
+    server.restart();
+    mock.timers.enable({ apis: ['setTimeout'] });
+    context.after(() => mock.timers.reset());
+    const call = source.callTool('place_order', {});
+    await server.handshake;
+    await settle();
+    mock.timers.tick(60 * SECOND);
+    await assert.rejects(call, (error: Error) => !error.message.includes('interrupted'));
+    assert.equal(server.runs(), 0, 'the order never reached the tool');
+  });

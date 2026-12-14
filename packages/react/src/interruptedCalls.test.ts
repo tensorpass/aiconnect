@@ -2,9 +2,9 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { INTERRUPTED_RESULT, isToolError } from '@tensorpass/aiconnect';
+import { isToolError } from '@tensorpass/aiconnect';
 import type { ChatMessage, ToolCall } from '@tensorpass/aiconnect';
-import { withInterruptedResults } from './interruptedCalls.ts';
+import { INTERRUPTED_RESULT, withInterruptedResults } from './interruptedCalls.ts';
 
 const ORDER: ToolCall = { id: 'o1', name: 'place_order', arguments: { title: 'Piranesi' } };
 const SEARCH: ToolCall = { id: 's1', name: 'search_books', arguments: { mood: 'calm' } };

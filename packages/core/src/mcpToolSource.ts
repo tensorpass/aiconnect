@@ -15,9 +15,10 @@
 import {
   Client, SdkError, SdkErrorCode, SdkHttpError, StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
+import type { CallToolResult } from '@modelcontextprotocol/client';
 import { APPROVAL_TOKEN_META } from './approvalTokenMeta.ts';
 import { toolResultContent, toolResultText } from './mcpToolResult.ts';
-import { INTERRUPTED_RESULT, toolError } from './toolError.ts';
+import { toolError } from './toolError.ts';
 import type {
   ToolAnnotations, ToolCallOptions, ToolDefinition, ToolListOptions, ToolResultPart, ToolSource,
 } from './types.ts';
@@ -66,15 +67,33 @@ function endConnection(connection: Connection): void {
   closeIfDone(connection);
 }
 
+// The result of a tool call whose answer never came, the words of the React package's kept conversation (#508): the
+// tool may have acted, so the model checks before doing it again.
+const INTERRUPTED = toolError('This action was interrupted. Its outcome is unknown; check before doing it again.');
+
 // The client asks the server for progress only when a call has a callback for it, so a tool call passes this one.
-// Each notification restarts the call's limit (`resetTimeoutOnProgress`). The SDK shows the progress nowhere, so
-// neither its token nor its message reaches the model or the visitor.
+// The SDK shows the progress nowhere, so neither its token nor its message reaches the model or the visitor.
 function heardProgress(): void {}
 
-// Whether the call failed at the client's limit: the server sent no result and no progress for 60 seconds. The client
-// rejects a call the page's signal aborted with the same code, so a stopped answer is told apart by its signal.
-function timedOut(error: unknown, signal: AbortSignal | undefined): boolean {
-  return !signal?.aborted && error instanceof SdkError && error.code === SdkErrorCode.RequestTimeout;
+// The options of a tool call. Each progress notification restarts the call's 60 seconds, and no total limit is set
+// (`maxTotalTimeout`), as the owner decided for tools that run 30 minutes or more: the visitor's Stop and the 60
+// seconds of silence bound a call.
+function callOptions(signal: AbortSignal | undefined) {
+  return { signal, onprogress: heardProgress, resetTimeoutOnProgress: true };
+}
+
+// The result of the `tools/call` request alone, or null when the server sent no result and no progress for 60
+// seconds. The client rejects a call the page's signal aborted with the same code, so a stopped answer is told apart
+// by its signal. A handshake that times out before the call is sent stays an error, since the tool never ran.
+async function unlessSilent(call: Promise<CallToolResult>, signal?: AbortSignal): Promise<CallToolResult | null> {
+  try {
+    return await call;
+  } catch (error) {
+    if (!signal?.aborted && error instanceof SdkError && error.code === SdkErrorCode.RequestTimeout) {
+      return null;
+    }
+    throw error;
+  }
 }
 
 // The hints the server gave the tool, or nothing when it gave none.
@@ -193,15 +212,10 @@ export class McpToolSource implements ToolSource {
   ): Promise<string | ToolResultPart[]> {
     const meta = approvalToken ? { _meta: { [APPROVAL_TOKEN_META]: approvalToken } } : {};
     const params = { name, arguments: args, ...meta };
-    const options = { signal, onprogress: heardProgress, resetTimeoutOnProgress: true };
-    try {
-      const result = await this.request((client) => client.callTool(params, options));
-      return result.isError ? toolError(toolResultText(result)) : toolResultContent(result, images);
-    } catch (error) {
-      if (timedOut(error, signal)) {
-        return INTERRUPTED_RESULT;
-      }
-      throw error;
+    const result = await this.request((client) => unlessSilent(client.callTool(params, callOptions(signal)), signal));
+    if (!result) {
+      return INTERRUPTED;
     }
+    return result.isError ? toolError(toolResultText(result)) : toolResultContent(result, images);
   }
 }

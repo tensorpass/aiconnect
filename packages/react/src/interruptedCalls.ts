@@ -4,8 +4,12 @@
 // says its outcome is unknown, flagged as a tool error, so the model checks before doing it again, and providers that
 // refuse a call without a result, as Anthropic does with a 400, accept the conversation.
 
-import { INTERRUPTED_RESULT } from '@tensorpass/aiconnect';
+import { toolError } from '@tensorpass/aiconnect';
 import type { ChatMessage, ToolCall } from '@tensorpass/aiconnect';
+
+export const INTERRUPTED_RESULT = toolError(
+  'This action was interrupted. Its outcome is unknown; check before doing it again.',
+);
 
 function interruptedResult(call: ToolCall): ChatMessage {
   return { role: 'tool', toolCallId: call.id, name: call.name, content: INTERRUPTED_RESULT };
