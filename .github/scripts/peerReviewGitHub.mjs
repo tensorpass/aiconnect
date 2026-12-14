@@ -1,55 +1,7 @@
-// The GitHub REST calls of the peer review workflows: the pull request, its reviews, whether a person holds the
-// repository, the notice comment and the label. Every call goes through the token the workflow gives.
+// The GitHub REST calls of the peer review workflows that only they use: the open pull requests, their reviews and
+// the label. The client and the maintainer check live in gitHub.mjs.
 
-import { isMaintainerAssociation } from './peerReview.mjs';
-
-const API = process.env.GITHUB_API_URL ?? 'https://api.github.com';
-const PAGE_SIZE = 100;
-
-export function gitHubClient({ token, repository }) {
-  async function call(method, path, body) {
-    const response = await fetch(`${API}/repos/${repository}${path}`, {
-      method,
-      headers: {
-        accept: 'application/vnd.github+json',
-        authorization: `Bearer ${token}`,
-        'x-github-api-version': '2022-11-28',
-        ...(body ? { 'content-type': 'application/json' } : {}),
-      },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    if (!response.ok) {
-      const error = new Error(`${method} ${path} answered ${response.status}: ${await response.text()}`);
-      error.status = response.status;
-      throw error;
-    }
-    return response.status === 204 ? null : response.json();
-  }
-
-  async function all(path) {
-    const items = [];
-    for (let page = 1; ; page += 1) {
-      const separator = path.includes('?') ? '&' : '?';
-      const batch = await call('GET', `${path}${separator}per_page=${PAGE_SIZE}&page=${page}`);
-      items.push(...batch);
-      if (batch.length < PAGE_SIZE) {
-        return items;
-      }
-    }
-  }
-
-  return { call, all };
-}
-
-// A maintainer by author_association, or by write, maintain or admin access read from the collaborator permission,
-// since author_association says CONTRIBUTOR for an organization member whose membership is private.
-export async function isMaintainer(client, { login, association }) {
-  if (isMaintainerAssociation(association)) {
-    return true;
-  }
-  const { permission } = await client.call('GET', `/collaborators/${encodeURIComponent(login)}/permission`);
-  return ['admin', 'maintain', 'write'].includes(permission);
-}
+import { isMaintainer } from './gitHub.mjs';
 
 // The numbers of every open pull request.
 export async function openPullNumbers(client) {
@@ -81,11 +33,6 @@ export async function reviewsOf(client, number) {
       commitId: review.commit_id,
       body: review.body ?? '',
     }));
-}
-
-export async function hasCommentWith(client, number, marker) {
-  const comments = await client.all(`/issues/${number}/comments`);
-  return comments.some((comment) => (comment.body ?? '').includes(marker));
 }
 
 export async function ensureLabel(client, { name, color, description }) {

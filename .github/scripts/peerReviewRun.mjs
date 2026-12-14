@@ -7,9 +7,8 @@
 // review ended the run.
 
 import { PEER_APPROVED_LABEL, peerApproval } from './peerReview.mjs';
-import {
-  ensureLabel, gitHubClient, hasCommentWith, isMaintainer, openPullNumbers, openPullsAt, reviewsOf, setLabel,
-} from './peerReviewGitHub.mjs';
+import { gitHubClient, hasCommentWith, isMaintainer } from './gitHub.mjs';
+import { ensureLabel, openPullNumbers, openPullsAt, reviewsOf, setLabel } from './peerReviewGitHub.mjs';
 
 const NOTICE_MARKER = '<!-- peer-review-notice -->';
 const NOTICE_ACTIONS = new Set(['opened', 'reopened']);

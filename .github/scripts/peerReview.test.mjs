@@ -2,7 +2,8 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isMaintainerAssociation, peerApproval, sectionText } from './peerReview.mjs';
+import { isMaintainerAssociation } from './gitHub.mjs';
+import { peerApproval, sectionText } from './peerReview.mjs';
 
 const AUTHOR = 'author';
 const HEAD = 'head-sha';

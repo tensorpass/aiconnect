@@ -7,17 +7,9 @@ export const PEER_APPROVED_LABEL = 'peer-approved';
 export const TECHNICAL_HEADING = 'Technical review';
 export const DIRECTION_HEADING = 'Direction review';
 
-// GitHub's author_association values of the people who hold the repository: its owner, a member of the organization
-// that owns it, and a collaborator invited to it.
-const MAINTAINER_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
-
 // The states that change a reviewer's verdict. A review of state COMMENTED leaves an earlier approval in place, as
 // GitHub itself counts it.
 const VERDICT_STATES = new Set(['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED']);
-
-export function isMaintainerAssociation(association) {
-  return MAINTAINER_ASSOCIATIONS.has(association);
-}
 
 // The text under a "## <heading>" line of a review body, up to the next heading of level one or two. HTML comments
 // are dropped first, so the template's guidance left in place counts as empty.
