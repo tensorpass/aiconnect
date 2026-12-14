@@ -21,6 +21,7 @@ The regressions you looked for and what you found, such as another module, anoth
 ## Direction review
 
 <!--
+Why merging this pull request matters for where the SDK and the apps are going: what it brings to sites and visitors.
 The rule of the direction of the project the pull request follows, by its number in CONTRIBUTING.md.
 Your arguments: why the change follows that rule and breaks none of the others.
 For a new option or a new public API: who needs it, and why the existing behaviour or an existing message cannot carry it.

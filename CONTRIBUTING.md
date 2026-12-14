@@ -6,7 +6,7 @@ A pull request from someone outside the maintainers goes through these steps bef
 
 1. Two people other than its author approve its latest commit with a GitHub review and the "Approve" button. Anyone may review, including friends, and a reviewer may ask a coding agent to study the change with them.
 2. One of the two writes the technical review: they ran the tests, looked for regressions and say what they tested.
-3. The other writes the direction review: they name the rule of the [direction of the project](#direction-of-the-project) that the pull request follows and give their arguments. One person cannot write both reviews.
+3. The other writes the direction review: they say why merging the pull request matters for where the SDK and the apps are going, name the rule of the [direction of the project](#direction-of-the-project) it follows and give their arguments. One person cannot write both reviews.
 4. Both reviews follow the [review template](.github/REVIEW_TEMPLATE.md). A new commit makes the earlier approvals stale, so the two reviewers approve the new commit again. The check `Peer review` adds the label `peer-approved` once the two approvals are on the latest commit.
 5. A maintainer then reviews the pull request and decides. A pull request without the two approvals on its latest commit is not considered.
 6. A bug report or a guard report that no pull request has named three hours after it was opened gets one comment inviting a pull request that fixes it, with this rule. A feature request gets none, since it waits for a maintainer's decision, and neither does an issue about AI Wallet, whose code is not public.
@@ -15,7 +15,7 @@ The maintainers are the people who hold the repository: its owner, the members o
 
 ## Direction of the project
 
-The direction review names one of these rules and shows that the pull request follows it. A pull request that breaks one is reworked or closed.
+The direction review says why merging the pull request matters for the project, names one of these rules and shows that the pull request follows it. A pull request that breaks one is reworked or closed.
 
 1. Normal behaviour needs no option. Before you add an option, ask whether anyone would turn it off. A chat keeps its conversation from page to page with no option to turn on (#365), and a prop added to serve one integration was removed (#366).
 2. A rare case gets no new public API. A new required key in an object every site passes breaks those sites, so an existing message carries the information instead (#369). A new field of a hook is accepted when it replaces an older field.
