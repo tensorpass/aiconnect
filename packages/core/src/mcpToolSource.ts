@@ -8,11 +8,16 @@
 // let the client keep is read again for the new login. A server that ended the session the client holds, as a
 // restarted server does, gets a new one: the request it refused is sent once more in that session, and
 // the old connection is closed once its requests settle, so its event stream does not stay open.
+// A tool call may run for as long as the server works on it: each progress notification the server sends restarts
+// the client's 60 second limit, with no total limit. A call that hears nothing for 60 seconds is cancelled on the
+// server and reads to the model as interrupted with an unknown outcome, since the tool may have acted.
 
-import { Client, SdkHttpError, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import {
+  Client, SdkError, SdkErrorCode, SdkHttpError, StreamableHTTPClientTransport,
+} from '@modelcontextprotocol/client';
 import { APPROVAL_TOKEN_META } from './approvalTokenMeta.ts';
 import { toolResultContent, toolResultText } from './mcpToolResult.ts';
-import { toolError } from './toolError.ts';
+import { INTERRUPTED_RESULT, toolError } from './toolError.ts';
 import type {
   ToolAnnotations, ToolCallOptions, ToolDefinition, ToolListOptions, ToolResultPart, ToolSource,
 } from './types.ts';
@@ -59,6 +64,17 @@ function endConnection(connection: Connection): void {
   }
   connection.ended = true;
   closeIfDone(connection);
+}
+
+// The client asks the server for progress only when a call has a callback for it, so a tool call passes this one.
+// Each notification restarts the call's limit (`resetTimeoutOnProgress`). The SDK shows the progress nowhere, so
+// neither its token nor its message reaches the model or the visitor.
+function heardProgress(): void {}
+
+// Whether the call failed at the client's limit: the server sent no result and no progress for 60 seconds. The client
+// rejects a call the page's signal aborted with the same code, so a stopped answer is told apart by its signal.
+function timedOut(error: unknown, signal: AbortSignal | undefined): boolean {
+  return !signal?.aborted && error instanceof SdkError && error.code === SdkErrorCode.RequestTimeout;
 }
 
 // The hints the server gave the tool, or nothing when it gave none.
@@ -166,16 +182,26 @@ export class McpToolSource implements ToolSource {
     });
   }
 
-  // A stopped answer aborts the call's request, which rejects at once in place of the client's timeout. Every block
-  // of the result reaches the model (see mcpToolResult.ts): its images as images when `images` says the model reads
-  // them, and as text otherwise. A result marked as an error stays a tool error, in text. A call the visitor's second
-  // factor confirmed carries its approval token in `_meta`, for the server to verify before it writes.
+  // A stopped answer aborts the call's request, which rejects at once in place of the client's timeout. A server that
+  // sends progress keeps the call open for as long as it works, and one silent for 60 seconds ends it with the
+  // interrupted result, since the tool may have acted before the client gave up. Every block of the result reaches the
+  // model (see mcpToolResult.ts): its images as images when `images` says the model reads them, and as text otherwise.
+  // A result marked as an error stays a tool error, in text. A call the visitor's second factor confirmed carries its
+  // approval token in `_meta`, for the server to verify before it writes.
   async callTool(
     name: string, args: Record<string, unknown>, { signal, images = false, approvalToken }: ToolCallOptions = {},
   ): Promise<string | ToolResultPart[]> {
     const meta = approvalToken ? { _meta: { [APPROVAL_TOKEN_META]: approvalToken } } : {};
     const params = { name, arguments: args, ...meta };
-    const result = await this.request((client) => client.callTool(params, { signal }));
-    return result.isError ? toolError(toolResultText(result)) : toolResultContent(result, images);
+    const options = { signal, onprogress: heardProgress, resetTimeoutOnProgress: true };
+    try {
+      const result = await this.request((client) => client.callTool(params, options));
+      return result.isError ? toolError(toolResultText(result)) : toolResultContent(result, images);
+    } catch (error) {
+      if (timedOut(error, signal)) {
+        return INTERRUPTED_RESULT;
+      }
+      throw error;
+    }
   }
 }

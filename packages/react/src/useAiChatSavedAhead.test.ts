@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import type {
   ChatMessage, ChatRequest, ChatResponse, ProviderSession, ToolCall, ToolResultPart, ToolSource,
 } from '@tensorpass/aiconnect';
-import { INTERRUPTED_RESULT } from './interruptedCalls.ts';
+import { INTERRUPTED_RESULT } from '@tensorpass/aiconnect';
 import { builtInModuleMessages } from './moduleMessages.ts';
 import type { ChatTurn } from './useAiChat.ts';
 import { answer, cells, connect, useAiChat } from './chatHook.testing.ts';
