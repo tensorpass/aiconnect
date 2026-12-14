@@ -14,22 +14,27 @@ import { SESSION_LIFETIME_MS } from './localSession.ts';
 const PAGE = 'https://shop.example/books?q=sea&lang=fr#top';
 const INTENT = /^intent:\/\/tensorpass\.app\/open\?url=([^&]+)&session=([\w-]+)&key=([\w-]+)#Intent;scheme=https;package=app\.tensorpass\.aiwallet;end$/;
 
-// `greet` is the app. `protocol1` is an app of the first protocol, whose hello proves nothing. `squat` is another
-// app holding the port that greets with a key of its own, `relay` one that passes on the hello the app makes on
-// the next port, `replay` one that sends a hello the app made for another socket, and `stall` one that takes the
-// connection and never answers it.
-type PortPlay = 'refuse' | 'greet' | 'protocol1' | 'squat' | 'relay' | 'replay' | 'stall';
+// `greet` is the app. `protocol1` is the app of protocol 1, the TensorPass app 0.2.2, whose hello proves nothing.
+// `squat` is another app holding the port that greets with a key of its own, `bare` one that greets in protocol 2
+// with no proof, `relay` one that passes on the hello the app makes on the next port, `replay` one that sends a
+// hello the app made for another socket, and `stall` one that takes the connection and never answers it.
+type PortPlay = 'refuse' | 'greet' | 'protocol1' | 'squat' | 'bare' | 'relay' | 'replay' | 'stall';
+
+// The plays where the app itself answers on the socket.
+const APP_PLAYS: readonly PortPlay[] = ['greet', 'protocol1'];
 
 // A socket the test plays the app's side of: it opens, greets or refuses, and records what the page sends.
 class PlayedSocket extends EventTarget {
   readonly url: string;
+  readonly play: PortPlay;
   readonly sent: string[] = [];
   closed = false;
   private readonly waiters: (() => void)[] = [];
 
-  constructor(url: string) {
+  constructor(url: string, play: PortPlay) {
     super();
     this.url = url;
+    this.play = play;
   }
 
   send(text: string): void {
@@ -72,16 +77,16 @@ class PlayedApp {
   }
 
   openSocket = (url: string): WebSocket => {
-    const socket = new PlayedSocket(url);
+    const socket = new PlayedSocket(url, this.plays[Number(new URL(url).port)] ?? 'refuse');
     this.sockets.push(socket);
     this.socketWaiters.splice(0).forEach((wake) => wake());
-    const play = this.plays[Number(new URL(url).port)] ?? 'refuse';
-    setImmediate(() => void this.play(socket, play));
+    setImmediate(() => void this.play(socket));
     return socket as unknown as WebSocket;
   };
 
+  /** The last socket the app answered on, else the last socket the page opened. */
   get socket(): PlayedSocket {
-    return this.sockets[this.sockets.length - 1];
+    return this.sockets.findLast((socket) => APP_PLAYS.includes(socket.play)) ?? this.sockets[this.sockets.length - 1];
   }
 
   socketCount(count: number): Promise<void> {
@@ -101,7 +106,8 @@ class PlayedApp {
     this.socket.deliver(await sealFrame((await this.connectionKeys!).frame, { seq, message }));
   }
 
-  private async play(socket: PlayedSocket, play: PortPlay): Promise<void> {
+  private async play(socket: PlayedSocket): Promise<void> {
+    const { play } = socket;
     if (play === 'refuse') {
       socket.dispatchEvent(new Event('error'));
       socket.close();
@@ -112,9 +118,11 @@ class PlayedApp {
     }
     socket.dispatchEvent(new Event('open'));
     socket.deliver(JSON.stringify(await this.helloOf(socket.url, play)));
-    if (play === 'greet') {
+    if (APP_PLAYS.includes(play)) {
       this.sentSeq = 0;
       this.readSeq = 0;
+    }
+    if (play === 'greet') {
       assert.deepEqual(await this.read(), { ready: true });
       await this.reply({ ready: true });
     }
@@ -131,6 +139,8 @@ class PlayedApp {
       case 'squat':
         return { type: 'hello', key: toBase64url((await createPageKeys()).keys.publicKey), version: 2,
           proof: toBase64url(randomBytes(32)) };
+      case 'bare':
+        return { type: 'hello', key, version: 2 };
       case 'relay':
         return { type: 'hello', key, version: 2, proof: await signHello(hello, challenge, Number(port) + 1) };
       case 'replay':
@@ -233,7 +243,9 @@ test('the page tries the ports in order, each with a challenge of its own, and k
     const challenges = urls.map((url) => fromBase64url(url.searchParams.get('challenge')!));
     assert.deepEqual(challenges.map((challenge) => challenge.length), [16, 16, 16]);
     assert.equal(new Set(challenges.map((challenge) => toBase64url(challenge))).size, 3);
+    // The hello of protocol 1 on the second port proves nothing, so the app that proves the session wins.
     assert.equal(app.sockets[1].closed, true);
+    assert.deepEqual(app.sockets[1].sent, []);
   });
 
 test('another app greeting on the first port is not taken for the app, which the page finds on the next', async () => {
@@ -249,13 +261,32 @@ test('another app greeting on the first port is not taken for the app, which the
   assert.deepEqual(await status, { connected: true });
 });
 
-test('a hello the app made on another port or for another socket does not prove the app', async () => {
-  const { app, connection } = await handedOver();
-  app.plays = { [LOCAL_PORTS[0]]: 'relay', [LOCAL_PORTS[1]]: 'replay', [LOCAL_PORTS[2]]: 'greet' };
-  assert.equal((await connection.connect())?.host, 'local');
-  assert.deepEqual(app.sockets.map((socket) => socket.closed), [true, true, false]);
-  assert.deepEqual(app.sockets.slice(0, 2).map((socket) => socket.sent), [[], []]);
-});
+test('a hello the app made on another port or for another socket, or with no proof, does not prove the app',
+  async () => {
+    const { app, connection } = await handedOver();
+    app.plays = {
+      [LOCAL_PORTS[0]]: 'relay', [LOCAL_PORTS[1]]: 'replay', [LOCAL_PORTS[2]]: 'bare', [LOCAL_PORTS[3]]: 'greet',
+    };
+    assert.equal((await connection.connect())?.host, 'local');
+    assert.deepEqual(app.sockets.map((socket) => socket.closed), [true, true, true, false]);
+    assert.deepEqual(app.sockets.slice(0, 3).map((socket) => socket.sent), [[], [], []]);
+  });
+
+// The transition to protocol 2 decided on 14 December 2026, until the first release after 28 December 2026.
+test('the app of protocol 1 is taken once no port proves the session, and its frames carry no ready frame',
+  async () => {
+    const { app, connection } = await handedOver();
+    app.plays = { [LOCAL_PORTS[0]]: 'refuse', [LOCAL_PORTS[1]]: 'protocol1' };
+    const wallet = (await connection.connect())!;
+    assert.equal(wallet.host, 'local');
+    assert.equal(app.sockets.length, LOCAL_PORTS.length);
+    assert.equal(new URL(app.socket.url).port, String(LOCAL_PORTS[1]));
+    assert.equal(app.socket.closed, false);
+    const status = wallet.request('status');
+    const { request } = await app.read() as { request: { id: string } };
+    await app.reply({ event: { id: request.id, kind: 'result', result: { connected: true } } });
+    assert.deepEqual(await status, { connected: true });
+  });
 
 test('a port that takes the connection and never answers costs 5 seconds once the browser allows the loopback',
   async (t) => {

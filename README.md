@@ -576,6 +576,18 @@ A site has no method to read the visitor's credentials, the list of accounts in 
 
 The wallet keeps the accounts in an encrypted vault on the visitor's computer or phone. A password unlocks the vault. Before a new site uses the accounts, the visitor approves it in the wallet.
 
+On an Android phone, the page reaches the TensorPass app over a WebSocket on the phone's loopback, where another app of the phone can listen on one of the ports 47760 to 47769 before TensorPass does. The page opens each socket with a challenge of 16 random bytes. The app's hello of protocol 2 carries an HMAC-SHA256 of that challenge and the app's port, under a key derived from the session's ECDH secret, so another app cannot forge a hello of protocol 2: it lacks the page's public key, which travels only in the intent address the TensorPass app receives.
+
+For the transition to protocol 2 decided on 14 December 2026, the page also takes the hello of protocol 1, which the TensorPass app 0.2.2 on Google Play says and which proves nothing, until the first release after 28 December 2026. The page keeps the first port that answers with protocol 1 and takes it only when no app on the ten ports proves itself with protocol 2. Until that release, another app on an earlier local port can still pass for the wallet with a hello of protocol 1, as before protocol 2. Such an app:
+
+1. cannot read the conversation, since it lacks the page's public key;
+2. cannot inject an answer, since AES-GCM and the check of each frame's number close the socket;
+3. cannot use the session through the TensorPass app;
+4. sees the site's origin and when the visitor uses it, which protocol 2 also exposes during the scan of the ports;
+5. sees the size and the timing of the sealed requests the page sends, since the page marks itself connected once the scan ends on that hello;
+6. can leave those requests waiting with no limit, since the page sets no time limit on a request;
+7. can hold the session's only socket at the TensorPass app, which accepts one socket per session, with a socket of protocol 1. A socket of protocol 2 holds the session only after the page's sealed ready frame, and the app closes a socket that stays silent for 10 seconds, so only a socket of protocol 1 can hold it.
+
 A web account, which a visitor without the wallet signs in to on the page, works another way: its credential is kept in the site's `localStorage`, where the site's scripts can read it, and the page calls OpenRouter or TensorPass's gateway itself. A TensorPass token from a site lasts 15 minutes, answers chats only and only from that site's origin, and the visitor removes the site's access from their TensorPass account page.
 
 The modules and `useAiChat` run guards on each conversation, and they need no setup. Each conversation draws a random salt that marks the start and the end of your instructions and of each tool result. Text planted in your data therefore reaches the model as data. A question that tries to replace your instructions stops before it reaches the model. The question guard reads English, French, Hebrew, Arabic and simplified Chinese, and `questionPatterns` in `guards` adds your own patterns for the other languages your visitors write in. An answer stops at its first unsafe piece, and your safe answer replaces it. Unsafe pieces include a repeat of your instructions, a link outside the hosts you allow and a name you keep internal. The [security model](https://tensorpass.app/docs/security) and the [guards page](https://tensorpass.app/docs/modules/guards) describe each check.
