@@ -11,7 +11,7 @@ export {
 } from './approvalMemory.ts';
 export type { ApprovalMemory } from './approvalMemory.ts';
 export {
-  approvalPolicyOf, checkApprovalPolicy, DEFAULT_APPROVAL_TIMEOUT_MS, readApprovalAnswer,
+  approvalPolicyOf, checkApprovalPolicy, DEFAULT_APPROVAL_TIMEOUT_MS,
 } from './approvalPolicy.ts';
 export type {
   ApprovalAnswer, ApprovalDecision, ApprovalEffect, ApprovalMode, ApprovalPolicy, ApprovalReason, ApprovalRequest,

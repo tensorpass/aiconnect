@@ -7,7 +7,7 @@ import type {
   ApprovalAnswer, ApprovalMemory, ApprovalRequest, ApprovalSetting, ApprovalStatus, ChatGuard, ConversationApproval,
   CosignTicket, SecondFactorKind, ToolCall, ToolDefinition,
 } from '@tensorpass/aiconnect';
-import { approvalPolicyOf, readApprovalAnswer } from '@tensorpass/aiconnect';
+import { approvalPolicyOf } from '@tensorpass/aiconnect';
 import type { ChatTurn, ToolActivity } from './useAiChat.ts';
 
 // What the interface shows of a call's approval.
@@ -70,13 +70,26 @@ function pendingCard(request: ApprovalRequest, decide: (answer: ApprovalAnswer) 
   });
 }
 
+// Whether an answer at the factor's step confirms the card's factor: `verify` for a passkey, a `{ code }` holding text
+// for a typed code. It only decides what the card shows while the site checks the factor; the gate in the core package
+// decides whether the call runs, and reads every other answer as declined.
+function confirmsFactor(request: ApprovalRequest, answer: unknown): boolean {
+  if (request.step !== 'verify') {
+    return false;
+  }
+  if (request.factor === 'passkey') {
+    return answer === 'verify';
+  }
+  return request.factor === 'code' && typeof answer === 'object' && answer !== null
+    && typeof (answer as { code?: unknown }).code === 'string';
+}
+
 // The answer of a card at the factor's step that confirms its factor leaves the card checking, without its buttons,
-// while the site checks the factor. Any other answer settles the card at once, and the gate counts an answer the card
-// did not offer as declined, as readApprovalAnswer reads it here.
+// while the site checks the factor. Any other answer settles the card at once.
 function answerOf(request: ApprovalRequest, resolve: (answer: ApprovalAnswer) => void, updateTurn: UpdateTurn,
   visible: boolean) {
   return (answer: ApprovalAnswer) => {
-    if (request.step === 'verify' && readApprovalAnswer(request, answer) !== 'decline') {
+    if (confirmsFactor(request, answer)) {
       updateTurn((turn) => withActivity(turn, request.call, (activity) => ({
         ...activity, approval: { ...activity.approval!, checking: true }, decide: undefined,
       }), visible));
