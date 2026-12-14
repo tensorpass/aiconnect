@@ -51,6 +51,12 @@ export async function isMaintainer(client, { login, association }) {
   return ['admin', 'maintain', 'write'].includes(permission);
 }
 
+// The numbers of every open pull request.
+export async function openPullNumbers(client) {
+  const pulls = await client.all('/pulls?state=open');
+  return pulls.map((pull) => pull.number);
+}
+
 export async function openPullsAt(client, headSha) {
   const pulls = await client.all('/pulls?state=open');
   return pulls.filter((pull) => pull.head.sha === headSha).map((pull) => pull.number);

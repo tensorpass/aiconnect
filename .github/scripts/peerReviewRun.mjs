@@ -1,12 +1,14 @@
 // The step both peer review workflows run. It posts the notice of the rule once on a pull request a contributor
 // opens, then sets or removes the label peer-approved on each pull request the event names. It reads the pull
 // request and its reviews through the API and never reads the pull request's code.
-// Environment: GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_SERVER_URL, DEFAULT_BRANCH, and either NUMBER with the
-// pull_request_target ACTION, or HEAD_SHA, the head commit of the pull request whose review ended the run.
+// Environment: GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_SERVER_URL, DEFAULT_BRANCH, and one of: NUMBER with the
+// pull_request_target ACTION; ALL_OPEN set to true with ACTION opened, which a maintainer's manual run uses to post
+// the notice on every pull request opened before the rule; or HEAD_SHA, the head commit of the pull request whose
+// review ended the run.
 
 import { PEER_APPROVED_LABEL, peerApproval } from './peerReview.mjs';
 import {
-  ensureLabel, gitHubClient, hasCommentWith, isMaintainer, openPullsAt, reviewsOf, setLabel,
+  ensureLabel, gitHubClient, hasCommentWith, isMaintainer, openPullNumbers, openPullsAt, reviewsOf, setLabel,
 } from './peerReviewGitHub.mjs';
 
 const NOTICE_MARKER = '<!-- peer-review-notice -->';
@@ -68,7 +70,14 @@ async function handle(client, { number, env }) {
 
 const env = process.env;
 const client = gitHubClient({ token: env.GITHUB_TOKEN, repository: env.GITHUB_REPOSITORY });
-const numbers = env.NUMBER ? [Number(env.NUMBER)] : await openPullsAt(client, env.HEAD_SHA);
+async function pullsToHandle() {
+  if (env.NUMBER) {
+    return [Number(env.NUMBER)];
+  }
+  return env.ALL_OPEN === 'true' ? openPullNumbers(client) : openPullsAt(client, env.HEAD_SHA);
+}
+
+const numbers = await pullsToHandle();
 for (const number of numbers) {
   await handle(client, { number, env });
 }
