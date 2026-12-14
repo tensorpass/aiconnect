@@ -244,6 +244,13 @@ const client = new AiConnect({ siteKey, devId: 'CkGjwUJL7S9F2FYyvFnh1Shgznwmoafd
 
 The Web Components take it as `dev-id` on the element or `data-dev-id` on their script tag, the WordPress plugin as its Developer ID setting, and the Shopify app embed as its Developer ID setting.
 
+The key also lists the site in Explore, the suggestions of sites of the TensorPass app's browser, by category. Creating the key asks for the site's category and a line on what its AI does, and TensorPass reads the name, the line and the icon from the site's manifest and Open Graph tags; the owner edits them at https://plan.tensorpass.app/sites. With a site key, the client sends TensorPass two beacons with `navigator.sendBeacon`, each once a page load and carrying the key and the event alone: `load` when the page builds the client, and `connect` when a visitor connects an AI account, which ranks the site by the visitors who connected over the last 7 days. A beacon's origin is a header any client can write, so `load` only asks TensorPass to look: TensorPass then reads the site itself, at most once every 10 minutes for a key, and lists it once the home page `https://<domain>/` holds the key, or once `https://<domain>/.well-known/tensorpass-site.txt` holds the line `tensorpass-key=<key>`. A key in a script tag or an element's attribute of the home page proves it. A site whose key sits in a bundled script publishes the file, which only the domain's owner can do. Visitors count only on a verified site. TensorPass counts a visitor once a day through a hash of the key and the address under a salt of the day, which it deletes the next day, and refuses the beacons past 20 a minute from one address or 600 for one key.
+
+```text
+# https://shop.example/.well-known/tensorpass-site.txt
+tensorpass-key=tpk_3f9a8c1e7b2d4a6f
+```
+
 Each sign in opens in a popup from the visitor's click, with PKCE and a checked state, and comes back to the site's return page. Give the client a page that does nothing else, so the popup never loads the whole site:
 
 ```ts

@@ -17,6 +17,8 @@ import { findWallet, presentWallet, walletHostOf, WalletRequestError } from './w
 import type { WalletHost, WalletLinkParams, WalletProvider, WalletRefusal } from './walletProvider.ts';
 import { visitorBrowser, walletInstallUrl } from './visitorBrowser.ts';
 import type { VisitorBrowser } from './visitorBrowser.ts';
+import { siteBeacon } from './siteBeacon.ts';
+import type { SiteEvent } from './siteBeacon.ts';
 import { WebAccountSource } from './webAccounts/webAccountSource.ts';
 import type { WebAccountOptions } from './webAccounts/webAccountSource.ts';
 import type { PlanAccess } from './webAccounts/tensorPassPlan.ts';
@@ -161,6 +163,8 @@ export class AiConnect {
   // The developer's payout address the site carries, which the wallet's status, connect and chats send on.
   private readonly devId: string | undefined;
   private readonly linkParams: WalletLinkParams | undefined;
+  // Tells TensorPass the page loaded with the site key and a visitor connected, for Explore (siteBeacon.ts).
+  private announce: (event: SiteEvent) => void = () => undefined;
 
   constructor(options: AiConnectOptions = {}) {
     this.web = new WebAccountSource({ options, onChange: () => this.webChanged() });
@@ -169,6 +173,8 @@ export class AiConnect {
     // A client built during a server render stays in the checking state, and so does a sign in's popup,
     // which hands its answer to the page that opened it and closes.
     if (typeof window !== 'undefined' && this.web.takeCallback() !== 'window') {
+      this.announce = siteBeacon(options);
+      this.announce('load');
       localConnection()?.watch(window);
       window.addEventListener('aiwallet:announce', (event) => {
         this.walletArrived((event as CustomEvent<WalletProvider>).detail);
@@ -384,6 +390,9 @@ export class AiConnect {
 
   private setState(state: ConnectionState): void {
     this.current = state;
+    if (state.status === 'connected') {
+      this.announce('connect');
+    }
     for (const listener of this.listeners) {
       listener(state);
     }

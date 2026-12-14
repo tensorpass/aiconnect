@@ -1,17 +1,24 @@
 // The TensorPass app's side of the local connection on Android (android/LOCAL_CONNECTION.md of AI Wallet),
 // played in Node for the demo's end to end tests: it reads the hand over's intent address, listens on the
-// phone's loopback, accepts the WebSocket handshake of the session only from the page's own origin, greets the
-// page with its public key, opens the page's sealed frames and answers the wallet's window protocol. Its
-// cryptography uses node:crypto's own ECDH, HKDF and AES-GCM, apart from the SDK's WebCrypto code it tests.
+// phone's loopback, accepts the WebSocket handshake of the session only from the page's own origin and with a
+// challenge, greets the page with its public key and the proof of the challenge on its port, waits for the page's
+// ready frame and answers it, opens the page's sealed frames and answers the wallet's window protocol. Its
+// cryptography uses node:crypto's own ECDH, HKDF, HMAC and AES-GCM, apart from the SDK's WebCrypto code it tests.
+// PlayedSquatter plays another app of the phone that holds a port before TensorPass and greets every page.
 
-import { createCipheriv, createDecipheriv, createECDH, createHash, hkdfSync, randomBytes } from 'node:crypto';
+import {
+  createCipheriv, createDecipheriv, createECDH, createHash, createHmac, hkdfSync, randomBytes,
+} from 'node:crypto';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
 
 const INTENT = /^intent:\/\/tensorpass\.app\/open\?(.+)#Intent;scheme=https;package=app\.tensorpass\.aiwallet;end$/;
 const WEBSOCKET_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
-const INFO = 'tensorpass local connection v1';
+const FRAME_INFO = 'tensorpass local connection v1';
+const HELLO_INFO = 'tensorpass local connection v2 hello';
+const CHALLENGE_BYTES = 16;
 const TEXT = 0x1;
 const CLOSE = 0x8;
 
@@ -33,6 +40,14 @@ export type RequestPlay = (request: PlayedRequest) => AsyncIterable<object>;
 export function handOverOf(address: string): HandOver {
   const query = new URLSearchParams(INTENT.exec(address)?.[1] ?? '');
   return { url: query.get('url') ?? '', session: query.get('session') ?? '', key: query.get('key') ?? '' };
+}
+
+// The answer that opens a socket whose handshake is `request`.
+function switchProtocols(request: IncomingMessage, socket: Duplex): void {
+  const accept = createHash('sha1').update(`${request.headers['sec-websocket-key']}${WEBSOCKET_GUID}`)
+    .digest('base64');
+  socket.write(['HTTP/1.1 101 Switching Protocols', 'Upgrade: websocket', 'Connection: Upgrade',
+    `Sec-WebSocket-Accept: ${accept}`, '', ''].join('\r\n'));
 }
 
 function textFrame(text: string): Buffer {
@@ -88,18 +103,23 @@ export class PlayedTensorPassApp {
   private readonly play: RequestPlay;
   private readonly ecdh = createECDH('prime256v1');
   private readonly key: Buffer;
+  private readonly helloKey: Buffer;
   private readonly server: Server;
   private socket: Duplex | null = null;
   private pending: Buffer = Buffer.alloc(0);
   private sent = 0;
   private read = 0;
+  // Whether the page's ready frame came on the open socket.
+  private confirmed = false;
 
   constructor(handOver: HandOver, play: RequestPlay) {
     this.handOver = handOver;
     this.play = play;
     this.ecdh.generateKeys();
     const secret = this.ecdh.computeSecret(Buffer.from(handOver.key, 'base64url'));
-    this.key = Buffer.from(hkdfSync('sha256', secret, Buffer.from(handOver.session, 'base64url'), INFO, 32));
+    const salt = Buffer.from(handOver.session, 'base64url');
+    this.key = Buffer.from(hkdfSync('sha256', secret, salt, FRAME_INFO, 32));
+    this.helloKey = Buffer.from(hkdfSync('sha256', secret, salt, HELLO_INFO, 32));
     this.server = createServer((_, response) => response.writeHead(404).end());
     this.server.on('upgrade', (request: IncomingMessage, socket: Duplex) => this.handshake(request, socket));
   }
@@ -117,25 +137,31 @@ export class PlayedTensorPassApp {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
     const origin = request.headers.origin ?? '';
     this.origins.push(origin);
+    const challenge = Buffer.from(url.searchParams.get('challenge') ?? '', 'base64url');
     const accepted = url.pathname === '/tensorpass' && url.searchParams.get('session') === this.handOver.session
-      && origin === new URL(this.handOver.url).origin && !this.socket;
+      && origin === new URL(this.handOver.url).origin && challenge.length === CHALLENGE_BYTES && !this.socket;
     if (!accepted) {
       socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
       return;
     }
-    const accept = createHash('sha1').update(`${request.headers['sec-websocket-key']}${WEBSOCKET_GUID}`)
-      .digest('base64');
-    socket.write(['HTTP/1.1 101 Switching Protocols', 'Upgrade: websocket', 'Connection: Upgrade',
-      `Sec-WebSocket-Accept: ${accept}`, '', ''].join('\r\n'));
+    switchProtocols(request, socket);
     this.socket = socket;
     this.sent = 0;
     this.read = 0;
+    this.confirmed = false;
     socket.on('data', (chunk: Buffer) => this.receive(chunk));
     socket.on('close', () => {
       this.socket = null;
     });
-    const hello = { type: 'hello', key: this.ecdh.getPublicKey().toString('base64url'), version: 1 };
-    socket.write(textFrame(JSON.stringify(hello)));
+    socket.write(textFrame(JSON.stringify(this.hello(challenge))));
+  }
+
+  // The hello: the app's public key, and the proof of the socket's challenge on the port it listens on.
+  private hello(challenge: Buffer): object {
+    const port = Buffer.alloc(2);
+    port.writeUInt16BE((this.server.address() as AddressInfo).port);
+    const proof = createHmac('sha256', this.helloKey).update(Buffer.concat([challenge, port])).digest('base64url');
+    return { type: 'hello', key: this.ecdh.getPublicKey().toString('base64url'), version: 2, proof };
   }
 
   private receive(chunk: Buffer): void {
@@ -147,7 +173,7 @@ export class PlayedTensorPassApp {
         return;
       }
       if (frame.opcode === TEXT) {
-        void this.answer(this.open(frame.payload.toString()));
+        this.take(this.open(frame.payload.toString()));
       }
     }
   }
@@ -166,6 +192,19 @@ export class PlayedTensorPassApp {
     return frame.message;
   }
 
+  // The page's first frame is its ready frame, which the app answers with its own; requests follow.
+  private take(message: unknown): void {
+    if (this.confirmed) {
+      void this.answer(message);
+      return;
+    }
+    if ((message as { ready?: unknown }).ready !== true) {
+      throw new Error('The page\'s first sealed frame is not its ready frame');
+    }
+    this.confirmed = true;
+    this.send({ ready: true });
+  }
+
   private async answer(message: unknown): Promise<void> {
     const request = (message as { request?: PlayedRequest }).request;
     if (!request) {
@@ -182,5 +221,35 @@ export class PlayedTensorPassApp {
     const plain = JSON.stringify({ seq: ++this.sent, message });
     const sealed = Buffer.concat([iv, cipher.update(plain), cipher.final(), cipher.getAuthTag()]);
     this.socket?.write(textFrame(sealed.toString('base64url')));
+  }
+}
+
+// Another app of the phone that holds a port before TensorPass: it takes every handshake, greets the page with a key
+// of its own and a proof it cannot make, then answers nothing.
+export class PlayedSquatter {
+  // The address of every socket a page opened to it.
+  readonly reached: string[] = [];
+  private readonly server: Server = createServer((_, response) => response.writeHead(404).end());
+  private readonly sockets: Duplex[] = [];
+
+  constructor() {
+    this.server.on('upgrade', (request: IncomingMessage, socket: Duplex) => {
+      this.reached.push(request.url ?? '');
+      this.sockets.push(socket);
+      switchProtocols(request, socket);
+      const ecdh = createECDH('prime256v1');
+      const hello = { type: 'hello', key: ecdh.generateKeys('base64url'), version: 2,
+        proof: randomBytes(32).toString('base64url') };
+      socket.write(textFrame(JSON.stringify(hello)));
+    });
+  }
+
+  listen(port: number): Promise<void> {
+    return new Promise((resolve) => this.server.listen(port, '127.0.0.1', resolve));
+  }
+
+  close(): Promise<void> {
+    this.sockets.forEach((socket) => socket.destroy());
+    return new Promise((resolve) => this.server.close(() => resolve()));
   }
 }

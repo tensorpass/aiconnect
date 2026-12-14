@@ -1,14 +1,15 @@
 // Chrome on Android without the wallet, end to end: Use TensorPass hands the tab's session to the TensorPass
 // app through an intent address, the app (played in Node, playedTensorPassApp.ts) listens on the loopback,
 // and once the tab is visible again the page connects, checks the app's hello and asks its question over
-// sealed frames; the answer streams into the module, and a reload connects again on the same session. After
+// sealed frames; the answer streams into the module, and a reload connects again on the same session. Another
+// app holding the first port, which greets every page, is passed over for the app on the next port. After
 // Block on Chrome's prompt to access apps on the device, played through the Permissions API, the step tells the
 // visitor how to allow the site and offers Use TensorPass again once they do.
 // Chrome on Android is emulated in Chromium from Playwright's device list.
 
 import { devices, expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { handOverOf, PlayedTensorPassApp } from './playedTensorPassApp.ts';
+import { handOverOf, PlayedSquatter, PlayedTensorPassApp } from './playedTensorPassApp.ts';
 import type { PlayedRequest } from './playedTensorPassApp.ts';
 
 const PIXEL = devices['Pixel 7'];
@@ -123,6 +124,8 @@ test('Use TensorPass hands over to the app, and the answer streams over the loca
   const app = new PlayedTensorPassApp(handOver, playOf(new Promise((resolve) => {
     release = resolve;
   })));
+  const squatter = new PlayedSquatter();
+  await squatter.listen(FIRST_PORT);
   await app.listen(FIRST_PORT + 1);
   try {
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -135,6 +138,10 @@ test('Use TensorPass hands over to the app, and the answer streams over the loca
     await expect(page.locator('.aic-module-foot').getByRole('link', { name: 'AI features powered by TensorPass' }))
       .toBeVisible();
     expect(app.origins).toEqual([ORIGIN]);
+    expect(squatter.reached).toHaveLength(1);
+    const squatted = new URL(squatter.reached[0], 'ws://127.0.0.1');
+    expect(squatted.searchParams.get('session')).toBe(handOver.session);
+    expect(Buffer.from(squatted.searchParams.get('challenge') ?? '', 'base64url')).toHaveLength(16);
     const methods = app.received.map((message) => (message as { request?: PlayedRequest }).request?.method);
     expect(methods).toEqual(expect.arrayContaining(['status', 'chat']));
 
@@ -142,6 +149,6 @@ test('Use TensorPass hands over to the app, and the answer streams over the loca
     await expect(page.getByRole('textbox', { name: 'Ask a question' })).toBeVisible();
     expect(app.origins).toEqual([ORIGIN, ORIGIN]);
   } finally {
-    await app.close();
+    await Promise.all([app.close(), squatter.close()]);
   }
 });

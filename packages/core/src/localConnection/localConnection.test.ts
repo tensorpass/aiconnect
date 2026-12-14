@@ -3,8 +3,10 @@ import { test } from 'node:test';
 import { WalletRequestError } from '../walletProvider.ts';
 import type { ChatEvent } from '../walletProvider.ts';
 import {
-  createPageKeys, deriveFrameKey, fromBase64url, openFrame, sealFrame, toBase64url,
+  createPageKeys, deriveConnectionKeys, fromBase64url, openFrame, randomBytes, sealFrame, signHello, toBase64url,
 } from './frameCipher.ts';
+import type { ConnectionKeys } from './frameCipher.ts';
+import type { PermissionQuery } from './localAccess.ts';
 import { LOCAL_PORTS } from './localPorts.ts';
 import { LocalConnection, localConnection } from './localConnection.ts';
 import { SESSION_LIFETIME_MS } from './localSession.ts';
@@ -12,7 +14,11 @@ import { SESSION_LIFETIME_MS } from './localSession.ts';
 const PAGE = 'https://shop.example/books?q=sea&lang=fr#top';
 const INTENT = /^intent:\/\/tensorpass\.app\/open\?url=([^&]+)&session=([\w-]+)&key=([\w-]+)#Intent;scheme=https;package=app\.tensorpass\.aiwallet;end$/;
 
-type PortPlay = 'refuse' | 'greet' | 'wrongVersion';
+// `greet` is the app. `protocol1` is an app of the first protocol, whose hello proves nothing. `squat` is another
+// app holding the port that greets with a key of its own, `relay` one that passes on the hello the app makes on
+// the next port, `replay` one that sends a hello the app made for another socket, and `stall` one that takes the
+// connection and never answers it.
+type PortPlay = 'refuse' | 'greet' | 'protocol1' | 'squat' | 'relay' | 'replay' | 'stall';
 
 // A socket the test plays the app's side of: it opens, greets or refuses, and records what the page sends.
 class PlayedSocket extends EventTarget {
@@ -53,13 +59,14 @@ class PlayedApp {
   readonly sockets: PlayedSocket[] = [];
   plays: Partial<Record<number, PortPlay>> = { [LOCAL_PORTS[0]]: 'greet' };
   private keys = createPageKeys();
-  private key: Promise<CryptoKey> | null = null;
+  private connectionKeys: Promise<ConnectionKeys> | null = null;
   private sentSeq = 0;
   private readSeq = 0;
+  private readonly socketWaiters: (() => void)[] = [];
 
   handedOver(address: string): void {
     const [, , session, pageKey] = INTENT.exec(address) ?? [];
-    this.key = this.keys.then(({ keys }) => deriveFrameKey(
+    this.connectionKeys = this.keys.then(({ keys }) => deriveConnectionKeys(
       keys.privateKey, fromBase64url(pageKey), fromBase64url(session),
     ));
   }
@@ -67,8 +74,9 @@ class PlayedApp {
   openSocket = (url: string): WebSocket => {
     const socket = new PlayedSocket(url);
     this.sockets.push(socket);
+    this.socketWaiters.splice(0).forEach((wake) => wake());
     const play = this.plays[Number(new URL(url).port)] ?? 'refuse';
-    setTimeout(() => void this.play(socket, play), 0);
+    setImmediate(() => void this.play(socket, play));
     return socket as unknown as WebSocket;
   };
 
@@ -76,16 +84,21 @@ class PlayedApp {
     return this.sockets[this.sockets.length - 1];
   }
 
+  socketCount(count: number): Promise<void> {
+    return this.sockets.length >= count ? Promise.resolve()
+      : new Promise<void>((wake) => this.socketWaiters.push(wake)).then(() => this.socketCount(count));
+  }
+
   /** The message of the page's next frame, checked to follow the last one. */
   async read(): Promise<unknown> {
     await this.socket.sentCount(this.readSeq + 1);
-    const frame = await openFrame(await this.key!, this.socket.sent[this.readSeq]);
+    const frame = await openFrame((await this.connectionKeys!).frame, this.socket.sent[this.readSeq]);
     assert.equal(frame.seq, ++this.readSeq);
     return frame.message;
   }
 
   async reply(message: unknown, seq = ++this.sentSeq): Promise<void> {
-    this.socket.deliver(await sealFrame(await this.key!, { seq, message }));
+    this.socket.deliver(await sealFrame((await this.connectionKeys!).frame, { seq, message }));
   }
 
   private async play(socket: PlayedSocket, play: PortPlay): Promise<void> {
@@ -94,12 +107,49 @@ class PlayedApp {
       socket.close();
       return;
     }
-    this.sentSeq = 0;
-    this.readSeq = 0;
+    if (play === 'stall') {
+      return;
+    }
     socket.dispatchEvent(new Event('open'));
-    const point = toBase64url((await this.keys).keys.publicKey);
-    socket.deliver(JSON.stringify({ type: 'hello', key: point, version: play === 'greet' ? 1 : 2 }));
+    socket.deliver(JSON.stringify(await this.helloOf(socket.url, play)));
+    if (play === 'greet') {
+      this.sentSeq = 0;
+      this.readSeq = 0;
+      assert.deepEqual(await this.read(), { ready: true });
+      await this.reply({ ready: true });
+    }
   }
+
+  private async helloOf(url: string, play: PortPlay): Promise<object> {
+    const { searchParams, port } = new URL(url);
+    const challenge = fromBase64url(searchParams.get('challenge') ?? '');
+    const key = toBase64url((await this.keys).keys.publicKey);
+    const { hello } = await this.connectionKeys!;
+    switch (play) {
+      case 'protocol1':
+        return { type: 'hello', key, version: 1 };
+      case 'squat':
+        return { type: 'hello', key: toBase64url((await createPageKeys()).keys.publicKey), version: 2,
+          proof: toBase64url(randomBytes(32)) };
+      case 'relay':
+        return { type: 'hello', key, version: 2, proof: await signHello(hello, challenge, Number(port) + 1) };
+      case 'replay':
+        return { type: 'hello', key, version: 2, proof: await signHello(hello, randomBytes(16), Number(port)) };
+      default:
+        return { type: 'hello', key, version: 2, proof: await signHello(hello, challenge, Number(port)) };
+    }
+  }
+}
+
+// The Permissions API of a browser whose answer for the loopback the test sets and changes.
+function playedPermission(state: string) {
+  const status = Object.assign(new EventTarget(), { state });
+  const permissions: PermissionQuery = { query: async () => status };
+  const change = (next: string) => {
+    status.state = next;
+    status.dispatchEvent(new Event('change'));
+  };
+  return { permissions, change };
 }
 
 function memoryStorage(): Storage {
@@ -116,15 +166,15 @@ function memoryStorage(): Storage {
   };
 }
 
-function setup(now = () => 1_000) {
+function setup(now = () => 1_000, permissions?: PermissionQuery) {
   const app = new PlayedApp();
   const storage = memoryStorage();
-  const connection = new LocalConnection({ storage, openSocket: app.openSocket, now });
+  const connection = new LocalConnection({ storage, openSocket: app.openSocket, now, permissions });
   return { app, storage, connection };
 }
 
-async function handedOver(now?: () => number) {
-  const context = setup(now);
+async function handedOver(now?: () => number, permissions?: PermissionQuery) {
+  const context = setup(now, permissions);
   context.app.handedOver(await context.connection.handOver(PAGE));
   return context;
 }
@@ -169,17 +219,75 @@ test('a tab without a session opens no socket', async () => {
   assert.equal(app.sockets.length, 0);
 });
 
-test('the page tries the ports in order and keeps the first app that greets it with version 1', async () => {
-  const { app, connection, storage } = await handedOver();
-  app.plays = { [LOCAL_PORTS[0]]: 'refuse', [LOCAL_PORTS[1]]: 'wrongVersion', [LOCAL_PORTS[2]]: 'greet' };
-  const wallet = await connection.connect();
-  assert.equal(wallet?.host, 'local');
-  assert.equal(wallet?.isAIWallet, true);
-  const session = JSON.parse(storage.getItem('tensorpass.localConnection')!).id;
-  assert.deepEqual(app.sockets.map((socket) => socket.url), LOCAL_PORTS.slice(0, 3)
-    .map((port) => `ws://127.0.0.1:${port}/tensorpass?session=${session}`));
-  assert.equal(app.sockets[1].closed, true);
+test('the page tries the ports in order, each with a challenge of its own, and keeps the first app of protocol 2',
+  async () => {
+    const { app, connection, storage } = await handedOver();
+    app.plays = { [LOCAL_PORTS[0]]: 'refuse', [LOCAL_PORTS[1]]: 'protocol1', [LOCAL_PORTS[2]]: 'greet' };
+    const wallet = await connection.connect();
+    assert.equal(wallet?.host, 'local');
+    assert.equal(wallet?.isAIWallet, true);
+    const session = JSON.parse(storage.getItem('tensorpass.localConnection')!).id;
+    const urls = app.sockets.map((socket) => new URL(socket.url));
+    assert.deepEqual(urls.map((url) => `${url.origin}${url.pathname}?session=${url.searchParams.get('session')}`),
+      LOCAL_PORTS.slice(0, 3).map((port) => `ws://127.0.0.1:${port}/tensorpass?session=${session}`));
+    const challenges = urls.map((url) => fromBase64url(url.searchParams.get('challenge')!));
+    assert.deepEqual(challenges.map((challenge) => challenge.length), [16, 16, 16]);
+    assert.equal(new Set(challenges.map((challenge) => toBase64url(challenge))).size, 3);
+    assert.equal(app.sockets[1].closed, true);
+  });
+
+test('another app greeting on the first port is not taken for the app, which the page finds on the next', async () => {
+  const { app, connection } = await handedOver();
+  app.plays = { [LOCAL_PORTS[0]]: 'squat', [LOCAL_PORTS[1]]: 'greet' };
+  const wallet = (await connection.connect())!;
+  assert.equal(app.sockets[0].closed, true);
+  assert.deepEqual(app.sockets[0].sent, []);
+  assert.equal(new URL(app.socket.url).port, String(LOCAL_PORTS[1]));
+  const status = wallet.request('status');
+  const { request } = await app.read() as { request: { id: string } };
+  await app.reply({ event: { id: request.id, kind: 'result', result: { connected: true } } });
+  assert.deepEqual(await status, { connected: true });
 });
+
+test('a hello the app made on another port or for another socket does not prove the app', async () => {
+  const { app, connection } = await handedOver();
+  app.plays = { [LOCAL_PORTS[0]]: 'relay', [LOCAL_PORTS[1]]: 'replay', [LOCAL_PORTS[2]]: 'greet' };
+  assert.equal((await connection.connect())?.host, 'local');
+  assert.deepEqual(app.sockets.map((socket) => socket.closed), [true, true, false]);
+  assert.deepEqual(app.sockets.slice(0, 2).map((socket) => socket.sent), [[], []]);
+});
+
+test('a port that takes the connection and never answers costs 5 seconds once the browser allows the loopback',
+  async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { permissions } = playedPermission('granted');
+    const { app, connection } = await handedOver(undefined, permissions);
+    app.plays = { [LOCAL_PORTS[0]]: 'stall', [LOCAL_PORTS[1]]: 'greet' };
+    const connecting = connection.connect();
+    await app.socketCount(1);
+    await new Promise(setImmediate);
+    t.mock.timers.tick(5_000);
+    assert.equal((await connecting)?.host, 'local');
+    assert.equal(new URL(app.socket.url).port, String(LOCAL_PORTS[1]));
+  });
+
+test('while Chrome asks the visitor, the first socket waits, and the limit starts once the visitor allows',
+  async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { permissions, change } = playedPermission('prompt');
+    const { app, connection } = await handedOver(undefined, permissions);
+    app.plays = { [LOCAL_PORTS[0]]: 'stall', [LOCAL_PORTS[1]]: 'greet' };
+    const connecting = connection.connect();
+    await app.socketCount(1);
+    await new Promise(setImmediate);
+    t.mock.timers.tick(60_000);
+    await new Promise(setImmediate);
+    assert.deepEqual([app.sockets.length, app.socket.closed], [1, false]);
+    change('granted');
+    t.mock.timers.tick(5_000);
+    assert.equal((await connecting)?.host, 'local');
+    assert.equal(app.sockets.length, 2);
+  });
 
 test('a request and a streamed chat travel in sealed frames numbered from 1', async () => {
   const { app, connection } = await handedOver();
@@ -248,7 +356,8 @@ test('a frame out of order closes the socket and ends the waiting request as a s
   const wallet = (await connection.connect())!;
   const status = wallet.request('status');
   const { request } = await app.read() as { request: { id: string } };
-  await app.reply({ event: { id: request.id, kind: 'text', delta: 'x' } }, 2);
+  // The app's ready frame was its frame 1 and the next is 2.
+  await app.reply({ event: { id: request.id, kind: 'text', delta: 'x' } }, 3);
   await assert.rejects(status, (error: WalletRequestError) => error.status === 503 && error.reason === 'interrupted');
   assert.equal(app.socket.closed, true);
 });
