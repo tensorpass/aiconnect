@@ -11,7 +11,7 @@ import {
   appendAnswer, failureCodeOf, GuardStop, runConversation, takesToolImages, toolResultsForModel,
 } from '@tensorpass/aiconnect';
 import type {
-  AiConnect, ApprovalMemory, ApprovalSetting, ChatGuard, ChatMessage, ConnectionState, ContentPart, ConversationHooks,
+  AiConnect, ApprovalMemory, ApprovalSetting, ChatGuard, ChatMessage, ConnectionState, ContentPart,
   ConversationOptions, ProviderSession, ReadableParts, ToolCall, ToolSource, WalletFailureCode,
 } from '@tensorpass/aiconnect';
 import { partsForModel, UNKNOWN_READS } from '@tensorpass/aiconnect/attachments';
@@ -20,6 +20,8 @@ import { failureText } from './messages.ts';
 import type { FailureMessages, ModuleMessages } from './messages.ts';
 import { recordedGuard, recordedSession, RunRecord } from './runRecord.ts';
 import { withinRequestBudget } from './transcriptBudget.ts';
+import { lastTurnHooks } from './turnHooks.ts';
+import type { TurnHooks } from './turnHooks.ts';
 import type { AskedQuestion, ChatTurn, ToolActivity } from './useAiChat.ts';
 
 function updateLast(turns: ChatTurn[], change: (turn: ChatTurn) => ChatTurn): ChatTurn[] {
@@ -98,88 +100,6 @@ function runWrites(signal: AbortSignal, targets: WriteTargets): RunWrites {
   };
 }
 
-// The hooks that write a run into the last turn, with what the run's own end takes back.
-interface TurnHooks extends Required<Pick<ConversationHooks, 'onText' | 'onToolCall' | 'onToolResult'>> {
-  // A call the visitor saw on a card or as a block, which did not run: the text after it opens a paragraph too.
-  callShown: () => void;
-  // The conversation saved the model's answer, which holds the words streamed since the last one it saved.
-  settle: () => void;
-  // The answer saved last left the conversation, and its words are streamed words the model never reads again.
-  unsettle: () => void;
-  // The turn without the words streamed since the last answer the conversation saved, which no model reads.
-  withoutUnsettled: (turn: ChatTurn) => ChatTurn;
-  // The same change, made once as the run ends: the words it takes back are gone from the turn.
-  takeBackText: () => (turn: ChatTurn) => ChatTurn;
-}
-
-// Words the turn shows, streamed in one paragraph, and whether the first of them opened it.
-interface StreamedWords {
-  words: string;
-  opened: boolean;
-}
-
-// The answer without `streamed`, the last words it shows: their text, and the paragraph break the first of them
-// opened, which `appendAnswer` adds after text that does not end in white space.
-function withoutWords(answer: string, { words, opened }: StreamedWords): string {
-  const kept = answer.slice(0, answer.length - words.length);
-  return opened && kept.endsWith('\n\n') ? kept.slice(0, -2) : kept;
-}
-
-// Writes the conversation's progress into the last turn, as the answer streams and the tools run. The
-// words the model writes after a tool call start a paragraph of their own: `appendAnswer` joins them after
-// the same tool calls as the answer guard does, so the guard reads the answer as the turn shows it. A run's first
-// words open one too, since a run that continues a turn answers the results it ends on. A call the visitor approved
-// on a card keeps its activity, which the card opened. The words since the last answer the conversation saved belong
-// to an answer it does not hold: once a run that fails or stops kept a message, its turn loses them, and shows what
-// the model reads.
-function lastTurnHooks(updateTurn: TurnWrites['updateTurn'], guard: ChatGuard): TurnHooks {
-  let newStep = true;
-  let unsettled: StreamedWords[] = [];
-  let lastSettled: StreamedWords[] = [];
-  const callShown = () => {
-    newStep = true;
-  };
-  const settle = () => {
-    lastSettled = unsettled;
-    unsettled = [];
-  };
-  const withoutUnsettled = (turn: ChatTurn): ChatTurn => (
-    { ...turn, answer: unsettled.reduceRight(withoutWords, turn.answer) });
-  return {
-    callShown,
-    settle,
-    unsettle: () => {
-      unsettled = [...lastSettled, ...unsettled];
-      lastSettled = [];
-    },
-    withoutUnsettled,
-    onText: (delta) => {
-      const last = unsettled.at(-1);
-      if (newStep || !last) {
-        unsettled.push({ words: delta, opened: newStep });
-      } else {
-        last.words += delta;
-      }
-      const opensStep = newStep;
-      newStep = false;
-      updateTurn((turn) => ({ ...turn, answer: appendAnswer(turn.answer, delta, opensStep) }));
-    },
-    onToolCall: (call) => {
-      callShown();
-      updateTurn((turn) => withActivity(turn, call, (activity) => ({ ...activity, result: null }),
-        guard.toolVisible(call.name)));
-    },
-    onToolResult: (call, result) => updateTurn((turn) => ({
-      ...turn, tools: turn.tools.map((activity) => (activity.call.id === call.id ? { ...activity, result } : activity)),
-    })),
-    takeBackText: () => {
-      const taken = unsettled;
-      unsettled = [];
-      return (turn) => ({ ...turn, answer: taken.reduceRight(withoutWords, turn.answer) });
-    },
-  };
-}
-
 // What a chat with approval keeps across its questions: the site's setting, the conversation's memory and the way
 // a blocked call is allowed anyway.
 export interface ChatApproval {
@@ -220,7 +140,10 @@ function conversationOf(run: QuestionRun, messages: ChatMessage[]): Conversation
       turn.onToolResult(call, result);
       record.returned(call, result);
     },
-    approval: approval && runApproval({ ...approval, guard, updateTurn: writes.updateTurn, callShown }),
+    approval: approval && runApproval({
+      ...approval, guard, updateTurn: writes.updateTurn, callShown,
+      keepBlock: (call, reason) => record.blocked(call, reason),
+    }),
   };
 }
 
