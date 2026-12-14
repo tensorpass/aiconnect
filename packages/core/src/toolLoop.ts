@@ -271,8 +271,8 @@ async function approvalOf(
     return {};
   }
   const outcome = await gateToolCall({
-    approval: options.approval, memory: approvalMemory, session: options.session, offered: tools.definitions,
-    messages: [...options.messages, ...run.added, ...results], signal: run.signal,
+    approval: options.approval, memory: approvalMemory, classifier: options.approval.classifier ?? options.session,
+    offered: tools.definitions, messages: [...options.messages, ...run.added, ...results], signal: run.signal,
   }, call, changesData);
   if (!('refusal' in outcome)) {
     return outcome;
