@@ -27,7 +27,7 @@ function noticeText(env) {
     'It is taken into consideration once two people other than you have approved its latest commit with a GitHub'
       + ' review: one technical review, which says what the reviewer ran and tested, and one direction review, which'
       + ' says with arguments which rule of the project\'s direction the change follows. A maintainer then reviews it'
-      + ' and decides. Anyone may review, friends included, and a new commit needs the two approvals again.',
+      + ' and decides. Anyone may review, including friends, and a new commit needs the two approvals again.',
     '',
     `CONTRIBUTING.md gives the rule and the review template: ${rule}`,
   ].join('\n');
