@@ -1,8 +1,10 @@
 // The demo's authenticator app code: a time based one time password of RFC 6238, the six digits an authenticator app
 // shows from a shared secret, renewed every 30 seconds. The demo's visitors share one secret, which the playground
-// prints so a person can add it to an authenticator app, and which the end to end test reads to type the code.
+// prints so a person can add it to an authenticator app, and which the end to end test reads to type the code. As RFC
+// 6238 asks of a verifier, a visitor's code serves once: a code seen over the visitor's shoulder or sent twice cannot
+// confirm a second action within its step.
 
-import { createHmac } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 
 // The secret in base32, as an authenticator app takes it.
 export const DEMO_TOTP_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
@@ -34,8 +36,35 @@ export function totpCode(secret: string, time: number): string {
   return String(value).padStart(DIGITS, '0');
 }
 
-// Whether `code` is the code of the step that holds `time` or of the step on either side, as authenticator apps and
-// clocks drift by a few seconds.
+const sameCode = (expected: string, code: string): boolean =>
+  expected.length === code.length && timingSafeEqual(Buffer.from(expected), Buffer.from(code));
+
+// The step `code` belongs to, among the step that holds `time` and the step on either side, as authenticator apps and
+// clocks drift by a few seconds, or null when it matches none.
+function matchingStep(secret: string, code: string, time: number): number | null {
+  for (const offset of [-1, 0, 1]) {
+    const at = time + offset * STEP_SECONDS * 1000;
+    if (sameCode(totpCode(secret, at), code)) {
+      return Math.floor(at / 1000 / STEP_SECONDS);
+    }
+  }
+  return null;
+}
+
+// Whether `code` is a code of the step that holds `time` or of the step on either side.
 export function totpMatches(secret: string, code: string, time: number): boolean {
-  return [-1, 0, 1].some((step) => totpCode(secret, time + step * STEP_SECONDS * 1000) === code);
+  return matchingStep(secret, code, time) !== null;
+}
+
+// The last step each visitor spent a code of, in the server's memory as the demo keeps its passkeys.
+const spentSteps = new Map<string, number>();
+
+// Spends the visitor's code: it holds when it matches and belongs to a step later than the last one the visitor spent.
+export function spendTotp(visitor: string, secret: string, code: string, time: number): boolean {
+  const step = matchingStep(secret, code, time);
+  if (step === null || step <= (spentSteps.get(visitor) ?? -1)) {
+    return false;
+  }
+  spentSteps.set(visitor, step);
+  return true;
 }

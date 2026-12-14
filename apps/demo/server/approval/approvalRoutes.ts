@@ -17,7 +17,7 @@ import { challengeFor, checkAssertion, passkeysOf, registerPasskey } from './pas
 import type { PasskeyAssertion, PasskeyRegistration } from './passkeys.ts';
 import { approvalTokenFor, MISLABELLED_TOOL, runShopAction, SHOP_ACTIONS } from './shopActions.ts';
 import type { ShopCall } from './shopActions.ts';
-import { DEMO_TOTP_SECRET, totpMatches } from './totp.ts';
+import { DEMO_TOTP_SECRET, spendTotp } from './totp.ts';
 
 const VISITOR_COOKIE = 'demo-visitor';
 
@@ -60,7 +60,7 @@ function checkFactor(request: IncomingMessage, visitor: string, body: VerifyBody
     checkAssertion(visitor, body.passkey, originOf(request), rpIdOf(request));
     return;
   }
-  if (!body.code || !totpMatches(DEMO_TOTP_SECRET, body.code, Date.now())) {
+  if (!body.code || !spendTotp(visitor, DEMO_TOTP_SECRET, body.code, Date.now())) {
     throw new Error('That code is not right.');
   }
 }
