@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import type {
   AiConnect, ChatMessage, ChatRequest, ChatResponse, ConnectionState, ProviderSession, ToolSource,
 } from '@tensorpass/aiconnect';
+import { INTERRUPTED_RESULT } from './interruptedCalls.ts';
 import { conversationKey } from './savedConversation.ts';
 import type { ChatTurn, UseAiChatOptions } from './useAiChat.ts';
 import { answer, bookSession, cells, connect, runCleanups, useAiChat } from './chatHook.testing.ts';
@@ -53,8 +54,8 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 // The cells of the hook, in the order it asks for them: the key, read once, comes first, then the transcript, the
 // running answer, the guard's ref and state and the turns; whether the page took the conversation back follows the
-// ref of the conversation's approvals, the count of its restarts, the count of its writes to the transcript, the ref
-// of whether the chat left the page and the three refs of the kept conversation: whether the page connected, whether
+// ref of the conversation's approvals, the count of its restarts, the ref of the turns as written last, the ref of
+// whether the chat left the page and the three refs of the kept conversation: whether the page connected, whether
 // this chat holds the key, and the latest values of the hook.
 const turnsCell = 5;
 const restoredCell = 15;
@@ -305,8 +306,7 @@ test('a chat that leaves the page while the answer after an order runs keeps the
     await settle();
     const sent = chat.send('Order Piranesi');
     await first.held;
-    // The render that follows the order's step keeps it, without the words written since, and the chat then leaves
-    // the page.
+    // The order's call and its result were kept as they came; the chat renders, then leaves the page.
     useRenderedChat(shop);
     runCleanups();
     await sent;
@@ -325,3 +325,38 @@ test('a chat that leaves the page while the answer after an order runs keeps the
     assert.deepEqual(next.requests[0].messages.map(({ role }) => role),
       ['system', 'user', 'assistant', 'tool', 'user']);
   });
+
+test('a page that closes while the order runs keeps its call, which the next page reads as interrupted', async (t) => {
+  const tab = openTab(t);
+  const ordering = orderingSession();
+  let closedWith = '';
+  const shop: UseAiChatOptions = { system: BOOKS, tools: {
+    listTools: async () => [{ name: 'place_order', description: 'Order a book', inputSchema: { type: 'object' } }],
+    // The page closes as the order's request leaves for the site's server, with what the tab kept at that moment.
+    callTool: async () => {
+      closedWith = tab.get(SHOP)!;
+      return new Promise<string>(() => undefined);
+    },
+  } };
+  connect(ordering.session);
+  const chat = useRenderedChat(shop);
+  await settle();
+  void chat.send('Order Piranesi');
+  await settle();
+  const kept = JSON.parse(closedWith) as { turns: ChatTurn[]; transcript: ChatMessage[] };
+  assert.deepEqual(kept.transcript.map(({ role }) => role), ['user', 'assistant']);
+  assert.deepEqual(kept.turns.map(({ stopped, tools }) => [stopped, tools.map(({ result }) => result)]),
+    [[true, [null]]]);
+  // The chat of the closed page leaves nothing more behind it: the tab holds what it kept when it closed.
+  const next = orderingSession();
+  connect(next.session);
+  tab.set(SHOP, closedWith);
+  useRenderedChat(shop);
+  await settle();
+  const again = useRenderedChat(shop);
+  await settle();
+  await again.send('Did it go through?');
+  const asked = next.requests[0].messages;
+  assert.deepEqual(asked.map(({ role }) => role), ['system', 'user', 'assistant', 'tool', 'user']);
+  assert.ok(String(asked[3].content).includes(INTERRUPTED_RESULT));
+});

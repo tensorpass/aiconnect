@@ -12,6 +12,7 @@ import {
   readConversation, reopens, storedText, tabStorage, writeConversation,
 } from './savedConversation.ts';
 import type { SavedConversation } from './savedConversation.ts';
+import { INTERRUPTED_RESULT } from './interruptedCalls.ts';
 import type { ChatTurn } from './useAiChat.ts';
 
 // A tab storage in memory, whose writes a test reads in `values`.
@@ -338,3 +339,20 @@ test('a stopped turn whose order ran before the stop takes its exchange, and goe
   assert.deepEqual(fitted.turns.map(({ question }) => question), ['Order Piranesi', 'Next?']);
   assert.deepEqual(fitted.transcript, [...orderExchange, ...exchange('Next?', 'Two.')]);
 });
+
+test('a turn left while its order ran takes the exchange that holds its call, read back with the interrupted result',
+  () => {
+    const storage = mapStorage();
+    const call = { id: 'o1', name: 'place_order', arguments: { title: 'Piranesi' } };
+    const ordering: ChatTurn = { question: 'Order Piranesi', answer: 'Ordering.', stopped: true,
+      tools: [{ call, result: null }] };
+    const asked: ChatMessage[] = [{ role: 'user', content: 'Order Piranesi' },
+      { role: 'assistant', content: 'Ordering.', toolCalls: [call] }];
+    const conversation: SavedConversation = {
+      turns: [turn('First?', 'One.'), ordering], transcript: [...exchange('First?', 'One.'), ...asked],
+      open: false, account: null,
+    };
+    writeConversation(SHOP, conversation, storage);
+    assert.deepEqual(readConversation(SHOP, storage), { ...conversation, transcript: [...exchange('First?', 'One.'),
+      ...asked, { role: 'tool', toolCallId: 'o1', name: 'place_order', content: INTERRUPTED_RESULT }] });
+  });

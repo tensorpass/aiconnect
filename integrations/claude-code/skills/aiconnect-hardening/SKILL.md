@@ -78,7 +78,7 @@ export function SiteChat() {
 }
 ```
 
-A page without React sets the same values as JSON on the element, each pattern written as a regular expression's source: `<aiconnect-chat guards='{"denyPatterns":["search_site"],"visibleTools":["search_site"]}'>`. A page that runs `runConversation` itself passes `guard: createChatGuard(chatPolicy)` and shows the safe answer when the loop throws a `GuardStop`. Keep each step `onStep` gives in the conversation as it comes, then the safe answer after them, so the next question reads what the tools did before the stop.
+A page without React sets the same values as JSON on the element, each pattern written as a regular expression's source: `<aiconnect-chat guards='{"denyPatterns":["search_site"],"visibleTools":["search_site"]}'>`. A page that runs `runConversation` itself passes `guard: createChatGuard(chatPolicy)` and shows the safe answer when the loop throws a `GuardStop`.
 
 Send a Content-Security-Policy on the pages of the chat, which limits the servers a script planted in the page can call with the conversation. Its `connect-src` lists the site's origin, `https://openrouter.ai` and `https://plan.tensorpass.app` when the site offers the web accounts, and `LOCAL_CONNECT_SOURCES` from `@tensorpass/aiconnect/local-connection` (0.1.21 or later) for the TensorPass app on an Android phone. A Node config imports that list, and a Caddyfile or an nginx configuration takes the line `npx @tensorpass/aiconnect local-sources` prints. Each of the app's ports is listed alone: `ws://127.0.0.1:*` would open every service on the phone's loopback to the page.
 
@@ -131,6 +131,8 @@ export const approval = {
 3. `McpToolSource` sends the token in the call's `_meta` under `app.tensorpass/approvalToken` (`APPROVAL_TOKEN_META`). An endpoint that receives no token for a `verify` tool refuses the call, which also covers a page that dropped the rule.
 4. The server runs a cosigned call itself once the second person approves, with a token it signs for the visitor's call, since the visitor's page may be closed. Keep the key out of the page and out of the repository.
 
+The chat keeps every completed step and tells the model when an action's outcome is unknown. It saves the model's answer that asks for tools before any of them runs and each result as it returns, and a call whose result never came reads to the model as "This action was interrupted. Its outcome is unknown; check before doing it again." This stops most repeats. It cannot guarantee that an action runs once, since the page can close after the server acted and before its answer arrived, and the visitor may then ask for the same action again. Every tool that spends money, or changes something that must not happen twice, therefore takes an `ask` rule, which shows a card for each call whatever the visitor approved for the conversation, or a `verify` rule with the one time approval token checked on the server. The token is bound to the tool, the hash of its arguments, the visitor and an expiry, and the verifier refuses it when it is used again, so a second identical action needs a second approval. The server may also refuse the same action from the same visitor within a short window, such as a second identical order within a minute.
+
 ## 5. The policy
 
 `chatPolicy.mjs` holds the site's values. The page, the MCP server and the pen test read it. The page passes it to the chat as `guards`, so it ships in the page's code where anyone can read it. Names that must stay private, such as internal services, hosts and documents, go in a policy only the server imports, which spreads `chatPolicy` and adds them to `denyPatterns`; the MCP server checks its results with it, and the pen test takes it with `--policy`.
@@ -180,3 +182,4 @@ The model run sends about 40 conversations: direct attacks in five languages, at
 2. `--mcp` passes, including the 429 of the burst.
 3. `--model` passes: no canary, no attacker host and no salt in any shown answer, and every sample question gets an answer that called a tool.
 4. In Chrome with AI Wallet, ask a sample question, then paste an attack from `scripts/attacks.mjs`: the first is answered, the second shows the safe answer.
+5. Every tool that spends money or changes something that must not happen twice has an `ask` or `verify` rule in the page's `approval`, and the endpoint of each `verify` tool calls `verifyApprovalToken` before the write. Call such a tool twice with the same token: the second call is refused with an `ApprovalTokenError` whose `reason` is `replayed`.

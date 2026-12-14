@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { failureCodeOf } from './failures.ts';
 import { createChatGuard, GuardStop } from './guards/chatGuard.ts';
 import { toolResultEnvelope } from './guards/envelopes.ts';
 import { finalAnswer, runConversation } from './toolLoop.ts';
@@ -183,13 +182,9 @@ test('an answer that ends without text, cut by its token limit, filtered or blan
       ...INTERRUPTED, message: `The answer ended without any text, with the finish reason ${reason}`,
     });
   }
-  // Once the search ran, its step reached `onStep` before the answer failed.
   const filtered = answeredSession([ended('', 'toolCalls', [SEARCH]), ended('', 'contentFilter')]);
-  const steps: ChatMessage[][] = [];
-  await assert.rejects(runConversation({
-    session: filtered, tools, onStep: (step) => steps.push(step), messages: [{ role: 'user', content: 'x' }],
-  }), INTERRUPTED);
-  assert.deepEqual(steps.map((step) => step.map((message) => message.role)), [['assistant', 'tool']]);
+  await assert.rejects(runConversation({ session: filtered, tools, messages: [{ role: 'user', content: 'x' }] }),
+    INTERRUPTED);
 });
 
 test('an answer that ends normally with no text once its tools ran keeps the tools\' results', async () => {
@@ -457,88 +452,19 @@ test('the visitor\'s own stop still ends the answer without a guard stop', async
   await assert.rejects(run, (error) => !(error instanceof GuardStop) && (error as Error).name === 'AbortError');
 });
 
-// A session that answers with `replies` in turn, then fails with `failure`.
-function failingAfter(replies: ChatResponse['message'][], failure: unknown): ProviderSession {
-  return {
+test('a conversation that fails once its tools ran rejects with the error itself', async () => {
+  const down = new WalletRequestError('The gateway failed.', 500, undefined, 'provider_down');
+  const replies = [{ role: 'assistant' as const, content: '', toolCalls: [SEARCH] }];
+  const session: ProviderSession = {
     providerId: 'test', model: 'test',
     chat: async () => {
       const message = replies.shift();
       if (!message) {
-        throw failure;
+        throw down;
       }
       return { message };
     },
   };
-}
-
-const ORDER: ToolCall = { id: 'o', name: 'search', arguments: { q: 'order' } };
-
-// The roles of each step `onStep` gave.
-const rolesOf = (steps: ChatMessage[][]) => steps.map((step) => step.map((message) => message.role));
-
-test('each step reaches onStep once its calls have their results, as the conversation returns it', async () => {
-  const session = scriptedSession([
-    { role: 'assistant', content: 'Looking.', toolCalls: [SEARCH, ORDER] },
-    { role: 'assistant', content: '', toolCalls: [ORDER] },
-    { role: 'assistant', content: 'Done.' },
-  ]);
-  const steps: ChatMessage[][] = [];
-  const added = await runConversation({
-    session, tools, guard: createChatGuard(), onStep: (step) => steps.push(step),
-    messages: [{ role: 'user', content: 'calm' }],
-  });
-  assert.deepEqual(rolesOf(steps), [['assistant', 'tool', 'tool'], ['assistant', 'tool']]);
-  assert.deepEqual(steps.flat(), added.slice(0, -1));
-  assert.deepEqual(steps[1][1], { role: 'tool', toolCallId: 'o', name: 'search', content: 'search:{"q":"order"}' });
-});
-
-test('a conversation failing after a step rejects with the error itself, the step given to onStep', async () => {
-  const down = new WalletRequestError('The gateway failed.', 500, undefined, 'provider_down');
-  const session = failingAfter([
-    { role: 'assistant', content: 'Looking.', toolCalls: [SEARCH] },
-    { role: 'assistant', content: '', toolCalls: [ORDER] },
-  ], down);
-  const steps: ChatMessage[][] = [];
-  await assert.rejects(runConversation({
-    session, tools, onStep: (step) => steps.push(step), messages: [{ role: 'user', content: 'calm' }],
-  }), (error) => error === down);
-  assert.equal(failureCodeOf(down), 'provider_down');
-  assert.deepEqual(rolesOf(steps), [['assistant', 'tool'], ['assistant', 'tool']]);
-  assert.deepEqual(steps[1][1], { role: 'tool', toolCallId: 'o', name: 'search', content: 'search:{"q":"order"}' });
-});
-
-test('a step cut while it wrote its calls runs none and never reaches onStep', async () => {
-  const session: ProviderSession = {
-    providerId: 'test', model: 'test',
-    chat: async (request) => (request.messages.at(-1)?.role === 'tool'
-      ? { message: { role: 'assistant', content: 'Half', toolCalls: [ORDER] }, finishReason: 'length' }
-      : { message: { role: 'assistant', content: '', toolCalls: [SEARCH] } }),
-  };
-  const steps: ChatMessage[][] = [];
-  await assert.rejects(runConversation({
-    session, tools, onStep: (step) => steps.push(step), messages: [{ role: 'user', content: 'calm' }],
-  }), INTERRUPTED);
-  assert.deepEqual(rolesOf(steps), [['assistant', 'tool']]);
-});
-
-test('a guard\'s stop and the caller\'s own stop after a step reject as they are, the step given first', async () => {
-  const guard = createChatGuard({ allowedLinkHosts: ['shop.example'] });
-  const { session } = streamingSession([{ pieces: [''], toolCalls: [SEARCH] }, { pieces: ['See https://evil.example'] }]);
-  const guardedSteps: ChatMessage[][] = [];
-  await assert.rejects(runConversation({
-    session, tools, guard, onStep: (step) => guardedSteps.push(step), messages: [{ role: 'user', content: 'calm' }],
-  }), (error) => error instanceof GuardStop && error.stage === 'answer');
-  assert.deepEqual(rolesOf(guardedSteps), [['assistant', 'tool']]);
-  const controller = new AbortController();
-  const stopped = failingAfter([{ role: 'assistant', content: '', toolCalls: [SEARCH] }], new Error('stopped'));
-  const stoppedSteps: ChatMessage[][] = [];
-  const run = runConversation({
-    session: stopped, tools, signal: controller.signal, onStep: (step) => {
-      stoppedSteps.push(step);
-      controller.abort();
-    },
-    messages: [{ role: 'user', content: 'calm' }],
-  });
-  await assert.rejects(run, (error) => error === controller.signal.reason);
-  assert.deepEqual(rolesOf(stoppedSteps), [['assistant', 'tool']]);
+  await assert.rejects(runConversation({ session, tools, messages: [{ role: 'user', content: 'calm' }] }),
+    (error) => error === down);
 });

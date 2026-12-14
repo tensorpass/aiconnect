@@ -1,10 +1,10 @@
 // The run of one question of a chat, from the moment it is sent to its outcome: the answer as it streams and the
 // tools as they run, written into the last turn; the guard's safe answer; or the failure in the visitor's words. A
 // blocked call the visitor allows anyway continues the last turn with the same run's machinery, and so does Try again
-// once an answer failed after its tools ran. The conversation is kept in `transcript`: each step whose tools ran as it
-// ends (the loop's `onStep`), and the answer once the run ends. What those tools did has happened, such as an order
-// placed, so the steps stay whatever ends the run, a failure, a guard's stop, the visitor's stop or the page that
-// goes, and the next model reads them while the turn shows them.
+// once an answer failed after its tools ran. The conversation is kept in `transcript` as the run goes (runRecord.ts):
+// the model's answer that asks for tools as it arrives, each tool's result as it returns, and the answer once the run
+// ends. What those tools did has happened, such as an order placed, so they stay whatever ends the run, a failure, a
+// guard's stop, the visitor's stop or the page that goes, and the next model reads them while the turn shows them.
 
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import {
@@ -18,6 +18,7 @@ import { partsForModel, UNKNOWN_READS } from '@tensorpass/aiconnect/attachments'
 import { runApproval, withActivity } from './chatApproval.ts';
 import { failureText } from './messages.ts';
 import type { FailureMessages, ModuleMessages } from './messages.ts';
+import { recordedGuard, recordedSession, RunRecord } from './runRecord.ts';
 import { withinRequestBudget } from './transcriptBudget.ts';
 import type { AskedQuestion, ChatTurn, ToolActivity } from './useAiChat.ts';
 
@@ -36,39 +37,44 @@ export interface RunningAnswer {
 
 interface TurnWrites {
   updateTurn: (change: (turn: ChatTurn) => ChatTurn) => void;
-  keep: (messages: ChatMessage[]) => void;
+  // Replaces the last `replaced` messages of the transcript with `messages`, and keeps the conversation for the next
+  // page at once with `keep`.
+  record: (replaced: number, messages: ChatMessage[], keep: boolean) => void;
 }
 
 // The writes of one question's run. A run that was stopped, by `stop`, by `reset` or by a question sent while it
 // ran, writes nothing more of its answer as it goes on: a session may end a stopped answer with the text it had in
-// place of an error. The steps whose tools ran, and what the run's turn loses once it stopped, go through `lasting`,
-// which a conversation that started again since, by `reset`, ignores. The next run waits for the stopped one to end,
-// so the last turn is still the stopped run's. The run flags its turn as stopped the moment it stops, when that turn
-// is still the last: a question sent while it ran stops it before adding its own turn.
-interface RunWrites extends TurnWrites {
+// place of an error. The run's messages in the transcript, and what the run's turn loses once it stopped, go through
+// `lasting`, which a conversation that started again since, by `reset`, ignores. The next run waits for the stopped
+// one to end, so the last turn is still the stopped run's. The run flags its turn as stopped the moment it stops,
+// when that turn is still the last: a question sent while it ran stops it before adding its own turn.
+interface RunWrites {
+  updateTurn: TurnWrites['updateTurn'];
   lasting: TurnWrites;
 }
 
 interface WriteTargets {
   setTurns: Dispatch<SetStateAction<ChatTurn[]>>;
   transcript: RefObject<ChatMessage[]>;
-  // Counts the writes to the transcript, so the chat renders and keeps the conversation after each one.
-  setTranscriptWrites: Dispatch<SetStateAction<number>>;
+  // Keeps the conversation for the next page (useKeptConversation.ts).
+  keep: () => void;
   // Counts the times the conversation started again.
   restarts: RefObject<number>;
 }
 
-function turnWrites({ setTurns, transcript, setTranscriptWrites }: WriteTargets, live: () => boolean): TurnWrites {
+function turnWrites({ setTurns, transcript, keep }: WriteTargets, live: () => boolean): TurnWrites {
   return {
     updateTurn: (change) => {
       if (live()) {
         setTurns((current) => updateLast(current, change));
       }
     },
-    keep: (messages) => {
+    record: (replaced, messages, keepNow) => {
       if (live()) {
-        transcript.current = [...transcript.current, ...messages];
-        setTranscriptWrites((count) => count + 1);
+        transcript.current = [...transcript.current.slice(0, transcript.current.length - replaced), ...messages];
+        if (keepNow) {
+          keep();
+        }
       }
     },
   };
@@ -87,7 +93,7 @@ function runWrites(signal: AbortSignal, targets: WriteTargets): RunWrites {
   }
   const conversation = targets.restarts.current;
   return {
-    ...turnWrites(targets, () => !signal.aborted),
+    updateTurn: turnWrites(targets, () => !signal.aborted).updateTurn,
     lasting: turnWrites(targets, () => targets.restarts.current === conversation),
   };
 }
@@ -96,9 +102,11 @@ function runWrites(signal: AbortSignal, targets: WriteTargets): RunWrites {
 interface TurnHooks extends Required<Pick<ConversationHooks, 'onText' | 'onToolCall' | 'onToolResult'>> {
   // A call the visitor saw on a card or as a block, which did not run: the text after it opens a paragraph too.
   callShown: () => void;
-  // A step of the run ended, and the conversation keeps its words.
-  stepEnded: () => void;
-  // The turn without the words streamed since the run's last step that ended, which no model reads.
+  // The conversation saved the model's answer, which holds the words streamed since the last one it saved.
+  settle: () => void;
+  // The answer saved last left the conversation, and its words are streamed words the model never reads again.
+  unsettle: () => void;
+  // The turn without the words streamed since the last answer the conversation saved, which no model reads.
   withoutUnsettled: (turn: ChatTurn) => ChatTurn;
   // The same change, made once as the run ends: the words it takes back are gone from the turn.
   takeBackText: () => (turn: ChatTurn) => ChatTurn;
@@ -121,23 +129,29 @@ function withoutWords(answer: string, { words, opened }: StreamedWords): string 
 // words the model writes after a tool call start a paragraph of their own: `appendAnswer` joins them after
 // the same tool calls as the answer guard does, so the guard reads the answer as the turn shows it. A run's first
 // words open one too, since a run that continues a turn answers the results it ends on. A call the visitor approved
-// on a card keeps its activity, which the card opened. The words since the run's last step that ended belong to a
-// step the conversation does not hold: once a run that fails or stops kept a step, its turn loses them, and shows what
+// on a card keeps its activity, which the card opened. The words since the last answer the conversation saved belong
+// to an answer it does not hold: once a run that fails or stops kept a message, its turn loses them, and shows what
 // the model reads.
 function lastTurnHooks(updateTurn: TurnWrites['updateTurn'], guard: ChatGuard): TurnHooks {
   let newStep = true;
   let unsettled: StreamedWords[] = [];
+  let lastSettled: StreamedWords[] = [];
   const callShown = () => {
     newStep = true;
   };
-  const stepEnded = () => {
+  const settle = () => {
+    lastSettled = unsettled;
     unsettled = [];
   };
   const withoutUnsettled = (turn: ChatTurn): ChatTurn => (
     { ...turn, answer: unsettled.reduceRight(withoutWords, turn.answer) });
   return {
     callShown,
-    stepEnded,
+    settle,
+    unsettle: () => {
+      unsettled = [...lastSettled, ...unsettled];
+      lastSettled = [];
+    },
     withoutUnsettled,
     onText: (delta) => {
       const last = unsettled.at(-1);
@@ -160,7 +174,7 @@ function lastTurnHooks(updateTurn: TurnWrites['updateTurn'], guard: ChatGuard): 
     })),
     takeBackText: () => {
       const taken = unsettled;
-      stepEnded();
+      unsettled = [];
       return (turn) => ({ ...turn, answer: taken.reduceRight(withoutWords, turn.answer) });
     },
   };
@@ -180,67 +194,61 @@ interface QuestionRun {
   toolImages: boolean;
   tools?: ToolSource;
   guard: ChatGuard;
-  transcript: RefObject<ChatMessage[]>;
-  // The visitor's message, or null for a run that continues the last turn.
-  asked: ChatMessage | null;
-  // Whether a step of the run reached the transcript, after the visitor's message.
-  keptStep: boolean;
+  // What the run writes into the conversation as it goes, after the visitor's message when it asked one.
+  record: RunRecord;
   signal: AbortSignal;
   writes: RunWrites;
   turn: TurnHooks;
   approval?: ChatApproval;
 }
 
-// `messages`, after the visitor's message when the run asked one that the transcript does not hold yet.
-const withAsked = (run: QuestionRun, messages: ChatMessage[]) => [
-  ...(run.asked && !run.keptStep ? [run.asked] : []), ...messages,
-];
-
-// Keeps a step that ended as it ends, the visitor's message before the run's first one: what its tools did has
-// happened, so the transcript holds it whether the run goes on, fails or stops, and so does the conversation the chat
-// keeps for the next page.
-function keepStep(run: QuestionRun, step: ChatMessage[]) {
-  run.writes.lasting.keep(withAsked(run, step));
-  run.keptStep = true;
-  run.turn.stepEnded();
-}
-
-// The options every run of the chat gives the conversation loop. The tools' images of earlier questions count in the
-// request as the model will read them, so they give way before the visitor's attachments do.
+// The options every run of the chat gives the conversation loop, with the session and the guard through which the
+// run's record follows it. The tools' images of earlier questions count in the request as the model will read them, so
+// they give way before the visitor's attachments do.
 function conversationOf(run: QuestionRun, messages: ChatMessage[]): ConversationOptions {
-  const { session, tools, guard, toolImages, signal, writes, approval, turn } = run;
-  const { onText, onToolCall, onToolResult, callShown } = turn;
+  const { session, tools, guard, toolImages, signal, writes, approval, turn, record } = run;
+  const { onText, callShown } = turn;
+  const sent = withinRequestBudget(toolResultsForModel(messages, toolImages));
   return {
-    session, tools, guard, toolImages, signal, onText, onToolCall, onToolResult,
-    onStep: (step) => keepStep(run, step),
-    messages: withinRequestBudget(toolResultsForModel(messages, toolImages)),
+    session: recordedSession(session, record), guard: recordedGuard(guard, sent.length, record),
+    tools, toolImages, signal, onText, messages: sent,
+    onToolCall: (call) => {
+      record.started(call);
+      turn.onToolCall(call);
+    },
+    onToolResult: (call, result) => {
+      turn.onToolResult(call, result);
+      record.returned(call, result);
+    },
     approval: approval && runApproval({ ...approval, guard, updateTurn: writes.updateTurn, callShown }),
   };
 }
 
 // Shows the safe answer in place of what a guard stopped: the site's own, or the module's words for a
-// stopped question or answer. A stopped answer stays in the transcript as the safe answer, after the steps whose
-// tools ran before it, so the model reads the exchange without the text it should not have written; a stopped
-// question never reaches it. The turn keeps those steps' calls and words, and the safe answer takes the place of the
-// words written since.
+// stopped question or answer. A stopped answer stays in the transcript as the safe answer, after the calls and results
+// the run saved before it, so the model reads the exchange without the text it should not have written; a stopped
+// question never reaches it. The answer the guard stopped leaves the conversation, its calls never having run. The
+// turn keeps the words of the answers saved before, and the safe answer takes the place of the words written since.
 function showStop(stop: GuardStop, run: QuestionRun, copy: ModuleMessages) {
   const safeAnswer = run.guard.policy.safeAnswer ?? (stop.stage === 'question' ? copy.guardQuestion : copy.guardAnswer);
+  run.record.interrupted();
   const takeBack = run.turn.takeBackText();
   run.writes.updateTurn((turn) => {
     const kept = takeBack(turn);
     return { ...kept, answer: appendAnswer(kept.answer, safeAnswer, true), blocked: stop.stage };
   });
   if (stop.stage === 'answer') {
-    run.writes.keep(withAsked(run, [{ role: 'assistant', content: safeAnswer }]));
+    run.record.appended({ role: 'assistant', content: safeAnswer });
   }
 }
 
-// What an answer the visitor stopped, or a question sent while it ran, leaves: the steps whose tools ran are in the
-// conversation with the question, so the next question's model reads what they did, such as an order placed, and the
-// turn loses the words written since, which no model reads. A run stopped before any step ran its tools keeps
-// nothing, and its turn keeps the words written until then.
+// What an answer the visitor stopped, or a question sent while it ran, leaves: the calls and results the run saved
+// are in the conversation with the question, so the next question's model reads what the tools did, such as an order
+// placed, and the turn loses the words written since, which no model reads. A run that saved nothing keeps nothing,
+// and its turn keeps the words written until then.
 function showStopped(run: QuestionRun) {
-  if (run.keptStep) {
+  run.record.interrupted();
+  if (run.record.kept) {
     run.writes.lasting.updateTurn(run.turn.takeBackText());
   }
 }
@@ -264,7 +272,7 @@ export interface SendContext {
   tools?: ToolSource;
   approval?: ChatApproval;
   transcript: RefObject<ChatMessage[]>;
-  setTranscriptWrites: Dispatch<SetStateAction<number>>;
+  keep: () => void;
   restarts: RefObject<number>;
   running: RefObject<RunningAnswer | null>;
   setTurns: Dispatch<SetStateAction<ChatTurn[]>>;
@@ -312,13 +320,14 @@ async function settledReads(run: QuestionRun, context: SendContext): Promise<Rea
   return connection.reads ?? UNKNOWN_READS;
 }
 
-// Shows an answer that failed. The steps whose tools ran before the failure are in the conversation, so the model
-// reads what they did, such as an order placed, and Try again continues the turn from their results in place of
-// running them again; the turn keeps their calls and loses the words written since. A question that added nothing to
-// the conversation leaves its turn failed, and Try again asks it again. A run that continues a turn, after Allow
-// anyway or Try again, continues an exchange the conversation already holds.
+// Shows an answer that failed. The calls and results the run saved before the failure are in the conversation, so the
+// model reads what the tools did, such as an order placed, and Try again continues the turn from their results in
+// place of running them again; the turn keeps their calls and loses the words written since. A question that added
+// nothing to the conversation leaves its turn failed, and Try again asks it again. A run that continues a turn, after
+// Allow anyway or Try again, continues an exchange the conversation already holds.
 function showFailure(cause: unknown, run: QuestionRun, context: SendContext) {
-  if (run.asked && !run.keptStep) {
+  run.record.interrupted();
+  if (run.record.asked && !run.record.kept) {
     run.writes.updateTurn((turn) => ({ ...turn, failed: true }));
   } else {
     run.writes.updateTurn(run.turn.takeBackText());
@@ -326,19 +335,19 @@ function showFailure(cause: unknown, run: QuestionRun, context: SendContext) {
   context.setFailure(answerFailure(cause, context));
 }
 
-// Keeps the model's answer that ended the run, after the steps it kept as they ended. A session may end an answer the
-// visitor stopped with the text it had, in place of an error: that text, which no model reads, is left out as for any
-// stop.
+// Keeps the messages the run added, the answer that ended it last, in place of what it saved as it went. A session
+// may end an answer the visitor stopped with the text it had, in place of an error: that text, which no model reads,
+// is left out as for any stop.
 function keepAnswer(run: QuestionRun, added: ChatMessage[]) {
   if (run.signal.aborted) {
     showStopped(run);
   } else {
-    run.writes.keep(withAsked(run, added.slice(-1)));
+    run.record.ended(added);
   }
 }
 
 // Writes how a run ended before its answer did: stopped by the visitor or by the next run, stopped by a guard, or
-// failed. The steps it ran are in the conversation already.
+// failed. What it saved as it went is in the conversation already.
 function showEnd(reason: unknown, run: QuestionRun, context: SendContext) {
   if (run.signal.aborted) {
     showStopped(run);
@@ -351,9 +360,9 @@ function showEnd(reason: unknown, run: QuestionRun, context: SendContext) {
 
 // Runs `work` as the chat's one running answer and writes its outcome: the answer, the guard's safe answer, or the
 // failure. Starting a run stops the one that runs, as `stop` does: it would otherwise go on writing into the new
-// run's turn, and join the transcript after it once it ends. The new run starts once the stopped one kept the steps
-// whose tools ran, so its model reads them, and a chat that started again meanwhile starts nothing. `turns` gives the
-// turns the run starts from.
+// run's turn, and join the transcript after it once it ends. The new run starts once the stopped one settled what it
+// saved, so its model reads what the tools did, and a chat that started again meanwhile starts nothing. `turns` gives
+// the turns the run starts from.
 function runOnChat(context: SendContext, turns: (current: ChatTurn[]) => ChatTurn[],
   work: (run: QuestionRun) => Promise<void>): Promise<void> {
   const { running, restarts, setBusy } = context;
@@ -376,8 +385,17 @@ function runOnChat(context: SendContext, turns: (current: ChatTurn[]) => ChatTur
   return answer.ended;
 }
 
+// The running turn as the conversation keeps it should the page go: once the run saved a message, without the words
+// written since, and with the calls of the answer saved last, which the turn may not show yet, so the next page pairs
+// the turn with its exchange.
+function keptTurn(turn: ChatTurn, run: QuestionRun): ChatTurn {
+  const shown = run.record.kept ? run.turn.withoutUnsettled(turn) : turn;
+  return run.record.askedCalls().reduce((kept, call) => withActivity(kept, call, (activity) => activity,
+    run.guard.toolVisible(call.name)), shown);
+}
+
 // Runs `work` on the last turn of `turns`. Should the page go while it runs, the conversation keeps that turn as a
-// stop leaves it: once a step ran its tools, without the words written since.
+// stop leaves it (`keptTurn`).
 async function runAnswer(context: SendContext, answer: RunningAnswer, turns: (current: ChatTurn[]) => ChatTurn[],
   work: (run: QuestionRun) => Promise<void>): Promise<void> {
   const { connection, guard, tools, approval, setTurns, setFailure } = context;
@@ -385,10 +403,11 @@ async function runAnswer(context: SendContext, answer: RunningAnswer, turns: (cu
   setFailure(null);
   setTurns(turns);
   const writes = runWrites(signal, context);
-  const run: QuestionRun = { session: connection.session, toolImages: false, tools, guard, signal, writes,
-    transcript: context.transcript, turn: lastTurnHooks(writes.updateTurn, guard), asked: null, keptStep: false,
+  const turn = lastTurnHooks(writes.updateTurn, guard);
+  const record = new RunRecord({ write: writes.lasting.record, settle: turn.settle, unsettle: turn.unsettle });
+  const run: QuestionRun = { session: connection.session, toolImages: false, tools, guard, signal, writes, turn, record,
     approval };
-  answer.asKept = (turn) => (run.keptStep ? run.turn.withoutUnsettled(turn) : turn);
+  answer.asKept = (shown) => keptTurn(shown, run);
   try {
     await work(run);
   } catch (reason) {
@@ -405,12 +424,13 @@ const withoutAllowAnyway = (turn: ChatTurn): ChatTurn => (turn.tools.some((activ
 export function sendQuestion(question: AskedQuestion, context: SendContext): Promise<void> {
   const turn: ChatTurn = { question: question.text, attachments: question.attachments, answer: '', tools: [] };
   return runOnChat(context, (current) => [...current.map(withoutAllowAnyway), turn], async (run) => {
-    run.asked = { role: 'user', content: question.text };
+    run.record.asked = { role: 'user', content: question.text };
     const reads = await settledReads(run, context);
-    run.asked = await askedMessage(question, reads, run.writes.updateTurn);
+    const asked = await askedMessage(question, reads, run.writes.updateTurn);
+    run.record.asked = asked;
     // A question stopped while its files were read asks the model nothing.
     run.signal.throwIfAborted();
-    keepAnswer(run, await runConversation(conversationOf(run, [...context.transcript.current, run.asked])));
+    keepAnswer(run, await runConversation(conversationOf(run, [...context.transcript.current, asked])));
   });
 }
 

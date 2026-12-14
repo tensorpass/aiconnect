@@ -16,13 +16,15 @@
 // It keeps what the conversation needs to go on, in a size that leaves the tab's storage to the rest of the page,
 // whose web account sign in waits in the same storage. The files the visitor attached and the images the tools
 // returned give way to notes, since one photo would fill the storage; their chips keep their name and size. A turn
-// that failed stays out, and an answer still streaming when the page left is kept as stopped. Past
+// that failed stays out, and an answer still streaming when the page left is kept as stopped. A call the page left
+// before its result came reads back with the interrupted result (interruptedCalls.ts). Past
 // `SAVED_CONVERSATION_LIMIT` characters the oldest exchanges give way. A conversation that does not read back, or
 // that another version of this format wrote, is dropped.
 
 import { toolResultsForModel } from '@tensorpass/aiconnect';
 import type { ChatMessage, WebAccountId } from '@tensorpass/aiconnect';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
+import { withInterruptedResults } from './interruptedCalls.ts';
 import { withoutAttachments } from './transcriptBudget.ts';
 import type { ChatTurn } from './useAiChat.ts';
 
@@ -120,14 +122,15 @@ export function keptConversation({ turns, transcript, busy }: RunningConversatio
 
 // Whether a turn's exchange reached the transcript, `next` being the newest exchange that no newer turn took. A turn
 // that failed, or whose question the guard stopped, added nothing to it. A turn that was stopped holds its exchange
-// when the steps whose tools ran before the stop stayed in it, or when the run stopped continued an exchange that was
-// already there; either holds a result of one of the turn's calls.
+// when the calls its model asked for before the stop stayed in it, or when the run stopped continued an exchange that
+// was already there; either holds one of the turn's calls.
 function reachedTranscript(turn: ChatTurn, next: ChatMessage[]): boolean {
   if (turn.failed || turn.blocked === 'question') {
     return false;
   }
   const calls = new Set(turn.tools.map((activity) => activity.call.id));
-  return !turn.stopped || next.some((message) => message.role === 'tool' && calls.has(message.toolCallId));
+  return !turn.stopped || next.some((message) => message.role === 'assistant'
+    && message.toolCalls?.some((call) => calls.has(call.id)));
 }
 
 // The transcript in exchanges, each a visitor's message with what answered it.
@@ -227,7 +230,8 @@ function isStored(value: unknown): value is StoredConversation {
     && Array.isArray(value.transcript) && value.transcript.every(isMessage);
 }
 
-// The conversation kept under `key`, or null. One that does not read back is forgotten.
+// The conversation kept under `key`, or null. One that does not read back is forgotten. A call kept without its result
+// reads back with the interrupted result, so the model checks before doing it again.
 export function readConversation(key: string, storage: Storage | null = tabStorage()): SavedConversation | null {
   const text = attempt(() => storage?.getItem(key) ?? null);
   if (!text) {
@@ -239,7 +243,7 @@ export function readConversation(key: string, storage: Storage | null = tabStora
     return null;
   }
   const { turns, transcript, open, account } = stored;
-  return { turns, transcript, open, account };
+  return { turns, transcript: withInterruptedResults(transcript), open, account };
 }
 
 // Whether the conversation may go on with `account` answering: the account that answered it, or any account for a
