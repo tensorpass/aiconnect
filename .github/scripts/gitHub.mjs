@@ -58,7 +58,12 @@ export async function isMaintainer(client, { login, association }) {
   return ['admin', 'maintain', 'write'].includes(permission);
 }
 
-export async function hasCommentWith(client, number, marker) {
+// The first comment of an issue or a pull request that holds the marker, or undefined.
+export async function commentWith(client, number, marker) {
   const comments = await client.all(`/issues/${number}/comments`);
-  return comments.some((comment) => (comment.body ?? '').includes(marker));
+  return comments.find((comment) => (comment.body ?? '').includes(marker));
+}
+
+export async function hasCommentWith(client, number, marker) {
+  return (await commentWith(client, number, marker)) !== undefined;
 }

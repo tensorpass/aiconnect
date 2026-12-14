@@ -7,12 +7,12 @@
 // review ended the run.
 
 import { PEER_APPROVED_LABEL, peerApproval, peerReviewStatus } from './peerReview.mjs';
-import { gitHubClient, hasCommentWith, isMaintainer } from './gitHub.mjs';
+import { commentWith, gitHubClient, isMaintainer } from './gitHub.mjs';
+import { NOTICE_MARKER, noticeText } from './peerReviewNotice.mjs';
 import {
   ensureLabel, openPullNumbers, openPullsAt, reviewsOf, setLabel, setPeerReviewStatus,
 } from './peerReviewGitHub.mjs';
 
-const NOTICE_MARKER = '<!-- peer-review-notice -->';
 const NOTICE_ACTIONS = new Set(['opened', 'reopened']);
 const LABEL = {
   name: PEER_APPROVED_LABEL,
@@ -25,27 +25,25 @@ function ruleUrl(env) {
     + '#how-a-pull-request-gets-considered';
 }
 
-function noticeText(env) {
-  const rule = ruleUrl(env);
-  return [
-    NOTICE_MARKER,
-    'Thanks for this pull request.',
-    '',
-    'It is taken into consideration once two people other than you have approved its latest commit with a GitHub'
-      + ' review: one technical review, which says what the reviewer ran and tested, and one direction review, which'
-      + ' says with arguments which rule of the project\'s direction the change follows. A maintainer then reviews it'
-      + ' and decides. Anyone may review, including friends, and a new commit needs the two approvals again.',
-    '',
-    `CONTRIBUTING.md gives the rule and the review template: ${rule}`,
-  ].join('\n');
+// The page where a reviewer clicks Review changes, which the Peer review check's Details link opens.
+function filesUrl(env, number) {
+  return `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/pull/${number}/files`;
 }
 
+// Posts the notice once, and brings a notice posted by an earlier version of this script up to date in place.
 async function postNotice(client, { pull, env }) {
-  if (await hasCommentWith(client, pull.number, NOTICE_MARKER)) {
+  const body = noticeText({ ruleUrl: ruleUrl(env) });
+  const existing = await commentWith(client, pull.number, NOTICE_MARKER);
+  if (existing?.body === body) {
     console.log(`#${pull.number} already carries the notice.`);
     return;
   }
-  await client.call('POST', `/issues/${pull.number}/comments`, { body: noticeText(env) });
+  if (existing) {
+    await client.call('PATCH', `/issues/comments/${existing.id}`, { body });
+    console.log(`#${pull.number}: notice updated.`);
+    return;
+  }
+  await client.call('POST', `/issues/${pull.number}/comments`, { body });
   console.log(`#${pull.number}: notice posted.`);
 }
 
@@ -55,7 +53,7 @@ async function updateLabel(client, { pull, maintainerPull, env }) {
   const result = peerApproval({ author: pull.user.login, headSha: pull.head.sha, reviews });
   console.log(`#${pull.number} at ${pull.head.sha}: ${JSON.stringify(result)}`);
   const status = peerReviewStatus(result, { maintainerPull });
-  await setPeerReviewStatus(client, { sha: pull.head.sha, status, targetUrl: ruleUrl(env) });
+  await setPeerReviewStatus(client, { sha: pull.head.sha, status, targetUrl: filesUrl(env, pull.number) });
   if (result.approved) {
     await ensureLabel(client, LABEL);
   }
