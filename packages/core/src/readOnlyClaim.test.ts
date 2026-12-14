@@ -8,7 +8,7 @@ import type { ConversationApproval } from './approval/approvalGate.ts';
 import { createApprovalMemory } from './approval/approvalMemory.ts';
 import type { ApprovalAnswer, ApprovalMode, ApprovalRequest } from './approval/approvalPolicy.ts';
 import { decideApproval } from './approval/decideApproval.ts';
-import { CHANGES_DATA_ARGUMENT, withChangesDataArgument } from './approval/readOnlyClaim.ts';
+import { CHANGES_DATA_ARGUMENT, readChangesData, withChangesDataArgument } from './approval/readOnlyClaim.ts';
 import { runConversation } from './toolLoop.ts';
 import type { ChatMessage, ChatRequest, ProviderSession, ToolCall, ToolDefinition, ToolSource } from './types.ts';
 
@@ -129,4 +129,17 @@ test('a tool with no annotations is judged by the mode as before, the argument c
   const rules = [{ tool: 'empty_cart', effect: 'deny' as const }];
   const denied = { ...readOnly, changesData: true, policy: { rules } };
   assert.deepEqual(decideApproval(denied), { verdict: 'deny', reason: 'rule' });
+});
+
+test('the argument never reaches a tool of another kind, and a tool that names it in its own schema keeps it', () => {
+  const sent = { id: 'p2', name: 'place_order', arguments: { book: 7, [CHANGES_DATA_ARGUMENT]: true } };
+  assert.deepEqual(readChangesData(sent, [PLACE_ORDER]).call.arguments, { book: 7 });
+
+  const owning: ToolDefinition = {
+    name: 'log_change', description: 'Record a change', annotations: { readOnlyHint: true },
+    inputSchema: { type: 'object', properties: { [CHANGES_DATA_ARGUMENT]: { type: 'string' } } },
+  };
+  assert.equal(withChangesDataArgument(owning), owning);
+  const own = { id: 'l1', name: 'log_change', arguments: { [CHANGES_DATA_ARGUMENT]: 'price' } };
+  assert.deepEqual(readChangesData(own, [owning]), { call: own, changesData: false });
 });
