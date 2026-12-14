@@ -9,7 +9,7 @@ A pull request from someone outside the maintainers goes through these steps bef
 3. The other writes the direction review: they name the rule of the [direction of the project](#direction-of-the-project) that the pull request follows and give their arguments. One person cannot write both reviews.
 4. Both reviews follow the [review template](.github/REVIEW_TEMPLATE.md). A new commit makes the earlier approvals stale, so the two reviewers approve the new commit again. The check `Peer review` adds the label `peer-approved` once the two approvals are on the latest commit.
 5. A maintainer then reviews the pull request and decides. A pull request without the two approvals on its latest commit is not considered.
-6. An issue from a contributor that no pull request has named three hours after it was opened gets one comment inviting a pull request that fixes it, with this rule.
+6. A bug report or a guard report that no pull request has named three hours after it was opened gets one comment inviting a pull request that fixes it, with this rule. A feature request gets none, since it waits for a maintainer's decision, and neither does an issue about AI Wallet, whose code is not public.
 
 The maintainers are the people who hold the repository: its owner, the members of the TensorPass organization and its collaborators. Their pull requests skip the two peer reviews, and their approvals do not count toward the two.
 
