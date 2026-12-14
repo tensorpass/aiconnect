@@ -14,6 +14,7 @@ import { useChatKeptUnder } from '../../useAiChat.ts';
 import { useConversationKey } from '../../useKeptConversation.ts';
 import type { ChatVariant } from '../../savedConversation.ts';
 import type { AskedQuestion } from '../../useAiChat.ts';
+import { loadMcp } from './mcpModule.ts';
 
 export interface ModuleChatOptions {
   system: string;
@@ -39,7 +40,7 @@ const TOOLS_FAILED_STATUS = 502;
 function mcpTools(url: string): ToolSource {
   let source: Promise<ToolSource> | null = null;
   const connected = () => {
-    source ??= import('@tensorpass/aiconnect/mcp').then(({ McpToolSource }) => new McpToolSource(url), (error) => {
+    source ??= loadMcp().then(({ McpToolSource }) => new McpToolSource(url), (error) => {
       source = null;
       throw error;
     });

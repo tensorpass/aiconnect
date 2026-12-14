@@ -11,7 +11,7 @@ A WordPress plugin that adds the AI Connect chat to a site, as the **AI Connect 
 | `aiconnect/includes/class-aiconnect-mcp.php` | The MCP server: `search_posts` and `get_post`, over the posts any visitor can read, each read in the loop through the `the_content` and `get_the_excerpt` filters, so a membership or paywall plugin hides from the tools what it hides on the post's page. |
 | `aiconnect/includes/class-aiconnect-settings.php` | Settings, AI Connect: the site's TensorPass site key, written on every chat so a visitor without AI Wallet can sign in to the TensorPass plan. Without it, those visitors are offered OpenRouter. The Developer ID, the Solana or Bitcoin address of the developer who set the chat up, is written on every chat as `dev-id` and earns that developer a share of the plan payments of the subscribers the site brings. |
 | `aiconnect/blocks/chat` | The block's `block.json` and its editor script, a plain script with no build step. |
-| `scripts/package.sh` | Copies `aiconnect-elements.js` and `aiconnect-callback.js` from `packages/elements/dist` into `aiconnect/assets` and zips the plugin into `dist/aiconnect.zip`. |
+| `scripts/package.sh` | Copies `aiconnect-elements.js`, the `aiconnect-mcp.js` it loads from beside it and `aiconnect-callback.js` from `packages/elements/dist` into `aiconnect/assets` and zips the plugin into `dist/aiconnect.zip`. |
 | `scripts/e2e.sh`, `compose.yaml`, `e2e` | The end to end tests on WordPress and MariaDB in Docker, with the built AI Wallet. `e2e/members-only.php` is a must use plugin that stands in for a membership plugin. |
 
 `aiconnect/assets` and `dist` hold build output and are ignored by Git.
