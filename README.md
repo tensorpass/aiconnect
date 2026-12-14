@@ -586,7 +586,7 @@ For the transition to protocol 2 decided on 14 December 2026, the page also take
 2. cannot use the session through the TensorPass app;
 3. sees the site's origin and when the visitor uses it, which protocol 2 also exposes during the scan of the ports;
 4. delays the connection to a TensorPass app of protocol 1 on a later port by the 10 seconds the page waits for its answer;
-5. can hold the session's only socket at the TensorPass app, which accepts one socket per session, with a socket of protocol 1. A socket of protocol 2 holds the session only after the page's sealed ready frame, and the app closes a socket that stays silent for 10 seconds, so only a socket of protocol 1 can hold it.
+5. can hold the session's only socket at the TensorPass app 0.2.2, which accepts one socket per session, with a socket of protocol 1. The app 0.2.3 lets a page of protocol 2 take the session from a socket of protocol 1. A socket of protocol 2 holds the session only after the page's sealed ready frame, and the app closes a socket that stays silent for 10 seconds.
 
 A request to the TensorPass app on the phone has time limits once the app declares them in its sealed ready frame (`liveness: 1`): the app sends an `alive` event as soon as it accepts a request and every 15 seconds until it answers, and the page fails the request with `wallet_stopped` when no event comes within 10 seconds or 60 seconds pass after the last one, with no total limit, so a model that thinks for minutes keeps its answer. A web account's chat ends after 300 seconds with no byte from the provider, with `provider_down` before any text and `answer_interrupted` after it.
 
