@@ -137,3 +137,14 @@ test('a blocked call runs once with allowAnyway, and the model\'s answer continu
   assert.equal(turns()[0].answer, 'Ordering.\n\nThe check blocked the order.\n\nYour order is placed.');
   assert.equal(turns().length, 1);
 });
+
+test('a Stop while a card waits takes decide off the card, since nothing waits for an answer', async () => {
+  const { tools, ran } = shop();
+  const chat = useChatWith(orderSession([]).session, tools, 'ask');
+  const sent = chat.send('Order Piranesi');
+  await card();
+  chat.stop();
+  await sent;
+  assert.equal(turns().at(-1)!.tools[0]!.decide, undefined);
+  assert.deepEqual(ran, []);
+});

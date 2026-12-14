@@ -112,3 +112,17 @@ test('a tool result\'s text blocks reach the model a block to a line, as the SDK
     ],
   });
 });
+
+test('the text blocks of the system prompt reach the model as paragraphs, so instructions do not run together', () => {
+  const { request } = read({
+    max_tokens: 50,
+    system: [
+      { type: 'text', text: 'You are the bookshop assistant.' },
+      { type: 'text', text: 'Catalog: Dune, 12 EUR', cache_control: { type: 'ephemeral' } },
+    ],
+    messages: QUESTION,
+  });
+  assert.deepEqual(request.messages[0], {
+    role: 'system', content: 'You are the bookshop assistant.\n\nCatalog: Dune, 12 EUR',
+  });
+});

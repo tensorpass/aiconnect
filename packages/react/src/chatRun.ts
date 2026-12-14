@@ -35,7 +35,10 @@ function runWrites(
   signal: AbortSignal, setTurns: Dispatch<SetStateAction<ChatTurn[]>>, transcript: RefObject<ChatMessage[]>,
 ): RunWrites {
   signal.addEventListener('abort', () => {
-    setTurns((current) => updateLast(current, (turn) => ({ ...turn, stopped: true })));
+    // A card that waited has nothing left to answer, so it loses `decide`.
+    setTurns((current) => updateLast(current, (turn) => ({
+      ...turn, stopped: true, tools: turn.tools.map((activity) => ({ ...activity, decide: undefined })),
+    })));
   }, { once: true });
   return {
     updateTurn: (change) => {
