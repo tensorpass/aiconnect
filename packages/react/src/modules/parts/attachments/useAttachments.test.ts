@@ -119,6 +119,19 @@ test('files added before a render count against maxFiles', () => {
   assert.equal(note(), copy.attachRefusedCount.replaceAll('{count}', '1'));
 });
 
+test('clearing an attachment note leaves accepted files intact', async () => {
+  const { files, items, note } = useComposerFiles({ maxFiles: 1 });
+  files.add([textFile('a.txt', 10), textFile('b.txt', 10)]);
+  await readsEnded();
+  assert.deepEqual(items().map((item) => item.name), ['a.txt']);
+  assert.equal(note(), copy.attachRefusedCount.replaceAll('{count}', '1'));
+
+  files.clearNote();
+
+  assert.equal(note(), null);
+  assert.deepEqual(items().map((item) => item.name), ['a.txt']);
+});
+
 test('a file removed while it is read leaves no note, and a held file that fails to read leaves one', async () => {
   const { files, items, note } = useComposerFiles({ maxBytes: 100_000 });
   files.add([textFile('big.txt', 300_000), unreadableFile('broken.txt')]);

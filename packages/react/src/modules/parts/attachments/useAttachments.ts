@@ -81,6 +81,10 @@ export function useAttachments(policy: AttachmentPolicy | undefined) {
     }
   }, [policy, apply, moduleMessages, locale, read]);
 
+  const clearNote = useCallback(() => {
+    setNote(null);
+  }, []);
+
   const remove = useCallback((id: string) => {
     setNote(null);
     apply({ type: 'remove', id });
@@ -92,6 +96,7 @@ export function useAttachments(policy: AttachmentPolicy | undefined) {
   }, [apply]);
 
   return {
+    clearNote,
     policy, items, note, add, remove, clear, ready: readyAttachments(items), reading: stillReading(items),
   };
 }

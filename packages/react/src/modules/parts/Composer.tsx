@@ -100,8 +100,12 @@ function useQuestionText({ busy, held, onSend, fieldRef, attachments, draft = ''
   return {
     text,
     canSend,
-    insert: (words: string) => setText((current) => [current.trimEnd(), words].filter(Boolean).join(' ')),
+    insert: (words: string) => {
+      attachments?.clearNote();
+      setText((current) => [current.trimEnd(), words].filter(Boolean).join(' '));
+    },
     onChange: (event: ChangeEvent<HTMLTextAreaElement>) => {
+      attachments?.clearNote();
       setText(event.target.value);
       fitHeight(event.target);
     },
@@ -162,7 +166,10 @@ export function Composer(props: ComposerProps) {
               dir={fieldDirection(question.text)} enterKeyHint="send" value={question.text} placeholder={placeholder}
               aria-label={placeholder}
               onKeyDown={question.onKeyDown} onChange={question.onChange} onPaste={pasteHandler(attachments)} />
-            {voiceOn && !busy ? <MicButton onClick={() => void voice.start()} /> : null}
+            {voiceOn && !busy ? <MicButton onClick={() => {
+              attachments?.clearNote();
+              void voice.start();
+            }} /> : null}
             {busy ? <StopButton onStop={onStop} /> : (
               <button type="submit" className="aic-send" disabled={!question.canSend} aria-label={moduleMessages.send}
                 {...tracking}>
