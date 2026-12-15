@@ -9,6 +9,8 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { GoogleGenAI, HarmBlockThreshold, HarmCategory } from '@google/genai';
+import { ChatOpenAI } from '@langchain/openai';
+import { OpenAI as LlamaOpenAI } from '@llamaindex/openai';
 import { generateText } from 'ai';
 import OpenAI from 'openai';
 import { scriptedWallet, textReply } from './scriptedWallet.testing.ts';
@@ -109,4 +111,24 @@ test('the Vercel AI SDK sends each provider\'s reasoning and safety settings, an
     maxOutputTokens: 3000, seed: 7, topK: 40, thinkingConfig: { thinkingBudget: 1024 },
   });
   assert.deepEqual(wallet.requests.map((request) => request.options?.maxTokens), [3000, 3000, 4024, 3000]);
+});
+
+// LangChain and LlamaIndex send the same sampling and reasoning fields. The wallet answers, and keeps only the
+// settings its chat format carries.
+test('LangChain and LlamaIndex send temperature, seed and a reasoning effort, and get their answer', async () => {
+  const wallet = scriptedWallet(textReply('Dune'), textReply('Dune'));
+  const fetch = wallet.fetch;
+  const langchain = await new ChatOpenAI({
+    apiKey: 'aiwallet', model: 'gpt-anything', temperature: 0.4, seed: 7, reasoning_effort: 'low',
+    configuration: { fetch }, maxRetries: 0,
+  }).invoke('Recommend a novel');
+  assert.equal(langchain.content, 'Dune');
+  const llama = await new LlamaOpenAI({
+    model: 'gpt-anything', apiKey: 'aiwallet', temperature: 0.4, topP: 1,
+    additionalSessionOptions: { fetch, maxRetries: 0 },
+    additionalChatOptions: { seed: 7, reasoning_effort: 'low' },
+  }).chat({ messages: [{ role: 'user', content: 'Recommend a novel' }] });
+  assert.equal(llama.message.content, 'Dune');
+  assert.deepEqual(optionsOf(wallet, 0), { temperature: 0.4 });
+  assert.deepEqual(optionsOf(wallet, 1), { temperature: 0.4, topP: 1 });
 });

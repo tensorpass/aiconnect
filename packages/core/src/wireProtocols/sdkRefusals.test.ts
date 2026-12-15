@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import Anthropic from '@anthropic-ai/sdk';
 import { ApiError, GoogleGenAI, Modality, Type } from '@google/genai';
+import { ChatOpenAI } from '@langchain/openai';
+import { OpenAI as LlamaOpenAI } from '@llamaindex/openai';
 import OpenAI from 'openai';
 import { scriptedWallet, textReply } from './scriptedWallet.testing.ts';
 
@@ -156,4 +158,26 @@ test('a field no reader lists gets a 400 naming it in each SDK, and a field a re
   const store = await google.models.generateContent({ model: 'x', contents: 'Hi', config: { store: false } });
   assert.equal(store.text, 'Gemini');
   assert.equal(wallet.requests.length, 4);
+});
+
+const AUDIO = { voice: 'alloy' as const, format: 'wav' as const };
+
+// LangChain and LlamaIndex speak the same chat completions protocol. A field the wallet rejects is a 400
+// before the wallet is asked, for both of them, as it is for the OpenAI SDK.
+test('LangChain and LlamaIndex get a 400 for logprobs and for audio, and the wallet is asked nothing', async () => {
+  const wallet = scriptedWallet();
+  const fetch = wallet.fetch;
+  const refused = (error: unknown) => /no token likelihoods|answers in audio/.test((error as Error).message);
+  const langchain = { apiKey: 'aiwallet', model: 'gpt-anything', configuration: { fetch }, maxRetries: 0 };
+  await assert.rejects(new ChatOpenAI({ ...langchain, logprobs: true }).invoke('Hi'), refused);
+  await assert.rejects(new ChatOpenAI({
+    ...langchain, modalities: ['text', 'audio'], audio: AUDIO,
+  }).invoke('Hi'), refused);
+  const llama = { model: 'gpt-anything', apiKey: 'aiwallet', additionalSessionOptions: { fetch, maxRetries: 0 } };
+  await assert.rejects(new LlamaOpenAI({ ...llama, additionalChatOptions: { logprobs: true } })
+    .chat({ messages: [{ role: 'user', content: 'Hi' }] }), refused);
+  await assert.rejects(new LlamaOpenAI({
+    ...llama, additionalChatOptions: { modalities: ['text', 'audio'], audio: AUDIO },
+  }).chat({ messages: [{ role: 'user', content: 'Hi' }] }), refused);
+  assert.equal(wallet.requests.length, 0);
 });
