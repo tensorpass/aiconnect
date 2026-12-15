@@ -4,7 +4,8 @@
 // model a tool error that says why, so the model can explain it to the visitor or take another way, and a call handed
 // to a second person gives it the name of the person it waits for. A call the factor confirmed runs with the approval
 // token the site's server issued, and the card's delay covers the factor too. Stop rejects a card that waits, and the
-// conversation ends: a stopped run starts no factor check and sends no request for a second person.
+// conversation ends: a stopped run starts no factor check and sends no request for a second person, and withdraws a
+// request for a second person that the site answers after Stop.
 
 import { toolError } from '../toolError.ts';
 import type { ChatMessage, ProviderSession, ToolCall, ToolDefinition } from '../types.ts';
@@ -18,7 +19,7 @@ import type { ApprovalMemory } from './approvalMemory.ts';
 import { classifierInput, classifyCall } from './classifier.ts';
 import { decideApproval } from './decideApproval.ts';
 import {
-  DEFAULT_COSIGN_TIMEOUT_MS, NO_COSIGN, NO_FACTOR, UNSENT_COSIGN, waitingForApproval,
+  cosignTicketOf, DEFAULT_COSIGN_TIMEOUT_MS, NO_COSIGN, NO_FACTOR, UNSENT_COSIGN, waitingForApproval, withdrawDropped,
 } from './secondFactor.ts';
 import type { SecondFactorPolicy, VerifyRequest } from './secondFactor.ts';
 
@@ -252,25 +253,37 @@ async function verifyVisitor(context: GateContext, call: ToolCall, tool: ToolDef
 }
 
 // Hands the call to the site for the second person. The model reads whom it waits for, and the interface follows the
-// request until it is settled.
+// request until it is settled. A request that failed, or whose ticket has a shape the chat cannot follow, reads as not
+// sent. Stop ends the conversation at once, and a ticket that comes back after it is withdrawn, so the second person
+// cannot approve a call the visitor stopped.
 async function askSecondPerson(context: GateContext, call: ToolCall, tool: ToolDefinition,
   approvalToken?: string): Promise<GateOutcome> {
   const { approval, signal } = context;
-  const { requestCosign, cosignTimeoutMs = DEFAULT_COSIGN_TIMEOUT_MS } = approval.policy;
+  const { policy } = approval;
+  const { requestCosign, cosignTimeoutMs = DEFAULT_COSIGN_TIMEOUT_MS } = policy;
   if (!requestCosign) {
     return { refusal: NO_COSIGN };
   }
   signal?.throwIfAborted();
   const expiresAt = Date.now() + cosignTimeoutMs;
+  const sent = (async () => requestCosign({ call, tool, expiresAt, approvalToken, signal }))();
+  let asked: unknown;
   try {
-    const asked = await untilStopped(requestCosign({ call, tool, expiresAt, approvalToken, signal }), signal);
-    const ticket = { id: asked.id, approver: asked.approver, expiresAt };
-    approval.onUpdate?.(call, { status: 'cosigning', ticket }, tool);
-    return { refusal: waitingForApproval(ticket.approver) };
+    asked = await untilStopped(sent, signal);
   } catch {
+    if (signal?.aborted) {
+      sent.then((late) => withdrawDropped(policy, late, expiresAt), () => undefined);
+    }
     signal?.throwIfAborted();
     return { refusal: UNSENT_COSIGN };
   }
+  const ticket = cosignTicketOf(asked, expiresAt);
+  if (!ticket) {
+    withdrawDropped(policy, asked, expiresAt);
+    return { refusal: UNSENT_COSIGN };
+  }
+  approval.onUpdate?.(call, { status: 'cosigning', ticket }, tool);
+  return { refusal: waitingForApproval(ticket.approver) };
 }
 
 // The factor first, then the second person, who receives the visitor's token.

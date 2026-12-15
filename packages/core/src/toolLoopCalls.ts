@@ -35,18 +35,24 @@ export interface ResumedWait {
   decline: AbortController;
 }
 
-// Asks the source for each call an earlier run left without a result. A call the source holds nothing for gets null,
-// at once, and no request was sent.
+// Asks the source for each call an earlier run left without a result, once per id, since a later call with the same
+// id of that answer does not run (toolLoop.ts). A call the source holds nothing for gets null, at once, and no request
+// was sent.
 export function resumeWaiting(tools: ToolSource, calls: ToolCall[], run: ConversationRun):
   Map<string, ResumedWait | null> {
   const images = run.options.toolImages === true;
-  return new Map(calls.map((call) => {
+  const waits = new Map<string, ResumedWait | null>();
+  for (const call of calls) {
+    if (waits.has(call.id)) {
+      continue;
+    }
     const decline = new AbortController();
     const signal = run.signal ? AbortSignal.any([run.signal, decline.signal]) : decline.signal;
     const waited = tools.resume?.(call.name, call.id, { signal, images }) ?? null;
     waited?.catch(() => {});
-    return [call.id, waited && { waited, decline }];
-  }));
+    waits.set(call.id, waited && { waited, decline });
+  }
+  return waits;
 }
 
 // The interrupted result of a call, which the model reads as an action whose outcome is unknown.

@@ -2,18 +2,20 @@
 // with the token the site's server issued, a wrong code, a closed passkey prompt, a declined card, a card left past its
 // delay, a factor still open when the delay ends and a token that is not a non empty string run nothing and the model
 // reads that the visitor declined or did not answer, Auto and Trust never skip either check, a
-// call handed to a second person tells the model whom it waits for, and a rule asking for both hands the visitor's
-// token to the second person.
+// call handed to a second person tells the model whom it waits for, a ticket the chat cannot follow reads as not sent,
+// a ticket that comes back after Stop is withdrawn, and a rule asking for both hands the visitor's token to the second
+// person.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import type { ConversationApproval } from './approval/approvalGate.ts';
 import { DECLINED, expired } from './approval/approvalGate.ts';
 import { createApprovalMemory } from './approval/approvalMemory.ts';
 import type { ApprovalAnswer, ApprovalPolicy, ApprovalRequest, ApprovalUpdate } from './approval/approvalPolicy.ts';
 import { approvalPolicyOf } from './approval/approvalPolicy.ts';
 import { UNSENT_COSIGN, waitingForApproval } from './approval/secondFactor.ts';
-import type { CosignRequest, VerifyRequest } from './approval/secondFactor.ts';
+import type { CosignRequest, CosignTicket, VerifyRequest } from './approval/secondFactor.ts';
 import { runConversation } from './toolLoop.ts';
 import type { ChatMessage, ChatRequest, ProviderSession, ToolCall, ToolCallOptions, ToolSource } from './types.ts';
 
@@ -234,6 +236,72 @@ test('a request the site cannot send runs nothing, and a cosign waits 24 hours w
       messages: QUESTION, approval: kept.approval });
     assert.ok(expiresAt - before >= 24 * 60 * 60_000 && expiresAt - Date.now() <= 24 * 60 * 60_000);
   });
+
+// A ticket the site's `requestCosign` resolves to in a shape the chat cannot follow, from the audit of 15 December
+// 2026: none counts as sent, none shows a cosigning card, and one whose id is a text is withdrawn.
+const MALFORMED_TICKETS: { ticket: unknown; withdrawn: boolean }[] = [
+  { ticket: undefined, withdrawn: false },
+  { ticket: null, withdrawn: false },
+  { ticket: {}, withdrawn: false },
+  { ticket: { id: 7, approver: null }, withdrawn: false },
+  { ticket: { id: '', approver: 'Dana' }, withdrawn: false },
+  { ticket: { id: 'c5', approver: '' }, withdrawn: true },
+  { ticket: { id: 'c6' }, withdrawn: true },
+  { ticket: 'c7', withdrawn: false },
+];
+
+for (const { ticket, withdrawn } of MALFORMED_TICKETS) {
+  test(`a cosign ticket ${JSON.stringify(ticket) ?? 'undefined'} reads as not sent and runs nothing`, async () => {
+    const { tools, ran } = shop();
+    const withdrawals: unknown[] = [];
+    const { session, requests } = playedSession([calling(DELETE), says('Not sent.')]);
+    const { approval, updates } = answering({
+      mode: 'trust', rules: [{ tool: 'delete_order', effect: 'cosign' }],
+      requestCosign: async () => ticket as { id: string; approver: string },
+      withdrawCosign: async (each) => {
+        withdrawals.push(each.id);
+      },
+    }, []);
+    await runConversation({ session, tools, messages: QUESTION, approval });
+    await setImmediate();
+    assert.equal(ran.length, 0);
+    assert.deepEqual(updates, []);
+    assert.equal(requests[1].messages.at(-1)?.content, UNSENT_COSIGN);
+    assert.deepEqual(withdrawals, withdrawn ? [(ticket as { id: string }).id] : []);
+  });
+}
+
+test('a cosign ticket that comes back after Stop is withdrawn, so the second person cannot approve it', async () => {
+  const { tools, ran } = shop();
+  const withdrawals: CosignTicket[] = [];
+  let created: (ticket: { id: string; approver: string }) => void = () => undefined;
+  const asking = Promise.withResolvers<void>();
+  const stop = new AbortController();
+  const { approval, updates } = answering({
+    mode: 'trust', rules: [{ tool: 'delete_order', effect: 'cosign' }],
+    requestCosign: () => {
+      asking.resolve();
+      return new Promise((resolve) => {
+        created = resolve;
+      });
+    },
+    withdrawCosign: async (ticket) => {
+      withdrawals.push(ticket);
+    },
+  }, []);
+  const run = runConversation({ session: playedSession([calling(DELETE)]).session, tools, messages: QUESTION,
+    approval, signal: stop.signal });
+  await asking.promise;
+  stop.abort();
+  await assert.rejects(run, { name: 'AbortError' });
+  assert.deepEqual(withdrawals, []);
+  created({ id: 'site-ticket-1', approver: 'Dana' });
+  await setImmediate();
+  assert.equal(withdrawals.length, 1);
+  assert.equal(withdrawals[0].id, 'site-ticket-1');
+  assert.deepEqual(updates, []);
+  assert.deepEqual(ran, []);
+});
 
 test('a rule asking for both takes the factor first, then hands the visitor\'s token to the second person',
   async () => {

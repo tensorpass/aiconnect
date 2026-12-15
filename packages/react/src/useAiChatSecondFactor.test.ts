@@ -236,3 +236,24 @@ test('a ticket settles as refused, or expires at its time when the second person
   context.mock.timers.tick(30 * 24 * 60 * 60_000 - 2_147_483_647);
   assert.equal(later(), 'expired');
 });
+
+// From the audit of 15 December 2026: a ticket with no id, as a kept conversation changed by hand may hold, matched
+// every card without a ticket, so its outcome marked them all cosigned.
+test('a ticket with no id settles its own card and no other card of the conversation', async () => {
+  const held = { approver: 'Dana', expiresAt: Date.now() + 60_000 } as CosignTicket;
+  let state: ChatTurn[] = [{ question: 'q', answer: '', tools: [
+    { call: REFUND, result: null, approval: { status: 'declined' } },
+    { call: { id: 's1', name: 'search_books', arguments: {} }, result: 'found' },
+    { call: DELETE, result: null, approval: { status: 'cosigning', ticket: held } },
+    { call: { id: 'd2', name: 'delete_order', arguments: {} }, result: null,
+      approval: { status: 'cosigning', ticket: { ...held, id: 'c2' } } },
+  ] }];
+  const setTurns = (change: ChatTurn[] | ((current: ChatTurn[]) => ChatTurn[])) => {
+    state = typeof change === 'function' ? change(state) : change;
+  };
+  followTicket({ ticket: held, policy: { cosignOutcome: async () => ({ status: 'approved', result: 'deleted' }) },
+    setTurns, controller: new AbortController() });
+  await until(() => state[0].tools[2].approval?.status === 'cosigned');
+  assert.deepEqual(state[0].tools.map((tool) => tool.approval?.status ?? 'none'),
+    ['declined', 'none', 'cosigned', 'cosigning']);
+});

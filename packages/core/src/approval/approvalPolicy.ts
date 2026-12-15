@@ -24,8 +24,10 @@ export type ApprovalEffect =
 export interface ApprovalRule {
   // The tool's name, a name where `*` stands for any characters such as `delete_*`, or a regular expression.
   tool: string | RegExp;
-  // The rule matches only the calls whose arguments this returns true for, such as an order above 100 euros. A
-  // predicate that throws matches for `ask` and `deny` and does not match for `allow`, so a mistake in it asks more.
+  // Which calls the rule matches by their arguments, such as an order above 100 euros. It is read fail closed, so a
+  // mistake in it asks more. An `allow` rule matches only when it returns exactly true. An `ask`, `deny`, `verify` or
+  // `cosign` rule matches unless it returns exactly false: a predicate that returns `undefined`, `null`, `1`, `'yes'`
+  // or an object, or that throws, matches, so write it to return a boolean, such as `Number(args.total) > 100`.
   when?: (args: Record<string, unknown>) => boolean;
   effect: ApprovalEffect;
 }
