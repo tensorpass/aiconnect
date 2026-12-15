@@ -77,6 +77,54 @@ const failureOf = (account: WebAccountId, result: SignInResult): WebSignInFailur
 });
 
 export class WebAccountSource {
+  // The credential another page of the origin writes arrives as one `storage` event for the page. One listener
+  // serves every source the page built — each constructor adding its own left a listener the page could never
+  // remove, so a remount or a second client woke every source it ever made. A source the page forgot is held
+  // weakly where WeakRef exists, swept from the set as the event runs, and it stops hearing the event.
+  private static readonly storageSources = new Set<{ deref(): WebAccountSource | undefined }>();
+  private static storageWatched = false;
+
+  private static storageEventArrived(event: StorageEvent): void {
+    if (event.key !== WEB_ACCOUNT_KEY) {
+      return;
+    }
+    let firstError: unknown;
+    // The set is read as the event found it: a source built while it runs hears the next change, as the page's
+    // own listeners would.
+    for (const ref of [...WebAccountSource.storageSources]) {
+      const source = ref.deref();
+      if (!source) {
+        WebAccountSource.storageSources.delete(ref);
+      } else {
+        // One failing source is reported as one failing page listener was, and does not starve the rest.
+        try {
+          source.storageChanged();
+        } catch (error) {
+          firstError ??= error;
+        }
+      }
+    }
+    if (firstError !== undefined) {
+      throw firstError;
+    }
+  }
+
+  private static watchStorage(source: WebAccountSource): void {
+    if (!globalThis.addEventListener) {
+      return;
+    }
+    if (!WebAccountSource.storageWatched) {
+      WebAccountSource.storageWatched = true;
+      globalThis.addEventListener('storage', (event: StorageEvent) => {
+        WebAccountSource.storageEventArrived(event);
+      });
+    }
+    // A browser without WeakRef keeps the source strongly, as the listener it replaced did.
+    WebAccountSource.storageSources.add(
+      typeof WeakRef === 'function' ? new WeakRef(source) : { deref: () => source },
+    );
+  }
+
   private readonly accounts: Map<WebAccountId, WebAccount>;
   private readonly sessions = new Map<WebAccountId, ProviderSession>();
   // What each account's model reads, once its provider answered, and the lookups still running.
@@ -97,11 +145,12 @@ export class WebAccountSource {
     this.store = store;
     this.accounts = accountsOf(options, fetchImpl);
     this.signInCallback = options.signInCallback;
-    globalThis.addEventListener?.('storage', (event: StorageEvent) => {
-      if (event.key === WEB_ACCOUNT_KEY) {
-        this.onChange();
-      }
-    });
+    WebAccountSource.watchStorage(this);
+  }
+
+  // The credential changed in another page of the origin; the state is read again.
+  private storageChanged(): void {
+    this.onChange();
   }
 
   // The accounts the connect window offers, TensorPass first when the site has a key.
