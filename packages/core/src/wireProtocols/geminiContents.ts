@@ -152,10 +152,26 @@ function jsonSchemaOf(schema: JsonSchema): JsonSchema {
     converted.properties = Object.fromEntries(properties.map(([name, value]) => [name, jsonSchemaOf(value)]));
   }
   if (schema.items) {
-    converted.items = jsonSchemaOf(schema.items as JsonSchema);
+    converted.items = Array.isArray(schema.items)
+      ? schema.items.map((item) => jsonSchemaOf(item as JsonSchema))
+      : jsonSchemaOf(schema.items as JsonSchema);
   }
-  if (Array.isArray(schema.anyOf)) {
-    converted.anyOf = (schema.anyOf as JsonSchema[]).map(jsonSchemaOf);
+  for (const key of ['anyOf', 'allOf', 'oneOf'] as const) {
+    if (Array.isArray(schema[key])) {
+      converted[key] = (schema[key] as JsonSchema[]).map(jsonSchemaOf);
+    }
+  }
+  if (schema.not) {
+    converted.not = jsonSchemaOf(schema.not as JsonSchema);
+  }
+  for (const key of ['$defs', 'patternProperties', 'dependentSchemas'] as const) {
+    const nested = schema[key] as Record<string, JsonSchema> | undefined;
+    if (nested) {
+      converted[key] = Object.fromEntries(Object.entries(nested).map(([name, value]) => [name, jsonSchemaOf(value)]));
+    }
+  }
+  if (schema.additionalProperties && typeof schema.additionalProperties === 'object') {
+    converted.additionalProperties = jsonSchemaOf(schema.additionalProperties as JsonSchema);
   }
   return converted;
 }
