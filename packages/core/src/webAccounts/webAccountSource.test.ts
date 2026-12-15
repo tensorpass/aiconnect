@@ -5,7 +5,7 @@ import type { HttpFetch } from './openAiCompatibleSession.ts';
 import { finishSignIn } from './finishSignIn.ts';
 import { SIGN_IN_WAIT_MS, isSignInReturn, keepForRedirect, markWindow, windowMark } from './signInWindow.ts';
 import { WebAccountSource } from './webAccountSource.ts';
-import { WebAccountStore } from './webAccountStore.ts';
+import { WEB_ACCOUNT_KEY, WebAccountStore } from './webAccountStore.ts';
 import type { KeyValueStorage } from './webAccountStore.ts';
 
 const ORIGIN = 'https://shop.example';
@@ -571,3 +571,28 @@ test('a catalog that fails lets the question go as to a model that does not say,
     await web.readsSettled();
     assert.equal(asked, 2);
   });
+
+test('the page keeps one storage listener for every source it builds, and each hears the credential change', () => {
+  const listeners: ((event: { key: string }) => void)[] = [];
+  const collect = (type: string, fn: (event: { key: string }) => void) => {
+    if (type === 'storage') {
+      listeners.push(fn);
+    }
+  };
+  try {
+    Object.defineProperty(globalThis, 'addEventListener', { value: collect, configurable: true });
+    const sources = [source(), source(), source()];
+    const broken = new WebAccountSource({ options: {}, store: new WebAccountStore(null), onChange: () => {
+      throw new Error('handler broke');
+    } });
+    sources.push(...Array.from({ length: 100 }, () => source()));
+    assert.equal(listeners.length, 1);
+    assert.deepEqual(broken.ids, ['openrouter']);
+    listeners[0]({ key: 'aiconnect:other-key' });
+    assert.equal(sources.every(({ changes }) => changes.length === 0), true);
+    assert.throws(() => listeners[0]({ key: WEB_ACCOUNT_KEY }), { message: 'handler broke' });
+    assert.equal(sources.every(({ changes }) => changes.length === 1), true);
+  } finally {
+    delete (globalThis as Record<string, unknown>).addEventListener;
+  }
+});
