@@ -1,67 +1,80 @@
-# Run the AI Connect bookshop example
+# Run the AI Connect bookshop example on Windows
 
-This example adds an AI chat to a plain HTML bookshop page. The page is served by a small Node.js server, which also exposes the book catalogue as an MCP tool.
+This example adds an AI chat to a plain HTML bookshop page. A small Node.js server serves the page and exposes the book catalogue as an MCP tool.
 
 ## Before you start
 
-- Install Node.js 26 or later. The repository's contributor instructions require Node.js 26 or later.
-- Use a recent desktop browser. AI Wallet is available for Chrome-family browsers and Firefox.
-- Install the AI Wallet browser extension and connect an AI account in it. You can use an account supported by the wallet; the visitor's own account answers the chat.
-- You do not need a separate provider API key for this example.
+- Install Node.js 26 or later. npm is included with the Node.js installer.
+- Use a desktop browser supported by AI Wallet, such as Chrome or Firefox.
+- Install the AI Wallet browser extension and connect an AI account. The example uses the account you connect; you do not need to add a provider API key to this project.
 
-## Start the example
+## Get the example files
 
-From the repository root, open a terminal and run:
+1. Open the [AI Connect repository](https://github.com/tensorpass/aiconnect).
+2. Select **Code**, then **Download ZIP**.
+3. Extract the ZIP file.
+4. In File Explorer, open the extracted `aiconnect` folder, then open `examples`, then `web-components`.
 
-```bash
-cd examples/web-components
-npm install
-npm start
-```
+You do not need Git to download or run this example.
 
-The server prints the local address:
+## Start the local server
 
-```text
-Bookshop on http://localhost:7107
-```
+1. While File Explorer is showing the `web-components` folder, click its address bar.
+2. Type `powershell` and press Enter. A PowerShell window opens in that folder.
+3. Check that Node.js and npm are available:
 
-Open http://localhost:7107 in your browser.
+   ```powershell
+   node --version
+   npm --version
+   ```
 
-## Connect and ask a question
+   The Node.js version should be `v26` or later. If PowerShell says that `node` or `npm` is not recognised, install Node.js 26 or later, close PowerShell, open it again from the `web-components` folder and retry.
 
-1. Open the page in a normal browser tab (not inside an embedded editor preview).
-2. Select the chat's connect option and approve the site in AI Wallet.
+4. Install the example's dependencies and start the server:
+
+   ```powershell
+   npm install
+   npm start
+   ```
+
+5. Leave that PowerShell window open. When the server starts, it prints:
+
+   ```text
+   Bookshop on http://localhost:7107
+   ```
+
+6. Open [http://localhost:7107](http://localhost:7107) in your browser.
+
+## Connect and try the chat
+
+1. Open the page in a normal browser tab. AI Wallet browser extensions may not be available inside an embedded preview.
+2. Use the chat's connect option and approve the local site in AI Wallet.
 3. Ask a question such as **"Can you recommend a calm book for tonight?"**
-4. The chat uses the `search_books` MCP tool to search the example catalogue and then presents an answer using the AI account you connected.
+4. The chat uses the `search_books` MCP tool to search the sample catalogue and then presents an answer using the AI account you connected.
 
-The example is intentionally small: it demonstrates the browser component and a site's MCP tool endpoint, not a production catalogue or order system.
+The catalogue is only sample data; it is not a live shop or order system. In a browser or preview where the wallet extension is unavailable, the chat may offer the OpenRouter sign-in instead.
 
-## If something does not work
+## Troubleshooting
 
-| What you see | First thing to check |
+| What you see | What to check |
 | --- | --- |
-| The page does not load | Confirm the server is still running and that the terminal printed `http://localhost:7107`. |
-| The chat says AI Wallet is unavailable | Confirm the extension is installed and enabled for this browser, then reload the page. |
-| The chat is shown inside StackBlitz or another preview frame | Open the preview in its own browser tab. Wallet extensions may not be available inside embedded previews. |
-| The site is not connected | Use the chat's connect option and approve this local site in the wallet. |
-| The chat cannot find a book | Try a simple query using a title, author, genre or mood present in the sample catalogue. |
-| A request to the MCP endpoint fails | Keep the terminal open and check its output for a server error. Make sure the page and server are both using the same local origin. |
+| `node` or `npm` is not recognised | Install Node.js 26 or later, close PowerShell, reopen it from the `web-components` folder and try again. |
+| The page does not load | Keep the PowerShell window running. Confirm that the server printed `http://localhost:7107`. |
+| The server says the address is already in use | Another process may already be using port `7107`. Close the other copy of this example, then run `npm start` again. |
+| The chat says AI Wallet is unavailable | Confirm that the extension is installed and enabled in this browser, then reload the page. |
+| The page is inside StackBlitz or another embedded preview | Open the preview in its own browser tab. Extensions may not be available inside an embedded frame. |
+| The chat cannot find a book | Try a title, author, genre or mood that appears in the sample catalogue. |
+| An MCP request fails | Leave the server window open and check it for an error. The page and the example server should use the same local origin. |
 
-## Use the example from another website
+## Use the MCP server from another website
 
-If the page is hosted on a different origin from the MCP server, set `ALLOWED_ORIGIN` to the exact origin of the site before starting the server. For example:
-
-```bash
-ALLOWED_ORIGIN=https://shop.example npm start
-```
-
-On Windows PowerShell:
+When a page on another origin calls this example's MCP server, allow that page's exact origin with the `ALLOWED_ORIGIN` environment variable. In PowerShell, run:
 
 ```powershell
 $env:ALLOWED_ORIGIN = "https://shop.example"
 npm start
 ```
 
-For multiple allowed sites, separate origins with commas. Do not use `*` for a public production server unless you intentionally want to allow every origin. The server's CORS behaviour is implemented and tested in `cors.mjs` and `cors.test.mjs`.
+Replace `https://shop.example` with the full origin of the site that embeds the chat. For multiple sites, separate the origins with commas. Avoid `*` on a public production server unless you deliberately intend to allow every origin.
 
-For the full list of element attributes, see the [Web Components guide](https://tensorpass.app/docs/modules/web-components).
+The CORS behaviour is implemented and tested in `cors.mjs` and `cors.test.mjs`. For all element attributes, see the [Web Components guide](https://tensorpass.app/docs/modules/web-components).
