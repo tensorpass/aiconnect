@@ -24,8 +24,8 @@ export function waitingTickets(turns: ChatTurn[]): CosignTicket[] {
 }
 
 // Whether the activity holds `ticket`: the ticket itself, or a ticket with the same id. An id that is not a non empty
-// text, as a kept conversation changed by hand may hold, matches no other card, so one ticket's outcome never settles
-// the cards of other calls.
+// text, as a kept conversation changed by hand may hold, matches no other card, so the ticket's outcome settles its own
+// card alone.
 function holdsTicket(activity: ToolActivity, ticket: CosignTicket): boolean {
   const held = activity.approval?.ticket;
   if (held === undefined) {
