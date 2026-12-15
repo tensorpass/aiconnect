@@ -22,9 +22,10 @@
 import {
   Client, SdkError, SdkErrorCode, SdkHttpError, StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
+import type { Tool } from '@modelcontextprotocol/client';
 import { DefaultJsonSchemaValidator } from '@modelcontextprotocol/client/_shims';
 import { APPROVAL_TOKEN_META } from './approvalTokenMeta.ts';
-import { legacyResult, runsAsTask, startTask } from './mcpTasks/legacyTasks.ts';
+import { legacyResult, offersLegacyTasks, runsAsTask, startTask } from './mcpTasks/legacyTasks.ts';
 import { awaitTask, callOnChannel } from './mcpTasks/modernTasks.ts';
 import { OutputCheck } from './mcpTasks/outputCheck.ts';
 import { TaskChannel } from './mcpTasks/taskChannel.ts';
@@ -36,6 +37,7 @@ import { INTERRUPTED, toolError } from './toolError.ts';
 import type {
   ToolAnnotations, ToolCallOptions, ToolDefinition, ToolListOptions, ToolResultPart, ToolResumeOptions, ToolSource,
 } from './types.ts';
+import { untilStopped } from './untilStopped.ts';
 
 // The fetch the client sends its requests with, called with the server's address and the request.
 export type McpFetch = (url: string | URL, init?: RequestInit) => Promise<Response>;
@@ -152,6 +154,20 @@ function hintsOf(given: ToolAnnotations = {}): ToolAnnotations | undefined {
   return keys.length > 0 ? Object.fromEntries(keys.map((key) => [key, given[key]])) : undefined;
 }
 
+function toToolDefinition(tool: Tool): ToolDefinition {
+  // MCP 2025-06-18 gave tools a title of their own. Servers of earlier revisions have it among the annotations,
+  // so that revision has a client read `annotations.title` before it falls back to the name.
+  const title = tool.title ?? tool.annotations?.title;
+  const annotations = hintsOf(tool.annotations);
+  return {
+    name: tool.name,
+    description: tool.description ?? '',
+    inputSchema: tool.inputSchema,
+    ...(title !== undefined && { title }),
+    ...(annotations && { annotations }),
+  };
+}
+
 export class McpToolSource implements ToolSource {
   private readonly url: URL | string;
   private readonly clientName: string;
@@ -163,9 +179,11 @@ export class McpToolSource implements ToolSource {
   // The validator the MCP client checks an ordinary call's result with, which checks a task's result the same way.
   private readonly validator = new DefaultJsonSchemaValidator();
   private readonly output = new OutputCheck(this.validator);
-  // The count of the visitor's sign ins and sign outs the site reported, and the one the last list was read in.
+  // The count of the visitor's sign ins and sign outs the site reported, the one the last list was read in, and
+  // the reading in flight for it.
   private authorization = 0;
-  private listedFor = 0;
+  private listedFor: number | null = null;
+  private readingList: { authorization: number; done: Promise<unknown> } | null = null;
 
   constructor(url: string | URL, clientName = 'aiconnect', options: McpToolSourceOptions = {}) {
     // A server render has no page address. A relative `url` is kept as given there and fails at the first request,
@@ -242,29 +260,53 @@ export class McpToolSource implements ToolSource {
   // cache while it lasts and the login stays the same; the first reading after `authorizationChanged` asks it again
   // and stores the new list. A reading that fails leaves that refresh to the next one. A stopped answer aborts the
   // request for the list. The connection is shared by every call, so its handshake runs on.
-  async listTools({ signal }: ToolListOptions = {}): Promise<ToolDefinition[]> {
-    const authorization = this.authorization;
-    const cacheMode = authorization === this.listedFor ? 'use' : 'refresh';
-    const { tools } = await this.request((client) => client.listTools(undefined, { signal, cacheMode }));
+  private rememberCatalog(tools: Tool[], authorization: number): void {
+    if (this.listedFor !== null && authorization < this.listedFor) {
+      return;
+    }
     this.listedFor = authorization;
     this.output.remember(tools);
     this.taskSupport.clear();
     for (const tool of tools) {
       this.taskSupport.set(tool.name, (tool as { execution?: { taskSupport?: string } }).execution?.taskSupport);
     }
-    return tools.map((tool) => {
-      // MCP 2025-06-18 gave tools a title of their own. Servers of earlier revisions have it among the annotations,
-      // so that revision has a client read `annotations.title` before it falls back to the name.
-      const title = tool.title ?? tool.annotations?.title;
-      const annotations = hintsOf(tool.annotations);
-      return {
-        name: tool.name,
-        description: tool.description ?? '',
-        inputSchema: tool.inputSchema,
-        ...(title !== undefined && { title }),
-        ...(annotations && { annotations }),
-      };
+  }
+
+  async listTools({ signal }: ToolListOptions = {}): Promise<ToolDefinition[]> {
+    const authorization = this.authorization;
+    const cacheMode = (this.listedFor ?? 0) === authorization ? 'use' : 'refresh';
+    const reading = this.request((client) => client.listTools(undefined, { signal, cacheMode })).then(({ tools }) => {
+      this.rememberCatalog(tools, authorization);
+      return tools.map(toToolDefinition);
     });
+    const entry = { authorization, done: reading };
+    this.readingList ??= entry;
+    try {
+      return await reading;
+    } finally {
+      if (this.readingList === entry) {
+        this.readingList = null;
+      }
+    }
+  }
+
+  // Ensures the catalog of the current login has been read, so a call or a resumed task on a source that has not
+  // listed its tools yet, or whose login changed since, knows each tool's output schema and 2025-11-25 task support.
+  private async ensureCatalog(signal: AbortSignal | undefined): Promise<void> {
+    if (this.listedFor === this.authorization) {
+      return;
+    }
+    if (this.readingList?.authorization === this.authorization) {
+      try {
+        await untilStopped(this.readingList.done, signal);
+        if (this.listedFor === this.authorization) {
+          return;
+        }
+      } catch {
+        signal?.throwIfAborted();
+      }
+    }
+    await this.listTools({ signal });
   }
 
   // The connection's task channel, for a server of the 2026-07-28 revision that offers tasks, made once.
@@ -291,10 +333,13 @@ export class McpToolSource implements ToolSource {
   private async outcome(plan: CallPlan): Promise<CallOutcome> {
     const connection = await this.connected();
     if (offersTasks(connection.client)) {
-      return this.checked(plan.name, await callOnChannel(this.channelOf(connection), plan));
+      return this.checked(plan.name, await callOnChannel(this.channelOf(connection), plan), plan.signal);
     }
-    if (runsAsTask(connection.client, this.taskSupport.get(plan.name))) {
-      return this.checked(plan.name, await this.asLegacyTask(plan));
+    if (offersLegacyTasks(connection.client)) {
+      await this.ensureCatalog(plan.signal);
+      if (runsAsTask((await this.connected()).client, this.taskSupport.get(plan.name))) {
+        return this.checked(plan.name, await this.asLegacyTask(plan), plan.signal);
+      }
     }
     const result = await this.request((client) => unlessSilent(client.callTool(plan.params, callOptions(plan.signal)),
       plan.signal));
@@ -334,8 +379,10 @@ export class McpToolSource implements ToolSource {
 
   // The outcome of a call that did not come through `Client.callTool`, its result checked against the tool's output
   // schema as that method checks an ordinary call's (mcpTasks/outputCheck.ts).
-  private checked(name: string, outcome: CallOutcome): CallOutcome {
+  private async checked(name: string, outcome: CallOutcome,
+    signal: AbortSignal | undefined): Promise<CallOutcome> {
     if (outcome && 'result' in outcome) {
+      await this.ensureCatalog(signal);
       this.output.check(name, outcome.result);
     }
     return outcome;
@@ -349,10 +396,10 @@ export class McpToolSource implements ToolSource {
     const task = resumedTask(taskId);
     const outcome = await this.tracked(callId, signal, async () => {
       if (offersTasks(client)) {
-        return this.checked(name, await awaitTask(this.channelOf(connection), task, signal));
+        return this.checked(name, await awaitTask(this.channelOf(connection), task, signal), signal);
       }
       const legacy = client.getServerCapabilities()?.tasks !== undefined;
-      return legacy ? this.checked(name, await legacyResult(client, task, signal)) : null;
+      return legacy ? this.checked(name, await legacyResult(client, task, signal), signal) : null;
     });
     return readOutcome(outcome, images);
   }

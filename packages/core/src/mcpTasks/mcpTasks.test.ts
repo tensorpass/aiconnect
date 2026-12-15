@@ -181,6 +181,75 @@ test('a task\'s result is checked against the tool\'s output schema, and fails a
     }
   });
 
+test('a resumed task\'s result is checked against the tool\'s output schema after a reload', async (t) => {
+  openTab(t);
+  const cases = [
+    { structured: { pages: 12 }, fails: null },
+    { structured: undefined, fails: /has an output schema but did not return structured content/ },
+    { structured: { pages: 'twelve' }, fails: /does not match the tool's output schema/ },
+  ];
+  for (const { structured, fails } of cases) {
+    const server = modernTaskServer({ outputSchema: PAGES });
+    const url = await listening(server.http, t);
+    void (await sourceOn(url)).callTool('report', {}, { callId: 'c1', signal: pageLeftAtEnd(t) }).catch(() => {});
+    await server.created;
+    await settle();
+    const resumed = new McpToolSource(url).resume('report', 'c1');
+    assert.notEqual(resumed, null);
+    await settle();
+    server.finish('Report ready', structured);
+    if (fails) {
+      await assert.rejects(resumed!, fails);
+    } else {
+      assert.match(String(await resumed), /"structuredContent":\{"pages":12\}/);
+    }
+  }
+});
+
+test('a call on a source that has not listed its tools reads the catalog when the server offers tasks', async (t) => {
+  const tab = openTab(t);
+  const modern = modernTaskServer({ outputSchema: PAGES });
+  const unvalidated = new McpToolSource(await listening(modern.http, t)).callTool('report', {});
+  await modern.created;
+  await settle();
+  modern.finish('Report ready', undefined);
+  await assert.rejects(unvalidated, /has an output schema but did not return structured content/);
+
+  const legacy = legacyTaskServer();
+  const tracked = new McpToolSource(await listening(legacy.http, t)).callTool('report', {}, { callId: 'c1' });
+  const taskId = await legacy.created;
+  await settle();
+  assert.deepEqual([...tab.values()], [taskId]);
+  legacy.finish('The report is ready');
+  assert.equal(await tracked, 'The report is ready');
+});
+
+test('authorizationChanged refreshes the catalog before a task\'s result is checked', async (t) => {
+  openTab(t);
+  let signedIn = false;
+  const server = modernTaskServer({ outputSchema: PAGES });
+  const url = await listening(server.http, t);
+  const source = new McpToolSource(url, 'reports', {
+    fetch: async (input, init) => {
+      const response = await fetch(input, init);
+      if (!signedIn && String(init?.body).includes('"tools/list"')) {
+        const payload = await response.json() as { result: { tools: unknown[] } };
+        payload.result.tools = [];
+        return Response.json(payload);
+      }
+      return response;
+    },
+  });
+  assert.deepEqual(await source.listTools(), []);
+  signedIn = true;
+  source.authorizationChanged();
+  const call = source.callTool('report', {});
+  await server.created;
+  await settle();
+  server.finish('Report ready', undefined);
+  await assert.rejects(call, /has an output schema but did not return structured content/);
+});
+
 test('a 2026-07-28 task followed on its subscription costs one tasks/get, read as the server acknowledged it',
   async (t) => {
     openTab(t);
