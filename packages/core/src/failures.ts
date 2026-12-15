@@ -76,7 +76,7 @@ export function failureCodeOf(error: unknown): WalletFailureCode | null {
   if (isFailureCode(code)) {
     return code;
   }
-  if (typeof reason === 'string' && reason in REFUSAL_CODES) {
+  if (typeof reason === 'string' && Object.hasOwn(REFUSAL_CODES, reason)) {
     return REFUSAL_CODES[reason];
   }
   if (status === WALLET_UPDATED_STATUS) {
