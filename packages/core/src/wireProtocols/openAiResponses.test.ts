@@ -236,6 +236,21 @@ test('an allowed_tools choice offers the named functions, and one the request do
   }, url), { status: 400, message: 'AI Wallet does not take mcp tools in allowed_tools' });
 });
 
+test('a tool choice word OpenAI does not take is refused with a 400 that names it, where the wallet got it', () => {
+  const responses = createOpenAiResponses();
+  const url = new URL('https://api.openai.com/v1/responses');
+  const read = (toolChoice: unknown) => responses.read({
+    input: 'Find me a book', tools: [{ type: 'function', name: 'search' }], tool_choice: toolChoice,
+  }, url).request.options?.toolChoice;
+  for (const word of ['auto', 'none', 'required']) {
+    assert.equal(read(word), word);
+  }
+  for (const word of ['any', 'requried', 'constructor']) {
+    const refusal = { status: 400, message: `AI Wallet does not take the ${word} tool choice` };
+    assert.throws(() => read(word), refusal, word);
+  }
+});
+
 // A screenshot tool whose result the model reads as an image, as toModelOutput writes it for the Responses protocol.
 const screenshot = tool({
   description: 'A screenshot of the page',

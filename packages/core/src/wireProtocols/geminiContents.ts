@@ -281,11 +281,23 @@ function readTools(tools: GenerateBody['tools']): ToolDefinition[] | undefined {
   });
 }
 
+// The calling mode Gemini names, the default for none or MODE_UNSPECIFIED. A mode Gemini does not know is refused, as
+// Gemini refuses it, where it read as no choice and the model chose freely.
+function callingMode(mode: string | undefined): ToolMode | undefined {
+  if (!mode || mode === 'MODE_UNSPECIFIED') {
+    return undefined;
+  }
+  if (!Object.hasOwn(TOOL_MODES, mode)) {
+    throw unsupported(`the ${mode} function calling mode`);
+  }
+  return TOOL_MODES[mode];
+}
+
 // `allowedFunctionNames` names the functions the model may call, in the calling mode.
 function readToolUse(body: GenerateBody): ToolUse {
   const tools = readTools(body.tools);
   const calling = body.toolConfig?.functionCallingConfig;
-  const mode = calling?.mode ? TOOL_MODES[calling.mode] : undefined;
+  const mode = callingMode(calling?.mode);
   const names = calling?.allowedFunctionNames ?? [];
   return names.length ? allowedToolUse(tools, mode, names) : { tools, toolChoice: mode };
 }

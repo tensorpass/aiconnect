@@ -238,3 +238,18 @@ test('consecutive model contents are one answer, as a chat keeps a streamed answ
     { role: 'assistant', content: 'Dune.' },
   ]);
 });
+
+test('a calling mode Gemini does not know is refused with a 400 that names it, where the model chose freely', () => {
+  const tools = [{ functionDeclarations: [{ name: 'search' }] }];
+  const read = (mode: string) => geminiContents.read(
+    { contents: QUESTION, tools, toolConfig: { functionCallingConfig: { mode } } },
+    URL_GENERATE,
+  ).request.options?.toolChoice;
+  assert.equal(read('ANY'), 'required');
+  assert.equal(read('VALIDATED'), 'auto');
+  assert.equal(read('MODE_UNSPECIFIED'), undefined);
+  for (const mode of ['REQUIRED', 'constructor']) {
+    const refusal = { status: 400, message: `AI Wallet does not take the ${mode} function calling mode` };
+    assert.throws(() => read(mode), refusal, mode);
+  }
+});

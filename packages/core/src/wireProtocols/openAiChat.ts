@@ -18,7 +18,7 @@ import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
   EMPTY_PARAMETERS, LOGPROBS, allowedToolUse, errorType, filePart, invalidField, objectList, refuseUnlistedFields,
-  requestToolArguments, toolNameOf, unsupported, userContent,
+  requestToolArguments, toolMode, toolNameOf, unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, RequestFields, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -198,7 +198,7 @@ function readToolChoice(choice: ChatBody['tool_choice']): ToolChoice | undefined
     return undefined;
   }
   if (typeof choice !== 'object') {
-    return choice as ToolChoice;
+    return toolMode(choice);
   }
   if ((choice.type && choice.type !== 'function') || !choice.function?.name) {
     throw unsupported(`a ${choice.type ?? 'nameless'} tool choice`);

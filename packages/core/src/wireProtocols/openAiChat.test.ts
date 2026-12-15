@@ -114,3 +114,17 @@ test('a tool message\'s text parts reach the model a part to a line, so `42` and
     role: 'tool', toolCallId: 'call_1', name: 'search', content: 'open orders: 42\nclosed orders: 17',
   });
 });
+
+test('a tool choice word OpenAI does not take is refused with a 400 that names it, where the wallet got it', () => {
+  const read = (toolChoice: unknown) => openAiChat.read(
+    { messages: [{ role: 'user', content: 'Find me a book' }], tools: TOOLS, tool_choice: toolChoice },
+    URL_CHAT,
+  ).request.options?.toolChoice;
+  for (const word of ['auto', 'none', 'required']) {
+    assert.equal(read(word), word);
+  }
+  for (const word of ['any', 'requried', 'constructor']) {
+    const refusal = { status: 400, message: `AI Wallet does not take the ${word} tool choice` };
+    assert.throws(() => read(word), refusal, word);
+  }
+});
