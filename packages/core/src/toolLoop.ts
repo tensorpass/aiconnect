@@ -12,7 +12,8 @@
 // only with `toolImages`, drawn again and within one budget per request (toolResults.ts); without it, the model
 // reads a text stand in for each one, and so does `onToolResult`. With `approval`, each call the loop may run passes
 // the approval gate first (approval/approvalGate.ts), and the model reads the SDK's approval instructions after the
-// site's own.
+// site's own. A call runs, and reaches the gate, only with an object as its arguments: a JSON text that holds one is
+// read once where the loop reads the answer, and a call with any other value reads a tool error (toolArguments.ts).
 
 import { answerPiece } from './answerSteps.ts';
 import { DENIED, gateToolCall, memoryOf } from './approval/approvalGate.ts';
@@ -24,8 +25,11 @@ import type { ApprovalMemory } from './approval/approvalMemory.ts';
 import { GuardStop } from './guards/chatGuard.ts';
 import type { ChatGuard } from './guards/chatGuard.ts';
 import type { AnswerStop } from './guards/policy.ts';
+import { answerCallArguments, isArgumentObject } from './toolArguments.ts';
 import { toolError } from './toolError.ts';
-import { interruptedResultOf, resumeWaiting, runAllowedCall, runToolCall, waitingCalls } from './toolLoopCalls.ts';
+import {
+  NOT_AN_OBJECT, interruptedResultOf, resumeWaiting, runAllowedCall, runToolCall, waitingCalls,
+} from './toolLoopCalls.ts';
 import type { ResumedWait } from './toolLoopCalls.ts';
 import { toolResultsForModel } from './toolResults.ts';
 import type {
@@ -232,8 +236,8 @@ interface AnswerCount {
 }
 
 // The tool error a call gets in place of its run: its id repeats an earlier call of the answer, its tool was not
-// offered, or the answer already ran its share of tools. The words are fixed, since a name the model wrote is no tool
-// result for an answer to repeat.
+// offered, its arguments are not an object, or the answer already ran its share of tools. The words are fixed, since a
+// name or a value the model wrote is no tool result for an answer to repeat.
 function refusalOf(call: ToolCall, offered: ToolDefinition[], count: AnswerCount): ChatMessage | null {
   const refuse = (content: string): ChatMessage => refusalMessage(call, content);
   if (count.answered.has(call.id)) {
@@ -241,6 +245,9 @@ function refusalOf(call: ToolCall, offered: ToolDefinition[], count: AnswerCount
   }
   if (!offered.some((definition) => definition.name === call.name)) {
     return refuse(NOT_OFFERED);
+  }
+  if (!isArgumentObject(call.arguments)) {
+    return refuse(NOT_AN_OBJECT);
   }
   return count.ran < count.limit ? null : refuse(TOO_MANY_CALLS);
 }
@@ -273,9 +280,16 @@ async function approvalOf(
   return { refusal: refusalMessage(call, outcome.refusal) };
 }
 
+// The call as the gate, the hooks and the tool read it. With approval, the model's word on a tool labelled read only
+// leaves the call first. A refused call is read as it came, since nothing reads it but its refusal.
+function readCall(run: ConversationRun, asked: ToolCall, offered: ToolDefinition[], refused: boolean): ReadCall {
+  return run.options.approval && !refused ? readChangesData(asked, offered) : { call: asked, changesData: false };
+}
+
 // Answers every call of one model answer, so each call keeps its result in the conversation. A stopped
 // conversation runs no further tool. Each call id runs at most once per answer: a later call with the same id reads
-// that it did not run, passes no gate and reaches no hook. The calls of an answer an earlier run left without results,
+// that it did not run, passes no gate and reaches no hook. A call whose arguments are not an object passes no gate and
+// reaches no hook either. The calls of an answer an earlier run left without results,
 // which the source holds (`resumed`), pass the approval gate as any call does, and the source gives each one's result
 // without running the tool: a resumed call the visitor declines, or whose card expires, has its task cancelled and
 // reads the refusal.
@@ -286,14 +300,11 @@ async function answerToolCalls(run: ConversationRun, calls: ToolCall[], tools: O
   const results: ChatMessage[] = [];
   for (const asked of calls) {
     run.signal?.throwIfAborted();
-    // The model's word on a tool labelled read only leaves the call before the gate, the hooks or the tool read it.
-    const read: ReadCall = options.approval
-      ? readChangesData(asked, tools.definitions)
-      : { call: asked, changesData: false };
+    const repeated = count.answered.has(asked.id);
+    const refused = refusalOf(asked, tools.definitions, count);
+    count.answered.add(asked.id);
+    const read = readCall(run, asked, tools.definitions, refused !== null);
     const { call } = read;
-    const repeated = count.answered.has(call.id);
-    const refused = refusalOf(call, tools.definitions, count);
-    count.answered.add(call.id);
     const approved: Approved = refused ? { refusal: refused } : await approvalOf(run, read, tools, results);
     const held = repeated ? undefined : resumed?.get(call.id);
     if ('refusal' in approved) {
@@ -310,6 +321,18 @@ async function answerToolCalls(run: ConversationRun, calls: ToolCall[], tools: O
     results.push(result);
   }
   return results;
+}
+
+// The model's answer with the arguments of each call read once (toolArguments.ts), so the conversation keeps the object
+// the gate and the tool read.
+function withReadArguments(message: AssistantMessage): AssistantMessage {
+  if (!message.toolCalls?.length) {
+    return message;
+  }
+  const toolCalls = message.toolCalls.map((call) => (
+    { ...call, arguments: answerCallArguments(call.arguments) as ToolCall['arguments'] }
+  ));
+  return { ...message, toolCalls };
 }
 
 // The answer that ends the conversation. Tool calls made when no tool was offered are left out, so the
@@ -370,7 +393,7 @@ export async function runConversation(options: ConversationOptions): Promise<Cha
     const offered = tools && step < maxSteps - 1 ? await untilStopped(catalogOf(tools), run.signal) : undefined;
     const response = await askModel(run, offered);
     refuseCutToolCalls(response);
-    const { message } = response;
+    const message = withReadArguments(response.message);
     if (!tools || !offered || !message.toolCalls?.length) {
       refuseEmptyAnswer(run, response);
       run.added.push(concluding(message));

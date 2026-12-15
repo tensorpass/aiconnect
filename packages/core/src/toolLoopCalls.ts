@@ -4,11 +4,15 @@
 // model reads it, with its images drawn again when the model reads them and their stand in otherwise.
 
 import { noteApproval } from './approval/approvalMemory.ts';
+import { isArgumentObject } from './toolArguments.ts';
 import { INTERRUPTED, toolError } from './toolError.ts';
 import type { ConversationRun } from './toolLoop.ts';
 import { drawnToolResult, hasImages, toolResultStandIn } from './toolResults.ts';
 import type { ChatMessage, ToolCall, ToolMessage, ToolResultPart, ToolSource } from './types.ts';
 import { untilStopped } from './untilStopped.ts';
+
+// The result the model reads for a call whose arguments are not an object, which runs no tool (toolArguments.ts).
+export const NOT_AN_OBJECT = toolError('the arguments of this call are not a JSON object, so it did not run');
 
 // Added to the id of a blocked call the visitor allowed anyway, for the second time it reaches the model.
 const ALLOWED_SUFFIX = '_allowed';
@@ -100,10 +104,15 @@ export async function runToolCall(tools: ToolSource, call: ToolCall, run: Conver
 
 // The call a safety check blocked and the visitor allowed anyway, run once with the arguments the visitor saw. The
 // conversation already holds the block under the call's id, so the run adds the call again under an id of its own,
-// which providers require to be unique, while the interface's hooks see the call it showed.
+// which providers require to be unique, while the interface's hooks see the call it showed. A call whose arguments are
+// not an object runs nothing and reads the refusal, as it does in an answer (toolLoop.ts).
 export async function runAllowedCall(run: ConversationRun, tools: ToolSource, call: ToolCall): Promise<void> {
   const sent = { ...call, id: `${call.id}${ALLOWED_SUFFIX}` };
   run.added.push({ role: 'assistant', content: '', toolCalls: [sent] });
+  if (!isArgumentObject(call.arguments)) {
+    run.added.push({ role: 'tool', toolCallId: sent.id, name: call.name, content: NOT_AN_OBJECT });
+    return;
+  }
   run.watch?.toolCalled();
   const result = await runToolCall(tools, call, run);
   run.options.guard?.remember([result]);
