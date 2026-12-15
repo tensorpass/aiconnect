@@ -238,3 +238,31 @@ test('consecutive model contents are one answer, as a chat keeps a streamed answ
     { role: 'assistant', content: 'Dune.' },
   ]);
 });
+
+test('a file part whose type, data, name or address is not a text is refused with a 400 that names the field', () => {
+  const read = (part: Record<string, unknown>) => geminiContents.read(
+    { contents: [{ role: 'user', parts: [{ text: 'What is on this page?' }, part] }] }, URL_GENERATE,
+  );
+  const refused = (part: Record<string, unknown>, field: string) => assert.throws(() => read(part), {
+    status: 400, message: `The field ${field} of the request is not a text`,
+  }, JSON.stringify(part));
+  for (const mimeType of [7, true, ['image/png'], { type: 'image/png' }]) {
+    refused({ inlineData: { mimeType, data: 'iVBO' } }, 'inlineData.mimeType');
+    refused({ fileData: { mimeType, fileUri: 'https://example.com/cover.png' } }, 'fileData.mimeType');
+  }
+  for (const fileUri of [7, ['https://example.com/cover.png'], {}, null, undefined]) {
+    refused({ fileData: { mimeType: 'image/png', fileUri } }, 'fileData.fileUri');
+    refused({ fileData: { mimeType: 'application/pdf', fileUri } }, 'fileData.fileUri');
+  }
+  for (const data of [7, ['iVBO'], { toString: null }, null, undefined]) {
+    refused({ inlineData: { mimeType: 'image/png', data } }, 'inlineData.data');
+  }
+  for (const displayName of [7, ['notes.txt'], {}]) {
+    refused({ inlineData: { mimeType: 'text/plain', data: 'SGk=', displayName } }, 'inlineData.displayName');
+  }
+  // A file part of the right shape reads as before.
+  const { request } = read({ fileData: { mimeType: 'image/png', fileUri: 'https://example.com/cover.png' } });
+  assert.deepEqual(request.messages.at(-1)?.content, [
+    { type: 'text', text: 'What is on this page?' }, { type: 'image', url: 'https://example.com/cover.png' },
+  ]);
+});
