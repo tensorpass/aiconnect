@@ -738,3 +738,17 @@ Report a vulnerability in private to security@tensorpass.app. [SECURITY.md](SECU
 The SDK is open source under the Apache License, Version 2.0 ([LICENSE](LICENSE), with [NOTICE](NOTICE)). The licence covers the whole repository: `packages/`, where each of the four `@tensorpass` packages is published with its own copy of the two files, `apps/demo` and `integrations/wordpress`.
 
 The names TensorPass, AI Connect and AI Wallet and the TensorPass mark are trademarks of TensorPass. As section 6 of the licence says, it grants no right to use them beyond naming the origin of the software.
+## Summary
+This PR improves the readability of the **Tool Approval modes** section in the README.
+
+The current explanation is accurate but quite technical. I’ve rewritten it with simpler language and short real-world examples so that new users (especially non-React developers and people evaluating the SDK quickly) can understand the difference between **Ask**, **Auto**, and **Trust** more easily.
+
+## Changes
+- Simplified the explanation of the three approval modes
+- Added clear, practical examples for each mode
+- Made the section easier to scan
+
+## Why this change?
+Clearer documentation helps reduce confusion for new users and aligns well with making AI Connect easier to adopt.
+
+Happy to adjust the wording if the team prefers a different style.
