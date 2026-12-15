@@ -624,6 +624,8 @@ ws://127.0.0.1:47760 ws://127.0.0.1:47761 ws://127.0.0.1:47762 ws://127.0.0.1:47
 
 Each port is listed alone. A wildcard such as `ws://127.0.0.1:*` would also let the page reach every other service on the phone's loopback. A page whose policy leaves these sources out still offers Use TensorPass on Android, and the visitor comes back from the app to a page that cannot reach it.
 
+The Web Components and their loader give their styles to their shadow roots and to the page as adopted stylesheets, which `style-src` does not govern, so a policy needs no `'unsafe-inline'` for them. The policy's `script-src` lists the host the script comes from, such as `https://cdn.jsdelivr.net`, and an `img-src` lists `data:`, since the connect window draws the providers' marks as `data:` images.
+
 ## The wallet protocol
 
 The wallet protocol defines the `window.aiwallet` object a wallet places in each page. Another wallet or SDK can implement it from the specification. It covers discovery through the `aiwallet:announce` and `aiwallet:request` events, the four methods, the events a chat streams, the errors with their statuses and the link notices sent when the visitor changes a site's account. The [wallet protocol page](https://tensorpass.app/docs/protocol/wallet-provider) is the specification.

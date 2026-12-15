@@ -6,8 +6,10 @@
 import { builtInLauncherMessages, WAVE_ARCS, WAVE_STROKE_WIDTH } from '@tensorpass/aiconnect-react/launcher';
 import type { LauncherLocale, LauncherMessages } from '@tensorpass/aiconnect-react/launcher';
 import launcherStyles from '@tensorpass/aiconnect-react/launchers.css';
+import { sheetOf } from '../adoptedSheet.ts';
 
 const HOST_STYLE = ':host{display:inline-block}:host([data-variant=popup]){display:contents}';
+const STAND_IN_CSS = `${launcherStyles}${HOST_STYLE}`;
 const SVG = 'http://www.w3.org/2000/svg';
 
 export interface StandIn {
@@ -73,10 +75,10 @@ function buttonFor(element: HTMLElement, variant: string): HTMLButtonElement {
 export function drawStandIn(element: HTMLElement, variant: string): StandIn {
   const host = document.createElement('span');
   host.dataset.variant = variant;
-  const style = document.createElement('style');
-  style.textContent = `${launcherStyles}${HOST_STYLE}`;
   const button = buttonFor(element, variant);
-  host.attachShadow({ mode: 'open' }).append(style, button);
+  const shadow = host.attachShadow({ mode: 'open' });
+  shadow.adoptedStyleSheets = [sheetOf(STAND_IN_CSS)];
+  shadow.append(button);
   element.before(host);
   return {
     button,
