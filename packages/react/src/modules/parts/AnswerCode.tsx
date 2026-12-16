@@ -16,16 +16,22 @@ type CopyState = 'idle' | 'copied' | 'selected' | 'failed';
 
 // Selects the whole code and says whether the selection holds it.
 function selectCode(code: HTMLElement | null): boolean {
-  const selection = code?.ownerDocument.getSelection();
-  if (!code || !selection) {
+  try {
+    const selection = code?.ownerDocument.getSelection();
+    if (!code || !selection) {
+      return false;
+    }
+    selection.selectAllChildren(code);
+    return selection.toString() === code.textContent;
+  } catch {
+    // A browser may refuse a selection made by script as well.
     return false;
   }
-  selection.selectAllChildren(code);
-  return selection.toString() === code.textContent;
 }
 
 function useCopyCode(text: string) {
   const codeRef = useRef<HTMLElement>(null);
+  const latest = useRef(0);
   const [state, setState] = useState<CopyState>('idle');
   useEffect(() => {
     if (state !== 'copied') {
@@ -35,12 +41,18 @@ function useCopyCode(text: string) {
     return () => clearTimeout(timer);
   }, [state]);
   const copy = async () => {
+    // Only the latest press speaks: an earlier write that settles late changes neither the words nor the selection.
+    const attempt = ++latest.current;
     try {
       await navigator.clipboard.writeText(text);
-      setState('copied');
+      if (latest.current === attempt) {
+        setState('copied');
+      }
     } catch {
       // A refused write replaces an earlier "Copied" at once, so the visitor never pastes the clipboard it left.
-      setState(selectCode(codeRef.current) ? 'selected' : 'failed');
+      if (latest.current === attempt) {
+        setState(selectCode(codeRef.current) ? 'selected' : 'failed');
+      }
     }
   };
   return { codeRef, state, copy };
