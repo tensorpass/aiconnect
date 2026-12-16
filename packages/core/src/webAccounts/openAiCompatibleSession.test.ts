@@ -1,6 +1,6 @@
 // The chat session of a web account against a played provider: the request it sends, the answer it streams, the
 // tool calls it reads, the refusals and their codes, the renewal after a 401, a stream that breaks, and the end of
-// a call whose provider sends no byte for 5 minutes.
+// a call whose provider sends no byte for 5 minutes or whose visitor stops it.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -483,4 +483,103 @@ test('a provider that sends keepalive comments while its model thinks keeps the 
   assert.equal(await settledYet(answer), false);
   thinking.write(TEXT_ANSWER.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n');
   assert.equal((await answer).message.content, 'Read Piranesi.');
+});
+
+// A provider the test answers by hand that follows its signal as a browser's fetch does: aborted while the call
+// waits for its headers, the fetch rejects with the signal's reason, and aborted after them, the body fails with it.
+function stoppableProvider() {
+  const encoder = new TextEncoder();
+  let respond: () => void = () => undefined;
+  let write: (text: string) => void = () => undefined;
+  let called: () => void = () => undefined;
+  let signal: AbortSignal | null | undefined;
+  const reached = new Promise<void>((resolve) => {
+    called = resolve;
+  });
+  const fetch: HttpFetch = (_, init) => new Promise((resolve, reject) => {
+    signal = init.signal;
+    called();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        write = (text) => controller.enqueue(encoder.encode(text));
+        signal?.addEventListener('abort', () => controller.error(signal?.reason), { once: true });
+      },
+    });
+    signal?.addEventListener('abort', () => reject(signal?.reason), { once: true });
+    respond = () => resolve(new Response(body, { headers: { 'content-type': 'text/event-stream' } }));
+  });
+  return {
+    fetch, reached, respond: () => respond(), write: (text: string) => write(text), signal: () => signal,
+  };
+}
+
+const STOP = new DOMException('The visitor stopped the answer', 'AbortError');
+
+test('a stop while the call waits for its headers rejects with the stop itself, not as a silent provider',
+  async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const provider = stoppableProvider();
+    const visitor = new AbortController();
+    const answer = webSession(config(provider.fetch)).chat({ messages: [], signal: visitor.signal });
+    await provider.reached;
+    t.mock.timers.tick(PROVIDER_SILENCE_MS - 1);
+    visitor.abort(STOP);
+    await assert.rejects(answer, (failure) => failure === STOP);
+    assert.equal(provider.signal()?.reason, STOP);
+  });
+
+test('a stop while the answer streams rejects with the stop itself, and its text was streamed', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const provider = stoppableProvider();
+  const visitor = new AbortController();
+  const streamed: string[] = [];
+  let texted = () => undefined as void;
+  const first = new Promise<void>((resolve) => {
+    texted = resolve;
+  });
+  const answer = webSession(config(provider.fetch)).chat({
+    messages: [], signal: visitor.signal, onText: (delta) => {
+      streamed.push(delta);
+      texted();
+    },
+  });
+  await provider.reached;
+  provider.respond();
+  provider.write(eventsOf([TEXT_ANSWER[0]]));
+  await first;
+  visitor.abort(STOP);
+  await assert.rejects(answer, (failure) => failure === STOP);
+  assert.deepEqual(streamed, ['Read ']);
+});
+
+test('the provider\'s headers restart the limit, so a slow first byte and a slow first chunk keep the call',
+  async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const provider = stoppableProvider();
+    const answer = webSession(config(provider.fetch)).chat({ messages: [] });
+    await provider.reached;
+    t.mock.timers.tick(PROVIDER_SILENCE_MS - 1);
+    provider.respond();
+    await new Promise(setImmediate);
+    t.mock.timers.tick(PROVIDER_SILENCE_MS - 1);
+    assert.equal(await settledYet(answer), false);
+    provider.write(eventsOf(TEXT_ANSWER) + 'data: [DONE]\n\n');
+    assert.equal((await answer).message.content, 'Read Piranesi.');
+  });
+
+test('a call that ended, answered or refused, leaves no limit running after it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const signals: (AbortSignal | null | undefined)[] = [];
+  const replies = [stream(TEXT_ANSWER), new Response(JSON.stringify({ error: { message: 'Bad request' } }), {
+    status: 400,
+  })];
+  const fetch: HttpFetch = async (_, init) => {
+    signals.push(init.signal);
+    return replies.shift()!;
+  };
+  const session = webSession(config(fetch));
+  assert.equal((await session.chat({ messages: [] })).message.content, 'Read Piranesi.');
+  await assert.rejects(session.chat({ messages: [] }), { status: 400 });
+  t.mock.timers.tick(PROVIDER_SILENCE_MS * 2);
+  assert.deepEqual(signals.map((signal) => signal?.aborted), [false, false]);
 });
