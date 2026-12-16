@@ -2,7 +2,8 @@
 // to subscribe in the chat and in the search bar's answer, and is answered once the plan is active, the badge
 // names the plan's level in full on a phone, Sign out brings the connection step back, the question box grows
 // without a scrollbar for one line, an answer's addresses become short links above the site's own line under the
-// question box, an answer's code block scrolls inside the module on a phone and copies its code, and an OpenRouter
+// question box, an answer's code block scrolls inside the module on a phone and copies its code, a refused copy
+// selects the code and says so even right after a copy that worked, and an OpenRouter
 // account with no credit left reads the address of its credits page beside Try again, then signs out to another
 // account.
 
@@ -154,6 +155,35 @@ test('an answer\'s code block shows its language, scrolls inside the module on a
   await expect(blocks.nth(1).getByRole('status')).toHaveText('Copied');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(mount);
   await expect(copyMount).toBeVisible({ timeout: 4000 });
+});
+
+test('a copy the browser refuses selects the code and says so, even right after a copy that worked', async ({
+  page, context,
+}) => {
+  const code = 'const x = 42;';
+  // The clipboard takes the first write and refuses the next, as a page whose permission changes between them.
+  await page.addInitScript(() => {
+    let writes = 0;
+    navigator.clipboard.writeText = async () => {
+      writes += 1;
+      if (writes > 1) {
+        throw new DOMException('Write permission denied.', 'NotAllowedError');
+      }
+    };
+  });
+  await playGateway(context, { active: true, answer: `\x60\x60\x60js\n${code}\n\x60\x60\x60` });
+  await signedIn(page);
+  await page.goto(`/?module=inline&siteKey=${SITE_KEY}`);
+  await ask(page, 'Show me code');
+  const block = page.locator('.aic-answer .aic-code');
+  await block.getByRole('button', { name: 'Copy code' }).click();
+  await expect(block.getByRole('status')).toHaveText('Copied');
+
+  await block.getByRole('button', { name: 'Copied' }).click();
+  await expect(block.getByRole('button', { name: 'Copy code' })).toBeVisible();
+  await expect(block.getByRole('status')).toHaveText('Code selected. Copy it manually.');
+  await expect(block.getByRole('status')).toBeVisible();
+  expect(await page.evaluate(() => document.getSelection()?.toString())).toBe(code);
 });
 
 // OpenRouter refuses every chat with the 402 it gives an account with no credit left.

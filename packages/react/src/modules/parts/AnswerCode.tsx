@@ -1,7 +1,7 @@
 // A code block of the answer: the code as the model wrote it, left to right and unwrapped, scrolling
 // sideways inside the module when a line is wider than it, under a bar with the code's language and a
 // button that copies the code. When the browser refuses the clipboard, the code is selected instead, so
-// the visitor copies it from the selection.
+// the visitor copies it from the selection, and the bar says so in place of a silent selection.
 
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -11,32 +11,39 @@ import { CheckIcon, CopyIcon } from './icons.tsx';
 // How long the button says the code was copied.
 const COPIED_MS = 2000;
 
-function selectCode(code: HTMLElement | null) {
+// What the latest press of the button did: copied the code, selected it for the visitor to copy, or neither.
+type CopyState = 'idle' | 'copied' | 'selected' | 'failed';
+
+// Selects the whole code and says whether the selection holds it.
+function selectCode(code: HTMLElement | null): boolean {
   const selection = code?.ownerDocument.getSelection();
-  if (code && selection) {
-    selection.selectAllChildren(code);
+  if (!code || !selection) {
+    return false;
   }
+  selection.selectAllChildren(code);
+  return selection.toString() === code.textContent;
 }
 
 function useCopyCode(text: string) {
   const codeRef = useRef<HTMLElement>(null);
-  const [copied, setCopied] = useState(false);
+  const [state, setState] = useState<CopyState>('idle');
   useEffect(() => {
-    if (!copied) {
+    if (state !== 'copied') {
       return undefined;
     }
-    const timer = setTimeout(() => setCopied(false), COPIED_MS);
+    const timer = setTimeout(() => setState('idle'), COPIED_MS);
     return () => clearTimeout(timer);
-  }, [copied]);
+  }, [state]);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
-      setCopied(true);
+      setState('copied');
     } catch {
-      selectCode(codeRef.current);
+      // A refused write replaces an earlier "Copied" at once, so the visitor never pastes the clipboard it left.
+      setState(selectCode(codeRef.current) ? 'selected' : 'failed');
     }
   };
-  return { codeRef, copied, copy };
+  return { codeRef, state, copy };
 }
 
 interface AnswerCodeProps {
@@ -47,18 +54,22 @@ interface AnswerCodeProps {
 
 export function AnswerCode({ language, text, caret }: AnswerCodeProps) {
   const { moduleMessages } = useModuleCopy();
-  const { codeRef, copied, copy } = useCopyCode(text);
+  const { codeRef, state, copy } = useCopyCode(text);
+  const copied = state === 'copied';
+  const status = { idle: '', copied: moduleMessages.codeCopied, selected: moduleMessages.codeSelected,
+    failed: moduleMessages.codeNotCopied }[state];
   return (
     <div className="aic-code">
       <div className="aic-code-bar">
         {language ? <span className="aic-code-language" dir="ltr">{language}</span> : null}
+        {/* The button shows "Copied" itself, so only a refused copy shows its words in the bar. */}
+        <span className={copied || !status ? 'aic-visually-hidden' : 'aic-code-note'} role="status">{status}</span>
         <button type="button" className="aic-code-copy" onClick={copy} data-copied={copied || undefined}>
           {copied ? <CheckIcon /> : <CopyIcon />}
           <span>{copied ? moduleMessages.codeCopied : moduleMessages.copyCode}</span>
         </button>
       </div>
       <pre dir="ltr" tabIndex={0}><code ref={codeRef}>{text}</code>{caret}</pre>
-      <span className="aic-visually-hidden" role="status">{copied ? moduleMessages.codeCopied : ''}</span>
     </div>
   );
 }

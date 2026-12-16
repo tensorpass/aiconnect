@@ -64,9 +64,12 @@ export interface ModuleMessages extends LauncherMessages, ApprovalMessages {
   imageOf: string;
   previousImage: string;
   nextImage: string;
-  // The button of an answer's code block, and what it says once the code is copied.
+  // The button of an answer's code block, what it says once the code is copied, and what the bar says when the
+  // browser refused the clipboard: the code selected for the visitor to copy, or not even selected.
   copyCode: string;
   codeCopied: string;
+  codeSelected: string;
+  codeNotCopied: string;
   // The TensorPass credit at a module's foot, drawn when the site sets `credit`.
   credit: string;
 }
@@ -121,6 +124,8 @@ const enModules: ModuleMessages = {
   nextImage: 'Next image',
   copyCode: 'Copy code',
   codeCopied: 'Copied',
+  codeSelected: 'Code selected. Copy it manually.',
+  codeNotCopied: 'Couldn’t copy. Select and copy the code manually.',
   credit: 'AI features powered by TensorPass',
 };
 
@@ -175,6 +180,8 @@ const frModules: ModuleMessages = {
   nextImage: 'Image suivante',
   copyCode: 'Copier le code',
   codeCopied: 'Copié',
+  codeSelected: 'Code sélectionné. Copiez-le manuellement.',
+  codeNotCopied: 'Copie impossible. Sélectionnez le code et copiez-le manuellement.',
   credit: 'Fonctions IA fournies par TensorPass',
 };
 
@@ -228,6 +235,8 @@ const heModules: ModuleMessages = {
   nextImage: 'התמונה הבאה',
   copyCode: 'העתקת הקוד',
   codeCopied: 'הועתק',
+  codeSelected: 'הקוד נבחר. יש להעתיק אותו ידנית.',
+  codeNotCopied: 'לא ניתן להעתיק. יש לבחור את הקוד ולהעתיק אותו ידנית.',
   credit: 'תכונות AI מופעלות על ידי TensorPass',
 };
 
@@ -281,6 +290,8 @@ const arModules: ModuleMessages = {
   nextImage: 'الصورة التالية',
   copyCode: 'نسخ الشيفرة',
   codeCopied: 'تم النسخ',
+  codeSelected: 'تم تحديد الشيفرة. انسخها يدويًا.',
+  codeNotCopied: 'تعذّر النسخ. حدّد الشيفرة وانسخها يدويًا.',
   credit: 'ميزات الذكاء الاصطناعي من TensorPass',
 };
 
@@ -334,6 +345,8 @@ const zhModules: ModuleMessages = {
   nextImage: '下一张图片',
   copyCode: '复制代码',
   codeCopied: '已复制',
+  codeSelected: '已选中代码，请手动复制。',
+  codeNotCopied: '无法复制，请手动选择并复制代码。',
   credit: 'AI 功能由 TensorPass 提供',
 };
 
