@@ -205,7 +205,7 @@ The [React quickstart](https://tensorpass.app/docs/quickstart/react) and the [Ne
 With the Web Components, one script tag adds every module to a page, and no build step is needed. This suits WordPress pages, static sites and server rendered templates.
 
 ```html
-<script src="/aiconnect-elements.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorpass/aiconnect-elements@0.1/dist/aiconnect-elements.js" defer> </script>
 
 <aiconnect-chat variant="popup" mcp="/api/mcp" credit
   system="You recommend books from this site's catalog. Always search the catalog first."
