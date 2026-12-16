@@ -319,3 +319,13 @@
   color: var(--aic-muted);
   font-style: italic;
 }
+
+.aic-code-hint {
+  display: block;
+  padding: 8px 12px;
+  border-block-start: 1px solid var(--aic-border);
+  color: var(--aic-ink);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

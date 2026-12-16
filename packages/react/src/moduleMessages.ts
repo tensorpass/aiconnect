@@ -340,3 +340,27 @@ const zhModules: ModuleMessages = {
 export const builtInModuleMessages: Record<Locale, ModuleMessages> = {
   en: enModules, fr: frModules, he: heModules, ar: arModules, zh: zhModules,
 };
+
+// The existing status region also gives the manual step when writing to the clipboard fails.
+export const copyFallback: Record<Locale, { selected: string; failed: string }> = {
+  en: {
+    selected: 'Code selected. Copy it manually.',
+    failed: 'Couldn’t copy. Select and copy the code manually.',
+  },
+  fr: {
+    selected: 'Code sélectionné. Copiez-le manuellement.',
+    failed: 'Échec de la copie. Sélectionnez et copiez le code manuellement.',
+  },
+  he: {
+    selected: 'הקוד נבחר. יש להעתיק אותו ידנית.',
+    failed: 'ההעתקה נכשלה. יש לבחור את הקוד ולהעתיק אותו ידנית.',
+  },
+  ar: {
+    selected: 'تم تحديد الكود. انسخه يدويًا.',
+    failed: 'تعذّر النسخ. حدّد الكود وانسخه يدويًا.',
+  },
+  zh: {
+    selected: '已选中代码。请手动复制。',
+    failed: '复制失败。请手动选择并复制代码。',
+  },
+};

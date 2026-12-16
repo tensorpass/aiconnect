@@ -156,6 +156,57 @@ test('an answer\'s code block shows its language, scrolls inside the module on a
   await expect(copyMount).toBeVisible({ timeout: 4000 });
 });
 
+test('a failed copy replaces success and explains whether the code was selected', async ({ page, context }) => {
+  const answer = '\x60\x60\x60js\nconst x = 42;\n\x60\x60\x60';
+  await playGateway(context, { active: true, answer });
+  await signedIn(page);
+  await page.goto(`/?module=inline&siteKey=${SITE_KEY}`);
+  await ask(page, 'Show code');
+  const block = page.locator('.aic-answer .aic-code');
+  const button = block.getByRole('button');
+  const status = block.getByRole('status');
+  await page.evaluate(() => {
+    let attempts = 0;
+    navigator.clipboard.writeText = async () => {
+      if (++attempts > 1) {
+        throw new DOMException('Denied', 'NotAllowedError');
+      }
+    };
+  });
+  await button.click();
+  await expect(status).toHaveText('Copied');
+  await button.click();
+  await expect(status).toHaveText('Code selected. Copy it manually.');
+  await expect(status).toBeVisible();
+  await expect(button).toHaveText('Copy code');
+  await expect(button).toBeFocused();
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe('const x = 42;');
+  await page.evaluate(() => {
+    document.getSelection = () => null;
+  });
+  await button.click();
+  await expect(status).toHaveText('Couldn’t copy. Select and copy the code manually.');
+});
+
+test('a late clipboard success cannot replace a newer failure', async ({ page, context }) => {
+  const answer = '\x60\x60\x60js\nconst x = 42;\n\x60\x60\x60';
+  await playGateway(context, { active: true, answer });
+  await signedIn(page);
+  await page.goto(`/?module=inline&siteKey=${SITE_KEY}`);
+  await ask(page, 'Show code');
+  const block = page.locator('.aic-answer .aic-code');
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => new Promise<void>((resolve) => {
+      window.addEventListener('finish-first', () => resolve(), { once: true });
+      navigator.clipboard.writeText = () => Promise.reject(new Error('Denied'));
+    });
+  });
+  await block.getByRole('button').click();
+  await block.getByRole('button').click();
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-first')));
+  await expect(block.getByRole('status')).toHaveText('Code selected. Copy it manually.');
+});
+
 // OpenRouter refuses every chat with the 402 it gives an account with no credit left.
 async function playOpenRouterWithoutCredit(context: BrowserContext) {
   await context.route('https://openrouter.ai/api/v1/models/**', (route) => route.fulfill({
