@@ -317,9 +317,16 @@ function read(raw: Record<string, unknown>, answered: AnsweredMessages): WireReq
   };
 }
 
-function messageItem(id: string, text: string) {
+type FinishStatus = 'completed' | 'incomplete';
+
+// An answer cut short by the token limit or a content filter leaves both the response and its text item incomplete.
+function finishStatus(response: ChatResponse): FinishStatus {
+  return response.finishReason === 'length' || response.finishReason === 'contentFilter' ? 'incomplete' : 'completed';
+}
+
+function messageItem(id: string, text: string, status: FinishStatus = 'completed') {
   return {
-    id, type: 'message', status: 'completed', role: 'assistant',
+    id, type: 'message', status, role: 'assistant',
     content: [{ type: 'output_text', text, annotations: [] }],
   };
 }
@@ -345,23 +352,24 @@ function wireUsage(usage: Usage | undefined) {
 }
 
 function responseObject(context: AnswerContext, model: string, response?: ChatResponse, output: unknown[] = []) {
-  const incomplete = response?.finishReason === 'length' || response?.finishReason === 'contentFilter';
+  const status = response ? finishStatus(response) : 'in_progress';
   const reason = response?.finishReason === 'length' ? 'max_output_tokens' : 'content_filter';
   return {
     id: `resp_${context.id}`,
     object: 'response',
     created_at: context.created,
-    status: response ? (incomplete ? 'incomplete' : 'completed') : 'in_progress',
+    status,
     model,
     output,
     error: null,
-    incomplete_details: incomplete ? { reason } : null,
+    incomplete_details: status === 'incomplete' ? { reason } : null,
     usage: wireUsage(response?.usage),
   };
 }
 
-function outputItems(context: AnswerContext, { message }: ChatResponse) {
-  const text = message.content ? [messageItem(`msg_${context.id}`, message.content)] : [];
+function outputItems(context: AnswerContext, response: ChatResponse) {
+  const { message } = response;
+  const text = message.content ? [messageItem(`msg_${context.id}`, message.content, finishStatus(response))] : [];
   return [...text, ...(message.toolCalls ?? []).map(functionCallItem)];
 }
 
@@ -378,11 +386,11 @@ function eventSender(write: EventWriter, context: AnswerContext) {
   };
 }
 
-function writeMessageEnd(send: ReturnType<typeof eventSender>, id: string, text: string): void {
+function writeMessageEnd(send: ReturnType<typeof eventSender>, id: string, text: string, status: FinishStatus): void {
   const part = { type: 'output_text', text, annotations: [] };
   send('response.output_text.done', { item_id: id, output_index: 0, content_index: 0, text, logprobs: [] });
   send('response.content_part.done', { item_id: id, output_index: 0, content_index: 0, part });
-  send('response.output_item.done', { output_index: 0, item: messageItem(id, text) });
+  send('response.output_item.done', { output_index: 0, item: messageItem(id, text, status) });
 }
 
 function writeFunctionCall(send: ReturnType<typeof eventSender>, call: ToolCall, index: number): void {
@@ -416,7 +424,7 @@ async function stream(
   const response = await answer.result;
   if (streamed !== undefined) {
     answered.write(id, response.message.content);
-    writeMessageEnd(send, id, response.message.content);
+    writeMessageEnd(send, id, response.message.content, finishStatus(response));
   }
   const offset = streamed === undefined ? 0 : 1;
   (response.message.toolCalls ?? []).forEach((call, index) => writeFunctionCall(send, call, index + offset));

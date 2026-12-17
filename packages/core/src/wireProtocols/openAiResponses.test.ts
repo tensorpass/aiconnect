@@ -10,8 +10,9 @@ import {
   stepCountIs, StreamProviderError, streamText, tool, wrapLanguageModel,
 } from 'ai';
 import type { ModelMessage, UIMessage } from 'ai';
+import OpenAI from 'openai';
 import type { ConnectedState } from '../connectionState.ts';
-import type { ChatRequest, ChatResponse, ProviderSession, ToolCall } from '../types.ts';
+import type { ChatRequest, ChatResponse, FinishReason, ProviderSession, ToolCall } from '../types.ts';
 import { WalletRequestError } from '../walletProvider.ts';
 import { createOpenAiResponses } from './openAiResponses.ts';
 import { createWalletFetch } from './walletFetch.ts';
@@ -71,7 +72,7 @@ function linkedWallet(link: Partial<ConnectedState>, ...replies: Reply[]) {
     inputs.push(JSON.parse(String(init?.body)).input);
     return walletFetch(input, init);
   };
-  return { requests, inputs, openai: createOpenAI({ apiKey: 'aiwallet', fetch }) };
+  return { requests, inputs, fetch, openai: createOpenAI({ apiKey: 'aiwallet', fetch }) };
 }
 
 function scriptedWallet(...replies: Reply[]) {
@@ -323,4 +324,97 @@ test('a failure after the stream began takes the next sequence number, and the V
   const [error] = errors;
   assert.ok(StreamProviderError.isInstance(error));
   assert.equal(error.message, 'Claude stopped in the middle of the answer');
+});
+
+function finishedReply(text: string, finishReason: FinishReason): Reply {
+  const message = { role: 'assistant' as const, content: text };
+  return { texts: [text], response: { message, finishReason, model: 'claude-sonnet-5-5', usage: USAGE } };
+}
+
+function firstMessage(output: OpenAI.Responses.ResponseOutputItem[]): OpenAI.Responses.ResponseOutputMessage {
+  const item = output[0];
+  assert.ok(item?.type === 'message');
+  return item;
+}
+
+async function streamedEvents(reply: Reply) {
+  const { fetch } = scriptedWallet(reply);
+  const client = new OpenAI({ apiKey: 'aiwallet', fetch, maxRetries: 0 });
+  const stream = client.responses.stream({ model: MODEL, input: 'Tell me a story' });
+  const events: OpenAI.Responses.ResponseStreamEvent[] = [];
+  for await (const event of stream) {
+    events.push(event);
+  }
+  return { events, final: await stream.finalResponse() };
+}
+
+// OpenAI marks both the response and its truncated message item `incomplete` when the token limit or a filter stops
+// the answer, rather than reporting a completed message inside an incomplete response.
+test('an incomplete answer marks its text message item incomplete when not streamed', async () => {
+  const cases = [
+    ['length', 'max_output_tokens'],
+    ['contentFilter', 'content_filter'],
+  ] as const;
+  for (const [finishReason, reason] of cases) {
+    const { fetch } = scriptedWallet(finishedReply('Once upon a', finishReason));
+    const client = new OpenAI({ apiKey: 'aiwallet', fetch, maxRetries: 0 });
+    const response = await client.responses.create({ model: MODEL, input: 'Tell me a story' });
+    assert.equal(response.status, 'incomplete');
+    assert.deepEqual(response.incomplete_details, { reason });
+    assert.equal(firstMessage(response.output).status, 'incomplete');
+  }
+});
+
+test('a streamed incomplete answer marks output_item.done and final message items incomplete', async () => {
+  const cases = [
+    ['length', 'max_output_tokens'],
+    ['contentFilter', 'content_filter'],
+  ] as const;
+  for (const [finishReason, reason] of cases) {
+    const { events, final } = await streamedEvents(finishedReply('Once upon a', finishReason));
+    const added = events.find((event) => event.type === 'response.output_item.added');
+    const done = events.find((event) => event.type === 'response.output_item.done');
+    const terminal = events.find((event) => event.type === 'response.incomplete');
+    assert.ok(added && added.item.type === 'message');
+    assert.equal(added.item.status, 'in_progress');
+    assert.ok(done && done.item.type === 'message');
+    assert.equal(done.item.status, 'incomplete');
+    assert.ok(terminal);
+    assert.equal(terminal.response.status, 'incomplete');
+    assert.deepEqual(terminal.response.incomplete_details, { reason });
+    assert.equal(firstMessage(terminal.response.output).status, 'incomplete');
+    assert.equal(final.status, 'incomplete');
+    assert.equal(firstMessage(final.output).status, 'incomplete');
+  }
+});
+
+test('a normal finished answer keeps its text message item completed, streamed and whole', async () => {
+  const { fetch } = scriptedWallet(finishedReply('The end.', 'stop'));
+  const client = new OpenAI({ apiKey: 'aiwallet', fetch, maxRetries: 0 });
+  const whole = await client.responses.create({ model: MODEL, input: 'Finish it' });
+  assert.equal(whole.status, 'completed');
+  assert.equal(whole.incomplete_details, null);
+  assert.equal(firstMessage(whole.output).status, 'completed');
+
+  const { events, final } = await streamedEvents(finishedReply('The end.', 'stop'));
+  const added = events.find((event) => event.type === 'response.output_item.added');
+  const done = events.find((event) => event.type === 'response.output_item.done');
+  const terminal = events.find((event) => event.type === 'response.completed');
+  assert.ok(added && added.item.type === 'message');
+  assert.equal(added.item.status, 'in_progress');
+  assert.ok(done && done.item.type === 'message');
+  assert.equal(done.item.status, 'completed');
+  assert.ok(terminal);
+  assert.equal(terminal.response.status, 'completed');
+  assert.equal(terminal.response.incomplete_details, null);
+  assert.equal(firstMessage(terminal.response.output).status, 'completed');
+  assert.equal(final.status, 'completed');
+  assert.equal(firstMessage(final.output).status, 'completed');
+
+  const withTool = scriptedWallet(textReply('Let me check.', [weatherCall]));
+  const toolClient = new OpenAI({ apiKey: 'aiwallet', fetch: withTool.fetch, maxRetries: 0 });
+  const called = await toolClient.responses.create({ model: MODEL, input: 'Weather?' });
+  assert.equal(called.status, 'completed');
+  assert.equal(firstMessage(called.output).status, 'completed');
+  assert.equal(called.output[1]?.type === 'function_call' && called.output[1].status, 'completed');
 });
