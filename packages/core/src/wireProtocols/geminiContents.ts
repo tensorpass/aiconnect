@@ -21,8 +21,8 @@ import { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  allowedToolUse, EMPTY_PARAMETERS, filePart, LOGPROBS, objectList, refuseUnlistedFields, toolResultContent,
-  unsupported, userContent,
+  allowedToolUse, EMPTY_PARAMETERS, filePart, LOGPROBS, objectList, refuseUnlistedFields, requestToolInput,
+  toolResultContent, unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, RequestFields, ToolMode, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -189,7 +189,7 @@ function readModel(reading: Reading, parts: WirePart[]): void {
   const toolCalls: ToolCall[] = parts.filter((part) => part.functionCall).map((part) => {
     const { id, name, args } = part.functionCall!;
     reading.calls += 1;
-    return { id: id ?? `call_${reading.calls}`, name, arguments: args ?? {} };
+    return { id: id ?? `call_${reading.calls}`, name, arguments: requestToolInput(args) };
   });
   reading.open.push(...toolCalls);
   const content = textOf(parts.filter((part) => !part.functionCall).map(partOf));

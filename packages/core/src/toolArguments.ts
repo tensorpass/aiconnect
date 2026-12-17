@@ -35,6 +35,20 @@ export function parseToolArguments(raw: string | undefined): Record<string, unkn
   return parsed as Record<string, unknown>;
 }
 
+// The arguments of a call as a reader finds them already parsed: the `input` of an Anthropic `tool_use` block and the
+// `args` of a Gemini `functionCall`. A missing or null value names no argument, as an empty text does. A string, an
+// array or a number is refused like the parsed text of `parseToolArguments`, so no reader hands the conversation
+// arguments that are not an object.
+export function toolInputObject(value: unknown): Record<string, unknown> {
+  if (value === undefined || value === null) {
+    return {};
+  }
+  if (!isArgumentObject(value)) {
+    throw new TypeError(`Tool call arguments are not a JSON object: ${quoted(JSON.stringify(value) ?? String(value))}`);
+  }
+  return value;
+}
+
 // Whether a call's arguments are an object of named fields, as a JSON object reads: null, an array, a string, a number,
 // a boolean, undefined, a Map or a Date are not. The tag is read in place of the prototype, so an object made in
 // another frame counts as well.

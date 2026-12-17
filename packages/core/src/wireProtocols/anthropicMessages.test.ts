@@ -67,6 +67,24 @@ test('an error has Anthropic\'s shape and type for its status, and a stream repo
 });
 
 const COVER_CALL = { role: 'assistant', content: [{ type: 'tool_use', id: 'c1', name: 'cover', input: {} }] };
+test('a tool_use block whose input is not an object is refused with a 400, and a missing input reads as none', () => {
+  const call = (input?: unknown) => ({
+    role: 'assistant', content: [{ type: 'tool_use', id: 'c1', name: 'cover', input }],
+  });
+  for (const input of ['oops', [1, 2], 5]) {
+    assert.throws(() => read({ messages: [...QUESTION, call(input)] }), (error: unknown) => {
+      assert.ok(error instanceof WalletRequestError);
+      assert.equal(error.status, 400);
+      assert.match(error.message, /^Tool call arguments are not a JSON object: /);
+      return true;
+    });
+  }
+  const calls = (input?: unknown) => (read({ messages: [...QUESTION, call(input)] }).request.messages.at(-1) as
+    { toolCalls: { arguments: unknown }[] }).toolCalls;
+  assert.deepEqual(calls(undefined)[0].arguments, {});
+  assert.deepEqual(calls({ id: 7 })[0].arguments, { id: 7 });
+});
+
 const IMAGE = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBO' } };
 
 test('a tool result carries its text and its images as parts, and one marked as an error leads with the error', () => {

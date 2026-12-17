@@ -22,8 +22,8 @@ import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  EMPTY_PARAMETERS, errorType, filePart, objectList, refuseUnlistedFields, toolNameOf, toolResultContent, unsupported,
-  userContent,
+  EMPTY_PARAMETERS, errorType, filePart, objectList, refuseUnlistedFields, requestToolInput, toolNameOf,
+  toolResultContent, unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, RequestFields, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -171,7 +171,7 @@ function readUser(blocks: WireBlock[], names: Map<string, string>): ChatMessage[
 
 function readAssistant(blocks: WireBlock[], names: Map<string, string>): ChatMessage {
   const toolCalls: ToolCall[] = blocks.filter((block) => block.type === 'tool_use').map((block) => ({
-    id: block.id ?? '', name: block.name ?? '', arguments: block.input ?? {},
+    id: block.id ?? '', name: block.name ?? '', arguments: requestToolInput(block.input),
   }));
   toolCalls.forEach((call) => names.set(call.id, call.name));
   const content = textOf(blocks.filter((block) => block.type !== 'tool_use').map(partOf));

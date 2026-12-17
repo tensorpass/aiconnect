@@ -3,7 +3,7 @@
 // servers write it, streamed or whole, with errors in the provider's shape.
 
 import { dataUrl, inlineData, isTextFile, PDF_TYPE } from '../chatContent.ts';
-import { parseToolArguments } from '../toolArguments.ts';
+import { parseToolArguments, toolInputObject } from '../toolArguments.ts';
 import { toolResultText } from '../toolResults.ts';
 import type {
   ChatRequest, ChatResponse, ContentPart, FilePart, JsonSchema, ToolChoice, ToolDefinition, ToolResultPart,
@@ -173,6 +173,15 @@ export function userContent(parts: ContentPart[]): string | ContentPart[] {
 export function requestToolArguments(raw: string | undefined): Record<string, unknown> {
   try {
     return parseToolArguments(raw);
+  } catch (error) {
+    throw new WalletRequestError((error as Error).message, 400);
+  }
+}
+
+// The same refusal for arguments a reader finds already parsed, as Anthropic's `input` and Gemini's `args` come.
+export function requestToolInput(input: unknown): Record<string, unknown> {
+  try {
+    return toolInputObject(input);
   } catch (error) {
     throw new WalletRequestError((error as Error).message, 400);
   }

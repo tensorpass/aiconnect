@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { WalletRequestError } from '../walletProvider.ts';
-import { allowedToolUse, filePart, requestToolArguments } from './wireProtocol.ts';
+import { allowedToolUse, filePart, requestToolArguments, requestToolInput } from './wireProtocol.ts';
 
 test('tool call arguments the shared parser refuses are a request refused with a 400', () => {
   const refusals = [['null', 'not a JSON object'], ['[1,2]', 'not a JSON object'], ['{"q', 'not JSON']];
@@ -16,6 +16,20 @@ test('tool call arguments the shared parser refuses are a request refused with a
     });
   }
   assert.deepEqual(requestToolArguments('{"city":"Paris"}'), { city: 'Paris' });
+});
+
+test('tool call arguments a reader finds parsed are an object, or a request refused with a 400', () => {
+  assert.deepEqual(requestToolInput({ city: 'Paris' }), { city: 'Paris' });
+  assert.deepEqual(requestToolInput(undefined), {});
+  assert.deepEqual(requestToolInput(null), {});
+  for (const input of ['oops', [1, 2], 5, true]) {
+    assert.throws(() => requestToolInput(input), (error: unknown) => {
+      assert.ok(error instanceof WalletRequestError, JSON.stringify(input));
+      assert.equal(error.status, 400);
+      assert.equal(error.message, `Tool call arguments are not a JSON object: ${JSON.stringify(input)}`);
+      return true;
+    });
+  }
 });
 
 test('a UTF-8 text file is taken without its parameters, and one in another charset is refused with a 400', () => {

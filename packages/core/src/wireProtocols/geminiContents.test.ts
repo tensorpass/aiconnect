@@ -137,6 +137,24 @@ test('a setting of generationConfig no list holds is refused with a 400 naming i
   assert.equal(options?.temperature, 0.4);
 });
 
+test('a functionCall whose args are not an object is refused with a 400, and missing args read as none', () => {
+  const call = (args?: unknown) => [
+    ...QUESTION, { role: 'model', parts: [{ functionCall: { id: 'c1', name: 'cover', args } }] },
+  ];
+  for (const args of ['oops', [1, 2], 5]) {
+    assert.throws(() => geminiContents.read({ contents: call(args) }, URL_GENERATE), (error: unknown) => {
+      assert.ok(error instanceof WalletRequestError);
+      assert.equal(error.status, 400);
+      assert.match(error.message, /^Tool call arguments are not a JSON object: /);
+      return true;
+    });
+  }
+  const read = (args?: unknown) => geminiContents.read({ contents: call(args) }, URL_GENERATE).request.messages.at(-1);
+  assert.deepEqual(read(undefined), {
+    role: 'assistant', content: '', toolCalls: [{ id: 'c1', name: 'cover', arguments: {} }],
+  });
+});
+
 test('a function response carries the images of its parts after its response, and refuses a file there', () => {
   const contents = [
     ...QUESTION,
