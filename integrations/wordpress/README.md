@@ -34,6 +34,34 @@ integrations/wordpress/scripts/e2e.sh
 
 It starts WordPress at http://localhost:5046 with the plugin mounted, publishes a post, a post tagged members, a draft and two pages with the chat, then runs the Playwright tests: the MCP server serves the published posts only and gives the post tagged members the text "Members only." that its page shows a visitor, the editor inserts the block with its settings, and a visitor with AI Wallet gets an answer built from the site's posts, with Mistral played by the test. The wallet comes from `../aiwallet/dist`, next to this repository, or from the folder `AIWALLET_DIST` names.
 
+That last test, "a visitor with AI Wallet asks the chat and their model answers from the posts", needs a build of AI Wallet. AI Wallet is proprietary software in its own repository (`CONTRIBUTING.md`), so a contributor who does not work for TensorPass has no such build. The test reports a skip without it. Run the other tests with:
+
+```bash
+integrations/wordpress/scripts/e2e.sh --grep-invert "with AI Wallet"
+```
+
+### The wallet build the test loads
+
+The test loads the wallet as a Chromium extension, so the folder it reads must be a **built extension**: a folder with `manifest.json` in it. A folder without `manifest.json` counts as no wallet, and the test reports a skip instead of failing at launch.
+
+The test reads the folder in one of two ways:
+
+1. `AIWALLET_DIST`, when it is set, as the folder itself:
+
+   ```bash
+   AIWALLET_DIST=/path/to/aiwallet/dist integrations/wordpress/scripts/e2e.sh
+   ```
+
+2. `aiwallet/dist` in the folder **next to this repository**, when `AIWALLET_DIST` is not set. With this repository at `/work/aiconnect`, the test reads `/work/aiwallet/dist`:
+
+   ```bash
+   git clone <the wallet's repository> /work/aiwallet
+   # Build the wallet there, as its own README says. The result is /work/aiwallet/dist.
+   integrations/wordpress/scripts/e2e.sh
+   ```
+
+This repository holds neither the wallet's code nor its build command. The maintainers build the wallet from its repository and run this test; `scripts/e2e.sh` prints the folder it looked in when no build is there.
+
 `e2e/signIn.e2e.ts` runs with pretty permalinks, then again with plain ones. A visitor without the wallet clicks Sign in with OpenRouter, the popup opens `https://openrouter.ai/auth` with the return page as `callback_url`, and the test sends the popup to the return page with a made up code. The popup closes and the chat trades the code at OpenRouter's real key exchange with its PKCE verifier; OpenRouter refuses it, and the chat says the sign in did not finish. The same holds when the popup passes through Google's OAuth page, whose Cross-Origin-Opener-Policy cuts it from the chat, and when the return page stays open in a tab. Each run keeps its screenshots in `test-results/pretty` and `test-results/plain`, which Git ignores. The stack and its volumes are removed when the script ends.
 
 The PHP follows the WordPress coding standards; the editor script and the tests follow the repository's style.

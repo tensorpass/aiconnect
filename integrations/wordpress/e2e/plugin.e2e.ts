@@ -4,6 +4,7 @@
 // on the site. Only the provider is played by the test: Mistral asks for a
 // search, then answers with the post the search returned.
 
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -20,9 +21,11 @@ const DEV_ID = 'CkGjwUJL7S9F2FYyvFnh1ShgznwmoafdqD2BXZMzNnca';
 const QUESTION = 'How often should I feed my starter?';
 const ANSWER = 'Twice a day, with equal weights of flour and water.';
 
-// The built wallet: the aiwallet repository next to this one, or the folder AIWALLET_DIST names.
+// The built wallet: the aiwallet repository next to this one, or the folder AIWALLET_DIST names. A built
+// Chromium extension is a folder with manifest.json in it, so an empty folder counts as no wallet.
 const WALLET_DIR = process.env.AIWALLET_DIST
   ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../aiwallet/dist');
+const HAS_WALLET = existsSync(path.join(WALLET_DIR, 'manifest.json'));
 
 interface WireRequest {
   messages: { role: string; content?: unknown }[];
@@ -158,6 +161,11 @@ test('the editor inserts the chat block and shows its settings', async ({ page }
 });
 
 test('a visitor with AI Wallet asks the chat and their model answers from the posts', async ({ playwright }) => {
+  // AI Wallet is not public, so a contributor without its build runs the rest: --grep-invert "with AI Wallet".
+  test.skip(
+    !HAS_WALLET,
+    `needs a built AI Wallet at ${WALLET_DIR} (no manifest.json there): build it, or set AIWALLET_DIST`,
+  );
   const context = await playwright.chromium.launchPersistentContext('', {
     channel: 'chromium',
     args: [`--disable-extensions-except=${WALLET_DIR}`, `--load-extension=${WALLET_DIR}`],

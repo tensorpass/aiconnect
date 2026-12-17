@@ -10,6 +10,14 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$here"
 "$here/scripts/package.sh" > /dev/null
 
+# The wallet test needs a built extension, a folder with manifest.json in it. Without one it reports a skip, so
+# say here which folder was read, as README.md, "The wallet build the test loads", describes.
+wallet="${AIWALLET_DIST:-$(cd "$here/../../.." && pwd)/aiwallet/dist}"
+if [ ! -f "$wallet/manifest.json" ]; then
+  echo "No AI Wallet build at $wallet: the test \"a visitor with AI Wallet\" reports a skip."
+  echo "Build the wallet, or set AIWALLET_DIST to its dist folder, to run that test."
+fi
+
 trap 'docker compose --profile cli down -v' EXIT
 docker compose up -d --wait
 
