@@ -238,3 +238,40 @@ test('consecutive model contents are one answer, as a chat keeps a streamed answ
     { role: 'assistant', content: 'Dune.' },
   ]);
 });
+
+// The AI SDK's google() models send each text part of a tool's result as a function response of its own for a Gemini 2
+// model, all answering the same call, with the parts' media in between.
+test('function responses that answer the same call read as one result, a response to a line', () => {
+  const piece = (content: string) => ({ functionResponse: { id: 'c1', name: 'search', response: { content } } });
+  const { request } = geminiContents.read({
+    contents: [
+      ...QUESTION,
+      { role: 'model', parts: [{ functionCall: { id: 'c1', name: 'search', args: { q: 'Dune' } } }] },
+      { role: 'user', parts: [
+        piece('Dune, 12 EUR'), { inlineData: { mimeType: 'image/png', data: 'iVBO' } }, piece('Dune Messiah, 10 EUR'),
+      ] },
+    ],
+  }, URL_GENERATE);
+  assert.deepEqual(request.messages.slice(2), [
+    {
+      role: 'tool', toolCallId: 'c1', name: 'search',
+      content: '{"content":"Dune, 12 EUR"}\n{"content":"Dune Messiah, 10 EUR"}',
+    },
+    { role: 'user', content: [{ type: 'image', url: 'data:image/png;base64,iVBO' }] },
+  ]);
+});
+
+test('a response without an id continues the result of its name, and a call answered a turn before stays shut', () => {
+  const piece = (title: string) => ({ functionResponse: { name: 'search', response: { title } } });
+  const call = { role: 'model', parts: [{ functionCall: { name: 'search', args: {} } }] };
+  const contents = [...QUESTION, call, { role: 'user', parts: [piece('Dune'), piece('Emma')] }];
+  assert.deepEqual(geminiContents.read({ contents }, URL_GENERATE).request.messages.at(-1), {
+    role: 'tool', toolCallId: 'call_1', name: 'search', content: '{"title":"Dune"}\n{"title":"Emma"}',
+  });
+  const late = [
+    ...contents, { role: 'model', parts: [{ text: 'Two books.' }] }, { role: 'user', parts: [piece('Ulysses')] },
+  ];
+  assert.throws(() => geminiContents.read({ contents: late }, URL_GENERATE), {
+    status: 400, message: 'A function response answers search, which no open call made',
+  });
+});
