@@ -369,9 +369,12 @@ export class AiConnect {
       return;
     }
     // A connect, a disconnect or a link notice during the check sets a newer state, which the check's answer
-    // must not overwrite.
+    // must not overwrite. A wallet whose `request` throws before it returns a promise fails the check as a rejection
+    // does. AI Wallet's page script throws so on a page served over plain HTTP from a network address, where
+    // `crypto.randomUUID` is missing, and the page would stay on `checking` for good.
     const checked = this.walletState;
-    const link = await wallet.request('status', this.linkParams).catch((): WalletLink => ({ connected: false }));
+    const link = await (async () => wallet.request('status', this.linkParams))()
+      .catch((): WalletLink => ({ connected: false }));
     if (this.walletState === checked) {
       this.apply(wallet, link as WalletLink);
     }
