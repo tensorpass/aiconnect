@@ -106,6 +106,39 @@ test('the MCP server serves the published posts and pages only', async () => {
   await client.close();
 });
 
+test('the MCP tools refuse arguments of the wrong type instead of casting them', async ({ request }) => {
+  // Sent as raw JSON-RPC, since the MCP client refuses these arguments itself. PHP casts true and a
+  // non-empty array to 1, so get_post used to answer with post 1, and an array query warned and searched
+  // for "Array".
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const response = await request.post(MCP_URL, {
+      data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } },
+    });
+    expect(response.ok()).toBeTruthy();
+    return (await response.json()).result;
+  };
+  expect((await call('get_post', { id: [1] })).isError).toBe(true);
+  expect((await call('get_post', { id: true })).isError).toBe(true);
+  expect((await call('get_post', { id: 1.9 })).isError).toBe(true);
+  expect((await call('search_posts', { query: ['starter'] })).isError).toBe(true);
+  expect((await call('search_posts', { query: 'starter', limit: [1] })).isError).toBe(true);
+
+  // JSON Schema reads 5.0 as the integer 5, and json_decode() reads it as a float. JSON.stringify writes 5.0 as 5,
+  // so these calls are sent as text.
+  const [starter] = JSON.parse((await call('search_posts', { query: 'starter' })).content[0].text);
+  const callText = async (name: string, args: string) => {
+    const response = await request.post(MCP_URL, {
+      headers: { 'Content-Type': 'application/json' },
+      data: `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"${name}","arguments":${args}}}`,
+    });
+    expect(response.ok()).toBeTruthy();
+    return JSON.parse((await response.json()).result.content[0].text);
+  };
+  expect((await callText('get_post', `{"id":${starter.id}.0}`)).title).toBe(POST_TITLE);
+  expect((await call('get_post', { id: starter.id, start: true })).isError).toBe(true);
+  expect(await callText('search_posts', '{"query":"starter","limit":1.0}')).toHaveLength(1);
+});
+
 test('the MCP server gives a post for members only the text its page shows a visitor', async ({ request }) => {
   const client = await mcpClient();
   const [members] = JSON.parse(
@@ -121,6 +154,27 @@ test('the MCP server gives a post for members only the text its page shows a vis
   const page = await (await request.get(members.url)).text();
   expect(page).toContain('Members only.');
   expect(page).not.toContain('14 hours');
+});
+
+test('the MCP tools bound their arguments and refuse a query longer than WP_Query searches', async ({ request }) => {
+  // Sent as raw JSON-RPC, so the server's own checks answer.
+  const rpc = async (method: string, params: Record<string, unknown>) => {
+    const response = await request.post(MCP_URL, { data: { jsonrpc: '2.0', id: 1, method, params } });
+    expect(response.ok()).toBeTruthy();
+    return (await response.json()).result;
+  };
+  const [search, read] = (await rpc('tools/list', {})).tools;
+  expect(search.inputSchema.properties.query.maxLength).toBe(400);
+  expect(read.inputSchema.properties.id).toMatchObject({ minimum: 1, maximum: expect.any(Number) });
+
+  // WP_Query drops a search longer than 1,600 bytes and lists the newest posts, which the tool gave as matches.
+  const long = await rpc('tools/call', { name: 'search_posts', arguments: { query: `starter ${'x'.repeat(1600)}` } });
+  expect(long.isError).toBe(true);
+  expect(long.content[0].text).toBe('Give a query of 400 characters at most.');
+  // 400 characters of 4 bytes each, 1,600 bytes, are still searched.
+  const longest = await rpc('tools/call', { name: 'search_posts', arguments: { query: '😀'.repeat(400) } });
+  expect(longest.isError).toBeUndefined();
+  expect(longest.content[0].text).toContain('No post or page matches');
 });
 
 test('the block writes the chat with the site\'s MCP server, return page and dev-id, and loads its script', async ({

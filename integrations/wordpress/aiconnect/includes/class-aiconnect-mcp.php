@@ -18,6 +18,9 @@ final class AIConnect_Mcp {
 	const PROTOCOL_VERSIONS = array( '2025-11-25', '2025-06-18', '2025-03-26' );
 
 	const MAX_RESULTS = 10;
+	// The longest query, in characters. WP_Query drops a search longer than 1,600 bytes and lists the newest posts
+	// as if they matched, and 400 characters of at most 4 bytes each stay within it.
+	const MAX_QUERY = 400;
 	// The length of one part of a post's text, in characters. A longer text comes in parts the model asks for in turn,
 	// within the tool calls the SDK allows for one answer.
 	const MAX_CONTENT   = 8000;
@@ -96,6 +99,7 @@ final class AIConnect_Mcp {
 					'properties' => array(
 						'query' => array(
 							'type'        => 'string',
+							'maxLength'   => self::MAX_QUERY,
 							'description' => 'The words to search for, such as a topic or a product name.',
 						),
 						'limit' => array(
@@ -119,6 +123,8 @@ final class AIConnect_Mcp {
 					'properties' => array(
 						'id'    => array(
 							'type'        => 'integer',
+							'minimum'     => 1,
+							'maximum'     => PHP_INT_MAX,
 							'description' => 'The id of the post or page.',
 						),
 						'start' => array(
@@ -147,11 +153,22 @@ final class AIConnect_Mcp {
 	}
 
 	private static function search_posts( array $arguments ): array {
-		$query = trim( (string) ( $arguments['query'] ?? '' ) );
-		if ( '' === $query ) {
+		// The arguments come from the caller, so their types are the caller's to get wrong: a query that is
+		// not a string is refused, since casting an array to a string warns and searches for "Array", and a
+		// limit that is not a whole number is refused rather than cast.
+		$query = $arguments['query'] ?? '';
+		if ( ! is_string( $query ) || '' === trim( $query ) ) {
 			return self::tool_error( 'Give the words to search for in query.' );
 		}
-		$limit   = max( 1, min( self::MAX_RESULTS, (int) ( $arguments['limit'] ?? 5 ) ) );
+		$query = trim( $query );
+		if ( mb_strlen( $query ) > self::MAX_QUERY ) {
+			return self::tool_error( sprintf( 'Give a query of %d characters at most.', self::MAX_QUERY ) );
+		}
+		$limit = self::whole_number( $arguments['limit'] ?? 5 );
+		if ( null === $limit ) {
+			return self::tool_error( 'Give limit as a whole number of matches to return.' );
+		}
+		$limit   = max( 1, min( self::MAX_RESULTS, $limit ) );
 		$entries = self::read_posts(
 			array(
 				's'              => $query,
@@ -166,8 +183,13 @@ final class AIConnect_Mcp {
 	}
 
 	private static function get_post( array $arguments ): array {
-		$id    = (int) ( $arguments['id'] ?? 0 );
-		$start = max( 0, (int) ( $arguments['start'] ?? 0 ) );
+		// An id that is not a whole number names no post, and a start that is not one is refused.
+		$id    = self::whole_number( $arguments['id'] ?? 0 ) ?? 0;
+		$start = self::whole_number( $arguments['start'] ?? 0 );
+		if ( null === $start ) {
+			return self::tool_error( 'Give start as a whole number of characters.' );
+		}
+		$start = max( 0, $start );
 		$read  = fn( WP_Post $post ) => self::full_entry( $post, $start );
 		// WP_Query reads a p of 0 as no id at all, which would match every post.
 		$entries = $id > 0 ? self::read_posts( array( 'p' => $id ), $read ) : array();
@@ -178,6 +200,23 @@ final class AIConnect_Mcp {
 			return self::tool_error( sprintf( 'This text has %d characters. Give a start below it.', $entries[0]['length'] ) );
 		}
 		return self::text( self::json( $entries[0] ) );
+	}
+
+	/**
+	 * The whole number an argument gives, as JSON Schema reads an integer: an int, a number with no fractional
+	 * part such as 5.0, which json_decode() reads as a float, or a string of digits. Null for anything else,
+	 * which a cast would turn into a number the caller never gave: true and a non-empty array into 1, 1.9 into 1.
+	 *
+	 * @param mixed $value The argument.
+	 */
+	private static function whole_number( $value ): ?int {
+		if ( is_string( $value ) && ctype_digit( $value ) ) {
+			return (int) $value;
+		}
+		if ( is_float( $value ) && floor( $value ) === $value && abs( $value ) < PHP_INT_MAX ) {
+			return (int) $value;
+		}
+		return is_int( $value ) ? $value : null;
 	}
 
 	/**

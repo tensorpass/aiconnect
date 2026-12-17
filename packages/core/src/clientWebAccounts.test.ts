@@ -80,11 +80,14 @@ test('an expired window mark does not trap AiConnect on an unrelated ?code= URL'
 // A wallet whose status check and approval each wait until the test answers them, as when the visitor clicks
 // Connect while the page still checks the wallet's status.
 function slowWallet() {
-  const answers: Partial<Record<'status' | 'connect', (link: WalletLink) => void>> = {};
+  const answers: Partial<Record<'status' | 'connect' | 'link', (link: WalletLink) => void>> = {};
   const wallet: WalletProvider = {
     isAIWallet: true,
     host: 'extension',
-    onLink: () => () => undefined,
+    onLink: (listener) => {
+      answers.link = listener;
+      return () => { delete answers.link; };
+    },
     request: (method) => {
       if (method === 'status' || method === 'connect') {
         return new Promise<WalletLink>((resolve) => {
@@ -115,6 +118,20 @@ async function connectingDuringCheck() {
 
 afterEach(() => {
   delete (globalThis as Record<string, unknown>).aiwallet;
+});
+
+test('a link notice revoking approval during the status check keeps the site disconnected', async () => {
+  pageWithoutWallet(new Map());
+  const answers = slowWallet();
+  const client = new AiConnect();
+  await tick();
+  assert.ok(answers.link);
+  assert.ok(answers.status);
+  answers.link({ connected: false });
+  assert.equal(client.state.status, 'disconnected');
+  answers.status(APPROVED);
+  await tick();
+  assert.equal(client.state.status, 'disconnected');
 });
 
 test('a status check that ends during the approval leaves the connect to finish', async () => {
