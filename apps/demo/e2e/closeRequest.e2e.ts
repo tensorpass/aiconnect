@@ -114,9 +114,9 @@ async function openLightbox(page: Page) {
   await page.locator('.aic-composer input[type="file"]').setInputFiles({
     name: 'cover.png', mimeType: 'image/png', buffer: PIXEL,
   });
-  const field = page.locator('.aic-field-input');
-  await field.fill('Which book has this cover?');
-  await field.press('Enter');
+  await page.locator('.aic-field-input').fill('Which book has this cover?');
+  // On a touch screen Return adds a line, and the send button sends.
+  await page.getByRole('button', { name: 'Send' }).tap();
   await page.getByRole('button', { name: 'Open the image: cover.png' }).click();
   await expect(page.locator('.aic-lightbox')).toBeVisible();
 }
