@@ -129,6 +129,18 @@ export function objectField<T>(value: T | null | undefined, field: string): T | 
 // A tool choice that names no tool: the mode a list of allowed tools comes with.
 export type ToolMode = Extract<ToolChoice, string>;
 
+const TOOL_MODES: ReadonlySet<unknown> = new Set<ToolMode>(['auto', 'none', 'required']);
+
+// A tool choice given as a word, as OpenAI's protocols write it. Any other word is refused, as OpenAI refuses it:
+// passed on, it reached the wallet as a choice the chat format does not hold, and a typing mistake in `required` let
+// the model answer without the tool the app needed.
+export function toolMode(choice: unknown): ToolMode {
+  if (!TOOL_MODES.has(choice)) {
+    throw unsupported(`the ${String(choice)} tool choice`);
+  }
+  return choice as ToolMode;
+}
+
 // The tools a request offers the model and the choice it makes among them.
 export interface ToolUse {
   tools?: ToolDefinition[];
@@ -150,6 +162,17 @@ export function allowedToolUse(
   const allowed = (tools ?? []).filter((tool) => names.includes(tool.name));
   const toolChoice = mode === 'required' && allowed.length === 1 ? { name: allowed[0].name } : mode;
   return { tools: allowed, toolChoice };
+}
+
+// A tool choice that names one function makes the model call it, so the name must be one the request declares, as each
+// allowed tool's must: otherwise the model would be told to call a tool it is not offered.
+export function declaredToolChoice(
+  tools: ToolDefinition[] | undefined, choice: ToolChoice | undefined,
+): ToolChoice | undefined {
+  if (typeof choice === 'object' && !tools?.some((tool) => tool.name === choice.name)) {
+    throw new WalletRequestError(`The tool choice names ${choice.name}, which the request does not declare`, 400);
+  }
+  return choice;
 }
 
 // A file an SDK attached as a `data:` URL: a PDF or a text file, the files the chat format carries. Its URL goes on
