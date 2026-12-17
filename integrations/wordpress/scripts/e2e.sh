@@ -45,7 +45,8 @@ WP_PERMALINKS=plain npx playwright test -c "$here/playwright.config.ts" --output
   signIn "$@"
 
 # WooCommerce 10.7.1, the last version that runs on the WordPress 6.8 of compose.yaml, with a product for each way
-# a shop shows a price and its stock.
+# a shop shows a price and its stock, on pretty permalinks again, which the address of the MCP server needs.
+wp rewrite structure '/%postname%/'
 wp plugin install woocommerce --version=10.7.1 --activate
 product() {
   wp wc product create --user=admin --porcelain "$@"
