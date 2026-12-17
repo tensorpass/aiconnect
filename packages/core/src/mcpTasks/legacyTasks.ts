@@ -29,10 +29,15 @@ const ANY_RESULT: StandardSchemaV1<unknown, Record<string, unknown>> = {
   },
 };
 
+// Whether the server may run tool calls as tasks of the 2025-11-25 revision.
+export function offersLegacyTasks(client: Client): boolean {
+  const tasks = client.getServerCapabilities()?.tasks as { requests?: { tools?: { call?: unknown } } } | undefined;
+  return tasks?.requests?.tools?.call !== undefined;
+}
+
 // Whether the server runs `tool` as a task when the client asks: its capability, and the tool's own support.
 export function runsAsTask(client: Client, support: string | undefined): boolean {
-  const tasks = client.getServerCapabilities()?.tasks as { requests?: { tools?: { call?: unknown } } } | undefined;
-  return tasks?.requests?.tools?.call !== undefined && (support === 'optional' || support === 'required');
+  return offersLegacyTasks(client) && (support === 'optional' || support === 'required');
 }
 
 function cancelLegacyTask(client: Client, taskId: string): void {
