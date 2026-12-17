@@ -284,12 +284,16 @@ export class AiConnect {
   }
 
   private async settledReads(): Promise<ConnectionState> {
-    const state = await this.settledStatus();
-    if (state.status !== 'connected' || !state.account) {
-      return state;
+    for (;;) {
+      const state = await this.settledStatus();
+      if (state.status !== 'connected' || !state.account) {
+        return state;
+      }
+      await this.web.readsSettled();
+      if (!SETTLING.has(this.current.status)) {
+        return this.current;
+      }
     }
-    await this.web.readsSettled();
-    return this.current;
   }
 
   private settledStatus(): Promise<ConnectionState> {
@@ -339,9 +343,12 @@ export class AiConnect {
       return;
     }
     // A connect, a disconnect or a link notice during the check sets a newer state, which the check's answer
-    // must not overwrite.
+    // must not overwrite. A wallet whose `request` throws before it returns a promise fails the check as a rejection
+    // does. AI Wallet's page script throws so on a page served over plain HTTP from a network address, where
+    // `crypto.randomUUID` is missing, and the page would stay on `checking` for good.
     const checked = this.current;
-    const link = await wallet.request('status', this.linkParams).catch((): WalletLink => ({ connected: false }));
+    const link = await (async () => wallet.request('status', this.linkParams))()
+      .catch((): WalletLink => ({ connected: false }));
     if (this.current === checked) {
       this.apply(wallet, link as WalletLink);
     }
