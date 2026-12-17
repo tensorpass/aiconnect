@@ -117,8 +117,9 @@ function withoutRootDot(host: string): string {
 // and without its final dot. When the guard compared each entry as the site wrote it, an entry with a capital, a
 // letter of another script or a final dot matched no link. listedHost returns null, and the entry allows nothing,
 // for an entry the parser refuses and for an entry that holds more than a host, such as a port, a user or a path. It
-// returns null for an empty entry too, which a list split from an unset setting holds.
-function listedHost(entry: string): string | null {
+// returns null for an empty entry too, which a list split from an unset setting holds. The system prompt names the
+// hosts it returns (envelopes.ts), so the model is told the hosts the guard allows.
+export function listedHost(entry: string): string | null {
   const url = parsedUrl(`https://${entry}`);
   if (!url || url.host !== url.hostname || url.username !== '' || url.password !== '' || url.pathname !== '/'
     || url.search !== '' || url.hash !== '') {
