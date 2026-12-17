@@ -172,3 +172,45 @@ test('a wallet\'s link that takes tool images says so in the state', async () =>
   await connecting;
   assert.equal(client.state.status === 'connected' && client.state.toolImages, true);
 });
+
+test('settledState waits when a sign in begins while readsSettled is still in flight', async (t) => {
+  const stored = new Map([[WEB_ACCOUNT_KEY, JSON.stringify({ account: 'openrouter', key: 'sk-or-1' })]]);
+  pageWithoutWallet(stored);
+  Object.assign(window, { open: () => ({ close: () => {}, closed: false, location: { href: '' } }) });
+  let releaseModels!: () => void;
+  const modelsGate = new Promise<void>((resolve) => {
+    releaseModels = resolve;
+  });
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input).includes('openrouter.ai/api/v1/models')) {
+      await modelsGate;
+      return new Response(JSON.stringify({ data: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return new Response('{}', { status: 200 });
+  }) as typeof fetch;
+  t.after(() => {
+    globalThis.fetch = previousFetch;
+  });
+
+  const client = new AiConnect({ siteKey: 'tpk_site', openRouterModel: 'vendor/model' });
+  const initial = await settled(client);
+  assert.equal(initial.status, 'connected');
+
+  const waiting = client.settledState();
+  void client.signIn('tensorpass');
+  assert.equal(client.state.status, 'signingIn');
+  releaseModels();
+
+  const pending = await Promise.race([
+    waiting,
+    new Promise<'pending'>((resolve) => setTimeout(() => resolve('pending'), 50)),
+  ]);
+  assert.equal(pending, 'pending');
+
+  client.cancelSignIn();
+  assert.equal((await waiting).status, 'connected');
+});
