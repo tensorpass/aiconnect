@@ -123,6 +123,27 @@ test('the MCP server gives a post for members only the text its page shows a vis
   expect(page).not.toContain('14 hours');
 });
 
+test('the MCP tools bound their arguments and refuse a query longer than WP_Query searches', async ({ request }) => {
+  // Sent as raw JSON-RPC, so the server's own checks answer.
+  const rpc = async (method: string, params: Record<string, unknown>) => {
+    const response = await request.post(MCP_URL, { data: { jsonrpc: '2.0', id: 1, method, params } });
+    expect(response.ok()).toBeTruthy();
+    return (await response.json()).result;
+  };
+  const [search, read] = (await rpc('tools/list', {})).tools;
+  expect(search.inputSchema.properties.query.maxLength).toBe(400);
+  expect(read.inputSchema.properties.id).toMatchObject({ minimum: 1, maximum: expect.any(Number) });
+
+  // WP_Query drops a search longer than 1,600 bytes and lists the newest posts, which the tool gave as matches.
+  const long = await rpc('tools/call', { name: 'search_posts', arguments: { query: `starter ${'x'.repeat(1600)}` } });
+  expect(long.isError).toBe(true);
+  expect(long.content[0].text).toBe('Give a query of 400 characters at most.');
+  // 400 characters of 4 bytes each, 1,600 bytes, are still searched.
+  const longest = await rpc('tools/call', { name: 'search_posts', arguments: { query: '😀'.repeat(400) } });
+  expect(longest.isError).toBeUndefined();
+  expect(longest.content[0].text).toContain('No post or page matches');
+});
+
 test('the block writes the chat with the site\'s MCP server, return page and dev-id, and loads its script', async ({
   page,
 }) => {
