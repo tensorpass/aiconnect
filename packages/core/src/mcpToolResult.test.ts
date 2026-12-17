@@ -18,6 +18,11 @@ test('structured content alone reads as its JSON, and a text block that holds it
   assert.equal(toolResultText({ content: [], structuredContent: [{ title: 'Piranesi' }] }), '[{"title":"Piranesi"}]');
   const mirrored = [{ type: 'text' as const, text: '{\n  "title": "Piranesi",\n  "copies": 3\n}' }];
   assert.equal(toolResultText({ content: mirrored, structuredContent }), mirrored[0].text);
+  const reordered = [{ type: 'text' as const, text: '{"copies":3,"title":"Piranesi"}' }];
+  assert.equal(toolResultText({ content: reordered, structuredContent }), reordered[0].text);
+  const nested = { book: { title: 'Piranesi', copies: 3 }, tags: ['fantasy'] };
+  const nestedMirrored = [{ type: 'text' as const, text: '{"tags":["fantasy"],"book":{"copies":3,"title":"Piranesi"}}' }];
+  assert.equal(toolResultText({ content: nestedMirrored, structuredContent: nested }), nestedMirrored[0].text);
 });
 
 test('structured content that no text block holds comes after the text', () => {
