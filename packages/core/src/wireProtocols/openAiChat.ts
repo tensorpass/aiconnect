@@ -45,7 +45,7 @@ interface WireMessage {
 
 interface WireTool {
   type: string;
-  function?: { name: string; description?: string; parameters?: JsonSchema };
+  function?: { name: string; description?: string | null; parameters?: JsonSchema | null };
 }
 
 // One entry of `allowed_tools`, which names a function as `tool_choice` does.
@@ -188,8 +188,8 @@ function readTools(tools?: WireTool[] | null): ToolDefinition[] | undefined {
     if (tool.type !== 'function' || !tool.function) {
       throw unsupported(`${tool.type} tools`);
     }
-    const { name, description = '', parameters = EMPTY_PARAMETERS } = tool.function;
-    return { name, description, inputSchema: parameters };
+    const { name, description, parameters } = tool.function;
+    return { name, description: description ?? '', inputSchema: parameters ?? EMPTY_PARAMETERS };
   });
 }
 
