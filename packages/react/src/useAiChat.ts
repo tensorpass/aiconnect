@@ -19,7 +19,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject, SetStateAction } from 'react';
-import { createApprovalMemory, createChatGuard } from '@tensorpass/aiconnect';
+import { answeringState, createApprovalMemory, createChatGuard } from '@tensorpass/aiconnect';
 import type {
   ApprovalAnswer, ApprovalMemory, ApprovalSetting, ChatGuard, ChatMessage, GuardPolicy, ToolCall, ToolSource,
 } from '@tensorpass/aiconnect';
@@ -155,8 +155,8 @@ function useRunContext(options: UseAiChatOptions, chat: ChatState, left: RefObje
     activeGuardRef.current ??= createChatGuard(guards);
     setGuard(activeGuardRef.current);
     const allowAnyway = (call: ToolCall) => {
-      const now = client.state;
-      if (!runningRef.current && !left.current && now.status === 'connected') {
+      const now = answeringState(client.state);
+      if (!runningRef.current && !left.current && now) {
         void allowCall(call, contextOf(now));
       }
     };
@@ -173,21 +173,22 @@ function useRunContext(options: UseAiChatOptions, chat: ChatState, left: RefObje
 
 // The runs a chat starts on the connection of that moment, unless the chat left the page: a question, and the last
 // turn continued. The session is read from the client when the question is sent, so a question kept while the wallet
-// connected the site goes out as soon as the client is connected.
+// connected the site goes out as soon as the client is connected. Without a wallet or an account, a site with a site
+// key answers with TensorPass's free answers while the visitor has some left (answeringState).
 function useRuns(contextOf: (connection: SendContext['connection']) => SendContext, left: RefObject<boolean>) {
   const { client } = useAiConnect();
   const send = useCallback(async (question: string | AskedQuestion) => {
-    const connection = client.state;
+    const connection = answeringState(client.state);
     const asked = typeof question === 'string' ? { text: question, attachments: [] } : question;
     const text = asked.text.trim();
-    if (left.current || connection.status !== 'connected' || (!text && asked.attachments.length === 0)) {
+    if (left.current || !connection || (!text && asked.attachments.length === 0)) {
       return;
     }
     await sendQuestion({ ...asked, text }, contextOf(connection));
   }, [client, contextOf, left]);
   const continueLast = useCallback(async () => {
-    const connection = client.state;
-    if (!left.current && connection.status === 'connected') {
+    const connection = answeringState(client.state);
+    if (!left.current && connection) {
       await continueTurn(contextOf(connection));
     }
   }, [client, contextOf, left]);
@@ -263,13 +264,19 @@ export function useChatKeptUnder(options: UseAiChatOptions, key: string | null) 
   useCosignWatch(turns, setTurns, options.approval);
   const { reset, dropFailedTurn } = useTakeBacks(chat, system, forget);
 
+  const answering = answeringState(state);
   const aiChat = {
     turns, send, stop, reset, dropFailedTurn, busy, error: chat.failure?.text ?? null,
     refusal: chat.failure?.code ?? null,
     // The last answer's failure, whose `cause` the site logs and the visitor never sees.
     failure: chat.failure,
     connected: state.status === 'connected',
-    reads: (state.status === 'connected' ? state.reads : undefined) ?? UNKNOWN_READS,
+    // Whether a question sent now gets an answer: the wallet or an account is connected, or TensorPass's free answers
+    // answer the visitor (answeringState).
+    answering: answering !== null,
+    // TensorPass's free answers while no wallet or account answers: the count left, or why they ended.
+    free: state.status === 'noWallet' ? state.free ?? null : null,
+    reads: answering?.reads ?? UNKNOWN_READS,
     dictation: (state.status === 'connected' ? state.dictation : undefined) ?? null,
     linkAllowed: chat.guard?.linkAllowed ?? NO_LINKS,
     // The page took back the conversation an earlier page kept.
