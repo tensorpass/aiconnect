@@ -146,7 +146,6 @@ test('a 2025-11-25 server with sessions resumes a page\'s call as interrupted, s
     const after = await sourceOn(url);
     assert.equal(await after.resume('report', 'c1'), INTERRUPTED);
     assert.equal(server.runs(), 1);
-    server.forget();
   });
 
 test('a call the source never started as a task resumes as null, at once and with no request', async (t) => {
