@@ -25,7 +25,7 @@ import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
   EMPTY_PARAMETERS, LOGPROBS, allowedToolUse, errorType, filePart, objectList, refuseUnlistedFields,
-  requestToolArguments, toolNameOf, toolResultContent, unsupported, userContent,
+  requestToolArguments, textList, toolNameOf, toolResultContent, unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, RequestFields, StreamError, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -290,7 +290,7 @@ function readFormat(format: NonNullable<ResponsesBody['text']>['format']): Respo
 
 // The single check of a request's fields. The check of a value comes first, since its message says what is missing.
 function refuseUntakenFields(raw: Record<string, unknown>): void {
-  if ((raw as ResponsesBody).include?.includes('message.output_text.logprobs')) {
+  if (textList((raw as ResponsesBody).include, 'include').includes('message.output_text.logprobs')) {
     throw unsupported(LOGPROBS);
   }
   refuseUnlistedFields(raw, FIELDS);

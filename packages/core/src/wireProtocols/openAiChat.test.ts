@@ -84,6 +84,15 @@ test('an answer asked for in audio is refused with a 400, since the wallet answe
   assert.deepEqual(read.messages, [{ role: 'user', content: 'Read me the blurb' }]);
 });
 
+test('modalities that are not a list of texts are refused with a 400 that names the field', () => {
+  const messages = [{ role: 'user', content: 'Read me the blurb' }];
+  for (const modalities of ['text', { audio: true }, 3, [1]]) {
+    assert.throws(() => openAiChat.read({ messages, modalities }, URL_CHAT), {
+      status: 400, message: 'The field modalities of the request is not a list of texts',
+    }, JSON.stringify(modalities));
+  }
+});
+
 test('a web search and functions outside tools are refused with a 400, where the model answered without them', () => {
   const question = [{ role: 'user', content: 'What changed in the news today?' }];
   const search = { messages: question, web_search_options: { search_context_size: 'low' } };

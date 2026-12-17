@@ -113,6 +113,19 @@ export function objectList<T>(value: T[] | null | undefined, field: string): T[]
   return value;
 }
 
+// The texts of a list the request holds, such as OpenAI's `modalities` and `include`, none when the field is missing
+// or null. Any other value is refused as objectList refuses it: `find` or `includes` on it threw a TypeError, a 500
+// the SDKs try again, and a string answered `includes` with a match inside its characters.
+export function textList(value: unknown, field: string): string[] {
+  if (value === undefined || value === null) {
+    return [];
+  }
+  if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) {
+    throw invalidField(field, 'a list of texts');
+  }
+  return value;
+}
+
 // A tool choice that names no tool: the mode a list of allowed tools comes with.
 export type ToolMode = Extract<ToolChoice, string>;
 

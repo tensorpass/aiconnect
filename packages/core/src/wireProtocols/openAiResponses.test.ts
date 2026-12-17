@@ -202,6 +202,15 @@ test('a prompt stored by OpenAI is refused, since the model would answer without
   });
 });
 
+test('an include that is not a list of texts is refused with a 400 that names the field', () => {
+  const url = new URL('https://api.openai.com/v1/responses');
+  for (const include of ['reasoning.encrypted_content', { logprobs: true }, 3, [1]]) {
+    assert.throws(() => createOpenAiResponses().read({ input: 'Hi', include }, url), {
+      status: 400, message: 'The field include of the request is not a list of texts',
+    }, JSON.stringify(include));
+  }
+});
+
 test('the fetch keeps the 256 messages it last wrote or read', async () => {
   const wallet = scriptedWallet(...Array.from({ length: 258 }, (_, index) => textReply(`Answer ${index}`)));
   const answers = [];
