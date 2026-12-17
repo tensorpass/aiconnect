@@ -8,8 +8,8 @@ export const BOOKS = [
   { title: 'Gilead', author: 'Marilynne Robinson', mood: ['calm', 'thoughtful', 'hopeful'], pages: 247 },
 ];
 
-// The catalog's mood words, offered to the model as the only values of `mood`: a word outside them, such as
-// cozy for the catalog's cosy, would find no book.
+// The catalog's mood words, offered to the model as the only values of `mood`. A word outside them, such as cozy
+// for the catalog's cosy, is an error that names them, so the model can pick one instead of finding no book.
 export const MOODS = [...new Set(BOOKS.flatMap((book) => book.mood))].sort();
 
 // A limit above the longest book filters nothing, so the schema stops there.
@@ -52,12 +52,30 @@ export function readMaxPages(value) {
   return { error: `maxPages must be a number of pages, such as 300, or left out. It was ${JSON.stringify(value)}.` };
 }
 
-// The books of the mood and the page limit, or the error the model reads when maxPages is not a number.
+// The mood the model sent, trimmed and in lower case, so " Calm" finds the calm books. Null or no value means any
+// mood. Any other value is an error the model reads and corrects: a word the catalog does not use would find no
+// book, and a value that is no string, such as ["calm"], would otherwise drop the filter and offer every mood.
+export function readMood(value) {
+  if (value === undefined || value === null) {
+    return { mood: null };
+  }
+  const mood = typeof value === 'string' ? value.trim().toLowerCase() : null;
+  if (mood !== null && MOODS.includes(mood)) {
+    return { mood };
+  }
+  return { error: `mood must be one of ${MOODS.join(', ')}, or left out. It was ${JSON.stringify(value)}.` };
+}
+
+// The books of the mood and the page limit, or the error the model reads when an argument is not one it can use.
 export function searchBooks(args) {
   const limit = readMaxPages(args.maxPages);
   if ('error' in limit) {
     return limit;
   }
-  const mood = typeof args.mood === 'string' ? args.mood.toLowerCase() : null;
+  const wanted = readMood(args.mood);
+  if ('error' in wanted) {
+    return wanted;
+  }
+  const { mood } = wanted;
   return { books: BOOKS.filter((book) => (!mood || book.mood.includes(mood)) && book.pages <= limit.maxPages) };
 }

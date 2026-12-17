@@ -23,8 +23,8 @@ export const BOOKS: Book[] = [
     cover: '#7a6a3f' },
 ];
 
-// The catalog's mood words, offered to the model as the only values of `mood`: a word outside them, such as
-// cozy for the catalog's cosy, would find no book.
+// The catalog's mood words, offered to the model as the only values of `mood`. A word outside them, such as cozy
+// for the catalog's cosy, is an error that names them, so the model can pick one instead of finding no book.
 export const MOODS: string[] = [...new Set(BOOKS.flatMap((book) => book.mood))].sort();
 
 // A limit above the longest book filters nothing, so the schema stops there.
@@ -52,7 +52,7 @@ export const BOOK_TOOLS: ToolDefinition[] = [
   },
 ];
 
-// A search's answer: the books it found, or the error the model reads when an argument has the wrong type.
+// A search's answer: the books it found, or the error the model reads when an argument is not one it can use.
 export type BookSearch = { books: Book[] } | { error: string };
 
 // The page limit the model sent. A model may write it as text, such as "300", so a numeric string counts as the
@@ -69,11 +69,29 @@ export function readMaxPages(value: unknown): { maxPages: number } | { error: st
   return { error: `maxPages must be a number of pages, such as 300, or left out. It was ${JSON.stringify(value)}.` };
 }
 
+// The mood the model sent, trimmed and in lower case, so " Calm" finds the calm books. Null or no value means any
+// mood. Any other value is an error the model reads and corrects: a word the catalog does not use would find no
+// book, and a value that is no string, such as ["calm"], would otherwise drop the filter and offer every mood.
+export function readMood(value: unknown): { mood: string | null } | { error: string } {
+  if (value === undefined || value === null) {
+    return { mood: null };
+  }
+  const mood = typeof value === 'string' ? value.trim().toLowerCase() : null;
+  if (mood !== null && MOODS.includes(mood)) {
+    return { mood };
+  }
+  return { error: `mood must be one of ${MOODS.join(', ')}, or left out. It was ${JSON.stringify(value)}.` };
+}
+
 export function searchBooks(args: Record<string, unknown>): BookSearch {
   const limit = readMaxPages(args.maxPages);
   if ('error' in limit) {
     return limit;
   }
-  const mood = typeof args.mood === 'string' ? args.mood.toLowerCase() : null;
+  const wanted = readMood(args.mood);
+  if ('error' in wanted) {
+    return wanted;
+  }
+  const { mood } = wanted;
   return { books: BOOKS.filter((book) => (!mood || book.mood.includes(mood)) && book.pages <= limit.maxPages) };
 }
