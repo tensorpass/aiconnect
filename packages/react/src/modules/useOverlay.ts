@@ -1,9 +1,10 @@
-// How a module that floats over the page opens and closes: the open state, kept by the site or by
-// the module; Escape to close, which the connect window takes first while it is open; the page held
-// behind the module while it covers the screen (pageLock.ts), where the browser's close watcher takes Back on a
-// phone and Escape (closeRequest.ts); focus moved into the module on open and back to the module's button on close.
-// useFocusTrap.ts keeps the focus inside the full page mode while it is open. A module keeps whether it is open beside
-// its conversation, and opens again on the next page where it leaves that page usable.
+// How a module that floats over the page opens and closes: the open state, kept by the site or by the module; the
+// open layer in the browser's top layer (topLayer.ts); Escape to close, which the connect window takes first while it
+// is open; the page held behind the module while it covers the screen (pageLock.ts), where the browser's close
+// watcher takes Back on a phone and Escape (closeRequest.ts); focus moved into the module on open and back to the
+// module's button on close. useFocusTrap.ts keeps the focus inside the full page mode while it is open. A module
+// keeps whether it is open beside its conversation, and opens again on the next page where it leaves that page
+// usable.
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
@@ -13,6 +14,7 @@ import { escapeOwnedElsewhere } from './escapeOwner.ts';
 import { COVERS_SCREEN, pointsByTouch, useMediaQuery } from './mediaQuery.ts';
 import { isImeKey } from './inputMethod.ts';
 import { useCoveringLayer } from './pageLock.ts';
+import { useTopLayer } from './topLayer.ts';
 import { keepOpen, reopens } from '../savedConversation.ts';
 import type { AiOverlayProps } from './types.ts';
 
@@ -129,6 +131,7 @@ export function useOverlay(props: AiOverlayProps, cover: OverlayCover, kept: Kep
   // The page is held before the focus moves, so the position the lock gives back is the visitor's.
   useCoveringLayer(layerRef, open && covers);
   useCloseRequest(watched, close);
+  useTopLayer(layerRef, open);
   useReopen(kept, covers, setOpen);
   useFocusOnOpen(open, { layerRef, fieldRef, launcherRef });
   const layer = useMemo(() => ({ shown: open, watched }), [open, watched]);
