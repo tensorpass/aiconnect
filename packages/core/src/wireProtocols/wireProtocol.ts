@@ -113,6 +113,19 @@ export function objectList<T>(value: T[] | null | undefined, field: string): T[]
   return value;
 }
 
+// The object a field of the request holds, none when the field is missing or null. Any other value is the app's
+// mistake, such as an OpenAI tool choice `"auto"` sent to Anthropic: read as an object it has no fields, and its
+// refusal would name an undefined type where it should name the field.
+export function objectField<T>(value: T | null | undefined, field: string): T | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (!isObject(value)) {
+    throw invalidField(field, 'an object');
+  }
+  return value;
+}
+
 // A tool choice that names no tool: the mode a list of allowed tools comes with.
 export type ToolMode = Extract<ToolChoice, string>;
 
