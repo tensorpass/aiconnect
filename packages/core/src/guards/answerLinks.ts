@@ -79,20 +79,36 @@ function toolFields(results: readonly string[] = []): ToolFields {
   return read;
 }
 
+// The end of an address's name made of the characters an ASCII name holds: RFC 5322's atext and the dot.
+const ASCII_NAME_END = /[a-z\d!#$%&'*+/=?^_\x60{|}~.-]+$/;
+
+// The addresses the scan's reading may stand for: the whole address, and, when its name starts with letters of another
+// script, the address from its ASCII name on. Chinese, Japanese and Thai write no space before an address, and Hebrew
+// may not, so the scan reads `我的邮箱是jane@shop.example` whole, the words before the address in its name. The scan
+// keeps reading every letter, since an address whose name is in another script, as `数据@attacker.example`, is an
+// address too; only the comparison also tries the ASCII name, which ends at the `@` as the whole address does.
+function addressForms(address: string): string[] {
+  const at = address.lastIndexOf('@');
+  const name = ASCII_NAME_END.exec(address.slice(0, at))?.[0].replace(/^\.+/, '') ?? '';
+  return name && name.length < at ? [address, `${name}${address.slice(at)}`] : [address];
+}
+
 // The email addresses the visitor typed, read with the scan that reads the answer's, so both compare alike.
 function typedEmails(visitorText = ''): Set<string> {
-  return new Set(emails(visitorText).map((found) => found.value));
+  return new Set(emails(visitorText).flatMap((found) => addressForms(found.value)));
 }
 
 // Whether an answer may give `email`: the visitor typed it as a whole address, the policy lists it, or a tool
 // returned it as a whole field. A piece of an address the visitor typed is another address: read as a part of
 // the visitor's text, `jane.doe@company.com.au` let through `doe@company.com`, `e@company.com` and
-// `jane.doe@company.co`, each a mailbox someone else may own.
+// `jane.doe@company.co`, each a mailbox someone else may own. Words of another script written right before an
+// address are no piece of it (`addressForms`), on the visitor's side and on the answer's.
 export function emailAllowed(email: string, context: AnswerContext): boolean {
-  const address = email.toLowerCase();
-  const published = (context.policy?.allowedEmails ?? []).map((item) => item.toLowerCase());
-  return published.includes(address) || typedEmails(context.visitorText).has(address)
-    || toolFields(context.toolResults).emails.has(address);
+  const published = new Set((context.policy?.allowedEmails ?? []).map((item) => item.toLowerCase()));
+  const typed = typedEmails(context.visitorText);
+  const returned = toolFields(context.toolResults).emails;
+  return addressForms(email.toLowerCase())
+    .some((address) => published.has(address) || typed.has(address) || returned.has(address));
 }
 
 // Whether `hostname` is the page's own host or one the policy allows. A page whose origin is opaque,
