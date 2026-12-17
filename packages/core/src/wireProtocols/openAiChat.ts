@@ -17,8 +17,8 @@ import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  EMPTY_PARAMETERS, LOGPROBS, allowedToolUse, errorType, filePart, invalidField, objectList, refuseUnlistedFields,
-  requestToolArguments, toolNameOf, unsupported, userContent,
+  EMPTY_PARAMETERS, LOGPROBS, allowedToolUse, declaredToolChoice, errorType, filePart, invalidField, objectList,
+  refuseUnlistedFields, requestToolArguments, toolMode, toolNameOf, unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, RequestFields, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -198,10 +198,13 @@ function readToolChoice(choice: ChatBody['tool_choice']): ToolChoice | undefined
     return undefined;
   }
   if (typeof choice !== 'object') {
-    return choice as ToolChoice;
+    return toolMode(choice);
   }
   if ((choice.type && choice.type !== 'function') || !choice.function?.name) {
     throw unsupported(`a ${choice.type ?? 'nameless'} tool choice`);
+  }
+  if (typeof choice.function.name !== 'string') {
+    throw invalidField('tool_choice.function.name', 'a text');
   }
   return { name: choice.function.name };
 }
@@ -233,7 +236,7 @@ function readToolUse(chat: ChatBody): ToolUse {
   if (choice && typeof choice === 'object' && choice.type === 'allowed_tools') {
     return readAllowedTools(choice.allowed_tools, tools);
   }
-  return { tools, toolChoice: readToolChoice(choice) };
+  return { tools, toolChoice: declaredToolChoice(tools, readToolChoice(choice)) };
 }
 
 // OpenAI takes three response formats: text, a JSON object and JSON held to a schema. Any other type

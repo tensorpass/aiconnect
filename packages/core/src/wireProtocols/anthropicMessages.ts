@@ -22,8 +22,8 @@ import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  EMPTY_PARAMETERS, errorType, filePart, objectField, objectList, refuseUnlistedFields, toolNameOf, toolResultContent,
-  unsupported, userContent,
+  EMPTY_PARAMETERS, declaredToolChoice, errorType, filePart, invalidField, objectField, objectList,
+  refuseUnlistedFields, toolNameOf, toolResultContent, unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, RequestFields, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -231,6 +231,9 @@ function readToolChoice(choice: MessagesBody['tool_choice']): ToolChoice | undef
     if (!choice.name) {
       throw unsupported('a tool choice of type tool without a name');
     }
+    if (typeof choice.name !== 'string') {
+      throw invalidField('tool_choice.name', 'a text');
+    }
     return { name: choice.name };
   }
   if (!Object.hasOwn(TOOL_CHOICES, choice.type)) {
@@ -256,6 +259,8 @@ function readFormat(format: OutputFormat | null | undefined): ResponseFormat | u
 function read(raw: Record<string, unknown>): WireRequest {
   refuseUnlistedFields(raw, FIELDS);
   const body = raw as MessagesBody;
+  const messages = readMessages(body);
+  const tools = readTools(body.tools);
   const toolChoice = objectField(body.tool_choice, 'tool_choice');
   const outputConfig = objectField(body.output_config, 'output_config');
   const format = outputConfig?.format === undefined || outputConfig.format === null
@@ -263,14 +268,14 @@ function read(raw: Record<string, unknown>): WireRequest {
     : objectField(outputConfig.format, 'output_config.format');
   return {
     request: {
-      messages: readMessages(body),
-      tools: readTools(body.tools),
+      messages,
+      tools,
       options: {
         maxTokens: body.max_tokens,
         temperature: body.temperature,
         topP: body.top_p,
         stop: body.stop_sequences,
-        toolChoice: readToolChoice(toolChoice),
+        toolChoice: declaredToolChoice(tools, readToolChoice(toolChoice)),
         // Anthropic asks for at most one tool use through the tool choice.
         parallelToolCalls: toolChoice?.disable_parallel_tool_use ? false : undefined,
         responseFormat: readFormat(format),
