@@ -57,8 +57,8 @@ function isStored(stored: Partial<StoredSession> | null): stored is StoredSessio
   const code = stored?.code === undefined
     || (typeof stored.code === 'string' && fromBase64url(stored.code).length === SECRET_BYTES);
   return typeof stored?.id === 'string' && fromBase64url(stored.id).length === SESSION_BYTES
-    && publicPointOf(stored.key) !== null && typeof stored.jwk === 'object' && typeof stored.alive === 'number'
-    && code;
+    && publicPointOf(stored.key) !== null && stored.jwk !== null && typeof stored.jwk === 'object'
+    && !Array.isArray(stored.jwk) && typeof stored.alive === 'number' && code;
 }
 
 /** The session stored as JSON, or null for anything else. */
