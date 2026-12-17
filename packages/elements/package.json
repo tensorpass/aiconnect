@@ -39,7 +39,7 @@
     "README.md"
   ],
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node init && node build.mjs"
   },
   "devDependencies": {
     "@tensorpass/aiconnect": "0.1.24",
