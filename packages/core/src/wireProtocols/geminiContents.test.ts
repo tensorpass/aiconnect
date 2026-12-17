@@ -238,3 +238,56 @@ test('consecutive model contents are one answer, as a chat keeps a streamed answ
     { role: 'assistant', content: 'Dune.' },
   ]);
 });
+
+test('a schema nested under another combinator is converted as the schema it nests is', () => {
+  const { request } = geminiContents.read({
+    contents: QUESTION,
+    tools: [{ functionDeclarations: [{
+      name: 'search',
+      parameters: {
+        type: 'OBJECT',
+        allOf: [{ type: 'STRING', nullable: true, propertyOrdering: ['genre'] }],
+        oneOf: [{ type: 'INTEGER', minimum: '1' }, { type: 'NULL' }],
+        not: { type: 'BOOLEAN' },
+      },
+    }] }],
+  }, URL_GENERATE);
+  const schema = request.tools?.[0].inputSchema as Record<string, unknown>;
+  assert.deepEqual(schema.allOf, [{ type: ['string', 'null'] }]);
+  assert.deepEqual(schema.oneOf, [{ type: 'integer', minimum: '1' }, { type: 'null' }]);
+  assert.deepEqual(schema.not, { type: 'boolean' });
+});
+
+test('a list of schemas as items stays a list of schemas, each converted', () => {
+  const { request } = geminiContents.read({
+    contents: QUESTION,
+    tools: [{ functionDeclarations: [{
+      name: 'search',
+      parameters: {
+        type: 'OBJECT',
+        items: [{ type: 'STRING', minLength: '2' }, { type: 'NUMBER', nullable: true }],
+      },
+    }] }],
+  }, URL_GENERATE);
+  const items = request.tools?.[0].inputSchema.items;
+  assert.deepEqual(items, [{ type: 'string', minLength: 2 }, { type: ['number', 'null'] }]);
+});
+
+test('schemas inside $defs, additionalProperties and patternProperties are converted too', () => {
+  const { request } = geminiContents.read({
+    contents: QUESTION,
+    tools: [{ functionDeclarations: [{
+      name: 'search',
+      parameters: {
+        type: 'OBJECT',
+        $defs: { tag: { type: 'STRING', nullable: true } },
+        additionalProperties: { type: 'INTEGER', maximum: '9' },
+        patternProperties: { '^x-': { type: 'STRING', maxLength: '5' } },
+      },
+    }] }],
+  }, URL_GENERATE);
+  const schema = request.tools?.[0].inputSchema as Record<string, unknown>;
+  assert.deepEqual(schema.$defs, { tag: { type: ['string', 'null'] } });
+  assert.deepEqual(schema.additionalProperties, { type: 'integer', maximum: '9' });
+  assert.deepEqual(schema.patternProperties, { '^x-': { type: 'string', maxLength: 5 } });
+});
