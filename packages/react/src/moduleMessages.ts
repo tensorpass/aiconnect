@@ -25,10 +25,9 @@ export interface ModuleMessages extends LauncherMessages, ApprovalMessages {
   clear: string;
   question: string;
   answersWith: string;
-  // The account menu beside the module's close button: its button, the web account signed in on the page as one of
-  // the two sources that answer, and its sign out. `{account}` stands for the account's name, such as OpenRouter.
+  // The account menu beside the module's close button: its button, and the sign out of the web account signed in on
+  // the page. `{account}` stands for the account's name, such as OpenRouter.
   accountMenu: string;
-  webSource: string;
   signOutOf: string;
   thinking: string;
   toolRunning: string;
@@ -93,7 +92,6 @@ const enModules: ModuleMessages = {
   question: 'Your question',
   answersWith: 'Answers with',
   accountMenu: 'Account',
-  webSource: '{account}, signed in on this site',
   signOutOf: 'Sign out of {account}',
   thinking: 'Thinking',
   toolRunning: 'running',
@@ -149,7 +147,6 @@ const frModules: ModuleMessages = {
   question: 'Votre question',
   answersWith: 'Répond avec',
   accountMenu: 'Compte',
-  webSource: '{account}, connecté sur ce site',
   signOutOf: 'Se déconnecter de {account}',
   thinking: 'Réflexion en cours',
   toolRunning: 'en cours',
@@ -206,7 +203,6 @@ const heModules: ModuleMessages = {
   question: 'השאלה שלכם',
   answersWith: 'עונה עם',
   accountMenu: 'חשבון',
-  webSource: 'החשבון שלכם ב {account} באתר הזה',
   signOutOf: 'התנתקות מ {account}',
   thinking: 'חושב',
   toolRunning: 'פועל',
@@ -262,7 +258,6 @@ const arModules: ModuleMessages = {
   question: 'سؤالك',
   answersWith: 'يجيب عبر',
   accountMenu: 'الحساب',
-  webSource: 'حسابك في {account} على هذا الموقع',
   signOutOf: 'تسجيل الخروج من {account}',
   thinking: 'يفكر',
   toolRunning: 'قيد التشغيل',
@@ -318,7 +313,6 @@ const zhModules: ModuleMessages = {
   question: '你的问题',
   answersWith: '回答使用',
   accountMenu: '账户',
-  webSource: '在本站登录的 {account} 账户',
   signOutOf: '退出 {account} 账户',
   thinking: '思考中',
   toolRunning: '运行中',

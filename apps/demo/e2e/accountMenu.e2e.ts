@@ -130,7 +130,10 @@ test('a web account keeps answering until the wallet connects, then the menu swi
 
   menu = await openMenu(page);
   const sources = menu.getByRole('group', { name: 'Answers with' }).getByRole('menuitemradio');
-  await expect(sources).toHaveText(['AI Wallet', 'OpenRouter, signed in on this site']);
+  await expect(sources).toHaveText(['AI Wallet', 'OpenRouter']);
+  // AI Wallet shows the TensorPass mark before its name. OpenRouter shows the mark of its sign in button.
+  await expect(sources.first().locator('svg.aic-web-mark')).toHaveCount(1);
+  await expect(sources.last().locator('span.aic-web-mark')).toHaveCount(1);
   await expect(sources.first()).toHaveAttribute('aria-checked', 'true');
   await expect(sources.last()).toHaveAttribute('aria-checked', 'false');
   await expect(menu.getByRole('menuitem')).toHaveText(['Sign out of OpenRouter']);
@@ -142,7 +145,7 @@ test('a web account keeps answering until the wallet connects, then the menu swi
   await page.reload();
   await expect(page.locator('.aic-account')).toContainText('Answers with OpenRouter');
   menu = await openMenu(page);
-  await expect(menu.getByRole('menuitemradio', { name: 'OpenRouter, signed in on this site' }))
+  await expect(menu.getByRole('menuitemradio', { name: 'OpenRouter' }))
     .toHaveAttribute('aria-checked', 'true');
   await menu.getByRole('menuitemradio', { name: 'AI Wallet' }).click();
   await expect(page.locator('.aic-account')).toContainText('Answers with Claude');
@@ -191,7 +194,7 @@ for (const { width, watcher } of [{ width: 1280, watcher: 'no close watcher' }, 
     await page.keyboard.press('ArrowUp');
     await expect(items.last()).toBeFocused();
     await page.keyboard.press('ArrowUp');
-    await expect(items.nth(1)).toHaveAccessibleName('OpenRouter, signed in on this site');
+    await expect(items.nth(1)).toHaveAccessibleName('OpenRouter');
     await page.keyboard.press('Enter');
     await expect(page.locator('.aic-account')).toContainText('Answers with OpenRouter');
     await expect(button).toBeFocused();
@@ -232,8 +235,8 @@ test('on a phone the menu fits the screen, from the right edge in English and th
       expect(Math.round(box.x)).toBe(Math.round(button.x));
     }
   }
-  await expect(page.locator('.aic-menu [role="menuitemradio"]').last())
-    .toHaveText('החשבון שלכם ב OpenRouter באתר הזה');
+  await expect(page.locator('.aic-menu [role="menuitemradio"]').last()).toHaveText('OpenRouter');
+  await expect(page.locator('.aic-menu [role="menuitem"]')).toHaveText(['התנתקות מ OpenRouter']);
 });
 
 test('the Web Components draw the same menu, which switches the source', async ({ page, context }) => {
@@ -243,7 +246,7 @@ test('the Web Components draw the same menu, which switches the source', async (
   const chat = page.locator('aiconnect-chat[variant="inline"]');
   await expect(chat.locator('.aic-account')).toContainText('Answers with Claude');
   await chat.getByRole('button', { name: 'Account' }).click();
-  await chat.getByRole('menuitemradio', { name: 'OpenRouter, signed in on this site' }).click();
+  await chat.getByRole('menuitemradio', { name: 'OpenRouter' }).click();
   await expect(chat.locator('.aic-account')).toContainText('Answers with OpenRouter');
   await expect(chat.getByRole('menu')).toHaveCount(0);
   await expect(chat.getByRole('button', { name: 'Account' })).toBeFocused();

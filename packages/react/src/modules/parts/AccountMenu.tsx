@@ -1,4 +1,4 @@
-// The account menu beside the module's close button (#248): a round button with the visitor's mark that opens the
+// The account menu beside the module's close button (#248): a round button with an account icon that opens the
 // actions of accountMenuItems.ts, and stays out of the page when none applies. It follows the menu button pattern:
 // the button says it opens a menu and whether it is open, the menu takes the focus on its first action, the arrow
 // keys, Home and End move between the actions, Escape closes the menu alone and gives the focus back to the button,
@@ -6,14 +6,16 @@
 // as after a sign out, the focus goes to the module's field (useFocusHandoff.ts).
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { KeyboardEvent, RefObject } from 'react';
+import type { KeyboardEvent, ReactNode, RefObject } from 'react';
 import { WEB_ACCOUNT_NAMES } from '@tensorpass/aiconnect';
 import type { AiConnect, LocalAccess } from '@tensorpass/aiconnect';
 import { useAiConnect } from '../../AiConnectProvider.tsx';
+import { BrandMark } from '../../BrandMark.tsx';
 import { walletNameOf } from '../../failures/failureMessages.ts';
 import { walletWords } from '../../messages.ts';
 import type { PickerMessages } from '../../messages.ts';
 import { namedWalletHost, useLocalAccess, walletStep } from '../../walletStep.ts';
+import { AccountMark } from '../../WebAccountStep.tsx';
 import { withAccount } from '../../webAccountMessages.ts';
 import { isImeKey } from '../inputMethod.ts';
 import { useFocusHandoff } from '../useFocusHandoff.ts';
@@ -22,10 +24,12 @@ import type { AccountMenuItem } from './accountMenuItems.ts';
 import { AccountIcon, CheckIcon } from './icons.tsx';
 import { useActionAttribute } from './moduleAnalytics.ts';
 
-// One action of the menu: a link that opens a page, or a button that runs the action, checked when it is a source.
+// One action of the menu: a link that opens a page, or a button that runs the action. A source carries its mark and
+// is checked when it answers.
 interface Row {
   key: string;
   label: string;
+  mark?: ReactNode;
   href?: string;
   newTab?: boolean;
   run?: () => void;
@@ -48,7 +52,8 @@ function installRows(client: AiConnect, messages: PickerMessages, access: LocalA
   return rows;
 }
 
-// The menu's rows: the two sources under their label, then the other actions.
+// The menu's rows: the two sources under their label, each with its mark and its name, then the other actions. The
+// wallet's mark is the TensorPass mark, which AI Wallet's own icon carries.
 function useMenuRows(items: AccountMenuItem[]): { sources: Row[]; actions: Row[] } {
   const { client, messages, moduleMessages } = useAiConnect();
   const access = useLocalAccess(client);
@@ -60,9 +65,11 @@ function useMenuRows(items: AccountMenuItem[]): { sources: Row[]; actions: Row[]
   for (const item of items) {
     const name = 'account' in item ? WEB_ACCOUNT_NAMES[item.account] : '';
     if (item.kind === 'source') {
+      const wallet = item.source === 'wallet';
       sources.push({
         key: item.source, checked: item.checked, run: () => client.answerWith(item.source),
-        label: item.source === 'wallet' ? walletNameOf(host) : withAccount(moduleMessages.webSource, name),
+        label: wallet ? walletNameOf(host) : name,
+        mark: wallet ? <BrandMark className="aic-web-mark" /> : <AccountMark account={item.account} />,
       });
     } else if (item.kind === 'install') {
       actions.push(...installRows(client, messages, access).map((row) => ({ ...row, tracking: install })));
@@ -83,6 +90,7 @@ function MenuRow({ row, onDone }: { row: Row; onDone: () => void }) {
       {row.checked === undefined ? null : (
         <span className="aic-menu-check" aria-hidden="true">{row.checked ? <CheckIcon /> : null}</span>
       )}
+      {row.mark}
       <span className="aic-menu-text">{row.label}</span>
     </>
   );
