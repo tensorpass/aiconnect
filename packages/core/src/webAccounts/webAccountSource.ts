@@ -3,7 +3,8 @@
 // where the browser blocks it, in the page itself, keeps the credential in the site's storage, and answers
 // the state the client shows while no wallet is found: signing in, connected with the account, or the
 // wallet missing with the last sign in that failed, or with the key the last sign out left working, and on a site with
-// a site key, TensorPass's free answers (freeAnswers/freeAnswers.ts). A connected
+// a site key, TensorPass's free answers (freeAnswers/freeAnswers.ts). It keeps the visitor's pick between the signed in
+// account and the wallet too, which the client reads once both can answer (client.ts). A connected
 // account whose provider says what its model reads, OpenRouter, is asked once, and the state carries the answer
 // from then on, so the page sends images and PDFs only to a model that reads them.
 
@@ -22,7 +23,7 @@ import { PLAN_GATEWAY, tensorPassAccount } from './tensorPassAccount.ts';
 import type { PlanLevel } from './tensorPassAccount.ts';
 import type { PlanAccess } from './tensorPassPlan.ts';
 import type { WebAccount } from './webAccount.ts';
-import { WEB_ACCOUNT_KEY, WebAccountStore } from './webAccountStore.ts';
+import { WEB_ACCOUNT_KEY, WEB_CHOICE_KEY, WebAccountStore } from './webAccountStore.ts';
 import type { WebAccountId, WebCredential } from './webAccountStore.ts';
 
 export interface WebAccountOptions {
@@ -104,7 +105,7 @@ export class WebAccountSource {
     this.free = options.siteKey ? new FreeAnswers({ gateway: options.planGateway ?? PLAN_GATEWAY,
       siteKey: options.siteKey, onChange, fetch: fetchImpl }) : null;
     globalThis.addEventListener?.('storage', (event: StorageEvent) => {
-      if (event.key === WEB_ACCOUNT_KEY) {
+      if (event.key === WEB_ACCOUNT_KEY || event.key === WEB_CHOICE_KEY) {
         this.onChange();
       }
     });
@@ -133,6 +134,20 @@ export class WebAccountSource {
     const reads = this.readsOf(account);
     return { status: 'connected', providerName: account.name, model: account.model, session: this.sessionOf(account),
       account: account.id, ...(reads ? { reads } : {}), ...(account.toolImages ? { toolImages: true } : {}) };
+  }
+
+  // Whether the visitor picked the signed in web account over the wallet for this site (client.ts).
+  chosen(): boolean {
+    return this.store.chosen();
+  }
+
+  // Keeps the visitor's pick for this site, the web account only while one is signed in.
+  choose(web: boolean): void {
+    const next = web && this.store.read() !== null;
+    if (next !== this.store.chosen()) {
+      this.store.choose(next);
+      this.onChange();
+    }
   }
 
   // A page loaded as a sign in's callback: a popup hands the answer to its opener and closes, and a page
