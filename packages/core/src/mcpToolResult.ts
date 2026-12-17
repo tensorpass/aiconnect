@@ -43,13 +43,32 @@ function blockValue(block: ContentBlock): unknown {
   }
 }
 
+// Whether two JSON values hold the same data. Object key order does not matter, since a tool may serialize its
+// structured content in a different order than the text block that mirrors it; array order does.
+function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) {
+    return false;
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length
+      && a.every((item, index) => sameJson(item, b[index]));
+  }
+  const aKeys = Object.keys(a);
+  return aKeys.length === Object.keys(b).length
+    && aKeys.every((key) => Object.hasOwn(b, key)
+      && sameJson((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
+}
+
 // Whether a text block holds the structured content as JSON, as the specification asks a tool to add.
 function mirrors(block: ContentBlock, structured: unknown): boolean {
   if (block.type !== 'text') {
     return false;
   }
   try {
-    return JSON.stringify(JSON.parse(block.text)) === JSON.stringify(structured);
+    return sameJson(JSON.parse(block.text), structured);
   } catch {
     return false;
   }
