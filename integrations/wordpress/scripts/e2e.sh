@@ -2,7 +2,8 @@
 # The plugin end to end: WordPress at http://localhost:5046 with the plugin, a post to find, a post for members
 # only, a page longer than one part of get_post, and a page per form of the chat, then the Playwright tests with the
 # built AI Wallet and pretty permalinks, then the sign in tests again with plain permalinks, then the WooCommerce tests
-# once WooCommerce and its products are in. Each run keeps its screenshots in test-results/<pass>.
+# once WooCommerce and its products are in, once per stock display setting. Each run keeps its screenshots in
+# test-results/<pass>.
 # The stack and its volumes are removed on exit. Needs the SDK built (npm run build) and the wallet built in
 # ../aiwallet, or AIWALLET_DIST.
 set -euo pipefail
@@ -66,5 +67,14 @@ shirt="$(product --name='Trail Runner Shirt' --type=variable \
 wp wc product_variation create "$shirt" --user=admin --regular_price=30 --attributes='[{"name":"Size","option":"S"}]'
 wp wc product_variation create "$shirt" --user=admin --regular_price=35 --attributes='[{"name":"Size","option":"L"}]'
 product --name='Trail Runner Kit' --type=grouped --grouped_products="[$cap,$socks]"
-WP_WOOCOMMERCE=active npx playwright test -c "$here/playwright.config.ts" --output "$here/test-results/woocommerce" \
-  woocommerce.e2e "$@"
+product --name='Trail Runner Laces' --regular_price=5 --manage_stock=true --stock_quantity=2
+# e2e/hidden-prices.php hides the price of these two, as a plugin that hides prices does.
+product --name='Trail Runner Gloves' --regular_price=40 --sale_price=30 --manage_stock=true --stock_quantity=5
+product --name='Trail Runner Poles' --regular_price=60
+
+# The WooCommerce tests, once for each stock display setting of the shop, which the pass names in WP_WOOCOMMERCE.
+for format in always low_amount no_amount; do
+  wp option update woocommerce_stock_format "${format/always/}"
+  WP_WOOCOMMERCE="$format" npx playwright test -c "$here/playwright.config.ts" \
+    --output "$here/test-results/woocommerce-$format" woocommerce.e2e "$@"
+done
