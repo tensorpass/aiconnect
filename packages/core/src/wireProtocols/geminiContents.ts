@@ -130,7 +130,9 @@ const INT64_BOUNDS = ['minItems', 'maxItems', 'minLength', 'maxLength', 'minProp
 
 // Gemini's OpenAPI style schema as JSON Schema: lower case types, `nullable` as a null type, int64 bounds
 // as numbers, and no `propertyOrdering`, which other providers refuse. A nullable enum lists null among its
-// values too, since JSON Schema checks `enum` apart from `type` and would refuse the null the type allows.
+// values too, since JSON Schema checks `enum` apart from `type` and would refuse the null the type allows. A nullable
+// schema with no type of its own, as Google's Gen AI SDK writes `type: ['string', 'number', 'null']` or an `anyOf`
+// holding `{ type: 'null' }`, lists the null type among its `anyOf`, since dropping `nullable` would refuse it.
 function jsonSchemaOf(schema: JsonSchema): JsonSchema {
   const converted: JsonSchema = { ...schema };
   delete converted.propertyOrdering;
@@ -155,7 +157,8 @@ function jsonSchemaOf(schema: JsonSchema): JsonSchema {
     converted.items = jsonSchemaOf(schema.items as JsonSchema);
   }
   if (Array.isArray(schema.anyOf)) {
-    converted.anyOf = (schema.anyOf as JsonSchema[]).map(jsonSchemaOf);
+    const variants = (schema.anyOf as JsonSchema[]).map(jsonSchemaOf);
+    converted.anyOf = schema.nullable && typeof schema.type !== 'string' ? [...variants, { type: 'null' }] : variants;
   }
   return converted;
 }

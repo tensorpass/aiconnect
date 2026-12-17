@@ -27,6 +27,28 @@ test('a nullable enum keeps null among its values, so the null its type allows p
   assert.deepEqual(properties.genre, { type: 'string', enum: ['novel', 'poetry'] });
 });
 
+// Google's Gen AI SDK writes `type: ['string', 'number', 'null']`, and an `anyOf` holding `{ type: 'null' }`, as an
+// `anyOf` without the null and `nullable: true` beside it, since Gemini's schema has no null type.
+test('a nullable anyOf keeps the null type among its variants, so a nullable field still takes null', () => {
+  const { request } = geminiContents.read({
+    contents: QUESTION,
+    tools: [{ functionDeclarations: [{
+      name: 'search',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          size: { nullable: true, anyOf: [{ type: 'STRING' }, { type: 'NUMBER' }] },
+          genre: { anyOf: [{ type: 'STRING' }, { type: 'NUMBER' }] },
+        },
+        required: ['size', 'genre'],
+      },
+    }] }],
+  }, URL_GENERATE);
+  const properties = request.tools?.[0].inputSchema.properties as Record<string, unknown>;
+  assert.deepEqual(properties.size, { anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'null' }] });
+  assert.deepEqual(properties.genre, { anyOf: [{ type: 'string' }, { type: 'number' }] });
+});
+
 test('the int64 bounds Google\'s Gen AI SDK writes as strings become the integers JSON Schema takes', () => {
   const { request } = geminiContents.read({
     contents: QUESTION,
