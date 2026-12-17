@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { WalletRequestError } from '../walletProvider.ts';
-import { allowedToolUse, filePart, requestToolArguments } from './wireProtocol.ts';
+import { allowedToolUse, filePart, requestToolArguments, textList } from './wireProtocol.ts';
 
 test('tool call arguments the shared parser refuses are a request refused with a 400', () => {
   const refusals = [['null', 'not a JSON object'], ['[1,2]', 'not a JSON object'], ['{"q', 'not JSON']];
@@ -25,6 +25,20 @@ test('a UTF-8 text file is taken without its parameters, and one in another char
   assert.throws(() => filePart('data:text/plain;charset=iso-8859-1;base64,Q2Fm6Q==', 'menu.txt'), {
     name: 'WalletRequestError', status: 400, message: 'AI Wallet does not take text/plain;charset=iso-8859-1 files',
   });
+});
+
+test('a list of texts is taken, and any other value is refused with a 400 that names the field', () => {
+  assert.deepEqual(textList(undefined, 'names'), []);
+  assert.deepEqual(textList(null, 'names'), []);
+  assert.deepEqual(textList([], 'names'), []);
+  assert.deepEqual(textList(['search'], 'names'), ['search']);
+  for (const value of ['search', 2, {}, [1], ['search', 2]]) {
+    assert.throws(() => textList(value, 'toolConfig.names'), {
+      name: 'WalletRequestError',
+      status: 400,
+      message: 'The field toolConfig.names of the request is not a list of texts',
+    });
+  }
 });
 
 test('the allowed tools offer the model only the functions they name, one required function being the choice', () => {

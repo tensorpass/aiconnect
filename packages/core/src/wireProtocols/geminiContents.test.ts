@@ -80,6 +80,23 @@ test('allowedFunctionNames offers the model only the functions it names', () => 
   assert.deepEqual(all.tools?.map((tool) => tool.name), ['search', 'reserve', 'cancel']);
 });
 
+test('allowed function names that are not a list of texts are refused with a 400 that names the field', () => {
+  const tools = [{ functionDeclarations: [{ name: 'search' }] }];
+  const read = (allowedFunctionNames: unknown) => geminiContents.read(
+    { contents: QUESTION, tools, toolConfig: { functionCallingConfig: { mode: 'AUTO', allowedFunctionNames } } },
+    URL_GENERATE,
+  );
+  for (const allowedFunctionNames of ['search', { 0: 'search' }, 2, ['search', 2]]) {
+    assert.throws(() => read(allowedFunctionNames), {
+      status: 400,
+      message: 'The field toolConfig.functionCallingConfig.allowedFunctionNames of the request is not a list of texts',
+    });
+  }
+  for (const allowedFunctionNames of [undefined, null, []]) {
+    assert.doesNotThrow(() => read(allowedFunctionNames));
+  }
+});
+
 test('an allowed function name the request does not declare is refused with a 400 that names it', () => {
   const tools = [{ functionDeclarations: [{ name: 'search' }] }];
   for (const mode of ['ANY', 'AUTO']) {

@@ -21,7 +21,7 @@ import { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  allowedToolUse, EMPTY_PARAMETERS, filePart, LOGPROBS, objectList, refuseUnlistedFields, toolResultContent,
+  allowedToolUse, EMPTY_PARAMETERS, filePart, LOGPROBS, objectList, refuseUnlistedFields, textList, toolResultContent,
   unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, RequestFields, ToolMode, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
@@ -286,7 +286,7 @@ function readToolUse(body: GenerateBody): ToolUse {
   const tools = readTools(body.tools);
   const calling = body.toolConfig?.functionCallingConfig;
   const mode = calling?.mode ? TOOL_MODES[calling.mode] : undefined;
-  const names = calling?.allowedFunctionNames ?? [];
+  const names = textList(calling?.allowedFunctionNames, 'toolConfig.functionCallingConfig.allowedFunctionNames');
   return names.length ? allowedToolUse(tools, mode, names) : { tools, toolChoice: mode };
 }
 
