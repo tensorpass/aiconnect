@@ -15,8 +15,8 @@ const LAZY_SDKS = [
   '@llamaindex/openai',
 ];
 
-// The bookshop page, the return page of the web sign ins, and the store manager's desk of the shop's deletions.
-const PAGES = { main: 'index.html', callback: 'callback.html', approvals: 'approvals.html' };
+// The bookshop, its account-free visit, the return page of the web sign ins, and the manager's desk.
+const PAGES = { main: 'index.html', try: 'try.html', callback: 'callback.html', approvals: 'approvals.html' };
 
 export default defineConfig({
   plugins: [react(), demoServer()],

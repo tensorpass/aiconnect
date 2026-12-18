@@ -3,6 +3,8 @@ import { ConnectButton, useAiChat, useAiConnect } from '@tensorpass/aiconnect-re
 import { ChatView } from './ChatView.tsx';
 import { demoTools } from './demoTools.ts';
 import { SegmentedControl } from './SegmentedControl.tsx';
+import { COPY } from './try/copy.ts';
+import { readSettings } from './modules/playgroundSettings.ts';
 import { SdkMode } from './sdkMode/SdkMode.tsx';
 
 const SYSTEM = 'You recommend books from this site\'s catalog. Always search the catalog before recommending.';
@@ -45,11 +47,18 @@ function Chats() {
   );
 }
 
+function Visit() {
+  const { lang } = readSettings(window.location.search);
+  const href = lang === 'en' ? '/try.html' : '/try.html?lang=' + lang;
+  return <a className="try-link" lang={lang} href={href}>{COPY[lang].try}</a>;
+}
+
 export function App() {
   return (
     <main>
       <h1>Bookshop demo</h1>
       <Connection />
+      <Visit />
       <Chats />
     </main>
   );

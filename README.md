@@ -788,6 +788,16 @@ npm run dev         # the demo on port 4605
 npm run brand -w @tensorpass/aiconnect-design -- <folder>   # the TensorPass logo files
 ```
 
+### Try the bookshop without an account
+
+With the demo running, select **Try without an account** or open [the local demo](http://localhost:4605/try.html). It works without AI Wallet, a site key or a subscription. The [scripted model](apps/demo/src/try/model.ts) stands in for a provider. The SDK runs the tool calls and handles approval.
+
+1. Choose one of three prompts. The shop searches its catalog and streams a short recommendation. Expand `search_books` to see the arguments and results.
+2. Select **Order** and approve or decline the example order. Only an approved call reaches `place_order`. The shop keeps orders in page memory until you reload. No payment or shipment takes place.
+3. Select **Start over**, then **Simulate an error**. **Retry** repeats the search. **Stop** interrupts a streaming recommendation.
+
+The local page never creates an AI Connect client or reads a saved account. To try your own prompts with a live model, open the [connected demo](http://localhost:4605/).
+
 ## Security
 
 Report a vulnerability in private to security@tensorpass.app. [SECURITY.md](SECURITY.md) describes the process.

@@ -71,3 +71,18 @@ input {
   outline: 2px solid #1f1d18;
   outline-offset: 2px;
 }
+
+.try-link {
+  display: inline-block;
+  margin-top: 16px;
+  padding: 10px 16px;
+  border: 1px solid #1e5949;
+  border-radius: 8px;
+  color: #1e5949;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.try-link:hover {
+  background: #e4efe8;
+}
