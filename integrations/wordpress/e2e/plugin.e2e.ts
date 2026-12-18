@@ -177,6 +177,22 @@ test('the MCP tools bound their arguments and refuse a query longer than WP_Quer
   expect(longest.content[0].text).toContain('No post or page matches');
 });
 
+test('the MCP server answers a call to a tool it does not have with a JSON-RPC error', async ({ request }) => {
+  // MCP (2025-11-25, server/tools, Error Handling) lists an unknown tool among the protocol errors, answered with
+  // -32602, not as a tool result whose text a model reads. Sent as raw JSON-RPC, since the MCP client only calls
+  // tools by the names it is given.
+  const call = async (params: Record<string, unknown>) => {
+    const response = await request.post(MCP_URL, { data: { jsonrpc: '2.0', id: 7, method: 'tools/call', params } });
+    expect(response.ok()).toBeTruthy();
+    return response.json();
+  };
+  expect(await call({ name: 'delete_post', arguments: {} })).toEqual({
+    jsonrpc: '2.0', id: 7, error: { code: -32602, message: 'Unknown tool: delete_post' },
+  });
+  expect((await call({ arguments: {} })).error.code).toBe(-32602);
+  expect((await call({ name: ['get_post'], arguments: {} })).error.code).toBe(-32602);
+});
+
 test('the block writes the chat with the site\'s MCP server, return page and dev-id, and loads its script', async ({
   page,
 }) => {

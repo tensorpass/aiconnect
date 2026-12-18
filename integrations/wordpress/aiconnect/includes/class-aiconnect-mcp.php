@@ -71,7 +71,7 @@ final class AIConnect_Mcp {
 			case 'tools/list':
 				return self::result( $message['id'], array( 'tools' => self::tools() ) );
 			case 'tools/call':
-				return self::result( $message['id'], self::call( $params ) );
+				return self::tools_call( $message['id'], $params );
 			default:
 				return self::error( $message['id'], -32601, 'Method not found', 200 );
 		}
@@ -140,16 +140,22 @@ final class AIConnect_Mcp {
 		);
 	}
 
-	private static function call( array $params ): array {
-		$arguments = is_array( $params['arguments'] ?? null ) ? $params['arguments'] : array();
-		switch ( $params['name'] ?? '' ) {
-			case 'search_posts':
-				return self::search_posts( $arguments );
-			case 'get_post':
-				return self::get_post( $arguments );
-			default:
-				return self::tool_error( 'Unknown tool.' );
+	/**
+	 * Answers a tools/call. A name that is no tool of this server is a protocol error, as MCP (2025-11-25,
+	 * server/tools, Error Handling) lists unknown tools: -32602 in the JSON-RPC error, not a tool result marked
+	 * isError, which is for a tool that ran and failed, such as a call with an id no post has.
+	 *
+	 * @param mixed $id     The request's id.
+	 * @param array $params The request's params.
+	 */
+	private static function tools_call( $id, array $params ): WP_REST_Response {
+		$name = $params['name'] ?? null;
+		if ( ! in_array( $name, array_column( self::tools(), 'name' ), true ) ) {
+			$message = is_string( $name ) ? 'Unknown tool: ' . $name : 'Invalid params: name must be the name of a tool';
+			return self::error( $id, -32602, $message, 200 );
 		}
+		$arguments = is_array( $params['arguments'] ?? null ) ? $params['arguments'] : array();
+		return self::result( $id, 'get_post' === $name ? self::get_post( $arguments ) : self::search_posts( $arguments ) );
 	}
 
 	private static function search_posts( array $arguments ): array {
