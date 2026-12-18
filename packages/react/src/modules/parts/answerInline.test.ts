@@ -160,6 +160,58 @@ test('a long address is cut in its label and kept whole in its link', () => {
   ]);
 });
 
+const isolated = (label: string) => `\u2066${label}\u2069`;
+const word = (segment: string) => `\u2068${segment}\u2069`;
+
+test('an address in another script is labelled as it is written, apart from the text around it', () => {
+  const addresses: [string, string][] = [
+    ['https://shop.example/he/החזרות', isolated(`shop.example/he/${word('החזרות')}`)],
+    ['https://shop.example/ar/الإرجاع', isolated(`shop.example/ar/${word('الإرجاع')}`)],
+    ['https://shop.example/fr/numéros', isolated(`shop.example/fr/${word('numéros')}`)],
+    ['https://shop.example/fr/num%c3%a9ros', isolated(`shop.example/fr/${word('numéros')}`)],
+    ['https://shop.example/fr/nume%CC%81ros', isolated(`shop.example/fr/${word('nume\u0301ros')}`)],
+    ['<https://shop.example/he/החזרות>', isolated(`shop.example/he/${word('החזרות')}`)],
+    ['https://shop.example/عروض/2024/12', isolated(`shop.example/${word('عروض')}/2024/12`)],
+  ];
+  for (const [text, label] of addresses) {
+    const [run] = inlineRuns(text);
+    assert.deepEqual(run.kind === 'link' && run.runs, [{ kind: 'text', text: label }], text);
+    assert.equal(run.kind === 'link' && run.href, text.replace(/^<|>$/g, ''), text);
+  }
+});
+
+test('an address label shows only letters and numbers decoded, and keeps the escapes of anything else', () => {
+  const addresses: [string, string][] = [
+    ['https://shop.example/a%20b', 'shop.example/a%20b'],
+    ['https://shop.example/a%E2%80%AEb', 'shop.example/a%E2%80%AEb'],
+    ['https://shop.example/a%00b', 'shop.example/a%00b'],
+    ['https://shop.example/a%E0%A4', 'shop.example/a%E0%A4'],
+    ['https://shop.example/a%2Fb', 'shop.example/a%2Fb'],
+    ['https://shop.example/%2541', 'shop.example/%2541'],
+    ['https://shop.example/%E3%85%A4%E3%85%A4', 'shop.example/%E3%85%A4%E3%85%A4'],
+    ['https://shop.example/%E2%A0%80', 'shop.example/%E2%A0%80'],
+    ['https://shop.example/%E2%88%95paypal.com', 'shop.example/%E2%88%95paypal.com'],
+    ['https://shop.example/%CC%B8b', 'shop.example/%CC%B8b'],
+    ['https://shop.example/%F0%9F%98%80', 'shop.example/%F0%9F%98%80'],
+    [`https://shop.example/a${'%CC%8D'.repeat(3)}`, isolated(`shop.example/${word('a\u030d\u030d%CC%8D')}`)],
+  ];
+  for (const [text, label] of addresses) {
+    const [run] = inlineRuns(text);
+    assert.deepEqual(run.kind === 'link' && run.runs, [{ kind: 'text', text: label }], text);
+  }
+});
+
+test('an address label keeps its host as the browser encodes it', () => {
+  const [run] = inlineRuns('https://www.аpple.example/menu');
+  assert.deepEqual(run.kind === 'link' && run.runs, [{ kind: 'text', text: 'xn--pple-43d.example/menu' }]);
+});
+
+test('a long address in another script is cut between whole characters', () => {
+  const [run] = inlineRuns(`https://shop.example/${'𠀀'.repeat(40)}`);
+  const label = isolated(`shop.example/${word(`${'𠀀'.repeat(26)}…`)}`);
+  assert.deepEqual(run.kind === 'link' && run.runs, [{ kind: 'text', text: label }]);
+});
+
 const plain = (text: string): InlineRun => ({ kind: 'text', text });
 const em = (...runs: InlineRun[]): InlineRun => ({ kind: 'em', runs });
 const strong = (...runs: InlineRun[]): InlineRun => ({ kind: 'strong', runs });

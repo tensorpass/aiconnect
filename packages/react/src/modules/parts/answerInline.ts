@@ -84,11 +84,48 @@ function opensSafely(href: string): boolean {
   return WEB_OR_MAIL.test(href) || onSite(href);
 }
 
+const ESCAPES = /(?:%[\da-f]{2})+/gi;
+const READABLE = /^[\p{L}\p{N}]$/u;
+const MARK = /^\p{M}$/u;
+const IGNORABLE = /^\p{Default_Ignorable_Code_Point}$/u;
+const ASCII = /^[\x20-\x7e]*$/;
+const MAX_MARKS = 2;
+const SEGMENT = /[^/]+/g;
+
+function decodedEscapes(escapes: string, after: string): string {
+  let characters: string[];
+  try {
+    characters = [...decodeURIComponent(escapes)];
+  } catch {
+    return escapes;
+  }
+  let afterLetter = READABLE.test(after);
+  let marks = 0;
+  return characters.map((character) => {
+    const mark = MARK.test(character);
+    const shown = !IGNORABLE.test(character)
+      && (mark ? afterLetter && marks < MAX_MARKS : READABLE.test(character));
+    marks = shown && mark ? marks + 1 : 0;
+    afterLetter = shown;
+    return shown ? character : encodeURIComponent(character);
+  }).join('');
+}
+
+function readablePath(path: string): string {
+  return path.replace(ESCAPES, (escapes, at: number) => decodedEscapes(escapes, at > 0 ? path[at - 1] : ''));
+}
+
 // A bare address as a reader scans it: the host without www and the path, cut at LABEL_LENGTH.
 function addressLabel(href: string): string {
   const url = new URL(href);
-  const label = `${url.host.replace(/^www\./i, '')}${url.pathname.replace(/\/$/, '')}`;
-  return label.length > LABEL_LENGTH ? `${label.slice(0, LABEL_LENGTH - 1)}…` : label;
+  const whole = `${url.host.replace(/^www\./i, '')}${readablePath(url.pathname).replace(/\/$/, '')}`;
+  const characters = [...whole];
+  const label = characters.length > LABEL_LENGTH ? `${characters.slice(0, LABEL_LENGTH - 1).join('')}…` : whole;
+  if (ASCII.test(whole)) {
+    return label;
+  }
+  const segments = label.replace(SEGMENT, (segment) => (ASCII.test(segment) ? segment : `\u2068${segment}\u2069`));
+  return `\u2066${segments}\u2069`;
 }
 
 // A CommonMark autolink to the web or to mail, as in `<https://example.com/menu>`: its whole address is the one the
