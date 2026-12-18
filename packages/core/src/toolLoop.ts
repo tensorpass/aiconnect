@@ -369,11 +369,21 @@ async function answerWaitingCalls(run: ConversationRun,
   }
 }
 
+// A run takes at least one step, and a whole number of them, so a `maxSteps` of 0, below 0 or NaN is refused where the
+// run starts, as an approval card's delay that is not above 0 is (approval/approvalPolicy.ts), in place of a run that
+// never asks the model and returns no answer.
+function checkMaxSteps(maxSteps: number | undefined): void {
+  if (maxSteps !== undefined && !(Number.isInteger(maxSteps) && maxSteps >= 1)) {
+    throw new RangeError(`A conversation's maxSteps must be a whole number of 1 or more, and was ${String(maxSteps)}`);
+  }
+}
+
 // Returns the messages the conversation gained: assistant turns and tool results, ending with
 // the final assistant answer.
 export async function runConversation(options: ConversationOptions): Promise<ChatMessage[]> {
   // A run stopped before it began resumes no call, runs no allowed call and asks nothing.
   options.signal?.throwIfAborted();
+  checkMaxSteps(options.maxSteps);
   const run = startRun(options);
   const { tools } = options;
   // The catalog is read once, at the first step that offers tools. A run of one step never reads it, so
