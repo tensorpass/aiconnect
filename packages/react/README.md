@@ -7,10 +7,19 @@ npm install @tensorpass/aiconnect @tensorpass/aiconnect-react
 ```
 
 ```tsx
+import { AiConnect } from '@tensorpass/aiconnect';
 import { AiConnectProvider, AiChatPanel } from '@tensorpass/aiconnect-react';
 import '@tensorpass/aiconnect-react/styles.css';
 
-<AiChatPanel mcp="/api/mcp" system="You answer questions about this site." credit />
+const client = new AiConnect();
+
+export function App() {
+  return (
+    <AiConnectProvider client={client}>
+      <AiChatPanel mcp="/api/mcp" system="You answer questions about this site." credit />
+    </AiConnectProvider>
+  );
+}
 ```
 
 `credit` draws the TensorPass mark and the line "AI features powered by TensorPass" under the question box, in the page's language, and leaves it out inside the TensorPass app's own browser (`client.walletHost` is `'app'`); a page in Chrome on Android that the app answers over the local connection (`'local'`) keeps it. `footer` adds your own line beside it.
