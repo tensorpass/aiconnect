@@ -7,6 +7,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import type { ToolCall } from '@tensorpass/aiconnect';
 import { useAiConnect } from '@tensorpass/aiconnect-react';
 import type { ChatTurn } from '@tensorpass/aiconnect-react';
+import { sdkErrorMessage } from './sdkErrorMessage.ts';
 import type { SdkRun, SdkRunner } from './sdkRun.ts';
 
 type TurnHooks = Pick<SdkRun, 'onText' | 'onToolCall' | 'onToolResult'>;
@@ -46,7 +47,7 @@ export function useSdkChat(runner: SdkRunner, system: string) {
       await runner({ aiconnect: client, system, question: text, signal: controller.signal, ...hooks });
     } catch (reason) {
       if (!controller.signal.aborted) {
-        setError(reason instanceof Error ? reason.message : String(reason));
+        setError(sdkErrorMessage(reason));
       }
     } finally {
       setBusy(false);
