@@ -51,6 +51,9 @@ test('without the wallet, a web account signed in on an earlier visit connects t
   assert.equal(state.status, 'connected');
   assert.equal(state.status === 'connected' && state.account, 'openrouter');
   assert.equal(state.status === 'connected' && state.model, 'vendor/model');
+  // The key stays in the site's storage. The state the page renders names the account and does not carry it.
+  assert.equal(JSON.stringify(state).includes('sk-or-1'), false);
+  assert.equal('key' in state, false);
   assert.deepEqual(client.webAccounts, ['openrouter']);
   await client.disconnect();
   assert.equal(client.state.status, 'noWallet');
