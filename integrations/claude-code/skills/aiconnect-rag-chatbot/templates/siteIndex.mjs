@@ -70,7 +70,7 @@ export function passagesOf(page) {
 }
 
 function countTerms(tokens) {
-  const counts = {};
+  const counts = Object.create(null);
   for (const token of tokens) {
     counts[token] = (counts[token] ?? 0) + 1;
   }
@@ -85,7 +85,7 @@ export function buildIndex(pages, builtAt = new Date().toISOString()) {
     const tokens = [...tokenize(passage.text), ...Array(TITLE_WEIGHT).fill(titleTokens).flat()];
     return { ...passage, length: tokens.length, terms: countTerms(tokens) };
   });
-  const documentFrequency = {};
+  const documentFrequency = Object.create(null);
   for (const passage of passages) {
     for (const term of Object.keys(passage.terms)) {
       documentFrequency[term] = (documentFrequency[term] ?? 0) + 1;
@@ -98,7 +98,7 @@ export function buildIndex(pages, builtAt = new Date().toISOString()) {
 function score(index, passage, terms) {
   return terms.reduce((sum, term) => {
     const frequency = passage.terms[term];
-    if (!frequency) {
+    if (typeof frequency !== 'number') {
       return sum;
     }
     const holders = index.documentFrequency[term];
