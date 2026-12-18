@@ -23,7 +23,16 @@ export function ChatView({ turns, busy, error, send, stop }: ChatViewProps) {
   };
 
   return (
-    <section>
+    <section className="chat-view">
+      <form className="chat-composer" onSubmit={submit}>
+        <input
+          value={question}
+          onChange={(event) => setQuestion(event.target.value)}
+          placeholder="A calm book for tonight"
+        />
+        <button type="submit" disabled={busy}>Ask</button>
+        {busy ? <button type="button" onClick={stop}>Stop</button> : null}
+      </form>
       {turns.map((turn, index) => (
         <article key={index} className="turn">
           <p className="question">{turn.question}</p>
@@ -34,15 +43,6 @@ export function ChatView({ turns, busy, error, send, stop }: ChatViewProps) {
         </article>
       ))}
       {error ? <p className="error">{error}</p> : null}
-      <form onSubmit={submit}>
-        <input
-          value={question}
-          onChange={(event) => setQuestion(event.target.value)}
-          placeholder="A calm book for tonight"
-        />
-        <button type="submit" disabled={busy}>Ask</button>
-        {busy ? <button type="button" onClick={stop}>Stop</button> : null}
-      </form>
     </section>
   );
 }

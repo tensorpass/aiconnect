@@ -36,6 +36,14 @@ form {
   gap: 8px;
 }
 
+.chat-composer {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 0;
+  background: #faf9f6;
+}
+
 input {
   flex: 1;
   padding: 10px;
