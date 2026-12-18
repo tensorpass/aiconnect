@@ -6,6 +6,7 @@
 // can write, could name a redirect off the site. The page takes the code at once and drops the fragment, so the
 // code stays in neither the address bar nor the tab's history.
 
+import { parsedAddress } from '../address.ts';
 import { fromBase64url, SECRET_BYTES, SESSION_BYTES } from './frameCipher.ts';
 
 const LANDING_PREFIX = '#tensorpass-bind=';
@@ -23,7 +24,7 @@ export interface PageAddress {
 
 /** The landing an address holds, or null when its fragment holds none or a malformed one. */
 export function landingOf(address: string): Landing | null {
-  const hash = URL.parse(address)?.hash ?? '';
+  const hash = parsedAddress(address)?.hash ?? '';
   if (!hash.startsWith(LANDING_PREFIX)) {
     return null;
   }
