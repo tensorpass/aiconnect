@@ -8,6 +8,8 @@
 # modules, the connect window or the demo meets them on every pull request. It keeps no retry, so a test that
 # fails at random shows here and gets fixed at its source. Its Chromium is cached under the version of
 # @playwright/test, and the job uploads the traces of the failed tests.
+# A fourth job builds the WordPress plugin's archive and checks its PHP against the plugin's own phpcs.xml.dist,
+# so a package the plugin cannot build, or a coding standard regression, stops a pull request before a release.
 # The wallet's end to end tests run in the wallet's repository, against the demo of this one. The jobs read
 # the repository and write nothing to it. Each action is pinned to the commit of a release, since a tag can
 # be moved to other code after a review.
@@ -96,3 +98,33 @@ jobs:
           name: demo-test-results
           path: apps/demo/test-results
           retention-days: 7
+
+  wordpress:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      # package.sh copies the Web Components script the build writes, so the build comes first.
+      - run: npm run build -w packages
+      - run: bash integrations/wordpress/scripts/package.sh
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.1'
+          tools: composer, phpcs
+          coverage: none
+      # The repository ships no composer.json, so the WordPress standard is installed beside the runner for this
+      # job alone. phpcs finds a standard only through installed_paths, which the WordPress package and its
+      # dependencies each need, since the composer plugin that would set them is not allowed to run.
+      - name: Install the WordPress coding standards
+        run: |
+          composer global require --no-interaction --no-progress wp-coding-standards/wpcs
+          vendor="$(composer global config vendor-dir --absolute)"
+          phpcs --config-set installed_paths "$vendor/wp-coding-standards/wpcs,$vendor/phpcompatibility/php-compatibility,$vendor/phpcompatibility/phpcompatibility-wp,$vendor/phpcompatibility/phpcompatibility-paragonie"
+      - run: phpcs --standard=integrations/wordpress/phpcs.xml.dist

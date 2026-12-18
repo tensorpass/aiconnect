@@ -11,7 +11,9 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { BOOK_TOOLS, SEARCH_BOOKS, searchBooks } from './catalog.mjs';
 import { prepareMcp } from './cors.mjs';
 
-const PORT = 7107;
+// The port PORT names, or the example's own. A test sets it to 0, so the OS picks a free port, and reads the one it
+// picked back from the line the server prints.
+const PORT = Number(process.env.PORT ?? 7107);
 // The sites that may call this server from another origin, separated by commas, or *. Empty while the page and the
 // server share one origin.
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN ?? '';
@@ -51,11 +53,17 @@ async function handlePage(response) {
   response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(page);
 }
 
-createServer((request, response) => {
+const server = createServer((request, response) => {
   const { pathname } = new URL(request.url ?? '/', 'http://localhost');
   const handled = pathname === '/api/mcp' ? handleMcp(request, response) : handlePage(response);
   handled.catch((error) => {
     console.error(error);
     response.writeHead(500).end();
   });
-}).listen(PORT, () => console.log(`Bookshop on http://localhost:${PORT}`));
+});
+
+server.listen(PORT, () => {
+  const address = server.address();
+  const port = typeof address === 'object' && address ? address.port : PORT;
+  console.log(`Bookshop on http://localhost:${port}`);
+});
