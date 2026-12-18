@@ -64,7 +64,7 @@ The commands below are the ones the continuous integration job runs, in the same
 
 Run `npm run build` before `npm test`. One test of `@tensorpass/aiconnect-elements` measures the loader's size and bundles the stylesheet that the build of `@tensorpass/aiconnect-react` writes.
 
-`npm run dev` builds the four packages, since the demo imports their built files, then starts the demo, a bookshop playground on http://localhost:4605. It shows each interface module with `?module=panel`, `popup`, `inline`, `page` or `search`. A conversation in the demo needs AI Wallet installed in the browser, since the wallet holds the account that answers.
+`npm run dev` builds the four packages, since the demo imports their built files, then starts the demo, a bookshop playground on http://localhost:4605. It shows each interface module with `?module=panel`, `popup`, `inline`, `page` or `search`. To chat in the demo, use AI Wallet or sign in with OpenRouter in a browser without the extension. If the demo has a site key, that browser also offers TensorPass sign-in.
 
 ## Layout
 
