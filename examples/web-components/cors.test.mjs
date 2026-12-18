@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { corsHeaders, prepareMcp } from './cors.mjs';
+import { corsHeaders, hostAllowed, prepareMcp } from './cors.mjs';
 
 const SITE = 'https://mysite.example';
 const SERVER_HOST = 'tools.example';
@@ -107,4 +107,25 @@ test('a method other than POST or OPTIONS is refused with 405, and still names a
   assert.equal(response.status, 405);
   assert.equal(response.headers.Allow, 'POST, OPTIONS');
   assert.equal(response.headers['Access-Control-Allow-Origin'], SITE);
+});
+
+test('a page whose DNS name was rebound to the server is refused by its Host, though its Origin and Sec-Fetch-Site agree', () => {
+  const hosts = ['localhost:7107', '127.0.0.1:7107'];
+  const rebound = {
+    method: 'POST',
+    headers: { host: 'attacker.example:7107', origin: 'http://attacker.example:7107', 'sec-fetch-site': 'same-origin' },
+  };
+  const response = responseOf();
+  assert.equal(prepareMcp(rebound, response, '', hosts), true);
+  assert.equal(response.status, 403);
+
+  const own = responseOf();
+  const local = { method: 'POST', headers: { host: 'localhost:7107', origin: 'http://localhost:7107' } };
+  assert.equal(prepareMcp(local, own, '', hosts), false);
+});
+
+test('with no list of hosts every Host is kept, and a Host compares in lower case', () => {
+  assert.equal(hostAllowed(requestOf('POST', { host: 'any.example' }), undefined), true);
+  assert.equal(hostAllowed(requestOf('POST', { host: 'LocalHost:7107' }), ['localhost:7107']), true);
+  assert.equal(hostAllowed({ method: 'POST', headers: {} }, ['localhost:7107']), false);
 });

@@ -28,6 +28,18 @@ function ownOrigin(request, origin) {
   return request.headers['sec-fetch-site'] === 'same-origin' || (typeof host === 'string' && hostOf(origin) === host);
 }
 
+// The Host header a browser sends names the address it dialled, which a page whose DNS name was rebound to this
+// machine sets to its own name, and with it Origin and Sec-Fetch-Site: same-origin. Neither says the request is for
+// this server, so the MCP specification asks the server to check the Host against the names it answers to.
+// `hosts` is the list of host names (with their port) this server answers to; undefined keeps every Host.
+export function hostAllowed(request, hosts) {
+  if (!hosts) {
+    return true;
+  }
+  const { host } = request.headers;
+  return typeof host === 'string' && hosts.includes(host.toLowerCase());
+}
+
 export function originAllowed(origin, allowed) {
   const list = allowList(allowed);
   return list.includes('*') || list.includes(origin);
@@ -51,10 +63,15 @@ export function corsHeaders({ origin, allowed, requestedHeaders }) {
   };
 }
 
-// Answers 403 to an origin that is neither the server's own nor allowed, a preflight with 204, and a method this
-// server does not take with 405. It stamps a POST with the CORS headers before the MCP transport writes the body.
-// Returns true when the response is already finished.
-export function prepareMcp(request, response, allowed) {
+// Answers 403 to a Host the server does not answer to (when `hosts` lists them), 403 to an origin that is neither
+// the server's own nor allowed, a preflight with 204, and a method this server does not take with 405. It stamps a
+// POST with the CORS headers before the MCP transport writes the body. Returns true when the response is already
+// finished.
+export function prepareMcp(request, response, allowed, hosts) {
+  if (!hostAllowed(request, hosts)) {
+    response.writeHead(403).end();
+    return true;
+  }
   const origin = typeof request.headers.origin === 'string' ? request.headers.origin : undefined;
   if (origin && !ownOrigin(request, origin) && !originAllowed(origin, allowed)) {
     response.writeHead(403).end();

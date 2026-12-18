@@ -34,6 +34,19 @@ names, `Access-Control-Max-Age: 600`, and `mcp-session-id` exposed. The client o
 allows the headers each preflight names. A request from any other origin gets 403, as the
 MCP specification asks. The page the server serves itself needs no allow list.
 
+The server also checks the `Host` header against the names it answers to: `localhost`, `127.0.0.1` and `[::1]`, with
+or without the port, and answers 403 to any other. A page whose DNS name an attacker rebinds to your machine sends its
+own name as `Host` and `Origin`, and the browser marks the request same-origin, so neither tells the server that the
+request is for it. The MCP specification asks a server to validate both. When the server is reached by a name of its
+own, put the name, or several separated by commas, in `ALLOWED_HOST`:
+
+```bash
+ALLOWED_HOST=tools.example.com ALLOWED_ORIGIN=https://mysite.example npm start
+```
+
+A proxy that forwards the original `Host` header needs that name in `ALLOWED_HOST`. One that rewrites it to the
+server's own address needs no change.
+
 ## Another language
 
 `locale` gives the chat its copy and its direction. An Arabic page sets the language and the direction on its root,

@@ -15,6 +15,13 @@ const PORT = 7107;
 // The sites that may call this server from another origin, separated by commas, or *. Empty while the page and the
 // server share one origin.
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN ?? '';
+// The host names this server answers to, so that a page whose DNS name was rebound to this machine is refused
+// (cors.mjs). ALLOWED_HOST adds the names a deployed server is reached by, such as tools.example.com, separated by
+// commas. A name with no port is also taken with this server's port.
+const HOSTS = ['localhost', '127.0.0.1', '[::1]', ...(process.env.ALLOWED_HOST ?? '').split(',')]
+  .map((name) => name.trim().toLowerCase())
+  .filter(Boolean)
+  .flatMap((name) => (/:\d+$/.test(name) ? [name] : [name, `${name}:${PORT}`]));
 
 function bookServer() {
   const server = new Server({ name: 'bookshop', version: '0.1.0' }, { capabilities: { tools: {} } });
@@ -33,7 +40,7 @@ function bookServer() {
 }
 
 async function handleMcp(request, response) {
-  if (prepareMcp(request, response, ALLOWED_ORIGIN)) {
+  if (prepareMcp(request, response, ALLOWED_ORIGIN, HOSTS)) {
     return;
   }
   const server = bookServer();
