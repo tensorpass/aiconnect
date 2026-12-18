@@ -35,5 +35,8 @@ const section = releaseSection(await response.text(), version);
 if (!section) {
   throw new Error(`${source} has no section for ${version}. Publish the changelog entry, then run the job again.`);
 }
+if (!section.body) {
+  throw new Error(`${source} has no release notes for ${version}. Add the notes, then run the job again.`);
+}
 const link = section.anchor ? `${CHANGELOG}#${section.anchor}` : CHANGELOG;
 console.log(`${absoluteLinks(section.body)}\n\nThe full changelog: ${link}`);
