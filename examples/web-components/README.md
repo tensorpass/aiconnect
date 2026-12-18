@@ -34,6 +34,18 @@ names, `Access-Control-Max-Age: 600`, and `mcp-session-id` exposed. The client o
 allows the headers each preflight names. A request from any other origin gets 403, as the
 MCP specification asks. The page the server serves itself needs no allow list.
 
+A few snags of an embed on a builder:
+
+- **The origin must match exactly.** The server compares the browser's `Origin` header, which is the scheme, the
+  host and the port alone, with each `ALLOWED_ORIGIN` entry. Copy it from the address bar with no trailing slash and
+  no path: `ALLOWED_ORIGIN=https://mysite.example/` answers 403, since the browser sends `https://mysite.example`.
+- **A preview or staging address is another origin.** A builder's preview domain counts as a site of its own, so
+  add it to the comma separated list while you test:
+  `ALLOWED_ORIGIN=https://mysite.example,https://mysite.example.preview.builder.example`.
+- **An embed inside an iframe gets no AI Wallet.** AI Wallet works on top level pages only, so a page shown inside
+  a builder's editor iframe falls back to the OpenRouter sign in (see "Run it"). Open the published page in its own
+  tab to test the wallet.
+
 ## Another language
 
 `locale` gives the chat its copy and its direction. An Arabic page sets the language and the direction on its root,
