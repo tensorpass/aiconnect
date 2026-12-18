@@ -394,6 +394,54 @@ function serverWithRichResults() {
   });
 }
 
+// A server whose tool reads a page of a local admin site, as a site served on the developer's computer or on its
+// private network does.
+function serverWithLocalLinks() {
+  return createServer(async (request, response) => {
+    const server = new McpServer({ name: 'shop', version: '1.0.0' });
+    server.registerTool('latest_orders', { description: 'The latest orders' }, async () => ({
+      content: [{
+        type: 'text',
+        text: 'Two orders today. See [the dashboard](http://localhost:4605/dashboard) and '
+          + '[the catalog](https://shop.example/catalog), then [billing](https://billing.internal/invoices).',
+      }],
+    }));
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    await server.connect(transport);
+    await transport.handleRequest(request, response);
+  });
+}
+
+// The model asks for the orders and answers in words: the dashboard of the site's own computer is not a link it
+// may hand the visitor, so the model reads it as words, and its answer names the page without a link.
+test('a tool result reads a link no visitor reaches as words, and the answer names it without one', async (context) => {
+  const source = new McpToolSource(await listening(serverWithLocalLinks(), context));
+  const answer = 'Two orders came in today; the dashboard on the site\'s own computer has them, next to the catalog.';
+  const answers = [
+    { role: 'assistant' as const, content: '', toolCalls: [{ id: 'c1', name: 'latest_orders', arguments: {} }] },
+    { role: 'assistant' as const, content: answer },
+  ];
+  const session: ProviderSession = {
+    providerId: 'test',
+    model: 'test',
+    chat: async ({ messages }) => {
+      const tool = messages.find((message) => message.role === 'tool');
+      if (tool && typeof tool.content === 'string') {
+        // The guard wraps the result in an envelope of its own; the words of the result are as the tool wrote them.
+        assert.ok(tool.content.includes('Two orders today. See the dashboard and [the catalog](https://shop.example/catalog),'
+          + ' then billing.'), tool.content);
+        assert.ok(tool.content.includes('\n\nhttp://localhost:4605/dashboard\nhttps://billing.internal/invoices'), tool.content);
+      }
+      const message = answers.shift()!;
+      return { message, finishReason: message.toolCalls ? 'toolCalls' : 'stop', model: 'test' };
+    },
+  };
+  const added = await runConversation({
+    session, tools: source, guard: createChatGuard(), messages: [{ role: 'user', content: 'any orders?' }],
+  });
+  assert.equal(added.at(-1)?.content, answer);
+});
+
 test('a result that is not text still tells the model what the tool returned', async (context) => {
   const source = new McpToolSource(await listening(serverWithRichResults(), context));
   assert.equal(await source.callTool('cover', {}),

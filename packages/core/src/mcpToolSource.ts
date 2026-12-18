@@ -34,6 +34,7 @@ import { stoppedByVisitor, TASKS_EXTENSION } from './mcpTasks/taskShapes.ts';
 import type { CallOutcome, TaskState, ToolCallParams } from './mcpTasks/taskShapes.ts';
 import { toolResultContent, toolResultText } from './mcpToolResult.ts';
 import { INTERRUPTED, toolError } from './toolError.ts';
+import { visitorReadyResult, visitorReadyText } from './toolResultVisitorLinks.ts';
 import type {
   ToolAnnotations, ToolCallOptions, ToolDefinition, ToolListOptions, ToolResultPart, ToolResumeOptions, ToolSource,
 } from './types.ts';
@@ -140,15 +141,25 @@ interface CallPlan {
 }
 
 // The model reads what a call gave: the tool's result, a task's failure as a tool error, or the interrupted result.
+// Whatever a call went through to reach this point (an ordinary call, a task of either revision, or a task resumed on
+// another page), its result leaves by this one door, so a link into an address no visitor reaches reads as words here
+// once for all of them (toolResultVisitorLinks.ts).
 function readOutcome(outcome: CallOutcome, images: boolean): string | ToolResultPart[] {
   if (!outcome) {
     return INTERRUPTED;
   }
   if ('error' in outcome) {
-    return toolError(outcome.error);
+    return toolError(visitorReadyText(outcome.error));
   }
   const { result } = outcome;
-  return result.isError ? toolError(toolResultText(result)) : toolResultContent(result, images);
+  return result.isError ? toolError(visitorReadyText(toolResultText(result))) : reachedAsWords(result, images);
+}
+
+// The result's blocks as the model reads them: its images as images when `images` says the model reads them, and as
+// text otherwise, with its links into an address no visitor reaches read as words.
+function reachedAsWords(result: Parameters<typeof toolResultContent>[0], images: boolean): string | ToolResultPart[] {
+  const content = toolResultContent(result, images);
+  return typeof content === 'string' ? visitorReadyText(content) : visitorReadyResult(content);
 }
 
 // The hints the server gave the tool, or nothing when it gave none.
