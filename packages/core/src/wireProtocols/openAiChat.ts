@@ -321,6 +321,8 @@ function chunk(context: AnswerContext, model: string, delta: Record<string, unkn
     created: context.created,
     model,
     choices: [{ index: 0, delta, finish_reason: finish, logprobs: null }],
+    // With stream_options.include_usage, OpenAI sends usage: null on every chunk but the last, which holds the counts.
+    ...(context.wire.includeUsage ? { usage: null } : {}),
   };
 }
 

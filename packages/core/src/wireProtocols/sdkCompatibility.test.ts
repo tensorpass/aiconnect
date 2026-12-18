@@ -43,6 +43,35 @@ test('the OpenAI SDK streams chat completions with the usage it asks for', async
   assert.equal(wallet.requests[0].options?.temperature, 0.2);
 });
 
+test('with include_usage, every streamed chat chunk but the last carries usage: null, as OpenAI sends it', async () => {
+  const wallet = scriptedWallet(textReply('Hello there'));
+  const client = new OpenAI({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
+  const stream = await client.chat.completions.create({
+    model: 'x', messages: [{ role: 'user', content: 'Hi' }], stream: true, stream_options: { include_usage: true },
+  });
+  const chunks = [];
+  for await (const chunk of stream) {
+    chunks.push(chunk);
+  }
+  const last = chunks.at(-1);
+  for (const chunk of chunks.slice(0, -1)) {
+    assert.equal(chunk.usage, null);
+  }
+  assert.deepEqual(last?.choices, []);
+  assert.equal(last?.usage?.prompt_tokens, 12);
+});
+
+test('without include_usage, streamed chat chunks carry no usage field', async () => {
+  const wallet = scriptedWallet(textReply('Hello there'));
+  const client = new OpenAI({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
+  const stream = await client.chat.completions.create({
+    model: 'x', messages: [{ role: 'user', content: 'Hi' }], stream: true,
+  });
+  for await (const chunk of stream) {
+    assert.equal('usage' in chunk, false);
+  }
+});
+
 test('the OpenAI SDK runs a tool round trip on chat completions', async () => {
   const wallet = scriptedWallet(toolReply(weatherCall), textReply('Sunny in Paris'));
   const client = new OpenAI({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
