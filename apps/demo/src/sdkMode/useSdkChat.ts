@@ -7,6 +7,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import type { ToolCall } from '@tensorpass/aiconnect';
 import { useAiConnect } from '@tensorpass/aiconnect-react';
 import type { ChatTurn } from '@tensorpass/aiconnect-react';
+import { sdkErrorMessage } from './sdkErrorMessage.ts';
 import type { SdkRun, SdkRunner } from './sdkRun.ts';
 
 type TurnHooks = Pick<SdkRun, 'onText' | 'onToolCall' | 'onToolResult'>;
@@ -25,7 +26,7 @@ function lastTurnHooks(setTurns: Dispatch<SetStateAction<ChatTurn[]>>): TurnHook
 }
 
 export function useSdkChat(runner: SdkRunner, system: string) {
-  const { client, state } = useAiConnect();
+  const { client, state, failureMessages } = useAiConnect();
   const abort = useRef<AbortController | null>(null);
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [busy, setBusy] = useState(false);
@@ -46,12 +47,12 @@ export function useSdkChat(runner: SdkRunner, system: string) {
       await runner({ aiconnect: client, system, question: text, signal: controller.signal, ...hooks });
     } catch (reason) {
       if (!controller.signal.aborted) {
-        setError(reason instanceof Error ? reason.message : String(reason));
+        setError(sdkErrorMessage(reason, failureMessages.generic));
       }
     } finally {
       setBusy(false);
     }
-  }, [client, runner, system]);
+  }, [client, failureMessages, runner, system]);
 
   const stop = useCallback(() => abort.current?.abort(), []);
 
