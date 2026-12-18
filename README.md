@@ -258,6 +258,29 @@ A static site without an MCP server gives the chat its tools through the element
 
 When `callTool` throws, the model reads the exception as a `Tool error: ` result.
 
+The element's `renderToolResults` property draws your own cards for a turn's tool results, under the answer. It takes the turn and `{ attachments }`, the files the visitor added so far, and returns a DOM node, or `null` to draw nothing.
+
+```html
+<script>
+  document.querySelector('aiconnect-chat').renderToolResults = (turn) => {
+    const search = turn.tools.find(({ call }) => call.name === 'search_books');
+    if (!search?.result || search.result.startsWith('Tool error:')) {
+      return null;
+    }
+    const list = document.createElement('ul');
+    list.className = 'book-cards';
+    for (const book of JSON.parse(search.result)) {
+      const card = document.createElement('li');
+      card.textContent = `${book.title}, ${book.author}`;
+      list.append(card);
+    }
+    return list;
+  };
+</script>
+```
+
+The node becomes a child of the element, so your page's own styles reach it. Fill it with `textContent`, since a tool's result may hold text a visitor wrote. The element calls the function again at each piece of the answer. The card in place stays, with the focus and what the visitor typed in it, while the function draws the same markup from the same results. A function that throws draws nothing and leaves the error in the console.
+
 A page built with plain JavaScript and a bundler can use `AiConnect` and `runConversation` without React. The [JavaScript quickstart](https://tensorpass.app/docs/quickstart/javascript) shows how to build the connect button and the chat yourself.
 
 ## Visitors without AI Wallet: web accounts
@@ -546,7 +569,7 @@ While a module takes the whole screen, Back on an Android phone closes it and le
 | `toolImages` | On unless `false`: the images your tools return reach a model that reads them. The Web Components take `tool-images="false"`. See [Images in tool results](#images-in-tool-results). |
 | `approval` | Tool approval: `'ask'`, `'auto'`, `'trust'` or a policy with rules, and with the site's `verifyAction` and `requestCosign` for `verify` and `cosign` rules. Off when left out. See [Tool approval](#tool-approval). |
 | `approvalDetails` | What a call that waits for the visitor will do, drawn from your data. The card shows the call's arguments as labelled fields without it. |
-| `renderToolResults` | Your own cards for a turn's tool results. Its second argument holds every file the visitor added so far. |
+| `renderToolResults` | Your own cards for a turn's tool results. Its second argument holds every file the visitor added so far. On a Web Component it is a property that returns a DOM node. See [Web Components quickstart](#web-components-quickstart-for-sites-without-react). |
 | `credit` | The TensorPass mark and the line "AI features powered by TensorPass" under the question box, in the page's language, linked to TensorPass with your host as the source. `{ href }` points the link at your own page. Inside the TensorPass app, where the visitor already is, it is left out. |
 | `footer` | Your own line under the question box, such as a privacy note, drawn before the credit. Nothing is drawn without it. |
 | `attachments` | Images, PDFs and text files the visitor drops, pastes or attaches, and dictation. `{}` takes every kind. |

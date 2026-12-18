@@ -76,6 +76,12 @@ test('the approval property gives a whole policy and wins over the attribute\'s 
   assert.equal(elementProps(fakeElement({}), {}).approval, undefined);
 });
 
+test('the renderToolResults property reaches the module, which draws no cards without it', () => {
+  const renderToolResults = () => null;
+  assert.equal(elementProps(fakeElement({}), { renderToolResults }).renderToolResults, renderToolResults);
+  assert.equal(elementProps(fakeElement({}), {}).renderToolResults, undefined);
+});
+
 test('the locale attribute takes a language the modules speak, and English for any other name', (t) => {
   const error = t.mock.method(console, 'error', () => undefined);
   const localeFor = (value?: string) => localeOf(fakeElement(value === undefined ? {} : { locale: value }));
