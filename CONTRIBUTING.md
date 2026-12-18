@@ -42,6 +42,16 @@ AI Wallet, the extension, is proprietary software in its own repository. A chang
 
 The connectors, the AI providers the wallet holds, are part of the wallet's code, so this repository has none. To propose a provider, use the form at https://tensorpass.app/connectors/propose: the team reads the provider's documentation, answers within one working day and writes the connector.
 
+## Pick a roadmap feature
+
+The board https://github.com/orgs/tensorpass/projects/1 lists the features of the roadmap open to contributors. Each feature is an issue labelled `roadmap`, split into sub-issues that fit one pull request each.
+
+1. Pick an issue in the column Ready. An issue in Blocked waits for the issues GitHub shows it is blocked by.
+2. Comment on the issue to claim it, so two people do not build the same part.
+3. Build what its section "What to build" says and meet its section "Done when".
+
+The issues labelled `good first issue` are the smallest. A feature request that is not split into pull requests yet sits in the column Ideas.
+
 ## Set up
 
 You need Node.js 26 or later and npm. The repository is one npm workspace. Its `.npmrc` sets `engine-strict`, so `npm ci` on an older Node.js stops with `EBADENGINE` before it installs anything.
