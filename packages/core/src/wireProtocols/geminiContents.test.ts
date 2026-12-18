@@ -222,6 +222,20 @@ test('an image or audio answer is refused with a 400, since the wallet answers i
   assert.deepEqual(read.messages, [{ role: 'user', content: 'Find me a book' }]);
 });
 
+test('response modalities that are not a list of texts are refused with a 400 that names the field', () => {
+  for (const responseModalities of ['TEXT', { 0: 'TEXT' }, [1], ['TEXT', null]]) {
+    const generationConfig = { responseModalities };
+    assert.throws(() => geminiContents.read({ contents: QUESTION, generationConfig }, URL_GENERATE), {
+      status: 400,
+      message: 'The field generationConfig.responseModalities of the request is not a list of texts',
+    });
+  }
+  for (const responseModalities of [null, undefined]) {
+    const generationConfig = { responseModalities };
+    assert.doesNotThrow(() => geminiContents.read({ contents: QUESTION, generationConfig }, URL_GENERATE));
+  }
+});
+
 test('an error has Google\'s shape and status, and a stream reports it as an event of the same shape', () => {
   const error = new WalletRequestError('Overloaded', 503);
   const shape = { error: { code: 503, message: 'Overloaded', status: 'UNAVAILABLE' } };
