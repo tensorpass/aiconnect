@@ -4,7 +4,9 @@
 // regains focus, the subscription is read once; once it is active, the visitor's question goes out on its own.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ConnectionState, PlanAccess, PlanOffer as Offer, WalletFailureCode } from '@tensorpass/aiconnect';
+import type {
+  ConnectionState, PlanAccess, PlanOffer as Offer, PlanSubscription, WalletFailureCode,
+} from '@tensorpass/aiconnect';
 import { useAiConnect } from '../../AiConnectProvider.tsx';
 import { useFocusHandoff } from '../useFocusHandoff.ts';
 import { modelLabel } from './accountModel.ts';
@@ -20,11 +22,27 @@ export function offersPlan(refusal: WalletFailureCode | null, state: ConnectionS
 
 type Plans = { kind: 'loading' } | { kind: 'ready'; plans: Offer[] } | { kind: 'failed' };
 
+// A subscription answer of one read. A later read or the offer leaving the page supersedes it, so a New chat
+// after focus does not resend the cleared question through the stale retry the offer closed over.
+export function takeSubscription(
+  subscription: PlanSubscription,
+  mine: number,
+  current: number,
+): { kind: 'ready'; plans: Offer[] } | { kind: 'active' } | null {
+  if (mine !== current) {
+    return null;
+  }
+  return subscription.status === 'active' ? { kind: 'active' } : { kind: 'ready', plans: subscription.plans };
+}
+
 // The plans, read when the card shows, and the question sent again, once, when the plan is active.
 function usePlans(access: PlanAccess | null, onActive: () => void) {
   const [plans, setPlans] = useState<Plans>(access ? { kind: 'loading' } : { kind: 'failed' });
   const activated = useRef(false);
   const latestOnActive = useRef(onActive);
+  // Counts the reads of this offer. A new read or unmount advances it, so a late answer of an earlier read is
+  // dropped.
+  const generation = useRef(0);
   useEffect(() => {
     latestOnActive.current = onActive;
   });
@@ -32,19 +50,31 @@ function usePlans(access: PlanAccess | null, onActive: () => void) {
     if (!access) {
       return;
     }
+    const mine = ++generation.current;
     access.subscription().then((subscription) => {
-      if (subscription.status !== 'active') {
-        setPlans({ kind: 'ready', plans: subscription.plans });
+      const next = takeSubscription(subscription, mine, generation.current);
+      if (next === null) {
+        return;
+      }
+      if (next.kind === 'ready') {
+        setPlans({ kind: 'ready', plans: next.plans });
       } else if (!activated.current) {
         activated.current = true;
         latestOnActive.current();
       }
-    }, () => setPlans({ kind: 'failed' }));
+    }, () => {
+      if (mine === generation.current) {
+        setPlans({ kind: 'failed' });
+      }
+    });
   }, [access]);
   useEffect(() => {
     read();
     window.addEventListener('focus', read);
-    return () => window.removeEventListener('focus', read);
+    return () => {
+      generation.current += 1;
+      window.removeEventListener('focus', read);
+    };
   }, [read]);
   return { plans, read };
 }
