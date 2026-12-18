@@ -34,7 +34,7 @@ Ilan posts personal updates for everyone who contributes here in [Updates from I
 
 ## What you can contribute to
 
-The Apache License 2.0 in `LICENSE` covers the whole repository: `packages/`, `apps/demo` and `integrations/wordpress`. Pull requests are welcome there.
+The Apache License 2.0 in `LICENSE` covers the whole repository: `packages/`, `apps/demo`, `examples/` and `integrations/wordpress`. Pull requests are welcome there.
 
 The docs at https://tensorpass.app/docs live with the website, which is not in this repository. For a correction to the docs, open an issue that names the page and the sentence.
 
@@ -77,6 +77,9 @@ Run `npm run build` before `npm test`. One test of `@tensorpass/aiconnect-elemen
 | `apps/demo` | The bookshop playground. |
 | `integrations/wordpress` | The WordPress plugin. |
 | `integrations/claude-code` | The Claude Code plugin. Its `skills` folder holds the five Agent Skills, the only copy in the repository, which the plugin installs and `npx skills add tensorpass/aiconnect` reads. `.claude-plugin/marketplace.json` at the root lists the plugin. |
+| `examples/web-components` | A plain HTML page with a chat and a bookshop MCP server, the example that opens in StackBlitz. |
+| `scripts` | The release, publishing and package install checks. |
+| `mcp-registry` | The records of the two TensorPass MCP servers. |
 
 ## Rules the code follows
 
