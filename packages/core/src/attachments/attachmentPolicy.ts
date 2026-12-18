@@ -13,7 +13,8 @@ export interface AttachmentPolicy {
   // Dictation into the question field, on by default.
   voice?: boolean;
   // The media types the site accepts, narrower than the kinds above, such as `['image/png', 'image/jpeg']`.
-  // A type ending in `/*` accepts its whole family.
+  // A type ending in `/*` accepts its whole family. Types match in any case and whatever their parameters, so
+  // `text/plain` takes a file typed `text/plain;charset=utf-8`.
   accept?: string[];
   // The size the files of one question take together on the way to the model, in bytes.
   maxBytes?: number;
@@ -92,11 +93,22 @@ function allowedKind(kind: AttachmentKind, policy: AttachmentPolicy): boolean {
   return kind === 'image' ? policy.images !== false : policy.files !== false;
 }
 
+// A media type's type and subtype in lower case, without its parameters: `text/plain` for
+// `Text/Plain; charset=UTF-8`. Media types match in any case, and a file's charset says how its text is written,
+// not what it is, as `readableType` in chatContent.ts reads it too.
+function essenceOf(mediaType: string): string {
+  return mediaType.split(';')[0].trim().toLowerCase();
+}
+
 function acceptedType(mediaType: string, accept: string[] | undefined): boolean {
   if (!accept?.length) {
     return true;
   }
-  return accept.some((type) => (type.endsWith('/*') ? mediaType.startsWith(type.slice(0, -1)) : type === mediaType));
+  const essence = essenceOf(mediaType);
+  return accept.some((entry) => {
+    const type = essenceOf(entry);
+    return type.endsWith('/*') ? essence.startsWith(type.slice(0, -1)) : type === essence;
+  });
 }
 
 // Whether the policy takes any attachment at all, for the interface to show its attach button.
