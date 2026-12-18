@@ -14,6 +14,7 @@
 import type { WalletFailureCode } from '../failures.ts';
 import { refusalCodeOf } from '../failures.ts';
 import type { ProviderSession } from '../types.ts';
+import { untilStopped } from '../untilStopped.ts';
 import type { HttpFetch } from '../webAccounts/openAiCompatibleSession.ts';
 import { webSession } from '../webAccounts/openAiCompatibleSession.ts';
 import type { KeyValueStorage } from '../webAccounts/webAccountStore.ts';
@@ -31,6 +32,8 @@ const MODEL = 'free';
 const PASS_MARGIN_MS = 30_000;
 // How long the page keeps a refusal the gateway sent without `retry-after`.
 const REFUSAL_KEPT_MS = 60 * 60_000;
+// How long the challenge and the pass may each take to answer, so that a request that hangs does not hold later ones.
+const PASS_REQUEST_MS = 30_000;
 // The refusals that end the free answers on this page, which the chat follows with the invitation to sign in.
 const ENDING = new Set<WalletFailureCode>(['free_used', 'free_busy', 'free_refused']);
 
@@ -156,7 +159,8 @@ export class FreeAnswers {
   private async withPass(input: string, init: RequestInit): Promise<Response> {
     const pass = await this.passFor(init.signal ?? undefined);
     if (pass instanceof Response) {
-      return pass;
+      // Questions asked at once share this refusal, and a body is read once, so each one gets its own copy.
+      return pass.clone();
     }
     const headers = new Headers(init.headers);
     headers.set('Authorization', `Bearer ${pass.token}`);
@@ -169,25 +173,26 @@ export class FreeAnswers {
     if (this.pass && this.pass.expiresAt - PASS_MARGIN_MS > this.now()) {
       return this.pass;
     }
-    this.passing ??= this.newPass(signal).finally(() => {
+    // The pass belongs to the page: a question the visitor stops ends its own wait, and the pass serves the next one.
+    this.passing ??= this.newPass().finally(() => {
       this.passing = null;
     });
-    return this.passing;
+    return untilStopped(this.passing, signal);
   }
 
-  private async newPass(signal?: AbortSignal): Promise<Response | Pass> {
+  private async newPass(): Promise<Response | Pass> {
     const fp = await visitorFingerprint();
-    const asked = await this.post('/_plan/free/challenge', { siteKey: this.siteKey, fp }, signal);
+    const asked = await this.post('/_plan/free/challenge', { siteKey: this.siteKey, fp });
     if (!asked.ok) {
       return asked;
     }
     const challenge = await asked.json() as ProofChallenge & { left?: number };
     this.count(challenge.left);
-    const solution = await solveProof(challenge, signal);
+    const solution = await solveProof(challenge);
     if (!solution) {
       return refusal(403, 'plan_free_refused', 'The proof of work found no solution');
     }
-    const passed = await this.post('/_plan/free/pass', { siteKey: this.siteKey, fp, solution }, signal);
+    const passed = await this.post('/_plan/free/pass', { siteKey: this.siteKey, fp, solution });
     if (!passed.ok) {
       return passed;
     }
@@ -197,9 +202,10 @@ export class FreeAnswers {
     return this.pass;
   }
 
-  private post(path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
+  private post(path: string, body: unknown): Promise<Response> {
     return this.send(`${this.gateway}${path}`, {
-      method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      method: 'POST', signal: AbortSignal.timeout(PASS_REQUEST_MS), headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
     });
   }
 
