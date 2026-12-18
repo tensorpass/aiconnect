@@ -28,3 +28,12 @@ The security model, https://tensorpass.app/docs/security, says what the wallet s
 
 1. A provider's own service, such as its sign in pages or its API. Report those to the provider.
 2. A site that uses the SDK. Its MCP server and its own pages belong to that site.
+
+
+## Zero-Trust MCP Server Hardening Guidelines (OWASP LLM Top 10 2026)
+When deploying MCP endpoints (`McpToolSource`) with AI Connect, implement the following defense-in-depth controls:
+- **Strict Origin & CORS Enforcement:** Validate `Origin` headers against an explicit allowlist and reject untrusted cross-origin requests (`HTTP 403`).
+- **JSON-RPC 2.0 Schema & Payload Size Validation:** Enforce strict JSON-RPC 2.0 schema compliance and cap request body sizes (e.g., `8 KB`) to mitigate unbounded consumption (`OWASP LLM06`).
+- **Replay & Rate Protection:** Require single-use nonces, short timestamp windows, and per-client rate limiting.
+- **Prompt Injection & Unicode Normalization (`OWASP LLM01`):** Normalize NFKC Unicode to strip zero-width smuggling characters prior to tool execution.
+- **Fail-Closed Approval Gates (`OWASP LLM03`):** Maintain strict tool allowlists and require explicit second-factor approval (`=== true`) for privileged actions.
