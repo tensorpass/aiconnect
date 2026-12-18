@@ -46,8 +46,19 @@ function protocolFor(protocols: Route[], request: Request, url: URL): WireProtoc
   return request.method === 'POST' ? protocols.find((route) => route.path.test(url.pathname))?.protocol : undefined;
 }
 
-function jsonResponse(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
+function jsonResponse(status: number, body: unknown, headers: Record<string, string> = JSON_HEADERS): Response {
+  return new Response(JSON.stringify(body), { status, headers });
+}
+
+// An answer that stopped in its middle was already written, and paid for, in part, and one the token limit cut in a
+// tool call would stop at the same place again: an SDK trying it again on its own would ask the visitor's account
+// for whole new answers nobody asked for. The OpenAI and Anthropic SDKs read this header before the status; a
+// failure before any answer keeps the retries its status gives.
+const NO_RETRY_HEADERS = { ...JSON_HEADERS, 'x-should-retry': 'false' };
+
+function failureResponse(protocol: WireProtocol, failure: WalletRequestError): Response {
+  const headers = failure.code === 'answer_interrupted' ? NO_RETRY_HEADERS : JSON_HEADERS;
+  return jsonResponse(failure.status, protocol.error(failure), headers);
 }
 
 // An endpoint the wallet does not answer, in the error shape the OpenAI, Anthropic and Google
@@ -158,8 +169,7 @@ export function createWalletFetch(connected: () => Promise<ConnectedState>): Wal
       if (request.signal.aborted) {
         throw request.signal.reason;
       }
-      const failure = walletError(error);
-      return jsonResponse(failure.status, protocol.error(failure));
+      return failureResponse(protocol, walletError(error));
     }
   };
 }

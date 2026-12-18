@@ -1,11 +1,14 @@
-// AiConnect.fetch at its edge: a request the SDK stops before the visitor approves the site, and a body or a field
-// of the wrong shape, each answered in the protocol's own error before any connection.
+// AiConnect.fetch at its edge: a request the SDK stops before the visitor approves the site, a body or a field of
+// the wrong shape, each answered in the protocol's own error before any connection, and an answer stopped in its
+// middle, which the SDKs do not ask again on their own.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import type { ConnectedState } from '../connectionState.ts';
 import type { ChatRequest, ProviderSession } from '../types.ts';
+import { webSession } from '../webAccounts/openAiCompatibleSession.ts';
 import { createWalletFetch } from './walletFetch.ts';
 
 const CHAT_URL = 'https://api.openai.com/v1/chat/completions';
@@ -174,4 +177,54 @@ test('the OpenAI SDK fails on attempt 1 with BadRequestError instead of retrying
     OpenAI.BadRequestError,
   );
   assert.equal(attempts, 1);
+});
+
+// A web account whose every answer the token limit cuts in the middle of a tool call, counting the answers asked.
+function cutToolCallAccount() {
+  const asked = { generations: 0 };
+  const cut = [
+    { choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_1', type: 'function',
+      function: { name: 'search', arguments: '{"query":"a long' } }] } }] },
+    { choices: [{ delta: {}, finish_reason: 'length' }] },
+  ];
+  const session = webSession({
+    providerId: 'openrouter', providerName: 'OpenRouter', model: 'google/gemini-3.8-flash',
+    endpoint: 'https://openrouter.ai/api/v1/chat/completions',
+    credential: async () => ({ account: 'openrouter', key: 'sk-or-test' }),
+    renew: async () => null,
+    onRefused: () => undefined,
+    fetch: async () => {
+      asked.generations += 1;
+      const events = [...cut.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`), 'data: [DONE]\n\n'];
+      return new Response(events.join(''), { headers: { 'Content-Type': 'text/event-stream' } });
+    },
+  });
+  const fetch = createWalletFetch(async () => ({ status: 'connected', providerName: 'OpenRouter', session }));
+  return { asked, fetch };
+}
+
+// An answer that stopped in its middle was already written, and paid for, in part, so the SDK does not ask the
+// account for it again on its own.
+test('the OpenAI SDK asks a web account once for an answer whose tool call the token limit cut', async () => {
+  const { asked, fetch } = cutToolCallAccount();
+  const client = new OpenAI({ apiKey: 'aiwallet', fetch });
+  const tools = [{ type: 'function' as const, function: { name: 'search', parameters: { type: 'object' } } }];
+  await assert.rejects(
+    client.chat.completions.create({
+      model: 'x', messages: [{ role: 'user', content: 'Find it' }], tools, max_tokens: 64,
+    }),
+    OpenAI.APIError,
+  );
+  assert.equal(asked.generations, 1);
+});
+
+test('the Anthropic SDK asks a web account once for an answer whose tool call the token limit cut', async () => {
+  const { asked, fetch } = cutToolCallAccount();
+  const client = new Anthropic({ apiKey: 'aiwallet', fetch });
+  const tools = [{ name: 'search', input_schema: { type: 'object' as const } }];
+  await assert.rejects(
+    client.messages.create({ model: 'x', max_tokens: 64, messages: [{ role: 'user', content: 'Find it' }], tools }),
+    Anthropic.APIError,
+  );
+  assert.equal(asked.generations, 1);
 });
