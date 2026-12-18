@@ -78,11 +78,17 @@ export function mediaTypeOf({ name, type }: Pick<FileFacts, 'name' | 'type'>): s
   return binary ?? type;
 }
 
+// The type and subtype of a media type in lower case, without its parameters such as `;charset=utf-8`.
+function essenceOf(mediaType: string): string {
+  return mediaType.split(';', 1)[0].trim().toLowerCase();
+}
+
 function kindOf(mediaType: string): AttachmentKind | null {
-  if (mediaType.startsWith('image/')) {
+  const essence = essenceOf(mediaType);
+  if (essence.startsWith('image/')) {
     return 'image';
   }
-  if (mediaType === PDF_TYPE) {
+  if (essence === PDF_TYPE) {
     return 'pdf';
   }
   return isTextFile(mediaType) ? 'text' : null;
@@ -96,7 +102,11 @@ function acceptedType(mediaType: string, accept: string[] | undefined): boolean 
   if (!accept?.length) {
     return true;
   }
-  return accept.some((type) => (type.endsWith('/*') ? mediaType.startsWith(type.slice(0, -1)) : type === mediaType));
+  const essence = essenceOf(mediaType);
+  return accept.some((pattern) => {
+    const expected = essenceOf(pattern);
+    return expected.endsWith('/*') ? essence.startsWith(expected.slice(0, -1)) : expected === essence;
+  });
 }
 
 // Whether the policy takes any attachment at all, for the interface to show its attach button.

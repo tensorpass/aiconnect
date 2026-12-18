@@ -36,6 +36,19 @@ test('follows the site\'s kinds and types', () => {
   assert.equal(acceptsType('application/pdf', { accept: ['image/*'] }), false);
 });
 
+test('matches media types with parameters and letter case in accept and kind checks', () => {
+  const utf8Log = new File(['hello'], 'app.log', { type: 'text/plain;charset=utf-8' });
+  assert.deepEqual(checkAttachment(utf8Log, { accept: ['text/plain'] }, 0),
+    { ok: true, kind: 'text', mediaType: 'text/plain;charset=utf-8' });
+  assert.equal(acceptsType('text/plain; charset=UTF-8', { accept: ['text/plain'] }), true);
+  assert.equal(acceptsType('text/plain;charset=utf-8', { accept: ['text/*'] }), true);
+  assert.equal(acceptsType('image/png', { accept: ['IMAGE/PNG'] }), true);
+  assert.equal(acceptsType('image/png', { accept: ['IMAGE/*'] }), true);
+  assert.deepEqual(checkAttachment({ name: 'photo', type: 'IMAGE/PNG', size: 10 }, { accept: ['image/png'] }, 0),
+    { ok: true, kind: 'image', mediaType: 'IMAGE/PNG' });
+  assert.equal(acceptsType('text/plain;charset=iso-8859-1', { accept: ['text/plain'] }), false);
+});
+
 test('caps the count of files, the size the page reads and the size of a question', () => {
   const image = { name: 'a.png', type: 'image/png', size: 600 };
   assert.deepEqual(checkAttachment(image, { maxFiles: 2 }, 2), { ok: false, refusal: 'count' });
