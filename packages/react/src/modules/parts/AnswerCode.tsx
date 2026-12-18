@@ -6,37 +6,56 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useModuleCopy } from '../../ModuleCopyContext.ts';
+import { copyFallback } from '../../moduleMessages.ts';
 import { CheckIcon, CopyIcon } from './icons.tsx';
 
 // How long the button says the code was copied.
 const COPIED_MS = 2000;
 
-function selectCode(code: HTMLElement | null) {
-  const selection = code?.ownerDocument.getSelection();
-  if (code && selection) {
-    selection.selectAllChildren(code);
+type Outcome = 'idle' | 'copied' | 'selected' | 'failed';
+
+function selectCode(code: HTMLElement | null, text: string): Outcome {
+  try {
+    const selection = code?.ownerDocument.getSelection();
+    if (code && selection && text && code.textContent === text) {
+      selection.selectAllChildren(code);
+      if (!selection.isCollapsed && selection.toString() === text) {
+        return 'selected';
+      }
+    }
+  } catch {
+    // A browser can also refuse programmatic selection.
   }
+  return 'failed';
 }
 
 function useCopyCode(text: string) {
   const codeRef = useRef<HTMLElement>(null);
-  const [copied, setCopied] = useState(false);
+  const latest = useRef(0);
+  const [outcome, setOutcome] = useState<Outcome>('idle');
   useEffect(() => {
-    if (!copied) {
+    if (outcome !== 'copied') {
       return undefined;
     }
-    const timer = setTimeout(() => setCopied(false), COPIED_MS);
+    const timer = setTimeout(() => setOutcome('idle'), COPIED_MS);
     return () => clearTimeout(timer);
-  }, [copied]);
+  }, [outcome]);
   const copy = async () => {
+    // A late rejection must not replace a newer success or change the visitor's selection.
+    const attempt = ++latest.current;
+    setOutcome('idle');
     try {
       await navigator.clipboard.writeText(text);
-      setCopied(true);
+      if (latest.current === attempt) {
+        setOutcome('copied');
+      }
     } catch {
-      selectCode(codeRef.current);
+      if (latest.current === attempt) {
+        setOutcome(selectCode(codeRef.current, text));
+      }
     }
   };
-  return { codeRef, copied, copy };
+  return { codeRef, outcome, copy };
 }
 
 interface AnswerCodeProps {
@@ -46,8 +65,10 @@ interface AnswerCodeProps {
 }
 
 export function AnswerCode({ language, text, caret }: AnswerCodeProps) {
-  const { moduleMessages } = useModuleCopy();
-  const { codeRef, copied, copy } = useCopyCode(text);
+  const { locale, moduleMessages } = useModuleCopy();
+  const { codeRef, outcome, copy } = useCopyCode(text);
+  const copied = outcome === 'copied';
+  const hint = outcome === 'selected' || outcome === 'failed' ? copyFallback[locale][outcome] : '';
   return (
     <div className="aic-code">
       <div className="aic-code-bar">
@@ -58,7 +79,9 @@ export function AnswerCode({ language, text, caret }: AnswerCodeProps) {
         </button>
       </div>
       <pre dir="ltr" tabIndex={0}><code ref={codeRef}>{text}</code>{caret}</pre>
-      <span className="aic-visually-hidden" role="status">{copied ? moduleMessages.codeCopied : ''}</span>
+      <span className={hint ? 'aic-code-hint' : 'aic-visually-hidden'} role="status">
+        {copied ? moduleMessages.codeCopied : hint}
+      </span>
     </div>
   );
 }
