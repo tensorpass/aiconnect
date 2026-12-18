@@ -44,7 +44,7 @@ The connectors, the AI providers the wallet holds, are part of the wallet's code
 
 ## Set up
 
-You need Node.js 26 or later and npm. The repository is one npm workspace. Its `.npmrc` sets `engine-strict`, so `npm ci` on an older Node.js stops with `EBADENGINE` before it installs anything.
+You need Node.js 26 or later and npm. The repository is one npm workspace. Its `.npmrc` sets `engine-strict`, so `npm ci` on an older Node.js stops with `EBADENGINE` before it installs anything. The `.nvmrc` at the root names the same version, so `nvm use` picks it.
 
 ```bash
 git clone https://github.com/tensorpass/aiconnect.git
@@ -61,10 +61,21 @@ The commands below are the ones the continuous integration job runs, in the same
 | `npm run typecheck` | TypeScript on the packages and the demo. |
 | `npm run build` | Builds every workspace. |
 | `npm test` | The unit tests, with Node's own test runner. |
+| `npm run release:check` | Checks that the packages of a release carry the version the repository sets. |
+| `npm run release:smoke` | Installs the packed packages in a scratch folder and imports each one, so a missing file stops the job before a publish. |
 
 Run `npm run build` before `npm test`. One test of `@tensorpass/aiconnect-elements` measures the loader's size and bundles the stylesheet that the build of `@tensorpass/aiconnect-react` writes.
 
 `npm run dev` builds the four packages, since the demo imports their built files, then starts the demo, a bookshop playground on http://localhost:4605. It shows each interface module with `?module=panel`, `popup`, `inline`, `page` or `search`. A conversation in the demo needs AI Wallet installed in the browser, since the wallet holds the account that answers.
+
+The demo's end to end tests run in Playwright's Chromium, with no wallet installed, so they cover what a visitor without the wallet is offered. Install the browser once, then run the tests:
+
+```bash
+npx playwright install chromium
+npm run e2e
+```
+
+The script runs the 108 tests of `apps/demo/e2e`, in 20 files, against a demo of its own on port 4615. Continuous integration runs them in a job of their own, and a test left with `.only` stops that job.
 
 ## Layout
 
@@ -131,7 +142,7 @@ An issue about a guard is filed with the Guard report form, whose fields are all
 2. Check that no open pull request answers the same issue. When one does, review it or comment there. The first complete pull request for an issue is the one reviewed, and a later one is closed unless it says what it does better. When the author of the issue wrote that they would send the pull request, leave it to them for 3 days.
 3. Work on a branch of your fork, with one subject per pull request.
 4. Add a test beside the file it tests that fails on main and passes with your change. Paste the line it prints on main in the pull request.
-5. Run the five commands of the table above, the way the continuous integration job runs them, and tick them in the pull request. A box you tick is a command you ran in full.
+5. Run the seven commands of the table above, `npm run release:check` and `npm run release:smoke` included, then `npx playwright install chromium` and `npm run e2e`, the way the continuous integration job runs them, and tick them in the pull request. A box you tick is a command you ran in full.
 6. Describe what changed and why, in your own words.
 7. Say whether an AI tool wrote part of the code, the tests or the description, and which tool. Either answer is welcome. You remain the author: read every line you send and be ready to explain it in review.
 8. Tick the licence box.
