@@ -1,7 +1,31 @@
+// The dictation timer and recording lifecycle, exercised without a microphone or wall-clock delays.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AudioCapture } from './audioCapture.ts';
-import { beginRecording, finishRecording, newRecording, recognitionEnded, releaseRecording } from './recording.ts';
+import {
+  beginRecording, countFrame, finishRecording, newRecording, recognitionEnded, releaseRecording, spokenSeconds,
+} from './recording.ts';
+
+test('dictation stops after 15 consecutive seconds of silence, even when an earlier pause was almost as long', () => {
+  const recording = newRecording();
+  for (let frame = 0; frame < 149; frame += 1) {
+    assert.equal(countFrame(recording, 0), false);
+  }
+  assert.equal(countFrame(recording, 0.5), false);
+  for (let frame = 0; frame < 149; frame += 1) {
+    assert.equal(countFrame(recording, 0), false);
+  }
+  assert.equal(countFrame(recording, 0), true);
+});
+
+test('continuous speech stops at two minutes and the timer shows whole seconds up to the last frame', () => {
+  const recording = newRecording();
+  for (let frame = 0; frame < 1199; frame += 1) {
+    assert.equal(countFrame(recording, 0.5), false);
+  }
+  assert.equal(spokenSeconds(recording), 119);
+  assert.equal(countFrame(recording, 0.5), true);
+});
 
 test('cancelling or stopping while capture opens stops the capture without starting recognition', async () => {
   let stopped = 0;
