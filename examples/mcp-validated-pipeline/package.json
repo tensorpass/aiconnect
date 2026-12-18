@@ -1,0 +1,17 @@
+{
+  "name": "aiconnect-mcp-validated-pipeline",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test pipeline.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@tensorpass/aiconnect": "^0.1.23"
+  }
+}
