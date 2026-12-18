@@ -4,6 +4,12 @@
 
 A bookshop page with no build step. One script tag from jsDelivr adds `<aiconnect-chat>`. The chat queries the shop's catalog through the MCP server that `server.mjs` runs at `/api/mcp`. Each answer runs on the visitor's own AI account.
 
+## Before you run it
+
+You need Node.js 18 or later and npm. The example's one dependency, the MCP SDK, asks for Node.js 18 or later, and the example runs on Node.js 18, 20, 22, 24 and 26. The rest of the repository asks for Node.js 26, but this folder installs on its own.
+
+The page and its MCP server run without an AI account, but the chat answers only once you connect one: AI Wallet in your browser with an AI account connected, or an OpenRouter account you sign in with from the chat.
+
 ## Run it
 
 On StackBlitz, the project installs and starts by itself. AI Wallet works on top level pages, so open the preview in its own tab with the arrow at the top right of the preview, then connect your AI from the chat. Inside the editor's preview, the chat shows the OpenRouter sign in.
