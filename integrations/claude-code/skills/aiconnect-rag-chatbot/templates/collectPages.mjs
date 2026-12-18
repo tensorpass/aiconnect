@@ -52,7 +52,19 @@ function isNoindex(html, headers) {
   return /noindex/i.test(meta) || /noindex/i.test(headers.get('x-robots-tag') ?? '');
 }
 
-async function sitemapUrls(sitemapUrl) {
+// A sitemap index lists sitemaps, and a misconfigured one lists itself or an index that lists it back.
+// Each sitemap is read once, and the indexes nest at most MAX_SITEMAP_DEPTH deep, more than a real site needs.
+const MAX_SITEMAP_DEPTH = 3;
+
+async function sitemapUrls(sitemapUrl, read = new Set(), depth = 0) {
+  const key = new URL(sitemapUrl).href;
+  if (read.has(key)) {
+    return [];
+  }
+  if (depth > MAX_SITEMAP_DEPTH) {
+    throw new Error(`The sitemap indexes nest more than ${MAX_SITEMAP_DEPTH} deep: ${sitemapUrl}`);
+  }
+  read.add(key);
   const response = await fetch(sitemapUrl);
   if (!response.ok) {
     throw new Error(`The sitemap answered ${response.status}: ${sitemapUrl}`);
@@ -60,7 +72,7 @@ async function sitemapUrls(sitemapUrl) {
   const xml = await response.text();
   const locations = [...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)].map((match) => decodeEntities(match[1]));
   if (/<sitemapindex\b/i.test(xml)) {
-    const nested = await Promise.all(locations.map(sitemapUrls));
+    const nested = await Promise.all(locations.map((location) => sitemapUrls(location, read, depth + 1)));
     return nested.flat();
   }
   return locations;
