@@ -45,18 +45,33 @@ const linkTail = (destination: string) => String.raw`\]\(\s*${destination}${LINK
 // italic, in that order where two may start at one position, as one alternation of them would read the line.
 //
 // Bold words may hold italic ones and italic words bold ones, as in `**I'd pick *Piranesi* tonight**`, so each
-// reads past whole pairs of the other's marks, and past an asterisk with a space on both sides, as in `2 * 3`. An
+// reads past whole pairs of the other's marks, and past an asterisk with a space on both sides, as in `2 * 3`. Bold
+// words also read past an asterisk between two letters or digits that no single asterisk after it closes, as in
+// `**5*3 = 15**` or `**1*20ft container**`: CommonMark reads it as text, since an asterisk that may both open and
+// close does not close the bold words' pair of two, and read as the start of italics it showed the bold words'
+// own asterisks. Where a single asterisk after it closes, as in `**foo*bar*baz**`, the two are an italic pair. An
 // italic's closing asterisk follows no space, as in CommonMark, and is not the first of bold words' marks. A run
 // of text holds no asterisk, so a line that closes none of its marks is still read once from each. A run of text
 // holds a backslash escape whole, so an escaped asterisk neither opens nor closes bold or italic words.
 const PLAIN = String.raw`(?:\\.|[^*\\\n])`;
 const SPACED_ASTERISK = String.raw`(?<=\s)\*(?=\s)`;
+// A letter or a digit: neither a space, nor an asterisk, nor ASCII punctuation, so the asterisk between two of them
+// may both open and close, as CommonMark reads it. The asterisk counts only where the next asterisk, if any, closes
+// no italic, so a line reads each asterisk one way and a line of `a*a` is still read once.
+const WORD_CHARACTER = String.raw`[^\s!-/:-@[-\x60{-~]`;
+const WORD_ASTERISK = String.raw`(?<=${WORD_CHARACTER})\*(?=${WORD_CHARACTER})(?!${PLAIN}*(?<!\s)\*(?!\*))`;
 const EM_PAIR = String.raw`\*(?:\\.|[^*\s\\])${PLAIN}*(?<!\s)\*`;
 const STRONG_PAIR = String.raw`\*\*${PLAIN}+\*\*`;
 const STRONG_WORDS = String.raw`(?!\*\*)${PLAIN}*(?:(?:${EM_PAIR}|${SPACED_ASTERISK})${PLAIN}*)*`;
+// Bold words read past an asterisk between two letters or digits only where they neither start nor end on a space
+// or a tab, as CommonMark reads bold marks: a pair followed by a space opens nothing, and a pair after a space closes
+// nothing. Read past it there too, `** a*b **` and `**\ta*b\t**` showed as bold, where CommonMark and the module
+// before showed their asterisks. Bold words that read past no such asterisk are read as before.
+const WORD_STRONG_WORDS = String.raw`(?!\s)(?!\*\*)${PLAIN}*`
+  + String.raw`(?:(?:${EM_PAIR}|${SPACED_ASTERISK}|${WORD_ASTERISK})${PLAIN}*)*(?<!\s)`;
 const EM_WORDS = String.raw`(?=\\.|[^*\s\\]|${STRONG_PAIR})${PLAIN}*`
   + String.raw`(?:(?:${STRONG_PAIR}|${SPACED_ASTERISK})${PLAIN}*)*(?<!\s)`;
-const STRONG = new RegExp(String.raw`\*\*(${STRONG_WORDS})\*\*`, 'y');
+const STRONG = new RegExp(String.raw`\*\*(${WORD_STRONG_WORDS}|${STRONG_WORDS})\*\*`, 'y');
 const IMAGE_TAIL = new RegExp(linkTail(IMAGE_SOURCE), 'y');
 const LINK_TAIL = new RegExp(linkTail(`(?:${ANGLED_HREF}|${BARE_HREF})`), 'y');
 const ADDRESS = new RegExp(String.raw`\b((?:https?:\/\/|www\.)${BARE_ADDRESS})`, 'iy');
