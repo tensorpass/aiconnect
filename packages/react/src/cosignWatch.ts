@@ -78,7 +78,9 @@ export function followTicket({ ticket, policy, setTurns, controller }: Follow): 
   const { withdrawCosign, cosignOutcome } = policy;
   if (withdrawCosign) {
     const withdraw = () => {
-      void withdrawCosign(ticket).then(() => settle('withdrawn'));
+      // A withdrawal the site cannot make settles nothing: the card keeps waiting, with its withdraw button, so the
+      // visitor can try again, and the failure is not an unhandled rejection in the page.
+      void (async () => withdrawCosign(ticket))().then(() => settle('withdrawn'), () => undefined);
     };
     setTurns((turns) => withTicket(turns, ticket, (activity) => ({ ...activity, withdraw })));
   }

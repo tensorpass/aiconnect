@@ -208,6 +208,35 @@ test('the visitor withdraws a request, and the site hears it', async () => {
   runCleanups();
 });
 
+test('a withdrawal that fails leaves the card waiting, and the visitor can withdraw again', async () => {
+  const held: CosignTicket = { id: 'c7', approver: 'Dana', expiresAt: Date.now() + 60_000 };
+  let state: ChatTurn[] = [{ question: 'Delete', answer: '', tools: [
+    { call: DELETE, result: null, approval: { status: 'cosigning', ticket: held } },
+  ] }];
+  const setTurns = (change: ChatTurn[] | ((current: ChatTurn[]) => ChatTurn[])) => {
+    state = typeof change === 'function' ? change(state) : change;
+  };
+  let attempts = 0;
+  const policy: ApprovalPolicy = {
+    mode: 'trust', rules: [],
+    withdrawCosign: async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        throw new Error('The site could not withdraw the request.');
+      }
+    },
+  };
+  followTicket({ ticket: held, policy, setTurns, controller: new AbortController() });
+  state[0].tools[0].withdraw?.();
+  await until(() => attempts === 1);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(state[0].tools[0].approval?.status, 'cosigning');
+  assert.equal(typeof state[0].tools[0].withdraw, 'function');
+  state[0].tools[0].withdraw?.();
+  await until(() => state[0].tools[0].approval?.status === 'withdrawn');
+  assert.equal(attempts, 2);
+});
+
 test('a ticket settles as refused, or expires at its time when the second person never answers', async (context) => {
   const ticket = (expiresAt: number): CosignTicket => ({ id: 'c9', approver: 'Dana', expiresAt });
   const turnOf = (expiresAt: number): ChatTurn[] => [{ question: 'Delete', answer: '', tools: [{
