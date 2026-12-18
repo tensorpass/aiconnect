@@ -11,15 +11,26 @@ export interface ChatViewProps {
   error: string | null;
   send: (question: string) => void;
   stop: () => void;
+  dropFailedTurn?: () => void;
 }
 
-export function ChatView({ turns, busy, error, send, stop }: ChatViewProps) {
+export function ChatView({ turns, busy, error, send, stop, dropFailedTurn }: ChatViewProps) {
   const [question, setQuestion] = useState('');
+  const lastTurn = turns.at(-1);
+  const canRetry = Boolean(!busy && dropFailedTurn && lastTurn?.failed && !lastTurn.answer);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     send(question);
     setQuestion('');
+  };
+
+  const retry = () => {
+    if (busy || !dropFailedTurn || !lastTurn?.failed || lastTurn.answer) {
+      return;
+    }
+    dropFailedTurn();
+    send(lastTurn.question);
   };
 
   return (
@@ -31,9 +42,15 @@ export function ChatView({ turns, busy, error, send, stop }: ChatViewProps) {
             <pre key={call.id} className="tool">{call.name}({JSON.stringify(call.arguments)}) → {result ?? '…'}</pre>
           ))}
           <p className="answer">{turn.answer}</p>
+          {turn.failed ? <p className="failed">Did not answer — omitted from conversation history.</p> : null}
         </article>
       ))}
-      {error ? <p className="error">{error}</p> : null}
+      {error ? (
+        <div className="error" role="alert">
+          <p>{error}</p>
+          {canRetry ? <button type="button" onClick={retry}>Try again</button> : null}
+        </div>
+      ) : null}
       <form onSubmit={submit}>
         <input
           value={question}

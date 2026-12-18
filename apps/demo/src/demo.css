@@ -31,6 +31,12 @@ main {
   color: #b3261e;
 }
 
+.failed {
+  color: #b3261e;
+  font-size: 14px;
+  font-style: italic;
+}
+
 form {
   display: flex;
   gap: 8px;
