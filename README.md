@@ -207,7 +207,7 @@ The [React quickstart](https://tensorpass.app/docs/quickstart/react) and the [Ne
 With the Web Components, one script tag adds every module to a page, and no build step is needed. This suits WordPress pages, static sites and server rendered templates.
 
 ```html
-<script src="/aiconnect-elements.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorpass/aiconnect-elements@0.1/dist/aiconnect-elements.js" defer></script>
 
 <aiconnect-chat variant="popup" mcp="/api/mcp" credit
   system="You recommend books from this site's catalog. Always search the catalog first."
@@ -218,7 +218,7 @@ With the Web Components, one script tag adds every module to a page, and no buil
   suggestions='["A calm book for tonight", "Something funny"]'></aiconnect-search>
 ```
 
-The script is `dist/aiconnect-elements.js` of the npm package `@tensorpass/aiconnect-elements`. Load it from jsDelivr as in [Add it to your site](#add-it-to-your-site), or host the file with your site's files. Version 0.1.24 weighs 1,017 KB on jsDelivr, about 294 KB with gzip. A page with a tight script budget can load `aiconnect-loader.js` first. This file, under 10 KB and about 4 KB with gzip, draws the chat's button and loads the full script when the visitor points at the button or presses it. The [Web Components guide](https://tensorpass.app/docs/modules/web-components) lists every attribute.
+The script is `dist/aiconnect-elements.js` of the npm package `@tensorpass/aiconnect-elements`, loaded from jsDelivr above. To host the file with your site's files instead, replace the script address with your own path to it. Version 0.1.24 weighs 1,017 KB on jsDelivr, about 294 KB with gzip. A page with a tight script budget can load `aiconnect-loader.js` first. This file, under 10 KB and about 4 KB with gzip, draws the chat's button and loads the full script when the visitor points at the button or presses it. The [Web Components guide](https://tensorpass.app/docs/modules/web-components) lists every attribute.
 
 A static site without an MCP server gives the chat its tools through the element's `tools` property, which takes any object with `listTools` and `callTool`. `listTools()` returns the definitions of your tools. `callTool(name, args)` runs one call and returns its result as a string for the model to read. The page may set the property before the script loads, because the element takes the value over when the script defines it.
 
