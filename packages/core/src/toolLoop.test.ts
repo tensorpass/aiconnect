@@ -110,6 +110,37 @@ test('a run whose first step offers tools still stops when the catalog cannot be
   assert.equal(session.requests.length, 0);
 });
 
+test('a catalog that cannot be read fails as the site\'s tools, whatever status its error carries', async () => {
+  const unavailable: ToolSource = { ...tools, listTools: async () => {
+    throw Object.assign(new Error('Service Unavailable'), { status: 503 });
+  } };
+  await assert.rejects(
+    runConversation({ session: scriptedSession([]), tools: unavailable, messages: [{ role: 'user', content: 'x' }] }),
+    { name: 'WalletRequestError', status: 502, code: 'site_tools_failed', message: /Service Unavailable/ },
+  );
+});
+
+test('a catalog that fails with its own code keeps it', async () => {
+  const locked: ToolSource = { ...tools, listTools: async () => {
+    throw new WalletRequestError('locked', 423, undefined, 'wallet_locked');
+  } };
+  await assert.rejects(
+    runConversation({ session: scriptedSession([]), tools: locked, messages: [{ role: 'user', content: 'x' }] }),
+    { status: 423, code: 'wallet_locked' },
+  );
+});
+
+test('stopping a conversation while its catalog loads ends it as a stop, not as the site\'s tools', async () => {
+  const controller = new AbortController();
+  const stopped: ToolSource = { ...tools, listTools: (options) => new Promise((_, reject) => {
+    options?.signal?.addEventListener('abort', () => reject(options.signal?.reason), { once: true });
+    queueMicrotask(() => controller.abort());
+  }) };
+  await assert.rejects(runConversation({
+    session: scriptedSession([]), tools: stopped, signal: controller.signal, messages: [{ role: 'user', content: 'x' }],
+  }), (error) => (error as Error).name === 'AbortError');
+});
+
 test('a tool the model was not offered gets a tool error and never runs', async () => {
   const ran: string[] = [];
   const watched: ToolSource = { ...tools, callTool: async (name) => { ran.push(name); return 'found'; } };
