@@ -1,8 +1,9 @@
 // What a site with a site key tells TensorPass for Explore, the TensorPass app's suggestions of sites: `load`
 // once the page built its client, and `connect` once a visitor connected an AI account, which ranks the site
 // among the others. Each is sent once a page load at most, with `navigator.sendBeacon`, and carries the key and
-// the event alone. The page's origin is a header any client can write and the key is public, so `load` only asks
-// TensorPass to look: TensorPass lists the site once its domain states the key, as the line
+// the event alone. A beacon the browser refuses to queue, as `sendBeacon` answering `false` says, was not sent,
+// so the next call sends it again. The page's origin is a header any client can write and the key is public, so
+// `load` only asks TensorPass to look: TensorPass lists the site once its domain states the key, as the line
 // `tensorpass-key=<key>` of the TXT record `_tensorpass.<domain>` or of `/.well-known/tensorpass-site.txt`, and
 // counts visitors only then. It counts a visitor once a day through a hash of the key and the address under a
 // salt of the day, which it deletes the next day. A site without a site key sends nothing.
@@ -40,6 +41,15 @@ function browserBeacon(): SendBeacon | null {
 // that carries two site keys announces each key once.
 const announced = new Set<string>();
 
+// Sends one event unless the page load announced it, and records it only once the browser queued its beacon:
+// `sendBeacon` answers `false` when the page's beacon quota is full, and an event recorded then would never
+// reach TensorPass in this page load.
+function announceOnce(once: string, send: SendBeacon, address: string, body: object): void {
+  if (!announced.has(once) && send(address, JSON.stringify(body))) {
+    announced.add(once);
+  }
+}
+
 // The site keys of this page load, each with where and how it announces.
 const announcers = new Map<string, { address: string; send: SendBeacon }>();
 
@@ -48,11 +58,7 @@ const announcers = new Map<string, { address: string; send: SendBeacon }>();
 function announceServers(): void {
   for (const [key, { address, send }] of announcers) {
     for (const mcp of connectedMcpServers()) {
-      const once = `${key} mcp ${mcp}`;
-      if (!announced.has(once)) {
-        announced.add(once);
-        send(address, JSON.stringify({ key, event: 'mcp', mcp }));
-      }
+      announceOnce(`${key} mcp ${mcp}`, send, address, { key, event: 'mcp', mcp });
     }
   }
 }
@@ -70,14 +76,10 @@ export function siteBeacon(
     announcers.set(siteKey, { address, send });
   }
   return (event) => {
-    const once = `${siteKey} ${event}`;
     if (!siteKey || !send) {
       return;
     }
-    if (!announced.has(once)) {
-      announced.add(once);
-      send(address, JSON.stringify({ key: siteKey, event }));
-    }
+    announceOnce(`${siteKey} ${event}`, send, address, { key: siteKey, event });
     announceServers();
   };
 }

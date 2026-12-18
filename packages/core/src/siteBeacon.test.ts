@@ -72,3 +72,30 @@ test('a page announces a server of its own host over https, with no query and no
   assert.equal(announcedMcpAddress(`https://www.shop.test/${'a'.repeat(300)}`, page), null);
   assert.equal(announcedMcpAddress('/api/mcp', undefined), null);
 });
+
+test('an event the browser refused to queue is sent again with the next call, until the browser queues it', () => {
+  const sent: string[] = [];
+  let queues = false;
+  const send = (address: string, body: string): boolean => {
+    sent.push(`${queues ? 'queued' : 'refused'} ${body}`);
+    return queues;
+  };
+  const page = 'https://www.refused.test/';
+  const announce = siteBeacon({ siteKey: 'tpk_refused', planGateway: 'https://plan.test' }, send);
+  announce('load');
+  mcpServerConnected('/api/mcp', page);
+  queues = true;
+  // A client built again, as a remounted component builds it, and a later connection.
+  siteBeacon({ siteKey: 'tpk_refused', planGateway: 'https://plan.test' }, send)('load');
+  announce('connect');
+  announce('connect');
+  // The servers of the earlier tests are still connected in this process, so only this page's server is read.
+  const ofThisPage = sent.filter((line) => !line.includes('"mcp":') || line.includes('www.refused.test'));
+  assert.deepEqual(ofThisPage, [
+    'refused {"key":"tpk_refused","event":"load"}',
+    'refused {"key":"tpk_refused","event":"mcp","mcp":"https://www.refused.test/api/mcp"}',
+    'queued {"key":"tpk_refused","event":"load"}',
+    'queued {"key":"tpk_refused","event":"mcp","mcp":"https://www.refused.test/api/mcp"}',
+    'queued {"key":"tpk_refused","event":"connect"}',
+  ]);
+});
