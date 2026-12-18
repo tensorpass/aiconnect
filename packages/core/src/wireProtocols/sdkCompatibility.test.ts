@@ -143,6 +143,42 @@ test('aborting the SDK stops the wallet answer', async () => {
   assert.equal(wallet.requests[0].signal?.aborted, true);
 });
 
+test('leaving an Anthropic stream cancels the wallet answer without an explicit abort signal', async () => {
+  const wallet = scriptedWallet({ texts: ['Once upon'], hang: true });
+  const client = new Anthropic({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
+  const stream = await client.messages.create({
+    model: 'x', max_tokens: 100, messages: [{ role: 'user', content: 'A story' }], stream: true,
+  });
+  let text = '';
+  for await (const event of stream) {
+    if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
+      text = event.delta.text;
+      break;
+    }
+  }
+  assert.equal(text, 'Once upon');
+  assert.equal(wallet.requests[0].signal?.reason?.message, 'The SDK stopped reading the answer');
+});
+
+test('stopping a Google Gen AI request with config.abortSignal stops the wallet answer', async () => {
+  const wallet = scriptedWallet({ texts: ['Once upon'], hang: true });
+  const client = new GoogleGenAI({ apiKey: 'aiwallet', httpOptions: { fetch: wallet.fetch } });
+  const controller = new AbortController();
+  const stream = await client.models.generateContentStream({
+    model: 'x', contents: 'A story', config: { abortSignal: controller.signal },
+  });
+  let text = '';
+  for await (const chunk of stream) {
+    text = chunk.text ?? '';
+    if (text) {
+      controller.abort();
+      break;
+    }
+  }
+  assert.equal(text, 'Once upon');
+  assert.equal(wallet.requests[0].signal?.aborted, true);
+});
+
 test('an endpoint the wallet does not answer is a not found error', async () => {
   const client = new OpenAI({ apiKey: 'aiwallet', fetch: scriptedWallet().fetch, maxRetries: 0 });
   await assert.rejects(client.embeddings.create({ model: 'x', input: 'Hi' }), OpenAI.NotFoundError);
