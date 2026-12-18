@@ -17,6 +17,8 @@ npm start
 
 The page is at http://localhost:7107.
 
+**On Windows?** See [Run the example on Windows](RUNNING.md) for download, PowerShell and troubleshooting steps. Git is not required to download and run the example.
+
 ## A chat on another site
 
 A site built in GoHighLevel, Webflow, Wix, Squarespace or Framer takes the script tag and `<aiconnect-chat>` as
