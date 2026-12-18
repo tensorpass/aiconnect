@@ -1,14 +1,16 @@
 // The inline runs of one line of the answer: plain text, bold, italic, code and links, each read where its mark
-// starts. Models write light Markdown even when asked for plain text, so the module shows it as formatting. A mark
-// the stream has not closed yet stays plain text until its closing half arrives. An image is never drawn, since it
-// would load by itself: its description stays as text. A bare web address becomes a link labelled with its host
-// and path, and a link inside bold or italic text stays a link. A link's words show their bold, italic and code,
-// and a link or an address inside them stays text. An address in angle brackets is a link without its brackets,
-// and a `<br>` breaks the line. A backslash before punctuation shows the punctuation alone, and one that ends a
-// line is a line break once the next line joins its paragraph or list item (joinLine). The blocks these runs make
-// up are read in answerMarkdown.ts.
+// starts. Models write light Markdown even when asked for plain text, so the module shows it as formatting. A mark the
+// stream has not closed yet stays plain text until its closing half arrives. An image is never drawn, since it would
+// load by itself: its description stays as text. A bare web address becomes a link labelled with its host and path,
+// and a link inside bold or italic text stays a link. A link's words show their bold, italic and code, and a link or
+// an address inside them stays text. An address in angle brackets is a link without its brackets, and a `<br>` breaks
+// the line. Underscores mark bold and italic words as asterisks do (answerUnderscores.ts). A backslash before
+// punctuation shows the punctuation alone, and one that ends a line is a line break once the next line joins its
+// paragraph or list item (joinLine). The blocks these runs make up are read in answerMarkdown.ts.
 
 import { leadsToSitePage } from '@tensorpass/aiconnect';
+import { readUnderscores, underscoredWords } from './answerUnderscores.ts';
+import type { Underscores } from './answerUnderscores.ts';
 
 export type InlineRun =
   | { kind: 'text'; text: string }
@@ -60,13 +62,16 @@ const STRONG = new RegExp(String.raw`\*\*(${STRONG_WORDS})\*\*`, 'y');
 const IMAGE_TAIL = new RegExp(linkTail(IMAGE_SOURCE), 'y');
 const LINK_TAIL = new RegExp(linkTail(`(?:${ANGLED_HREF}|${BARE_HREF})`), 'y');
 const ADDRESS = new RegExp(String.raw`\b((?:https?:\/\/|www\.)${BARE_ADDRESS})`, 'iy');
+// The address right after an underscore too, where `\b` finds no start: the answer guard reads it there, up to and
+// with an underscore at its end, so that underscore closes no italic words and the module draws no shorter address.
+const ADDRESS_AHEAD = new RegExp(String.raw`(?:https?:\/\/|www\.)${BARE_ADDRESS}`, 'iy');
 const EM = new RegExp(String.raw`\*(${EM_WORDS})\*(?!\*${PLAIN}+\*\*)`, 'y');
 const LABEL_END = /[\]\n]/g;
 const BACKTICK = 0x60;
 // The characters a mark starts on, by their code: the reading looks each character of a line up here, which a
 // set of one character strings made slower, most of all for the letters outside ASCII.
 const MARK_STARTS = new Uint8Array(128);
-for (const mark of '\\*\x60![hHwW<') {
+for (const mark of '\\*_\x60![hHwW<') {
   MARK_STARTS[mark.charCodeAt(0)] = 1;
 }
 const WEB_OR_MAIL = /^(https?:\/\/|mailto:)/i;
@@ -130,6 +135,7 @@ interface LineReading {
   linkTails: Map<number, RegExpExecArray | null>;
   imageTails: Map<number, RegExpExecArray | null>;
   code?: CodeSearch;
+  underscores?: Underscores;
 }
 
 // What the code spans of a line learnt of its backtick runs, so each stretch of the line is searched once. A span
@@ -296,6 +302,30 @@ function delimitedAt(reading: LineReading, at: number): Mark | null {
   return em ? { end: at + em[0].length, run: { kind: 'em', runs: readRuns(em[1], inLink) } } : null;
 }
 
+// Bold, italic or both from the underscores at `at`. The line's underscores are read with a reading of their own, so
+// the marks they are read past do not move the searches of this one forward.
+function underscoredAt(reading: LineReading, at: number): Mark | null {
+  const { text, inLink } = reading;
+  if (!reading.underscores) {
+    const ahead = lineReading(text, inLink);
+    reading.underscores = readUnderscores(text, (from) => {
+      if (text[from] === '*' || !startsMark(text, from)) {
+        return -1;
+      }
+      return markAt(ahead, from)?.end ?? (matchAt(ADDRESS_AHEAD, text, from) ? ADDRESS_AHEAD.lastIndex : -1);
+    });
+  }
+  const words = underscoredWords(reading.underscores, at);
+  if (!words) {
+    return null;
+  }
+  const runs = readRuns(text.slice(at + words.length, words.close), inLink);
+  const run: InlineRun = words.length === 1 ? { kind: 'em', runs } : {
+    kind: 'strong', runs: words.length === 2 ? runs : [{ kind: 'em', runs }],
+  };
+  return { end: words.close + words.length, run };
+}
+
 // A line break or an autolink from the `<` at `at`. A link's words hold a line break and no autolink.
 function angledAt({ text, inLink }: LineReading, at: number): Mark | null {
   if (matchAt(LINE_BREAK, text, at)) {
@@ -320,6 +350,9 @@ function markAt(reading: LineReading, at: number): Mark | null {
   if (text[at] === '*' || text[at] === '\x60') {
     return delimitedAt(reading, at);
   }
+  if (text[at] === '_') {
+    return underscoredAt(reading, at);
+  }
   if (text[at] === '<') {
     return angledAt(reading, at);
   }
@@ -330,8 +363,12 @@ function markAt(reading: LineReading, at: number): Mark | null {
   return address ? { end: at + address[0].length, run: addressRun(address[1]) } : null;
 }
 
+function lineReading(text: string, inLink: boolean): LineReading {
+  return { text, inLink, labelEnd: -1, linkTails: new Map(), imageTails: new Map() };
+}
+
 function readRuns(text: string, inLink: boolean): InlineRun[] {
-  const reading: LineReading = { text, inLink, labelEnd: -1, linkTails: new Map(), imageTails: new Map() };
+  const reading = lineReading(text, inLink);
   const runs: InlineRun[] = [];
   let cursor = 0;
   for (let at = 0; at < text.length; at += 1) {

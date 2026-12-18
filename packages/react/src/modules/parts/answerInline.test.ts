@@ -181,6 +181,50 @@ test('bold words hold italic ones and italic words bold ones', () => {
   }
 });
 
+// CommonMark reads `_` as it reads `*`, except inside a word: https://spec.commonmark.org/0.31.2/#emphasis-and-strong-emphasis
+test('underscores mark bold and italic words as asterisks do', () => {
+  const lines: [string, InlineRun[]][] = [
+    ['_Piranesi_ is in stock', [em(plain('Piranesi')), plain(' is in stock')]],
+    ['__Delivery:__ 2 days', [strong(plain('Delivery:')), plain(' 2 days')]],
+    ['___Last copy___', [strong(em(plain('Last copy')))]],
+    ['(_see below_), "_Circe_".', [
+      plain('('), em(plain('see below')), plain('), "'), em(plain('Circe')), plain('".'),
+    ]],
+    ['__a _calm_ read__', [strong(plain('a '), em(plain('calm')), plain(' read'))]],
+    ['_a __calm__ read_', [em(plain('a '), strong(plain('calm')), plain(' read'))]],
+    ['**a _calm_ read** and _a **calm** read_', [
+      strong(plain('a '), em(plain('calm')), plain(' read')), plain(' and '),
+      em(plain('a '), strong(plain('calm')), plain(' read')),
+    ]],
+    ['_[more](/p_1_)_ and [_more_](/p)', [
+      em({ kind: 'link', runs: [plain('more')], href: '/p_1_' }), plain(' and '),
+      { kind: 'link', runs: [em(plain('more'))], href: '/p' },
+    ]],
+  ];
+  for (const [line, runs] of lines) {
+    assert.deepEqual(inlineRuns(line), runs, line);
+  }
+});
+
+test('an underscore inside a word, beside a space or in a code span, an address or an escape is text', () => {
+  for (const line of ['snake_case_name', 'a_b_ c', '_a_b', 'Name: ____ Date: ____', '2 _ 3 _ 4', '_ a _',
+    '_config.yml and _site', '_open', 'close_', 'שם_ספר_חדש', 'при_вет_мир', '____a____', '__a_']) {
+    assert.deepEqual(inlineRuns(line), [plain(line)], line);
+  }
+  assert.deepEqual(inlineRuns('_run \x60a_ b\x60 now_'), [
+    em(plain('run '), { kind: 'code', text: 'a_ b' }, plain(' now')),
+  ]);
+  assert.deepEqual(inlineRuns('\\_not italic\\_'), [plain('_'), plain('not italic'), plain('_')]);
+  assert.deepEqual(inlineRuns('https://example.com/_a_/b'), [
+    { kind: 'link', runs: [plain('example.com/_a_/b')], href: 'https://example.com/_a_/b' },
+  ]);
+  // The answer guard reads the underscore that ends an address as part of it, so it closes nothing.
+  assert.deepEqual(inlineRuns('_https://example.com/a_'), [plain('_https://example.com/a_')]);
+  assert.deepEqual(inlineRuns('_See https://example.com/a for more_'), [
+    em(plain('See '), { kind: 'link', runs: [plain('example.com/a')], href: 'https://example.com/a' }, plain(' for more')),
+  ]);
+});
+
 test('an asterisk with a space on both sides is text, inside bold and italic words too', () => {
   assert.deepEqual(inlineRuns('**2 * 12 = 24 euros**'), [strong(plain('2 * 12 = 24 euros'))]);
   assert.deepEqual(inlineRuns('*2 * 12* and 3 * 4'), [em(plain('2 * 12')), plain(' and 3 * 4')]);

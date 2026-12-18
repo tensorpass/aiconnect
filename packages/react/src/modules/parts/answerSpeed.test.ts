@@ -32,6 +32,14 @@ test('a line of 16,000 characters of marks that never close is read once', () =>
   }
 });
 
+// The underscores of a line are read once, and each that opens finds its closing one by moving forward only.
+test('a line of 16,000 characters of underscores is read once', () => {
+  for (const unit of ['_', '_a', '_a ', '__a ', '_a __b ', '_a_ ', 'a_ ', '_a **b ', '_[a](x ', '_\x60a ', '_www.a ']) {
+    const time = readTime(unit.repeat(Math.ceil(16_000 / unit.length)));
+    assert.ok(time < 20, `${unit}: ${time.toFixed(2)} ms per reading`);
+  }
+});
+
 // A code span closes on the next run of backticks of its own length. Searched again from each run that opens one,
 // a line of \`` repeated, where each run follows an escaped backtick, was read to its end from every run: 95 ms
 // for 16,000 characters on a quiet machine and 885 ms under load. Each stretch of a line is now searched once.
