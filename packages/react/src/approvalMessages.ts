@@ -179,4 +179,32 @@ const zh: ApprovalMessages = {
   cosignWithdrawn: '请求已撤回',
 };
 
-export const builtInApprovalMessages: Record<Locale, ApprovalMessages> = { en, fr, he, ar, zh };
+const tr: ApprovalMessages = {
+  approvalTitle: 'Bu işlem onaylansın mı?',
+  approve: 'Onayla',
+  decline: 'Reddet',
+  approveKind: 'Bu sohbette her zaman onayla',
+  approvalAction: 'Bu işlem',
+  approvalWaiting: 'Sizi bekliyor',
+  approvalApproved: 'Onaylandı',
+  approvalDeclined: 'Reddedildi',
+  approvalExpired: 'Zamanında yanıtlanmadı',
+  approvalUnanswered: 'Yanıtlanmadı',
+  approvalBlocked: 'İşlem engellendi',
+  allowAnyway: 'Yine de izin ver',
+  approvalFellBack: 'Çok fazla işlem engellendi. Bu sohbet artık her işlemden önce size soracak.',
+  approvalReadOnlyClaim: 'Bu araç yalnızca okuduğunu söylüyor, ancak bu çağrı verileri değiştirir.',
+  verifyTitle: 'Bu işlemi ikinci doğrulama adımınızla onaylayın',
+  verifyPasskey: 'Geçiş anahtarıyla onayla',
+  verifyCodeLabel: 'Kod',
+  verifyCode: 'Onayla',
+  verifyChecking: 'Kontrol ediliyor',
+  // `{name}` stands before "kişisinin" or "tarafından", since a Turkish ending after a name follows its last vowel.
+  cosignWaiting: '{name} kişisinin onayı bekleniyor',
+  cosignApproved: '{name} tarafından onaylandı',
+  cosignRefused: '{name} tarafından reddedildi',
+  cosignWithdraw: 'İsteği geri çek',
+  cosignWithdrawn: 'İstek geri çekildi',
+};
+
+export const builtInApprovalMessages: Record<Locale, ApprovalMessages> = { en, fr, he, ar, zh, tr };

@@ -1,7 +1,7 @@
 // The connection step a visitor without AI Wallet sees lines its buttons up: the links that get the wallet, or
 // the button that opens the TensorPass app on Android, fill the same width as Sign in with OpenRouter under them,
 // with their words in the middle. The test reads it in the popup, the side panel, the full page mode, the inline
-// chat and the search bar, in the five languages with Hebrew and Arabic from right to left, in the connect window,
+// chat and the search bar, in the six languages with Hebrew and Arabic from right to left, in the connect window,
 // on an iPhone browser that gets two links, on Android, and in the Web Components.
 
 import { devices, expect, test } from '@playwright/test';
@@ -10,7 +10,7 @@ import type { Locator, Page } from '@playwright/test';
 const COMPUTER = { width: 1280, height: 800 };
 const CHROME_IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) '
   + 'CriOS/142.0.7444.77 Mobile/15E148 Safari/604.1';
-const LANGUAGES = ['en', 'fr', 'he', 'ar', 'zh'];
+const LANGUAGES = ['en', 'fr', 'he', 'ar', 'zh', 'tr'];
 
 type Form = 'popup' | 'panel' | 'page' | 'inline' | 'search';
 

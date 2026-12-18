@@ -20,6 +20,7 @@ export const LANGUAGES: { id: Locale; label: string }[] = [
   { id: 'he', label: 'עברית' },
   { id: 'ar', label: 'العربية' },
   { id: 'zh', label: '中文' },
+  { id: 'tr', label: 'Türkçe' },
 ];
 
 export const THEMES = [
