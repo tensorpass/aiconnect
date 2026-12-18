@@ -15,7 +15,7 @@ import { challengeFor, randomToken } from './pkce.ts';
 import type { HttpFetch } from './openAiCompatibleSession.ts';
 import { openRouterAccount, OPENROUTER_DEFAULT_MODEL } from './openRouterAccount.ts';
 import {
-  SIGN_IN_WAIT_MS, callbackAddress, cleanAddress, pageAddress, forgetRedirected, keepForRedirect, listenForResult,
+  SIGN_IN_WAIT_MS, callbackAddress, cleanAddress, returnAddress, forgetRedirected, keepForRedirect, listenForResult,
   markWindow, openSignInWindow, pendingAnswer, redirectedSignIn, returnToOpener, windowMark,
 } from './signInWindow.ts';
 import type { PendingSignIn, SignInResult } from './signInWindow.ts';
@@ -164,7 +164,7 @@ export class WebAccountSource {
       return null;
     }
     forgetRedirected();
-    cleanAddress();
+    cleanAddress(pending.returnTo);
     this.signingIn = pending.account;
     void this.finish(pending, result, this.begin(null));
     return 'redirect';
@@ -179,7 +179,7 @@ export class WebAccountSource {
     const state = randomToken(16);
     const pending: PendingSignIn = {
       account: id, state, verifier: randomToken(), redirectUri: callbackAddress(this.signInCallback),
-      returnTo: pageAddress(),
+      returnTo: returnAddress(),
     };
     this.cancel();
     const popup = openSignInWindow();

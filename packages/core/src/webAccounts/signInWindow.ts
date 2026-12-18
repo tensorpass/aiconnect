@@ -39,7 +39,7 @@ export interface PendingSignIn {
   state: string;
   verifier: string;
   redirectUri: string;
-  // The page the sign in started from, which a dedicated return page sends the tab back to.
+  // The page the sign in started from, with its fragment, which a dedicated return page sends the tab back to.
   returnTo: string;
 }
 
@@ -60,11 +60,18 @@ function withoutCallback(address: string): URL {
   return url;
 }
 
-// The page's own address, without the parameters of a sign in's answer.
+// The page's own address, without the parameters of a sign in's answer. It is the return address the provider
+// gets, which carries no fragment.
 export function pageAddress(): string {
   const url = withoutCallback(location.href);
   url.hash = '';
   return url.toString();
+}
+
+// The address the tab comes back to after a sign in it made itself: the page's own address with its fragment, so
+// a site that routes on the hash, as `#/checkout/shipping`, finds its route again.
+export function returnAddress(): string {
+  return withoutCallback(location.href).toString();
 }
 
 // Where the provider sends the sign in back to: the site's return page, a path or an address on the page's
@@ -242,7 +249,12 @@ export function isSignInReturn(address: string): boolean {
   return Boolean(pendingAnswer(address, windowMark()) ?? pendingAnswer(address, redirectedSignIn()));
 }
 
-// Takes the callback's parameters out of the address bar, leaving the page where it was.
-export function cleanAddress(): void {
-  history.replaceState(history.state, '', withoutCallback(location.href).toString());
+// Takes the callback's parameters out of the address bar, leaving the page where it was. The provider sends the
+// tab back with no fragment, so a page that comes back without one takes again the fragment it left with.
+export function cleanAddress(returnTo?: string): void {
+  const url = withoutCallback(location.href);
+  if (!url.hash && returnTo) {
+    url.hash = new URL(returnTo).hash;
+  }
+  history.replaceState(history.state, '', url.toString());
 }

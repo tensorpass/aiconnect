@@ -362,6 +362,28 @@ test('a blocked popup comes back through the callback page to the page it left, 
   assert.deepEqual(store.read(), { account: 'openrouter', key: 'sk-or-1' });
 });
 
+// A site that routes on the hash keeps its route through a sign in the browser kept out of a popup: the provider
+// gets the page's address with no fragment, and the tab comes back to the fragment it left.
+test('a blocked popup brings the tab back to its hash route, and the provider gets no fragment', async () => {
+  const start = `${ORIGIN}/?lang=en#/checkout/shipping`;
+  for (const signInCallback of [undefined, CALLBACK]) {
+    const browser = installBrowser({ href: start, popups: false });
+    const store = new WebAccountStore(mapStorage());
+    await source(store, undefined, signInCallback).web.signIn('openrouter');
+    const callback = new URL(new URL(browser.assigned[0]).searchParams.get('callback_url')!);
+    assert.equal(callback.hash, '', 'the provider\'s return address carries no fragment');
+    location.href = `${callback.origin}${callback.pathname}${callback.search}${callback.search ? '&' : '?'}code=code-8`;
+    if (signInCallback) {
+      assert.equal(finishSignIn(), 'redirect');
+      location.href = browser.replaced[0];
+    }
+    const returned = source(store, undefined, signInCallback);
+    assert.equal(returned.web.takeCallback(), 'redirect');
+    assert.equal(location.href, start, `signInCallback ${signInCallback}`);
+    await until(returned.changes, 'connected');
+  }
+});
+
 test('a callback page with no sign in waiting leaves the page alone, and a foreign callback is refused', () => {
   installBrowser({ href: `${ORIGIN}${CALLBACK}?code=stray` });
   assert.equal(finishSignIn(), 'none');
