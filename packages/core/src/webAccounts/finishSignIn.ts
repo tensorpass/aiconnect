@@ -13,6 +13,7 @@ const CLOSE_LINES: Record<string, string> = {
   he: 'התחברתם. אפשר לסגור את החלון הזה.',
   ar: 'تم تسجيل دخولك. يمكنك إغلاق هذه النافذة.',
   zh: '你已登录。可以关闭此窗口。',
+  tr: 'Giriş yaptınız. Bu pencereyi kapatabilirsiniz.',
 };
 
 export type SignInReturn = 'window' | 'redirect' | 'none';

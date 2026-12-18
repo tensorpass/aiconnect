@@ -10,6 +10,7 @@ const DEFAULT_REGIONS: Record<Locale, string> = {
   he: 'he-IL',
   ar: 'ar-EG',
   zh: 'zh-CN',
+  tr: 'tr-TR',
 };
 
 export function dictationLanguage(locale: Locale, browserLanguages: readonly string[]): string {

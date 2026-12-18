@@ -407,6 +407,78 @@ const zh: PickerMessages = {
   },
 };
 
-export const builtInMessages = { en, fr, he, ar, zh };
+// Turkish adds a case ending to a name after an apostrophe, following the name's last vowel, so `{wallet}` stands
+// before a separate word such as "içinde" or "penceresi" and reads right for AI Wallet and TensorPass alike.
+const tr: PickerMessages = {
+  dir: 'ltr',
+  title: 'Yapay zekânızı bağlayın',
+  close: 'Kapat',
+  back: 'Geri',
+  help: 'Nasıl çalışır',
+  aboutTitle: 'Yapay zekânız, bu sitede',
+  aboutPoints: [
+    'Yapay zekâ hesaplarınız bilgisayarınızda, AI Wallet eklentisinde kalır.',
+    'Bu site yanıtları cüzdandan ister; anahtarlarınızı veya diğer sohbetlerinizi asla görmez.',
+    'Her site için hesabı siz seçersiniz ve siteyi istediğiniz zaman cüzdandan kapatabilirsiniz.',
+  ],
+  checking: '{wallet} aranıyor',
+  connectTitle: 'Kendi yapay zekânızı burada kullanın',
+  connectText: '{wallet}, bu sitede zaten ödediğiniz yapay zekâ planıyla yanıt verir.',
+  connectButton: '{wallet} ile bağlan',
+  waitingTitle: '{wallet} içinde devam edin',
+  waitingText: 'Penceresi açık. Bu sayfa kendiliğinden devam eder.',
+  installTitle: 'ChatGPT, Claude veya Gemini planınızı burada kullanın',
+  installText: (browser) => `AI Wallet eklentisini ${browser ? `${browser} tarayıcısına` : 'tarayıcınıza'} ekleyin; `
+    + 'bu site, zaten ödediğiniz yapay zekâ planıyla yanıt verir: ChatGPT, Claude, Gemini, Grok ve daha fazlası.',
+  addToBrowser: (browser) => `${browser} tarayıcısına ekle`,
+  installButton: 'AI Wallet eklentisini yükle',
+  safariAlreadyAdded: 'Zaten eklediniz mi? Safari araç çubuğundaki AI Wallet simgesine tıklayın ve Her Web '
+    + 'Sitesinde Her Zaman İzin Ver seçeneğini seçin.',
+  phone: {
+    appTitle: 'Yapay zekânızı bu cihazda kullanın',
+    appText: 'TensorPass uygulaması yapay zekâ hesaplarınızı bu cihazda tutar ve onayladığınız sitelere yanıt verir. '
+      + 'Uygulamayı yükleyin, ardından yapay zekânızı burada kullanmak için Safari\'de AI Wallet eklentisine izin '
+      + 'verin.',
+    appButton: 'TensorPass uygulamasını indir',
+    switchTitle: 'Safari\'de veya AI Wallet uygulamasında devam edin',
+    switchText: 'AI Wallet, Safari\'deki ve kendi uygulamasındaki sitelere yanıt verir. Bu sayfayı ikisinden birinde '
+      + 'açın.',
+    appOnlyTitle: 'AI Wallet uygulamasında devam edin',
+    appOnlyText: 'AI Wallet, kendi uygulamasındaki sitelere yanıt verir. Bu sayfayı orada açın.',
+    safariButton: 'Safari\'de aç',
+    appBrowserButton: 'AI Wallet uygulamasında aç',
+  },
+  android: {
+    title: 'Yapay zekânızı bu telefonda kullanın',
+    text: 'Bu site, bu telefondaki TensorPass uygulaması üzerinden yapay zekâ hesaplarınızla yanıt verir.',
+    button: 'TensorPass\'ı kullan',
+    blockedTitle: 'Bu sitenin TensorPass uygulamasına erişmesine izin verin',
+    blockedText: 'Bu tarayıcı, bu sitenin bu telefondaki uygulamalara erişmesini engelliyor. Chrome\'da Diğer, '
+      + 'ardından Site ayarları, ardından İzinler\'e dokunun ve Cihazdaki uygulamalar iznini verin. Site izin '
+      + 'aldığında TensorPass\'ı kullan buraya geri döner.',
+    allowLine: 'Tarayıcı, bu sitenin bu cihazdaki diğer uygulama ve hizmetlere erişmesine izin vermek isteyip '
+      + 'istemediğinizi sorduğunda İzin ver\'e dokunun.',
+  },
+  refusals: {
+    declined: {
+      title: 'Bu siteyi reddettiniz',
+      text: 'Yapay zekânızı burada kullanmak için yeniden bağlanın ve siteyi {wallet} içinde onaylayın.',
+      action: 'Yeniden bağlan',
+    },
+    closed: {
+      title: '{wallet} penceresi kapatıldı',
+      text: 'Bu sitenin bağlantısını tamamlamak için pencereyi yeniden açın.',
+      action: '{wallet} penceresini aç',
+    },
+    interrupted: {
+      title: '{wallet} bitmeden durdu',
+      text: 'Bu sitenin bağlantısını tamamlamak için pencereyi yeniden açın.',
+      action: '{wallet} penceresini aç',
+    },
+    failed: { title: '{wallet} bağlanamadı', text: '', action: 'Tekrar dene' },
+  },
+};
+
+export const builtInMessages = { en, fr, he, ar, zh, tr };
 
 export type Locale = keyof typeof builtInMessages;

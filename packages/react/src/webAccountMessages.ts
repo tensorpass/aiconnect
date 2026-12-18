@@ -279,7 +279,55 @@ const zh: WebAccountMessages = {
   },
 };
 
-export const builtInWebMessages: Record<Locale, WebAccountMessages> = { en, fr, he, ar, zh };
+// `{account}` stands before a separate word such as "ile", "hesabınız" or "penceresinde", since a Turkish ending after
+// a name follows its last vowel.
+const tr: WebAccountMessages = {
+  offerTitle: 'Veya burada bir hesap kullanın',
+  signInWith: '{account} ile giriş yap',
+  signingInTitle: '{account} penceresinde devam edin',
+  signingInText: 'Orada giriş yapın. Bu sayfa kendiliğinden devam eder.',
+  cancel: 'İptal',
+  answers: { tensorpass: 'TensorPass planınız yanıt veriyor', openrouter: 'OpenRouter hesabınız yanıt veriyor' },
+  storedText: 'Bu site girişinizi bu tarayıcıda saklar ve sitenin betikleri onu okuyabilir. AI Wallet eklentisi ise '
+    + 'hesaplarını sitelerin erişemeyeceği bir yerde tutar.',
+  signOut: 'Oturumu kapat',
+  failures: {
+    declined: '{account} girişini iptal ettiniz.',
+    failed: '{account} girişi tamamlamadı. Tekrar deneyin.',
+    expired: '{account} girişi çok uzun sürdü. Tekrar deneyin.',
+  },
+  activeKey: {
+    text: 'Bu sitedeki oturumunuzu kapattınız. {account} anahtarınız siz silene kadar çalışmaya devam eder.',
+    link: 'Anahtarı {account} sitesinden silin',
+  },
+  plan: {
+    title: 'TensorPass hesabınızın henüz bir planı yok',
+    text: 'Yanıtı burada almak için bir plan seçin. Sorunuz saklanır ve plan etkinleşince yanıtlanır.',
+    weekTitle: 'Bu haftanın ücretsiz yanıtlarını kullandınız',
+    weekText: 'Yanıtı burada almak için bir plan seçin. Sorunuz saklanır ve plan etkinleşince yanıtlanır. Ücretsiz '
+      + 'yanıtlarınız pazartesi yenilenir.',
+    choose: '{plan} planını seç',
+    perMonth: 'Aylık {price}',
+    waiting: 'İşlemi TensorPass sekmesinde tamamlayın. Plan etkinleşince bu sohbet yanıt verir.',
+    failed: 'TensorPass planlarını gönderemedi. Tekrar deneyin.',
+  },
+  free: {
+    intro: 'Bu site ilk sorularınızı ücretsiz yanıtlar. Giriş yapmanız gerekmez.',
+    left: 'Bu sitede {count} ücretsiz yanıtınız kaldı',
+    leftOne: 'Bu sitede 1 ücretsiz yanıtınız kaldı',
+    title: 'Sohbete devam edin',
+    used: 'Bu sitenin ücretsiz yanıtlarını kullandınız. TensorPass kullanan her sitede haftada 5 ücretsiz yanıt '
+      + 'için TensorPass ile giriş yapın.',
+    busy: 'Ücretsiz yanıtlar bu sitede bugünlük duraklatıldı. TensorPass kullanan her sitede haftada 5 ücretsiz '
+      + 'yanıt için TensorPass ile giriş yapın.',
+    refused: 'Ücretsiz yanıtlar burada kullanılamıyor. TensorPass kullanan her sitede haftada 5 ücretsiz yanıt için '
+      + 'TensorPass ile giriş yapın.',
+    continueWith: 'TensorPass ile devam et',
+    ownAi: 'Veya kendi yapay zekânızı kullanın',
+  },
+};
+
+export const builtInWebMessages: Record<Locale, WebAccountMessages> = { en, fr, he, ar, zh, tr };
 
 // A message with the account's name in place of `{account}`.
 export function withAccount(message: string, accountName: string): string {

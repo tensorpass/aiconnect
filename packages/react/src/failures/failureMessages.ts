@@ -12,6 +12,7 @@ import { arFailures } from './ar.ts';
 import { enFailures } from './en.ts';
 import { frFailures } from './fr.ts';
 import { heFailures } from './he.ts';
+import { trFailures } from './tr.ts';
 import { zhFailures } from './zh.ts';
 
 export interface FailureMessages {
@@ -31,6 +32,7 @@ export const builtInFailureMessages: Record<Locale, FailureMessages> = {
   he: heFailures,
   ar: arFailures,
   zh: zhFailures,
+  tr: trFailures,
 };
 
 // Who answered the request that failed: the wallet's host, or none for an account signed in on the page.

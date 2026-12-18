@@ -94,4 +94,16 @@ export const SHOP_COPY: Record<Locale, ShopCopy> = {
       [REFUND_ORDER]: '为订单退款', [DELETE_ORDER]: '删除订单',
       [EMPTY_CART]: '清空购物车' },
   },
+  tr: {
+    shopName: 'Kitapçı',
+    heading: 'Her ruh haline uygun kitaplar',
+    lede: 'Bu akşam ne hissettiğinizi kitapçıya söyleyin, kendi yapay zekânız kitabı kataloğumuzda bulsun.',
+    shelf: 'Raftakiler',
+    pages: (count) => `${count} sayfa`,
+    intro: 'Ne okumak istersiniz?',
+    suggestions: ['Bu akşam için sakin bir kitap', 'Komik ve umut dolu bir şey', '320 sayfadan kısa bir macera'],
+    toolLabels: { [SEARCH_BOOKS]: 'Katalogda aranıyor', [PLACE_ORDER]: 'Kitap sipariş et',
+      [REFUND_ORDER]: 'Siparişi iade et', [DELETE_ORDER]: 'Siparişi sil',
+      [EMPTY_CART]: 'Sepeti boşalt' },
+  },
 };

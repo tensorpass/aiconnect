@@ -585,7 +585,7 @@ Every token has a light and a dark value, and the modules follow your site's the
 
 ## Languages and right to left
 
-The connect window and the modules are available in English, French, Hebrew, Arabic and Chinese. The provider's `locale` sets the language. Hebrew and Arabic lay the modules out right to left, and the side panel and the popup move to the left edge.
+The connect window and the modules are available in English, French, Hebrew, Arabic, Chinese and Turkish. The provider's `locale` sets the language. Hebrew and Arabic lay the modules out right to left, and the side panel and the popup move to the left edge.
 
 ## Failures the visitor reads
 
