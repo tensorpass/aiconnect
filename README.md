@@ -698,6 +698,20 @@ The wallet protocol defines the `window.aiwallet` object a wallet places in each
 | Visitors who can use the feature | Every visitor | Visitors with AI Wallet or the TensorPass app and an AI account, or with an OpenRouter account or a TensorPass plan they sign in to on the page |
 | Your tools | Called from your server | Served over MCP, called from the page |
 
+## Troubleshooting
+
+Start with the symptom the visitor or the developer sees. Each check below points to the section that explains it in full.
+
+| Symptom | First check |
+| --- | --- |
+| The chat still shows an install step although AI Wallet is installed | In Safari, click AI Wallet in the toolbar and choose **Always Allow on Every Website**: Safari runs an extension only on sites the visitor allowed. On Android, if the visitor tapped **Block** when Chrome asked whether the site may access other apps and services, allow it again under **More, Site controls, Permissions, Apps on device**. See [Supported AI accounts and providers](#supported-ai-accounts-and-providers). |
+| Sign in with OpenRouter or TensorPass does not finish | Give the sign in a return page that does nothing else and runs `finishSignIn()` on load. Without a return page, the sign in comes back to the page itself. If the browser blocks the popup, the tab itself goes to the sign in and the return page sends it back. See [Visitors without AI Wallet: web accounts](#visitors-without-ai-wallet-web-accounts). |
+| The TensorPass sign in is not offered | It is offered when the site passes its site key; OpenRouter is offered on every site. Create the key with `npx @tensorpass/aiconnect site-key <domain>` and pass it as the React provider's site key, `data-site-key` / `site-key` for the Web Components, or the WordPress plugin's TensorPass site key setting. A site key works on `https://<domain>` and on `http://localhost` for development. |
+| Use TensorPass on Android returns to a page that cannot reach the app | Check the page's Content-Security-Policy. Its `connect-src` must list each loopback port 47760 to 47769 alone, for example through `LOCAL_CONNECT_SOURCES` from `@tensorpass/aiconnect/local-connection` or the line `npx @tensorpass/aiconnect local-sources` prints. A wildcard such as `ws://127.0.0.1:*` also lets the page reach every other service on the phone's loopback. See [Content Security Policy](#content-security-policy). |
+| Tools from an MCP server on another origin never load | The server must answer the browser's preflight with 204, `Access-Control-Allow-Origin` set to the site or `*`, `POST` as the method, the request headers the preflight names (including `mcp-method` and `mcp-name`), an `Access-Control-Max-Age`, and `mcp-session-id` exposed. A fixed header list that leaves `mcp-method` or `mcp-name` out blocks the first request. See [Expose your site's tools over MCP](#expose-your-sites-tools-over-mcp). |
+| An answer fails and the visitor sees only a general line | Log the developer-facing error, not the visitor's text: `useAiChat().failure.cause` holds the error with its `message` and `stack`, and `WalletRequestError.code` names codes such as `account_signed_out`, `account_limit`, `wallet_locked` or `wallet_stopped`. A wallet older than the codes is read from its status instead: 429 as the account's limit, 5xx as the provider out of service. See [Failures the visitor reads](#failures-the-visitor-reads). |
+| Installing or building stops before the code runs | The React package needs React 19 or later. Working on this repository needs Node.js 26 or later, and `npm ci` on an older Node.js stops with `EBADENGINE`; the published packages declare no Node.js version. |
+
 ## Frequently asked questions
 
 ### Does my site pay for the AI answers?
