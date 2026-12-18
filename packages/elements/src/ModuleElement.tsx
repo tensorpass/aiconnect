@@ -16,6 +16,7 @@ import { AiConnectProvider } from '@tensorpass/aiconnect-react';
 import type { AiModuleProps } from '@tensorpass/aiconnect-react';
 import moduleStyles from '@tensorpass/aiconnect-react/styles.css';
 import hostStyles from './host.css';
+import { sheetOf } from './adoptedSheet.ts';
 import { elementProps, localeOf } from './moduleAttributes.ts';
 import { MOUNT_CLASS } from './mount.ts';
 import { pageClient } from './pageClient.ts';
@@ -26,6 +27,9 @@ export type SharedProps = AiModuleProps;
 
 // The properties a page may set before this script defines the element, which the element then takes over.
 const PROPERTIES = ['tools', 'approval'] as const;
+
+// One text, so every element of the page adopts the same parsed stylesheet.
+const MODULE_CSS = `${moduleStyles}\n${hostStyles}`;
 
 export abstract class ModuleElement extends HTMLElement {
   #root: Root | null = null;
@@ -38,11 +42,10 @@ export abstract class ModuleElement extends HTMLElement {
   constructor() {
     super();
     const shadow = this.attachShadow({ mode: 'open' });
-    const style = document.createElement('style');
-    style.textContent = `${moduleStyles}\n${hostStyles}`;
+    shadow.adoptedStyleSheets = [sheetOf(MODULE_CSS)];
     this.#mount = document.createElement('div');
     this.#mount.className = MOUNT_CLASS;
-    shadow.append(style, this.#mount);
+    shadow.append(this.#mount);
   }
 
   // The site's tools as an object with `listTools` and `callTool`, for a page without an MCP server.

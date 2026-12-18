@@ -157,6 +157,8 @@ Read the project's `package.json`. If it depends on `openai`, `@anthropic-ai/sdk
 
    The module holds no browser code, so `next.config.ts`, a `.mjs` config and a server middleware import it. A policy written in a Caddyfile or an nginx configuration takes the line `npx @tensorpass/aiconnect local-sources` prints. Each port is listed alone: a wildcard such as `ws://127.0.0.1:*` would let the page reach every service on the phone's loopback.
 
+   The Web Components need no `'unsafe-inline'` in `style-src`. The policy's `script-src` lists the host their script comes from, such as `https://cdn.jsdelivr.net`, and an `img-src` lists `data:`, since the connect window draws the providers' marks as `data:` images.
+
 9. When a tool writes data, spends money, sends a message or changes an account, turn on tool approval. Pass `approval` to the module, to `useAiChat` or to `runConversation`. `'ask'` shows a card with Approve, Decline and "Always approve in this chat" for each call whose tool is not annotated `readOnlyHint: true`. `'auto'` lets a classifier on the visitor's own account allow or block each such call. `'trust'` runs them. Rules come first in every mode: `ask` shows a card even in Auto and Trust, and `deny` refuses the call even in Trust. Give `approvalDetails` to draw what a call will do from the site's own data.
 
    ```tsx
