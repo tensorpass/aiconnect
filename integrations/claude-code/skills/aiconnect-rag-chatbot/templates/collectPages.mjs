@@ -4,11 +4,18 @@
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
+// A numeric reference to zero, a surrogate or a number past Unicode stands for the replacement character, as the
+// browser reads it (HTML, 13.2.5.80), so one such reference on a page neither stops the build nor reaches the index.
+function numericCharacter(value) {
+  const invalid = value === 0 || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff);
+  return String.fromCodePoint(invalid ? 0xfffd : value);
+}
+
 function decodeEntities(text) {
   return text.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (whole, code) => {
     if (code.startsWith('#')) {
       const value = code[1].toLowerCase() === 'x' ? parseInt(code.slice(2), 16) : Number(code.slice(1));
-      return Number.isFinite(value) ? String.fromCodePoint(value) : whole;
+      return Number.isFinite(value) ? numericCharacter(value) : whole;
     }
     return ENTITIES[code.toLowerCase()] ?? whole;
   });
