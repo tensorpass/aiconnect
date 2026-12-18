@@ -62,5 +62,6 @@ word and added spacing pulls them apart.
 | `server.mjs` | Serves the page and the Streamable HTTP MCP server at `/api/mcp` |
 | `catalog.mjs` | The five books and the `search_books` tool |
 | `cors.mjs` | The answers to a browser on another origin, tested in `cors.test.mjs` |
+| `route.mjs` | Which answer a request target gets, tested in `route.test.mjs` |
 
 The [Web Components guide](https://tensorpass.app/docs/modules/web-components) lists every attribute of the chat.

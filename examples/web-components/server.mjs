@@ -10,6 +10,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { BOOK_TOOLS, SEARCH_BOOKS, searchBooks } from './catalog.mjs';
 import { prepareMcp } from './cors.mjs';
+import { routeOf } from './route.mjs';
 
 const PORT = 7107;
 // The sites that may call this server from another origin, separated by commas, or *. Empty while the page and the
@@ -52,8 +53,12 @@ async function handlePage(response) {
 }
 
 createServer((request, response) => {
-  const { pathname } = new URL(request.url ?? '/', 'http://localhost');
-  const handled = pathname === '/api/mcp' ? handleMcp(request, response) : handlePage(response);
+  const route = routeOf(request.url);
+  if (route === null) {
+    response.writeHead(400).end();
+    return;
+  }
+  const handled = route === 'mcp' ? handleMcp(request, response) : handlePage(response);
   handled.catch((error) => {
     console.error(error);
     response.writeHead(500).end();
