@@ -73,6 +73,27 @@ test('Brave on an iPhone hands the page over, with its default user agent and wi
   assert.deepEqual(walletRouteOf(ipadAsMac, PAGE), { kind: 'iphoneBrowser', safariUrl: null, appUrl: APP_URL });
 });
 
+test('a web view inside an iPhone app, such as Instagram\'s in-app browser, gets the wallet\'s page (#802)', () => {
+  const install = { kind: 'install', browser: 'other', url: 'https://tensorpass.app/wallet' };
+  // Instagram 459's in-app browser on an iPhone 12 Pro with iOS 27.0, recorded in #802: Safari/604.1 at the end
+  // and no Version/ token.
+  const instagram = 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like '
+    + 'Gecko) Mobile/24A437 Instagram 459.0.0.32.64 (iPhone13,3; iOS 27_0; en_US; en; scale=3.00; 1170x2532; '
+    + 'IABMV/1; 1137873095) Safari/604.1';
+  // Web views that add nothing to the system's WebKit user agent, on an iPhone and an iPad, before and after iOS 17.
+  const plainWebViews = [`${IPHONE_17} Mobile/15E148`, `${IPAD_17} Mobile/15E148`, `${IPHONE_16} Mobile/15E148`];
+  for (const userAgent of [instagram, ...plainWebViews]) {
+    assert.deepEqual(walletRouteOf(signals(userAgent, { touchPoints: 5 }), PAGE), install, userAgent);
+  }
+  // Safari and the other browsers keep their routes.
+  assert.equal(walletRouteOf(signals(SAFARI_17), PAGE).kind, 'iphoneSafari');
+  for (const userAgent of [CHROME_IOS, FIREFOX_IOS, EDGE_IOS, CHROME_IOS_16, `${SAFARI_17} Brave`]) {
+    assert.equal(walletRouteOf(signals(userAgent), PAGE).kind, 'iphoneBrowser', userAgent);
+  }
+  // Brave tells itself apart by navigator.brave, whatever its user agent.
+  assert.equal(walletRouteOf(signals(plainWebViews[0], { brave: true }), PAGE).kind, 'iphoneBrowser');
+});
+
 test('before iOS 17, which has no Safari scheme, another browser hands the page to the app only', () => {
   const route = walletRouteOf(signals(CHROME_IOS_16), PAGE);
   assert.deepEqual(route, { kind: 'iphoneBrowser', safariUrl: null, appUrl: APP_URL });
