@@ -360,3 +360,21 @@ test('a text format other than text, json_object or json_schema is refused with 
     status: 400, message: 'The field text.format.type of the request is not a text',
   });
 });
+
+test('a text config that is not an object, or instructions that are not a text, are refused with a 400', () => {
+  const url = new URL('https://api.openai.com/v1/responses');
+  const refused: [Record<string, unknown>, string][] = [
+    [{ text: 'json_object' }, 'The field text of the request is not an object'],
+    [{ text: ['json_object'] }, 'The field text of the request is not an object'],
+    [{ text: { format: 'json_object' } }, 'The field text.format of the request is not an object'],
+    [{ instructions: 7 }, 'The field instructions of the request is not a text'],
+    [{ instructions: ['Be brief'] }, 'The field instructions of the request is not a text'],
+  ];
+  for (const [field, message] of refused) {
+    const body = { input: 'Hi', ...field };
+    assert.throws(() => createOpenAiResponses().read(body, url), { status: 400, message }, JSON.stringify(field));
+  }
+  const read = createOpenAiResponses().read({ input: 'Hi', instructions: 'Be brief', text: null }, url);
+  assert.deepEqual(read.request.messages[0], { role: 'system', content: 'Be brief' });
+  assert.equal(read.request.options?.responseFormat, undefined);
+});

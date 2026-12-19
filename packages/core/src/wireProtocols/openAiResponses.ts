@@ -24,8 +24,9 @@ import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  EMPTY_PARAMETERS, LOGPROBS, allowedToolUse, declaredToolChoice, errorType, filePart, invalidField, objectList,
-  refuseUnlistedFields, requestToolArguments, toolMode, toolNameOf, toolResultContent, unsupported, userContent,
+  EMPTY_PARAMETERS, LOGPROBS, allowedToolUse, declaredToolChoice, errorType, filePart, invalidField, objectField,
+  objectList, refuseUnlistedFields, requestToolArguments, toolMode, toolNameOf, toolResultContent, unsupported,
+  userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, RequestFields, StreamError, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -217,6 +218,10 @@ function readItem(reading: Reading, item: InputItem): void {
 
 function readInput(body: ResponsesBody, answered: AnsweredMessages): ChatMessage[] {
   const reading: Reading = { messages: [], names: new Map(), answered };
+  // Instructions that are not a text would reach the wallet as the site's instructions in a shape it does not read.
+  if (body.instructions !== undefined && body.instructions !== null && typeof body.instructions !== 'string') {
+    throw invalidField('instructions', 'a text');
+  }
   if (body.instructions) {
     reading.messages.push({ role: 'system', content: body.instructions });
   }
@@ -284,6 +289,12 @@ function readToolUse(body: ResponsesBody): ToolUse {
   return { tools, toolChoice: declaredToolChoice(tools, readToolChoice(choice)) };
 }
 
+// The format a text config asks for. A config that is not an object holds none: read as one, a request for JSON would
+// come back as free text with no error.
+function textFormat(text: ResponsesBody['text']): NonNullable<ResponsesBody['text']>['format'] {
+  return objectField(objectField(text, 'text')?.format, 'text.format');
+}
+
 // OpenAI takes three text formats: text, a JSON object and JSON held to a schema. Any other type decides
 // a shape of answer the wallet cannot give, so it is refused rather than read as JSON.
 function readFormat(format: NonNullable<ResponsesBody['text']>['format']): ResponseFormat | undefined {
@@ -327,7 +338,7 @@ function read(raw: Record<string, unknown>, answered: AnsweredMessages): WireReq
         topP: body.top_p,
         toolChoice,
         parallelToolCalls: body.parallel_tool_calls,
-        responseFormat: readFormat(body.text?.format),
+        responseFormat: readFormat(textFormat(body.text)),
       },
     },
     stream: body.stream === true,
