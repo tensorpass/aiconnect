@@ -10,6 +10,13 @@
 // it, whatever it answers until then: a locked wallet answers `disconnected` until the visitor unlocks it, and an
 // Android phone answers `noWallet` until the TensorPass app answers the page. New chat forgets it too.
 //
+// A page the browser gives back from its back/forward cache, as Back and Forward do, comes back with the memory it was
+// left with, while the pages after it may have gone on with the conversation or forgotten it. The tab's record is the
+// one that counts: once it changed since the page read or wrote it last, the chat starts again from the record, as a
+// page that loads does, and writes nothing of its own over it. It looks as the page comes back, at a `storage` event,
+// since Chrome gives the page back before the page it replaces keeps its running answer, and before each write. A
+// question the visitor asked since the page came back stays after what the record holds, and its answer goes on.
+//
 // A chat whose tool source can resume a call (`ToolSource.resume`) takes the calls of the last answer back waiting for
 // their result, for the chat to ask the source for them (chatRun.ts); any other chat gives them the interrupted result.
 
@@ -18,9 +25,11 @@ import type { Dispatch, RefObject, SetStateAction } from 'react';
 import { createChatGuard } from '@tensorpass/aiconnect';
 import type { AiConnect, ChatGuard, ChatMessage, ConnectionState, GuardPolicy } from '@tensorpass/aiconnect';
 import {
-  belongsTo, claimConversation, conversationKey, forgetSaved, keptConversation, readConversation, writeConversation,
+  belongsTo, claimConversation, conversationKey, conversationMark, forgetSaved, goesOnFrom, keptConversation,
+  readConversation, writeConversation,
 } from './savedConversation.ts';
 import type { ChatVariant, SavedConversation } from './savedConversation.ts';
+import { PAGE_LEFT } from './chatRun.ts';
 import type { RunningAnswer } from './chatRun.ts';
 import type { ChatTurn } from './useAiChat.ts';
 
@@ -44,6 +53,8 @@ export interface KeptChat {
   setGuard: Dispatch<SetStateAction<ChatGuard | null>>;
   setTurns: Dispatch<SetStateAction<ChatTurn[]>>;
   running: KeptRun;
+  // Empties the chat and stops the answer it runs, as `reset` does, and leaves the record.
+  restart: (reason: Error) => void;
 }
 
 // What the chat shows and runs: its turns as rendered and as written last, whether an answer runs, and the answer
@@ -55,11 +66,20 @@ interface KeptRun {
   answer: RefObject<RunningAnswer | null>;
 }
 
-// What the page knows of its conversation: whether it was connected during this visit, and whether this chat holds
-// the conversation's key on the page.
+// What a page the visitor left once knows of the record: its mark as the page read or wrote it last
+// (`conversationMark`), how many of the chat's turns it held then, and how many the chat had as the page came back.
+interface LeftPage {
+  mark: string | null;
+  held: number;
+  given: number;
+}
+
+// What the page knows of its conversation: whether it was connected during this visit, whether this chat holds the
+// conversation's key on the page, and the record, from the first time the visitor left the page on.
 interface KeptProgress {
   connectedRef: RefObject<boolean>;
   ownsRef: RefObject<boolean>;
+  leftRef: RefObject<LeftPage | null>;
 }
 
 // The key the chat keeps its conversation under, read once as the chat starts, as its instructions are: a chat whose
@@ -107,10 +127,9 @@ function save(key: string, kept: KeptChat): void {
   }
   const open = readConversation(key)?.open ?? false;
   const turns = kept.running.latestTurns.current;
-  const running = kept.running.answer.current;
-  const asKept = running?.asKept;
+  const asKept = kept.running.answer.current?.asKept;
   const shown = asKept && turns.length > 0 ? turns.with(-1, asKept(turns.at(-1)!)) : turns;
-  const conversation = keptConversation({ turns: shown, busy: running !== null, transcript: kept.transcript.current,
+  const conversation = keptConversation({ turns: shown, busy: asKept !== undefined, transcript: kept.transcript.current,
     starts: kept.turnStarts.current });
   writeConversation(key, { ...conversation, open, account: state.account ?? null });
 }
@@ -118,7 +137,8 @@ function save(key: string, kept: KeptChat): void {
 // Takes back what an earlier page kept under `key`, when the account that answers this page answered it. A
 // conversation of another account is forgotten, since its questions and its tools' results belong to that account.
 function takeBack(key: string, state: Extract<ConnectionState, { status: 'connected' }>, kept: KeptChat): boolean {
-  const saved = readConversation(key, undefined, kept.resumes);
+  // Only the last turn continues, so a call that waits before a question of this page is interrupted.
+  const saved = readConversation(key, undefined, kept.resumes && kept.running.latestTurns.current.length === 0);
   if (!saved) {
     return false;
   }
@@ -130,12 +150,85 @@ function takeBack(key: string, state: Extract<ConnectionState, { status: 'connec
   return true;
 }
 
-// Claims the key for this chat of the page, takes back what an earlier page kept the first time the page connects,
-// and forgets it when a page that was connected loses its AI (`LOST`). A wallet that is locked or failed, and a page
-// that has not connected yet, keep it.
-function useTakeBack(key: string | null, client: AiConnect, latest: RefObject<KeptChat>,
-  { connectedRef, ownsRef }: KeptProgress) {
+// Notes the record as the page just read or wrote it, with the first `held` turns of the chat, once the visitor left
+// the page a first time.
+function noteRecord(key: string, leftRef: KeptProgress['leftRef'], held: number, given = leftRef.current?.given): void {
+  if (leftRef.current) {
+    leftRef.current = { mark: conversationMark(key), held, given: Math.min(given ?? 0, held) };
+  }
+}
+
+// Takes the turns another page's record replaces out of the chat: every turn the page that wrote it knew of, so only
+// a question asked here that it did not read stays, with its answer running. With none, the chat starts again.
+function makeWay(key: string, { mark, held, given }: LeftPage, kept: KeptChat): void {
+  const { turnStarts, transcript, setTurns, running } = kept;
+  const replaced = goesOnFrom(mark, key) ? held : given;
+  if (running.latestTurns.current.length <= replaced) {
+    kept.restart(PAGE_LEFT);
+    return;
+  }
+  const start = turnStarts.current[replaced];
+  transcript.current = [transcript.current[0], ...transcript.current.slice(start)];
+  turnStarts.current = turnStarts.current.slice(replaced).map((begins) => begins - start + 1);
+  setTurns((current) => current.slice(replaced));
+}
+
+// Whether the visitor asked a question on a page given back beside no conversation, or beside another account's: the
+// account that answers the page keeps its own from then on. A conversation of that account is still to be taken back.
+function wentOn(key: string, { client: { state }, running }: KeptChat): boolean {
+  const saved = readConversation(key);
+  return state.status === 'connected' && running.latestTurns.current.length > 0
+    && (!saved?.turns.length || !belongsTo(saved, state.account ?? null));
+}
+
+// Takes back what an earlier page kept the first time the page connects, and forgets it when a page that was connected
+// loses its AI (`LOST`). A wallet that is locked or failed, and a page that has not connected yet, keep it. Returns
+// `follow`, which does so for each state, `takenBack`, the number of times the page took a conversation back, and
+// `takeNewer`, which takes a record another page changed since this one was left. A page given back may not have heard
+// yet of the account a later page signed in to, so it leaves the record of another account, for its next state or a
+// question asked on it to settle.
+function useFollowedState(key: string | null, latest: RefObject<KeptChat>, progress: KeptProgress) {
+  const { connectedRef, ownsRef, leftRef } = progress;
   const [restored, setRestored] = useState(false);
+  const [takenBack, setTakenBack] = useState(0);
+  const follow = useCallback((state: ConnectionState) => {
+    if (!key || !ownsRef.current) {
+      return;
+    }
+    if (state.status === 'connected' && !connectedRef.current) {
+      const saved = leftRef.current ? readConversation(key) : null;
+      if (saved && !belongsTo(saved, state.account ?? null)) {
+        return;
+      }
+      connectedRef.current = true;
+      const { latestTurns } = latest.current.running;
+      const own = latestTurns.current.length;
+      const taken = takeBack(key, state, latest.current);
+      setRestored(taken);
+      setTakenBack((count) => count + (taken ? 1 : 0));
+      const read = latestTurns.current.length - own;
+      noteRecord(key, leftRef, read, read);
+    } else if (connectedRef.current && LOST.has(state.status)) {
+      forgetSaved(key);
+      noteRecord(key, leftRef, latest.current.running.latestTurns.current.length);
+    }
+  }, [key, latest, connectedRef, ownsRef, leftRef]);
+  const takeNewer = useCallback(() => {
+    if (!key || !ownsRef.current || !leftRef.current || leftRef.current.mark === conversationMark(key)) {
+      return;
+    }
+    makeWay(key, leftRef.current, latest.current);
+    noteRecord(key, leftRef, 0);
+    connectedRef.current = false;
+    follow(latest.current.client.state);
+  }, [key, latest, follow, connectedRef, ownsRef, leftRef]);
+  return { restored, takenBack, follow, takeNewer };
+}
+
+// Claims the key for this chat of the page and follows the page's connection and its return from the browser's cache.
+function useTakeBack(key: string | null, client: AiConnect, latest: RefObject<KeptChat>, progress: KeptProgress) {
+  const { ownsRef } = progress;
+  const { restored, takenBack, follow, takeNewer } = useFollowedState(key, latest, progress);
   useEffect(() => {
     const release = key ? claimConversation(key) : null;
     ownsRef.current = release !== null;
@@ -143,14 +236,6 @@ function useTakeBack(key: string | null, client: AiConnect, latest: RefObject<Ke
       return undefined;
     }
     let live = true;
-    const follow = (state: ConnectionState) => {
-      if (state.status === 'connected' && !connectedRef.current) {
-        connectedRef.current = true;
-        setRestored(takeBack(key, state, latest.current));
-      } else if (connectedRef.current && LOST.has(state.status)) {
-        forgetSaved(key);
-      }
-    };
     void client.settledState().then((state) => live && follow(state));
     const unsubscribe = client.subscribe(follow);
     return () => {
@@ -158,21 +243,44 @@ function useTakeBack(key: string | null, client: AiConnect, latest: RefObject<Ke
       unsubscribe();
       release();
     };
-  }, [client, key, latest, connectedRef, ownsRef]);
-  return restored;
+  }, [client, key, follow, ownsRef]);
+  useEffect(() => {
+    if (!key || typeof window === 'undefined') {
+      return undefined;
+    }
+    const written = (event: StorageEvent) => {
+      if (event.key === key) {
+        takeNewer();
+      }
+    };
+    window.addEventListener('pageshow', takeNewer);
+    window.addEventListener('storage', written);
+    return () => {
+      window.removeEventListener('pageshow', takeNewer);
+      window.removeEventListener('storage', written);
+    };
+  }, [key, takeNewer]);
+  return { restored, takenBack, takeNewer };
 }
 
 // Keeps the conversation each time an answer ends and as the page goes, once the page took back what an earlier page
 // kept: the empty conversation a page opens with replaces nothing. Returns `keep`, which a running answer calls each
 // time it writes into the conversation, so that write is kept at once, whether the page closes or the chat leaves it
-// right after.
-function useSaving(key: string | null, { turns, busy }: KeptRun, latest: RefObject<KeptChat>,
-  { connectedRef, ownsRef }: KeptProgress): () => void {
+// right after. A record another page changed is taken back first (`takeNewer`), and written with this page's question
+// after it when it has one.
+function useSaving(key: string | null, latest: RefObject<KeptChat>, progress: KeptProgress,
+  { turns, busy, takeNewer }: KeptRun & { takeNewer: () => void }): () => void {
+  const { connectedRef, ownsRef, leftRef } = progress;
   const keep = useCallback(() => {
+    takeNewer();
+    if (key && leftRef.current && wentOn(key, latest.current)) {
+      connectedRef.current = true;
+    }
     if (key && connectedRef.current && ownsRef.current) {
       save(key, latest.current);
+      noteRecord(key, leftRef, latest.current.running.latestTurns.current.length);
     }
-  }, [key, latest, connectedRef, ownsRef]);
+  }, [key, latest, takeNewer, connectedRef, ownsRef, leftRef]);
   useEffect(() => {
     if (!busy) {
       keep();
@@ -182,28 +290,37 @@ function useSaving(key: string | null, { turns, busy }: KeptRun, latest: RefObje
     if (!key || typeof window === 'undefined') {
       return undefined;
     }
-    window.addEventListener('pagehide', keep);
-    return () => window.removeEventListener('pagehide', keep);
-  }, [key, keep]);
+    const leave = () => {
+      keep();
+      const { length } = latest.current.running.latestTurns.current;
+      leftRef.current = { mark: conversationMark(key), held: length, given: length };
+    };
+    window.addEventListener('pagehide', leave);
+    return () => window.removeEventListener('pagehide', leave);
+  }, [key, latest, keep, leftRef]);
   return keep;
 }
 
 // Keeps the conversation under the chat's key. Returns whether the page took a kept conversation back, for a module
-// to open again where the visitor left it, `forget`, which New chat calls, and `keep`, which keeps it at once.
-export function useKeptConversation(kept: KeptChat): { restored: boolean; forget: () => void; keep: () => void } {
+// to open again where the visitor left it, `takenBack`, the number of times it did, `forget`, which New chat calls, and
+// `keep`, which keeps it at once.
+export function useKeptConversation(kept: KeptChat) {
   const { key } = kept;
   const connectedRef = useRef(false);
   const ownsRef = useRef(false);
   const latest = useRef(kept);
+  const leftRef = useRef<LeftPage | null>(null);
   useEffect(() => {
     latest.current = kept;
   });
-  const restored = useTakeBack(key, kept.client, latest, { connectedRef, ownsRef });
-  const keep = useSaving(key, kept.running, latest, { connectedRef, ownsRef });
+  const progress = { connectedRef, ownsRef, leftRef };
+  const { restored, takenBack, takeNewer } = useTakeBack(key, kept.client, latest, progress);
+  const keep = useSaving(key, latest, progress, { ...kept.running, takeNewer });
   const forget = useCallback(() => {
     if (key && ownsRef.current) {
       forgetSaved(key);
+      noteRecord(key, leftRef, 0);
     }
   }, [key]);
-  return { restored, forget, keep };
+  return { restored, takenBack, forget, keep };
 }
