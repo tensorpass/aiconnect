@@ -21,8 +21,8 @@ import { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  allowedToolUse, EMPTY_PARAMETERS, filePart, LOGPROBS, objectList, refuseUnlistedFields, toolResultContent,
-  unsupported, userContent,
+  allowedToolUse, EMPTY_PARAMETERS, filePart, LOGPROBS, objectField, objectList, refuseUnlistedFields,
+  toolResultContent, unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, RequestFields, ToolMode, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -305,7 +305,9 @@ function callingMode(mode: string | undefined): ToolMode | undefined {
 // `allowedFunctionNames` names the functions the model may call, in the calling mode.
 function readToolUse(body: GenerateBody): ToolUse {
   const tools = readTools(body.tools);
-  const calling = body.toolConfig?.functionCallingConfig;
+  // A config that is not an object holds no mode: read as one, a forced call would reach the model as a free choice.
+  const toolConfig = objectField(body.toolConfig, 'toolConfig');
+  const calling = objectField(toolConfig?.functionCallingConfig, 'toolConfig.functionCallingConfig');
   const mode = callingMode(calling?.mode);
   const names = calling?.allowedFunctionNames ?? [];
   return names.length ? allowedToolUse(tools, mode, names) : { tools, toolChoice: mode };
@@ -320,7 +322,7 @@ const ANSWER_TYPES = new Set(['text/plain', 'application/json']);
 // where the answer would come back without what it asks, then the fields no list holds. The checks of a value come
 // first, since their message says what to ask instead.
 function refuseUntakenConfig(raw: Record<string, unknown>): void {
-  const generation = (raw as GenerateBody).generationConfig ?? {};
+  const generation = objectField((raw as GenerateBody).generationConfig, 'generationConfig') ?? {};
   if (generation.responseLogprobs) {
     throw unsupported(LOGPROBS);
   }

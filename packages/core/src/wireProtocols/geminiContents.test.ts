@@ -279,3 +279,19 @@ test('a calling mode Gemini does not know is refused with a 400 that names it, w
     assert.throws(() => read(mode), refusal, mode);
   }
 });
+
+test('a toolConfig, functionCallingConfig or generationConfig that is not an object is refused with a 400', () => {
+  const tools = [{ functionDeclarations: [{ name: 'search_books', parameters: { type: 'object' } }] }];
+  const refused: [Record<string, unknown>, string][] = [
+    [{ toolConfig: 'ANY' }, 'toolConfig'],
+    [{ toolConfig: ['ANY'] }, 'toolConfig'],
+    [{ toolConfig: { functionCallingConfig: 'ANY' } }, 'toolConfig.functionCallingConfig'],
+    [{ generationConfig: 'json' }, 'generationConfig'],
+    [{ generationConfig: [0.2] }, 'generationConfig'],
+  ];
+  for (const [field, name] of refused) {
+    const body = { contents: QUESTION, tools, ...field };
+    const refusal = { status: 400, message: `The field ${name} of the request is not an object` };
+    assert.throws(() => geminiContents.read(body, URL_GENERATE), refusal, JSON.stringify(field));
+  }
+});
