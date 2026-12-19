@@ -21,8 +21,8 @@ import { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  allowedToolUse, EMPTY_PARAMETERS, filePart, LOGPROBS, objectList, refuseUnlistedFields, toolResultContent,
-  unsupported, userContent,
+  allowedToolUse, EMPTY_PARAMETERS, filePart, invalidField, LOGPROBS, objectList, refuseUnlistedFields,
+  toolResultContent, unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, RequestFields, ToolMode, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -169,6 +169,36 @@ function jsonSchemaOf(schema: JsonSchema): JsonSchema {
   return converted;
 }
 
+function isObject(value: unknown): value is JsonSchema {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// The schema the app wrote at `field`, once every place `jsonSchemaOf` reads a schema holds an object: the schema
+// itself, each of its properties, its items and each entry of its anyOf. Anything else is the app's mistake, answered
+// with a 400 that names where it is. Converted, null would throw a TypeError, a 500 the SDKs try again, a string would
+// spread into its characters, and a number, a boolean or a list would become `{}`, a schema that takes any value.
+function checkedSchema(schema: unknown, field: string): JsonSchema {
+  if (!isObject(schema)) {
+    throw invalidField(field, 'an object');
+  }
+  const { properties, items, anyOf } = schema;
+  if (properties) {
+    if (!isObject(properties)) {
+      throw invalidField(`${field}.properties`, 'an object');
+    }
+    for (const [name, property] of Object.entries(properties)) {
+      checkedSchema(property, `${field}.properties.${name}`);
+    }
+  }
+  if (items) {
+    checkedSchema(items, `${field}.items`);
+  }
+  if (Array.isArray(anyOf)) {
+    anyOf.forEach((entry, index) => checkedSchema(entry, `${field}.anyOf.${index}`));
+  }
+  return schema;
+}
+
 // An image, or a PDF or a text file given inline. A file Gemini fetches by its address is an image.
 function mediaPart(mimeType: string | undefined, url: string, name?: string): ContentPart {
   if (mimeType?.startsWith('image/')) {
@@ -285,7 +315,9 @@ function readTools(tools: GenerateBody['tools']): ToolDefinition[] | undefined {
     return declarations.map(({ name, description = '', parameters, parametersJsonSchema }) => ({
       name,
       description,
-      inputSchema: parametersJsonSchema ?? (parameters ? jsonSchemaOf(parameters) : EMPTY_PARAMETERS),
+      inputSchema: parametersJsonSchema ?? (parameters
+        ? jsonSchemaOf(checkedSchema(parameters, 'tools.functionDeclarations.parameters'))
+        : EMPTY_PARAMETERS),
     }));
   });
 }
@@ -345,7 +377,8 @@ function read(raw: Record<string, unknown>, url: URL): WireRequest {
   const body = raw as GenerateBody;
   const generation = body.generationConfig ?? {};
   const { responseJsonSchema, responseSchema } = generation;
-  const schema = responseJsonSchema ?? (responseSchema ? jsonSchemaOf(responseSchema) : undefined);
+  const schema = responseJsonSchema
+    ?? (responseSchema ? jsonSchemaOf(checkedSchema(responseSchema, 'generationConfig.responseSchema')) : undefined);
   const json = generation.responseMimeType === 'application/json';
   const { tools, toolChoice } = readToolUse(body);
   return {

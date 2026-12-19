@@ -142,6 +142,58 @@ test('an enum answer is refused with a 400, since the model would answer in free
   assert.equal(read('text/plain'), undefined);
 });
 
+// A function's parameters whose property `a` holds `value`, and an answer's schema whose property `a` holds it.
+const withProperty = (value: unknown) => ({ type: 'OBJECT', properties: { query: { type: 'STRING' }, a: value } });
+const toolRead = (parameters: unknown) => geminiContents.read({
+  contents: QUESTION, tools: [{ functionDeclarations: [{ name: 'search', parameters }] }],
+}, URL_GENERATE);
+const answerRead = (responseSchema: unknown) => geminiContents.read({
+  contents: QUESTION, generationConfig: { responseMimeType: 'application/json', responseSchema },
+}, URL_GENERATE);
+
+for (const value of [null, 'string', 7, true, []]) {
+  test(`a property whose schema is ${JSON.stringify(value)} is refused with a 400 that names it`, () => {
+    assert.throws(() => toolRead(withProperty(value)), {
+      name: 'WalletRequestError', status: 400,
+      message: 'The field tools.functionDeclarations.parameters.properties.a of the request is not an object',
+    });
+    assert.throws(() => answerRead(withProperty(value)), {
+      name: 'WalletRequestError', status: 400,
+      message: 'The field generationConfig.responseSchema.properties.a of the request is not an object',
+    });
+  });
+}
+
+test('a schema that is not an object is refused wherever a schema goes, at the path it holds', () => {
+  const refused = (read: () => unknown, field: string) => assert.throws(read, {
+    status: 400, message: `The field ${field} of the request is not an object`,
+  });
+  const parameters = 'tools.functionDeclarations.parameters';
+  refused(() => toolRead('string'), parameters);
+  refused(() => toolRead(7), parameters);
+  refused(() => toolRead({ type: 'OBJECT', properties: 'string' }), `${parameters}.properties`);
+  refused(() => toolRead({ type: 'OBJECT', properties: { tags: { type: 'ARRAY', items: 'string' } } }),
+    `${parameters}.properties.tags.items`);
+  refused(() => toolRead({ type: 'OBJECT', properties: { tag: { anyOf: [{ type: 'STRING' }, null] } } }),
+    `${parameters}.properties.tag.anyOf.1`);
+  refused(() => answerRead([]), 'generationConfig.responseSchema');
+});
+
+test('a schema left out or null is still read as none, and a well formed one is unchanged by the check', () => {
+  assert.deepEqual(toolRead(null).request.tools?.[0].inputSchema, { type: 'object', properties: {} });
+  assert.deepEqual(toolRead(undefined).request.tools?.[0].inputSchema, { type: 'object', properties: {} });
+  assert.deepEqual(answerRead(null).request.options?.responseFormat,
+    answerRead(undefined).request.options?.responseFormat);
+  const nested = {
+    type: 'OBJECT',
+    properties: { tags: { type: 'ARRAY', items: { type: 'STRING' } }, tag: { anyOf: [{ type: 'STRING' }] } },
+  };
+  assert.deepEqual(toolRead(nested).request.tools?.[0].inputSchema, {
+    type: 'object',
+    properties: { tags: { type: 'array', items: { type: 'string' } }, tag: { anyOf: [{ type: 'string' }] } },
+  });
+});
+
 test('a cache stored by Google is refused, since the model would answer without its contents', () => {
   const cached = { contents: QUESTION, cachedContent: 'cachedContents/abc' };
   assert.throws(() => geminiContents.read(cached, URL_GENERATE), {
