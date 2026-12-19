@@ -150,3 +150,27 @@ test('a response format other than text, json_object or json_schema is refused w
     status: 400, message: 'The field response_format.type of the request is not a text',
   });
 });
+
+test('a tool function that is not an object or has no name, or a stop that is not texts, gets a 400', () => {
+  const question = [{ role: 'user', content: 'Hi' }];
+  const tool = (fn: unknown) => ({ tools: [{ type: 'function', function: fn }] });
+  const notObject = 'The field tools.function of the request is not an object';
+  const noName = 'The field tools.function.name of the request is not a text';
+  const badStop = 'The field stop of the request is not a text or a list of texts';
+  const refused: [Record<string, unknown>, string][] = [
+    [tool('search'), notObject],
+    [tool(['search']), notObject],
+    [tool({}), noName],
+    [tool({ name: 7 }), noName],
+    [{ stop: 7 }, badStop],
+    [{ stop: ['END', 7] }, badStop],
+  ];
+  for (const [field, message] of refused) {
+    assert.throws(() => openAiChat.read({ messages: question, ...field }, URL_CHAT), { status: 400, message },
+      JSON.stringify(field));
+  }
+  const options = (stop: unknown) => openAiChat.read({ messages: question, stop }, URL_CHAT).request.options;
+  assert.deepEqual(options('END')?.stop, ['END']);
+  assert.deepEqual(options(['END', 'STOP'])?.stop, ['END', 'STOP']);
+  assert.equal(options(null)?.stop, undefined);
+});

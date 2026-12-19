@@ -17,8 +17,8 @@ import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  EMPTY_PARAMETERS, LOGPROBS, allowedToolUse, declaredToolChoice, errorType, filePart, invalidField, objectList,
-  refuseUnlistedFields, requestToolArguments, toolMode, toolNameOf, unsupported, userContent,
+  EMPTY_PARAMETERS, LOGPROBS, allowedToolUse, declaredToolChoice, errorType, filePart, invalidField, objectField,
+  objectList, refuseUnlistedFields, requestToolArguments, toolMode, toolNameOf, unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, RequestFields, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -180,6 +180,20 @@ function readMessages(messages: WireMessage[]): ChatMessage[] {
   });
 }
 
+// The stop sequences: one text or a list of texts. Any other value would reach the wallet as a stop it cannot read.
+function readStop(stop: ChatBody['stop'] | null): string[] | undefined {
+  if (typeof stop === 'string') {
+    return [stop];
+  }
+  if (stop === undefined || stop === null) {
+    return undefined;
+  }
+  if (!Array.isArray(stop) || !stop.every((sequence) => typeof sequence === 'string')) {
+    throw invalidField('stop', 'a text or a list of texts');
+  }
+  return stop;
+}
+
 function readTools(tools?: WireTool[] | null): ToolDefinition[] | undefined {
   if (tools === undefined || tools === null) {
     return undefined;
@@ -188,7 +202,12 @@ function readTools(tools?: WireTool[] | null): ToolDefinition[] | undefined {
     if (tool.type !== 'function' || !tool.function) {
       throw unsupported(`${tool.type} tools`);
     }
-    const { name, description = '', parameters = EMPTY_PARAMETERS } = tool.function;
+    // A function that is not an object, or without a name, would reach the wallet as a tool the model cannot call.
+    const fn = objectField(tool.function, 'tools.function');
+    const { name, description = '', parameters = EMPTY_PARAMETERS } = fn ?? {};
+    if (typeof name !== 'string' || !name) {
+      throw invalidField('tools.function.name', 'a text');
+    }
     return { name, description, inputSchema: parameters };
   });
 }
@@ -290,7 +309,7 @@ function read(body: Record<string, unknown>): WireRequest {
         maxTokens: chat.max_completion_tokens ?? chat.max_tokens,
         temperature: chat.temperature,
         topP: chat.top_p,
-        stop: typeof chat.stop === 'string' ? [chat.stop] : chat.stop,
+        stop: readStop(chat.stop),
         toolChoice,
         parallelToolCalls: chat.parallel_tool_calls,
         responseFormat: readFormat(chat.response_format),
