@@ -3,7 +3,7 @@ name: aiconnect-integrate
 description: Add AI Connect to a website so its AI features run on each visitor's own AI plan (ChatGPT, Claude, Gemini and others) through the AI Wallet browser extension or the TensorPass app, or on the visitor's OpenRouter or TensorPass account without them, with no API key on the server and no inference bill. Sets up the site's public TensorPass site key, which every site needs for the free answers, Sign in with TensorPass, Explore and the connector for Claude and ChatGPT, through the account MCP server at plan.tensorpass.app. Use when adding an AI chat, an AI mode or an assistant to a React, Next.js or plain JavaScript site with AI Connect, when moving a site that already uses the OpenAI SDK, the Anthropic SDK, Google Gen AI, the Vercel AI SDK, LangChain, LlamaIndex or Mastra onto the visitor's own AI, or when the user mentions AI Connect, AI Wallet, AiConnectProvider, AiChatPanel, AiChatPopup, AiChatInline, AiChatPage, AiSearch, aiconnect-chat, useAiChat, McpToolSource or aiconnect.fetch.
 metadata:
   author: TensorPass
-  version: "0.4.20"
+  version: "0.4.21"
 ---
 
 # Add AI Connect to a site
@@ -38,6 +38,8 @@ Read the project's `package.json`. If it depends on `openai`, `@anthropic-ai/sdk
    - **Sign in with TensorPass** in the connect window, beside Sign in with OpenRouter.
    - **The listing in Explore**, the suggestions of sites in the TensorPass app.
    - **The connector**: TensorPass's connector for Claude and ChatGPT reaches the site's MCP tools at the address the page announces with the key.
+
+   On an admin panel, a back office or any page behind the site's own login, build the client with `freeAnswers: false` (`free-answers="false"` on the Web Components). Its questions and tool results carry the site's own data, which the free answers would send to free models whose providers may train on them. The page keeps the sign in, Explore and the connector.
 
    A client built without the key writes a warning to the browser's console. Do not skip this step. When the developer cannot sign in to TensorPass now, finish the other steps, then tell them the integration stays incomplete until the key is set. Give them the command `npx @tensorpass/aiconnect site-key <domain>` and the page https://plan.tensorpass.app/sites.
 
