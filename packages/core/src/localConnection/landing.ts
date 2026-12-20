@@ -16,10 +16,15 @@ export interface Landing {
   code: Uint8Array<ArrayBuffer>;
 }
 
-// The page's address as the landing sets and reads it, injected so the tests give their own.
+// The page's address as the landing sets and reads it, injected so the tests give their own. `again` runs a task
+// once more at each step of the first seconds of the page, while a framework's router may still write back the
+// address it read at load: Next.js hydrates after a client built during render took the landing, and puts the
+// fragment back in the address bar and the tab's history (measured on 20 December 2026: the client dropped it 198 ms
+// after the load, the router wrote it back 4 ms later).
 export interface PageAddress {
   readonly href: string;
   replace(address: string): void;
+  again?(task: () => void): void;
 }
 
 /** The landing an address holds, or null when its fragment holds none or a malformed one. */
