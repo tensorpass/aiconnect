@@ -10,6 +10,8 @@ The AI Connect interface modules as custom elements, for a page without React, s
 
 Every site needs its TensorPass site key, which turns on the free answers, Sign in with TensorPass, the listing in Explore and the TensorPass connector for Claude and ChatGPT. `npx @tensorpass/aiconnect site-key <domain>` creates it ([the site key](https://github.com/tensorpass/aiconnect#the-site-key)). A page without the key writes a warning to the browser's console.
 
+On an admin panel or a back office, add `data-free-answers="false"` to the script tag, or `free-answers="false"` to the element: its questions carry the site's own data, and the page keeps the sign in, Explore and the connector without the free answers.
+
 `@0.1` loads the latest 0.1 release from jsDelivr. Pin a full version, such as `@0.1.24`, to keep one release.
 
 The `credit` attribute draws the TensorPass credit under the question box, left out inside the TensorPass app's own browser and kept in Chrome on Android when the app answers the page over the local connection; `credit='{"href": "https://example.com/ai"}'` points its link at your own page. A child with `slot="footer"` adds your own line beside it.
