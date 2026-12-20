@@ -2,8 +2,9 @@
 // to the visitor's AI. The first element on the page creates it, with the site's TensorPass site key, its
 // sign in return page and the `devId` of the developer who built the integration: the element's `site-key`,
 // `sign-in-callback` and `dev-id` attributes, or the data attributes of the same names on the script tag that
-// loads the elements or the loader. Without a key, a visitor without the wallet is offered OpenRouter alone;
-// without a return page, the sign ins come back to the page itself.
+// loads the elements or the loader. Without a key, a visitor without the wallet gets no free answers and is offered
+// OpenRouter alone, and the page writes a warning to its console (missingSiteKey.ts of the core). Without a return
+// page, the sign ins come back to the page itself.
 
 import { AiConnect } from '@tensorpass/aiconnect';
 
