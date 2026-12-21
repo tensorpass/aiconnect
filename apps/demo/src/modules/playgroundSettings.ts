@@ -75,18 +75,20 @@ export function readSettings(search: string): PlaygroundSettings {
   };
 }
 
+// The seven parameters the playground writes. A change of setting rewrites these alone and keeps the address's
+// others, such as the siteKey, devId and freeAnswers that main.tsx reads when the page loads, so a reload builds the
+// same client (#867).
+const SETTING_NAMES = ['module', 'lang', 'theme', 'approval', 'attachments', 'factor', 'cosign'];
+
 export function settingsSearch(settings: PlaygroundSettings, search: string): string {
   const { form, lang, theme, approval, attachments, factor, cosignSeconds } = settings;
   const params = new URLSearchParams({
     module: form, lang, theme, approval, ...(attachments ? { attachments: '1' } : {}),
     ...(factor === 'none' ? {} : { factor }), ...(cosignSeconds ? { cosign: String(cosignSeconds) } : {}),
   });
-  // main.tsx reads these client options separately from the playground controls.
-  const current = new URLSearchParams(search);
-  for (const name of ['siteKey', 'devId', 'freeAnswers']) {
-    const value = current.get(name);
-    if (value !== null) {
-      params.set(name, value);
+  for (const [name, value] of new URLSearchParams(search)) {
+    if (!SETTING_NAMES.includes(name)) {
+      params.append(name, value);
     }
   }
   return `?${params}`;
