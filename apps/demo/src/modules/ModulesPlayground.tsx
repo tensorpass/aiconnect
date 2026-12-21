@@ -104,7 +104,7 @@ export function ModulesPlayground({ client }: { client: AiConnect }) {
   const change = (next: Partial<PlaygroundSettings>) => {
     const merged = { ...settings, ...next };
     setSettings(merged);
-    window.history.replaceState(null, '', settingsSearch(merged));
+    window.history.replaceState(null, '', settingsSearch(merged, window.location.search));
   };
   return (
     <div className="shop">

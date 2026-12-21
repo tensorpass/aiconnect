@@ -75,10 +75,19 @@ export function readSettings(search: string): PlaygroundSettings {
   };
 }
 
-export function settingsSearch(settings: PlaygroundSettings): string {
+export function settingsSearch(settings: PlaygroundSettings, search: string): string {
   const { form, lang, theme, approval, attachments, factor, cosignSeconds } = settings;
-  return `?${new URLSearchParams({
+  const params = new URLSearchParams({
     module: form, lang, theme, approval, ...(attachments ? { attachments: '1' } : {}),
     ...(factor === 'none' ? {} : { factor }), ...(cosignSeconds ? { cosign: String(cosignSeconds) } : {}),
-  })}`;
+  });
+  // main.tsx reads these client options separately from the playground controls.
+  const current = new URLSearchParams(search);
+  for (const name of ['siteKey', 'devId', 'freeAnswers']) {
+    const value = current.get(name);
+    if (value !== null) {
+      params.set(name, value);
+    }
+  }
+  return `?${params}`;
 }
