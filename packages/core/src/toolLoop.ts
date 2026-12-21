@@ -50,6 +50,8 @@ const TOO_MANY_CALLS = toolError('too many tool calls in one answer');
 const REPEATED_CALL = toolError('this call repeats the id of an earlier call of the same answer, so it did not run');
 // The status of an answer that stopped in its middle, as a web account gives it (openAiCompatibleSession.ts).
 const INTERRUPTED_STATUS = 502;
+// The status of a question whose site's tools could not be loaded.
+const TOOLS_FAILED_STATUS = 502;
 
 export interface ConversationHooks {
   onText?: (delta: string) => void;
@@ -194,6 +196,19 @@ async function askModel(run: ConversationRun, tools?: ToolDefinition[]): Promise
 // An answer that stopped in its middle, which the visitor can ask again.
 function interrupted(message: string): WalletRequestError {
   return new WalletRequestError(message, INTERRUPTED_STATUS, undefined, 'answer_interrupted');
+}
+
+// Tools that cannot be loaded stop the question with their code, which the site words for the visitor, whatever
+// status their error carries: a 503 from the site's server is not the visitor's AI failing. Their own message stays
+// for the site's developer, and a failure that already carries its code, such as the wallet's, keeps it. A tool that
+// fails once called answers the model, which says so. The source's error stays as the cause, as `new Error(message,
+// { cause })` would keep it, so a headless site can still read the status its server gave.
+function toolsFailed(error: unknown): WalletRequestError {
+  const message = error instanceof Error ? error.message : String(error);
+  const failed = new WalletRequestError(`The site's tools failed: ${message}`, TOOLS_FAILED_STATUS, undefined,
+    'site_tools_failed');
+  Object.defineProperty(failed, 'cause', { value: error, writable: true, configurable: true });
+  return failed;
 }
 
 // An answer that reached its token limit with tool calls was cut while it wrote them, so the arguments of the
@@ -378,9 +393,14 @@ export async function runConversation(options: ConversationOptions): Promise<Cha
   const run = startRun(options);
   const { tools } = options;
   // The catalog is read once, at the first step that offers tools. A run of one step never reads it, so
-  // a catalog that cannot be read does not stop an answer that could not have used it.
+  // a catalog that cannot be read does not stop an answer that could not have used it. The read starts inside an
+  // async function, so a `listTools` that throws before it returns a promise fails as the site's tools too; Safari
+  // has `Promise.try`, which would do the same, only from 18.2.
   let catalog: Promise<ToolDefinition[]> | undefined;
-  const catalogOf = (source: ToolSource) => catalog ??= source.listTools({ signal: run.signal });
+  const catalogOf = (source: ToolSource) => catalog ??= (async () => source.listTools({ signal: run.signal }))()
+    .catch((error: unknown) => {
+      throw error instanceof WalletRequestError && error.code ? error : toolsFailed(error);
+    });
   await answerWaitingCalls(run, catalogOf);
   if (tools && options.allowedCall) {
     await runAllowedCall(run, tools, options.allowedCall);
