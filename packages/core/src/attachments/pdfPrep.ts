@@ -49,11 +49,14 @@ export interface ReadPdf {
 
 export async function readPdf(file: Blob, name: string, readsImages: boolean): Promise<ReadPdf> {
   const loading = await loadPdf(await file.arrayBuffer());
-  const pdf = await loading.promise;
   const texts: string[] = [];
   const images: ContentPart[] = [];
-  let unread = Math.max(0, pdf.numPages - MAX_PAGES);
+  let unread: number;
+  // The loading task keeps the PDF until it is destroyed, also when the PDF does not open, such as one locked by a
+  // password or a damaged one: left alive, each try at sending it kept the whole PDF in the page.
   try {
+    const pdf = await loading.promise;
+    unread = Math.max(0, pdf.numPages - MAX_PAGES);
     for (let number = 1; number <= Math.min(pdf.numPages, MAX_PAGES); number += 1) {
       const page = await pdf.getPage(number);
       const text = await pageText(page);
