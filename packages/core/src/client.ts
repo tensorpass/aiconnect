@@ -356,12 +356,15 @@ export class AiConnect {
   // A wallet that announces itself once the page settled without one, as the TensorPass app's does when the
   // visitor comes back to Chrome from it, becomes the page's wallet.
   private walletArrived(wallet: WalletProvider | null | undefined): void {
-    if (!wallet?.isAIWallet || !this.walletMissing || this.current.status !== 'noWallet') {
+    if (!wallet?.isAIWallet || !this.walletMissing) {
       return;
     }
     this.walletMissing = false;
+    // A web account may be answering. Keep it available during the check and honour a sign out before the reply.
+    this.walletState = { status: 'checking' };
     this.wallet = Promise.resolve(this.adopt(wallet));
     void this.reconnect();
+    this.publish();
   }
 
   // A site the visitor already approved connects without asking anything.
@@ -416,7 +419,12 @@ export class AiConnect {
     if (this.walletMissing) {
       this.setState(this.web.state());
     } else if (this.walletState) {
-      this.setState(sourceState(this.walletState, this.web.state(), this.web.chosen()));
+      const web = this.web.state();
+      // A late wallet must leave a sign in already on screen there until the visitor finishes or cancels it.
+      if (this.current.status === 'signingIn' && web.status === 'signingIn') {
+        return;
+      }
+      this.setState(sourceState(this.walletState, web, this.web.chosen()));
     }
   }
 

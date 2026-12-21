@@ -5,12 +5,13 @@
 // completed (taskSubscription.ts). The client sends one `tasks/get` each time the server acknowledges a subscription,
 // since a state sent before that acknowledgement reached no stream. A stream that ends while the task works opens
 // again after a delay that doubles, a few times at most, and a stream that stayed open a while counts as a healthy
-// one. The outcome is unknown, and the model reads the interrupted result, when the client cannot follow the task:
-// the server refuses the subscription or leaves the task out of its acknowledgement, acknowledges nothing within 60
-// seconds (a fetch that reads each answer whole never sees the acknowledgement), forgets the task, ends its streams
-// too often, or keeps the task past its time to live, measured from when the client received each state. The
-// visitor's Stop sends `tasks/cancel`, as the extension asks in place of `notifications/cancelled`, and so does a task
-// that asks for input. A chat that leaves the page stops waiting and leaves the task to run.
+// one. A request that does not reach the server, as while the network is down or the server restarts, is tried again
+// within the same attempts. The outcome is unknown, and the model reads the interrupted result, when the client cannot
+// follow the task: the server refuses the subscription or leaves the task out of its acknowledgement, acknowledges
+// nothing within 60 seconds (a fetch that reads each answer whole never sees the acknowledgement), forgets the task,
+// ends its streams too often, or keeps the task past its time to live, measured from when the client received each
+// state. The visitor's Stop sends `tasks/cancel`, as the extension asks in place of `notifications/cancelled`, and so
+// does a task that asks for input. A chat that leaves the page stops waiting and leaves the task to run.
 
 import { DEFAULT_REQUEST_TIMEOUT_MSEC } from '@modelcontextprotocol/client';
 import type { JSONRPCNotification } from '@modelcontextprotocol/client';
@@ -51,10 +52,10 @@ async function followTask(channel: TaskChannel, task: TaskState, signal: AbortSi
       if (typeof outcome === 'object') {
         return outcome;
       }
-      if (outcome !== 'dropped') {
+      if (outcome !== 'dropped' && outcome !== 'unreached') {
         return null;
       }
-      attempts = Date.now() - opened >= HEALTHY_STREAM_MS ? 0 : attempts;
+      attempts = outcome === 'dropped' && Date.now() - opened >= HEALTHY_STREAM_MS ? 0 : attempts;
       if (attempts >= RECONNECT_DELAYS_MS.length) {
         return null;
       }
