@@ -21,9 +21,10 @@ function events(chunks: unknown[], end = 'data: [DONE]\n\n'): string {
 const LOOK = { choices: [{ delta: { content: 'Let me look.' } }] };
 
 // The model said a sentence and was writing the arguments of a search when the provider stopped at the token limit.
+const UNFINISHED = { index: 0, id: 'call_1', function: { name: 'search', arguments: '{"que' } };
 const CUT_CALL = events([
   LOOK,
-  { choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_1', function: { name: 'search', arguments: '{"que' } }] } }] },
+  { choices: [{ delta: { tool_calls: [UNFINISHED] } }] },
   { choices: [{ delta: {}, finish_reason: 'length' }] },
 ]);
 
