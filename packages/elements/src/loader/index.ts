@@ -63,9 +63,10 @@ function prepareOverlay(element: HTMLElement, src: string, variant: string): voi
     observer.disconnect();
     standIn?.remove();
   });
+  // A chat open from the start loads at once, and still takes the stand-in's press and the site's next opening,
+  // which try again when that load fails.
   if (element.hasAttribute('open')) {
     fetchChat().catch(report);
-    return;
   }
   observer.observe(element, { attributes: true, attributeFilter: ['open'] });
   if (!standIn) {
