@@ -27,6 +27,16 @@ test('a nullable enum keeps null among its values, so the null its type allows p
   assert.deepEqual(properties.genre, { type: 'string', enum: ['novel', 'poetry'] });
 });
 
+// A null description went on to AI Wallet, which refuses a tool whose description is not a text with a 400. The chat
+// completions reader reads a null description as an empty one too.
+test('a function declared with a null description reads with an empty one, as one declared without', () => {
+  const { request } = geminiContents.read({
+    contents: QUESTION,
+    tools: [{ functionDeclarations: [{ name: 'search', description: null }, { name: 'reserve' }] }],
+  }, URL_GENERATE);
+  assert.deepEqual(request.tools?.map((tool) => tool.description), ['', '']);
+});
+
 test('the int64 bounds Google\'s Gen AI SDK writes as strings become the integers JSON Schema takes', () => {
   const { request } = geminiContents.read({
     contents: QUESTION,

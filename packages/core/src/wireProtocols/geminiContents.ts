@@ -282,9 +282,9 @@ function readTools(tools: GenerateBody['tools']): ToolDefinition[] | undefined {
       throw unsupported(`the ${Object.keys(tool).join(', ')} tool`);
     }
     const declarations = objectList(tool.functionDeclarations, 'functionDeclarations');
-    return declarations.map(({ name, description = '', parameters, parametersJsonSchema }) => ({
+    return declarations.map(({ name, description, parameters, parametersJsonSchema }) => ({
       name,
-      description,
+      description: description ?? '',
       inputSchema: parametersJsonSchema ?? (parameters ? jsonSchemaOf(parameters) : EMPTY_PARAMETERS),
     }));
   });
