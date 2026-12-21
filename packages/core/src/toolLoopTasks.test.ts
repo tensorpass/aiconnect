@@ -2,7 +2,8 @@
 // passes the model's call id on every call; a conversation whose last answer holds calls with no result asks the
 // source's `resume` for each; a call the source holds passes the approval gate, as any call does, and gets its result
 // from the source, running no tool, and a declined one has its task cancelled; a call the source holds nothing for,
-// and every call of a source without `resume`, gets the interrupted result with no card and no run.
+// and every call of a source without `resume`, gets the interrupted result with no card and no run; a run stopped
+// before it began asks the source for nothing.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -119,4 +120,14 @@ test('a source without resume leaves the call to the interrupted result, with no
   await runConversation({ session, tools, approval, messages: left });
   assert.deepEqual({ runs: calls.length, cards: shown.length }, { runs: 0, cards: 0 });
   assert.deepEqual(toolResults(requests[0]), [INTERRUPTED]);
+});
+
+test('a run stopped before it began asks the source to resume nothing, shows no card and asks no model', async () => {
+  const { tools, calls, resumed } = shop(['c1']);
+  const { approval, shown } = cards('approve');
+  const { session, requests } = sessionAnswering();
+  await assert.rejects(runConversation({ session, tools, approval, messages: left, signal: AbortSignal.abort() }),
+    { name: 'AbortError' });
+  assert.deepEqual({ resumed: resumed.length, runs: calls.length, cards: shown.length, requests: requests.length },
+    { resumed: 0, runs: 0, cards: 0, requests: 0 });
 });

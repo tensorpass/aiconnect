@@ -12,7 +12,8 @@
 // only with `toolImages`, drawn again and within one budget per request (toolResults.ts); without it, the model
 // reads a text stand in for each one, and so does `onToolResult`. With `approval`, each call the loop may run passes
 // the approval gate first (approval/approvalGate.ts), and the model reads the SDK's approval instructions after the
-// site's own.
+// site's own. A call runs, and reaches the gate, only with an object as its arguments: a JSON text that holds one is
+// read once where the loop reads the answer, and a call with any other value reads a tool error (toolArguments.ts).
 
 import { answerPiece } from './answerSteps.ts';
 import { DENIED, gateToolCall, memoryOf } from './approval/approvalGate.ts';
@@ -24,8 +25,11 @@ import type { ApprovalMemory } from './approval/approvalMemory.ts';
 import { GuardStop } from './guards/chatGuard.ts';
 import type { ChatGuard } from './guards/chatGuard.ts';
 import type { AnswerStop } from './guards/policy.ts';
+import { answerCallArguments, isArgumentObject } from './toolArguments.ts';
 import { toolError } from './toolError.ts';
-import { interruptedResultOf, resumeWaiting, runAllowedCall, runToolCall, waitingCalls } from './toolLoopCalls.ts';
+import {
+  NOT_AN_OBJECT, interruptedResultOf, resumeWaiting, runAllowedCall, runToolCall, waitingCalls,
+} from './toolLoopCalls.ts';
 import type { ResumedWait } from './toolLoopCalls.ts';
 import { toolResultsForModel } from './toolResults.ts';
 import type {
@@ -39,6 +43,10 @@ const DEFAULT_MAX_STEPS = 6;
 const DEFAULT_MAX_TOOL_CALLS = 8;
 const NOT_OFFERED = toolError('this tool is not available');
 const TOO_MANY_CALLS = toolError('too many tool calls in one answer');
+// A call that carries the id of an earlier call of the same answer. It does not run, as Hermes drops a call that
+// repeats an earlier one of its turn (run_agent.py, `_deduplicate_tool_calls`): the interface shows one activity per
+// id, and the repeat would run the action a second time.
+const REPEATED_CALL = toolError('this call repeats the id of an earlier call of the same answer, so it did not run');
 // The status of an answer that stopped in its middle, as a web account gives it (openAiCompatibleSession.ts).
 const INTERRUPTED_STATUS = 502;
 
@@ -215,15 +223,33 @@ interface OfferedTools {
   definitions: ToolDefinition[];
 }
 
-// The tool error a call gets in place of its run: its tool was not offered, or the answer already ran
-// its share of tools. The words are fixed, since a name the model wrote is no tool result for an answer
-// to repeat.
-function refusalOf(call: ToolCall, offered: ToolDefinition[], hasRoom: boolean): ChatMessage | null {
-  const refuse = (content: string): ChatMessage => ({ role: 'tool', toolCallId: call.id, name: call.name, content });
+// The result the model reads for a call that did not run.
+const refusalMessage = (call: ToolCall, content: string): ChatMessage => (
+  { role: 'tool', toolCallId: call.id, name: call.name, content }
+);
+
+// Where the calls of one answer stand: the ids already answered, and how many of its calls ran.
+interface AnswerCount {
+  answered: Set<string>;
+  ran: number;
+  limit: number;
+}
+
+// The tool error a call gets in place of its run: its id repeats an earlier call of the answer, its tool was not
+// offered, its arguments are not an object, or the answer already ran its share of tools. The words are fixed, since a
+// name or a value the model wrote is no tool result for an answer to repeat.
+function refusalOf(call: ToolCall, offered: ToolDefinition[], count: AnswerCount): ChatMessage | null {
+  const refuse = (content: string): ChatMessage => refusalMessage(call, content);
+  if (count.answered.has(call.id)) {
+    return refuse(REPEATED_CALL);
+  }
   if (!offered.some((definition) => definition.name === call.name)) {
     return refuse(NOT_OFFERED);
   }
-  return hasRoom ? null : refuse(TOO_MANY_CALLS);
+  if (!isArgumentObject(call.arguments)) {
+    return refuse(NOT_AN_OBJECT);
+  }
+  return count.ran < count.limit ? null : refuse(TOO_MANY_CALLS);
 }
 
 // What the approval gate settles for a call: the message the model reads in place of its run, or the run, with the
@@ -251,35 +277,42 @@ async function approvalOf(
   if (outcome.refusal !== DENIED) {
     run.watch?.toolCalled();
   }
-  return { refusal: { role: 'tool', toolCallId: call.id, name: call.name, content: outcome.refusal } };
+  return { refusal: refusalMessage(call, outcome.refusal) };
+}
+
+// The call as the gate, the hooks and the tool read it. With approval, the model's word on a tool labelled read only
+// leaves the call first. A refused call is read as it came, since nothing reads it but its refusal.
+function readCall(run: ConversationRun, asked: ToolCall, offered: ToolDefinition[], refused: boolean): ReadCall {
+  return run.options.approval && !refused ? readChangesData(asked, offered) : { call: asked, changesData: false };
 }
 
 // Answers every call of one model answer, so each call keeps its result in the conversation. A stopped
-// conversation runs no further tool. The calls of an answer an earlier run left without results, which the source
-// holds (`resumed`), pass the approval gate as any call does, and the source gives each one's result without running
-// the tool: a resumed call the visitor declines, or whose card expires, has its task cancelled and reads the refusal.
+// conversation runs no further tool. Each call id runs at most once per answer: a later call with the same id reads
+// that it did not run, passes no gate and reaches no hook. A call whose arguments are not an object passes no gate and
+// reaches no hook either. The calls of an answer an earlier run left without results,
+// which the source holds (`resumed`), pass the approval gate as any call does, and the source gives each one's result
+// without running the tool: a resumed call the visitor declines, or whose card expires, has its task cancelled and
+// reads the refusal.
 async function answerToolCalls(run: ConversationRun, calls: ToolCall[], tools: OfferedTools,
   resumed?: ReadonlyMap<string, ResumedWait | null>): Promise<ChatMessage[]> {
   const { options } = run;
-  const limit = options.maxToolCalls ?? DEFAULT_MAX_TOOL_CALLS;
+  const count: AnswerCount = { answered: new Set(), ran: 0, limit: options.maxToolCalls ?? DEFAULT_MAX_TOOL_CALLS };
   const results: ChatMessage[] = [];
-  let ran = 0;
   for (const asked of calls) {
     run.signal?.throwIfAborted();
-    // The model's word on a tool labelled read only leaves the call before the gate, the hooks or the tool read it.
-    const read: ReadCall = options.approval
-      ? readChangesData(asked, tools.definitions)
-      : { call: asked, changesData: false };
+    const repeated = count.answered.has(asked.id);
+    const refused = refusalOf(asked, tools.definitions, count);
+    count.answered.add(asked.id);
+    const read = readCall(run, asked, tools.definitions, refused !== null);
     const { call } = read;
-    const refused = refusalOf(call, tools.definitions, ran < limit);
     const approved: Approved = refused ? { refusal: refused } : await approvalOf(run, read, tools, results);
-    const held = resumed?.get(call.id);
+    const held = repeated ? undefined : resumed?.get(call.id);
     if ('refusal' in approved) {
       held?.decline.abort();
       results.push(approved.refusal);
       continue;
     }
-    ran += 1;
+    count.ran += 1;
     // A refused call never reaches `onToolCall`, so the page opens no paragraph for it, and nor does the guard.
     run.watch?.toolCalled();
     const result = await runToolCall(tools.source, call, run,
@@ -290,10 +323,33 @@ async function answerToolCalls(run: ConversationRun, calls: ToolCall[], tools: O
   return results;
 }
 
+// The model's answer with the arguments of each call read once (toolArguments.ts), so the conversation keeps the object
+// the gate and the tool read.
+function withReadArguments(message: AssistantMessage): AssistantMessage {
+  if (!message.toolCalls?.length) {
+    return message;
+  }
+  const toolCalls = message.toolCalls.map((call) => (
+    { ...call, arguments: answerCallArguments(call.arguments) as ToolCall['arguments'] }
+  ));
+  return { ...message, toolCalls };
+}
+
 // The answer that ends the conversation. Tool calls made when no tool was offered are left out, so the
 // conversation ends on the model's text and a provider accepts it as it is.
 function concluding(message: AssistantMessage): AssistantMessage {
   return message.toolCalls?.length ? { role: 'assistant', content: message.content } : message;
+}
+
+// The result of a waiting call the source does not hold: interrupted for the first call of its id, since the tool may
+// have acted, and the repeat's refusal for a later call with the same id, which never ran.
+function unheldResults(calls: ToolCall[]): ChatMessage[] {
+  const seen = new Set<string>();
+  return calls.map((call) => {
+    const repeated = seen.has(call.id);
+    seen.add(call.id);
+    return repeated ? refusalMessage(call, REPEATED_CALL) : interruptedResultOf(call);
+  });
 }
 
 // The calls the conversation's last answer holds with no result, as a page that loaded while they ran leaves them.
@@ -306,7 +362,7 @@ async function answerWaitingCalls(run: ConversationRun,
   const waiting = waitingCalls(messages);
   const resumed = tools ? resumeWaiting(tools, waiting, run) : new Map<string, null>();
   const held = waiting.filter((call) => resumed.get(call.id));
-  run.added.push(...waiting.filter((call) => !resumed.get(call.id)).map(interruptedResultOf));
+  run.added.push(...unheldResults(waiting.filter((call) => !resumed.get(call.id))));
   if (tools && held.length > 0) {
     const definitions = await untilStopped(catalog(tools), run.signal);
     run.added.push(...await answerToolCalls(run, held, { source: tools, definitions }, resumed));
@@ -316,6 +372,8 @@ async function answerWaitingCalls(run: ConversationRun,
 // Returns the messages the conversation gained: assistant turns and tool results, ending with
 // the final assistant answer.
 export async function runConversation(options: ConversationOptions): Promise<ChatMessage[]> {
+  // A run stopped before it began resumes no call, runs no allowed call and asks nothing.
+  options.signal?.throwIfAborted();
   const run = startRun(options);
   const { tools } = options;
   // The catalog is read once, at the first step that offers tools. A run of one step never reads it, so
@@ -329,11 +387,13 @@ export async function runConversation(options: ConversationOptions): Promise<Cha
   const maxSteps = options.maxSteps ?? DEFAULT_MAX_STEPS;
 
   for (let step = 0; step < maxSteps; step += 1) {
+    // A run stopped once a tool returned, as from `onToolResult`, reads no catalog and asks the model nothing more.
+    run.signal?.throwIfAborted();
     // The last step offers no tools, so the model has to conclude.
     const offered = tools && step < maxSteps - 1 ? await untilStopped(catalogOf(tools), run.signal) : undefined;
     const response = await askModel(run, offered);
     refuseCutToolCalls(response);
-    const { message } = response;
+    const message = withReadArguments(response.message);
     if (!tools || !offered || !message.toolCalls?.length) {
       refuseEmptyAnswer(run, response);
       run.added.push(concluding(message));
