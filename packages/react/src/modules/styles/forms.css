@@ -95,7 +95,9 @@
   animation: aic-pop-in 240ms var(--aic-m-ease);
 }
 
-.aic-popup[dir='rtl'] {
+/* :where() keeps the weight of .aic-popup, so the phone rule below, which comes later, still covers the screen in
+   Hebrew and Arabic, and a site's rule of one class loaded after this stylesheet still wins over both. */
+.aic-popup:where([dir='rtl']) {
   right: auto;
   left: 20px;
   transform-origin: bottom left;
@@ -219,11 +221,8 @@
 
 /* The breakpoint is COVERS_SCREEN of mediaQuery.ts, under which the page behind is held. */
 @media (max-width: 640px) {
-  /* [dir] matches the right-to-left rules above, so their 20px from the left edge does not push a Hebrew or
-     Arabic popup past the screen's right edge. */
   .aic-panel,
-  .aic-popup,
-  .aic-popup[dir] {
+  .aic-popup {
     inset: var(--aic-viewport-top, 0px) 0 auto;
     width: 100%;
     height: var(--aic-viewport-height, 100%);

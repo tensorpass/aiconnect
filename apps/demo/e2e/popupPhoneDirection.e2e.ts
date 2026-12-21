@@ -1,6 +1,7 @@
 // The popup on a phone covers the screen edge to edge in every direction: in a Hebrew or Arabic module it starts at
 // the screen's left edge, as an English one does, and no part of it sits past the right edge. On a computer a
-// right-to-left popup keeps its place 20px from the left edge, the mirror of a left-to-right one.
+// right-to-left popup keeps its place 20px from the left edge, the mirror of a left-to-right one. A site's own class
+// on the popup keeps the height and corners it sets on a phone, in both directions.
 
 import { expect, test } from '@playwright/test';
 import type { Locator } from '@playwright/test';
@@ -36,6 +37,26 @@ test('on a phone the Hebrew popup of the Web Components covers the screen from e
   await expect(popup).toBeVisible();
   expect(await edges(popup)).toEqual({ left: 0, right: PHONE.width, screen: PHONE.width });
 });
+
+// A site styles its popup with its own class, which the module's className prop adds to the popup, and a rule of one
+// class loaded after the SDK's stylesheet. On a phone the site's height and corners stay in both directions, so the
+// popup ends at 70% of the 740px screen with its 16px corners.
+for (const lang of ['en', 'he']) {
+  test(`on a phone the site's own class keeps the height and corners of the ${lang} popup`, async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await page.goto(`/?module=popup&lang=${lang}`);
+    await page.addStyleTag({ content: '.site-popup { height: 70%; border-radius: 16px; }' });
+    await page.locator('.aic-fab').click();
+
+    const popup = page.locator('.aic-popup');
+    await expect(popup).toBeVisible();
+    await popup.evaluate((box) => box.classList.add('site-popup'));
+    const sides = await edges(popup);
+    const bottom = await popup.evaluate((box) => Math.round(box.getBoundingClientRect().bottom));
+    expect({ ...sides, bottom }).toEqual({ left: 0, right: PHONE.width, screen: PHONE.width, bottom: 518 });
+    await expect(popup).toHaveCSS('border-top-left-radius', '16px');
+  });
+}
 
 test('on a computer the Hebrew popup keeps its place 20px from the left edge', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
