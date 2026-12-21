@@ -369,9 +369,10 @@ async function answerWaitingCalls(run: ConversationRun,
   }
 }
 
-// A run takes at least one step, and a whole number of them, so a `maxSteps` of 0, below 0 or NaN is refused where the
-// run starts, as an approval card's delay that is not above 0 is (approval/approvalPolicy.ts), in place of a run that
-// never asks the model and returns no answer.
+// A run takes at least one step, and a whole number of them. Without this check a `maxSteps` of 0, below 0 or NaN ran
+// no step and returned no answer, a fraction ran as the next whole number, and Infinity ran with no step limit, so the
+// model could call tools without end. Each is refused where the run starts, as an approval card's delay that is not
+// above 0 is (approval/approvalPolicy.ts).
 function checkMaxSteps(maxSteps: number | undefined): void {
   if (maxSteps !== undefined && !(Number.isInteger(maxSteps) && maxSteps >= 1)) {
     throw new RangeError(`A conversation's maxSteps must be a whole number of 1 or more, and was ${String(maxSteps)}`);
