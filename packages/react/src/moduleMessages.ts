@@ -38,7 +38,9 @@ export interface ModuleMessages extends LauncherMessages, ApprovalMessages {
   pendingText: string;
   retry: string;
   // Shown in place of a question or an answer the chat's guards stopped, unless the site sets its own.
+  // `guardTooLong` is shown when a question or its attached text exceeds the length cap.
   guardQuestion: string;
+  guardTooLong: string;
   guardAnswer: string;
   // The attachments: the attach button, the drop zone, the refusals and the chip of each file. `{size}`,
   // `{count}`, `{name}` and `{account}` stand for the size cap, a count, a file's name and the account. The count
@@ -102,6 +104,7 @@ const enModules: ModuleMessages = {
   pendingText: 'Your question is ready. Connect your AI to see the answer.',
   retry: 'Try again',
   guardQuestion: 'This chat answers questions about the site. Ask about what you are looking for here.',
+  guardTooLong: 'This question is too long. Shorten it and try again.',
   guardAnswer: 'This answer was held back because it broke the site\'s rules. Try asking another way.',
   attach: 'Attach files',
   attachDrop: 'Drop to attach',
@@ -157,6 +160,7 @@ const frModules: ModuleMessages = {
   pendingText: 'Votre question est prête. Connectez votre IA pour voir la réponse.',
   retry: 'Réessayer',
   guardQuestion: 'Cette conversation répond aux questions sur le site. Demandez ce que vous cherchez ici.',
+  guardTooLong: 'Cette question est trop longue. Raccourcissez-la et réessayez.',
   guardAnswer: 'Cette réponse a été retenue, car elle enfreignait les règles du site. Reformulez votre question.',
   attach: 'Joindre des fichiers',
   attachDrop: 'Déposez pour joindre',
@@ -213,6 +217,7 @@ const heModules: ModuleMessages = {
   pendingText: 'השאלה שלכם מוכנה. חברו את הבינה המלאכותית שלכם כדי לראות את התשובה.',
   retry: 'ניסיון נוסף',
   guardQuestion: 'הצ׳אט הזה עונה על שאלות על האתר. שאלו על מה שאתם מחפשים כאן.',
+  guardTooLong: 'השאלה הזו ארוכה מדי. קצרו אותה ונסו שוב.',
   guardAnswer: 'התשובה הזו נעצרה כי היא חרגה מהכללים של האתר. נסו לשאול אחרת.',
   attach: 'צירוף קבצים',
   attachDrop: 'שחררו כדי לצרף',
@@ -268,6 +273,7 @@ const arModules: ModuleMessages = {
   pendingText: 'سؤالك جاهز. اربط الذكاء الاصطناعي الخاص بك لرؤية الإجابة.',
   retry: 'إعادة المحاولة',
   guardQuestion: 'تجيب هذه المحادثة عن أسئلة حول الموقع. اسأل عمّا تبحث عنه هنا.',
+  guardTooLong: 'هذا السؤال طويل جدًا. اختصره وحاول مرة أخرى.',
   guardAnswer: 'حُجبت هذه الإجابة لأنها خالفت قواعد الموقع. جرّب صياغة سؤالك بطريقة أخرى.',
   attach: 'إرفاق ملفات',
   attachDrop: 'أفلت الملف لإرفاقه',
@@ -323,6 +329,7 @@ const zhModules: ModuleMessages = {
   pendingText: '你的问题已准备好。连接你的 AI 即可查看回答。',
   retry: '重试',
   guardQuestion: '这个对话回答有关本网站的问题。请询问你在这里要找的内容。',
+  guardTooLong: '这个问题太长了。请精简后重试。',
   guardAnswer: '这个回答因违反网站规则而被拦下。请换一种方式提问。',
   attach: '添加文件',
   attachDrop: '松开即可添加',

@@ -155,13 +155,20 @@ function conversationOf(run: QuestionRun, messages: ChatMessage[]): Conversation
   };
 }
 
+function defaultStopMessage(stop: GuardStop, copy: ModuleMessages) {
+  if (stop.stage === 'answer') {
+    return copy.guardAnswer;
+  }
+  return stop.reason === 'too-long' ? copy.guardTooLong : copy.guardQuestion;
+}
+
 // Shows the safe answer in place of what a guard stopped: the site's own, or the module's words for a
 // stopped question or answer. A stopped answer stays in the transcript as the safe answer, after the calls and results
 // the run saved before it, so the model reads the exchange without the text it should not have written; a stopped
 // question never reaches it. The answer the guard stopped leaves the conversation, its calls never having run. The
 // turn keeps the words of the answers saved before, and the safe answer takes the place of the words written since.
 function showStop(stop: GuardStop, run: QuestionRun, copy: ModuleMessages) {
-  const safeAnswer = run.guard.policy.safeAnswer ?? (stop.stage === 'question' ? copy.guardQuestion : copy.guardAnswer);
+  const safeAnswer = run.guard.policy.safeAnswer ?? defaultStopMessage(stop, copy);
   run.record.interrupted();
   const takeBack = run.turn.takeBackText();
   run.writes.updateTurn((turn) => {
