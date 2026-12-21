@@ -351,7 +351,7 @@ function callingMode(mode: string | undefined): ToolMode | undefined {
 function readToolUse(body: GenerateBody): ToolUse {
   const tools = readTools(body.tools);
   const calling = body.toolConfig?.functionCallingConfig;
-  const mode = callingMode(calling?.mode);
+  const mode = callingMode(optionalText(calling?.mode, 'toolConfig.functionCallingConfig.mode'));
   const names = calling?.allowedFunctionNames ?? [];
   return names.length ? allowedToolUse(tools, mode, names) : { tools, toolChoice: mode };
 }
@@ -377,7 +377,7 @@ function refuseUntakenConfig(raw: Record<string, unknown>): void {
   if (media) {
     throw unsupported(`answers in ${media.toLowerCase()}; ask for TEXT only`);
   }
-  const mimeType = generation.responseMimeType;
+  const mimeType = optionalText(generation.responseMimeType, 'generationConfig.responseMimeType');
   if (mimeType && !ANSWER_TYPES.has(mimeType)) {
     throw unsupported(`answers of type ${mimeType}; ask for application/json with a schema instead`);
   }

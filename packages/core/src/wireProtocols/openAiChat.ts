@@ -161,7 +161,8 @@ function assistantMessage(message: WireMessage, names: Map<string, string>): Cha
 function readMessages(messages: WireMessage[]): ChatMessage[] {
   const names = new Map<string, string>();
   return messages.map((message): ChatMessage => {
-    switch (message.role) {
+    const role = optionalText(message.role, 'messages.role');
+    switch (role) {
       case 'system':
       case 'developer':
         return { role: 'system', content: textOf(partsOf(message.content)) };
@@ -175,7 +176,7 @@ function readMessages(messages: WireMessage[]): ChatMessage[] {
         return { role: 'tool', toolCallId, name: toolNameOf(names, toolCallId), content };
       }
       default:
-        throw unsupported(`${message.role} messages`);
+        throw unsupported(`${role} messages`);
     }
   });
 }
@@ -185,8 +186,9 @@ function readTools(tools?: WireTool[] | null): ToolDefinition[] | undefined {
     return undefined;
   }
   return objectList(tools, 'tools').map((tool) => {
-    if (tool.type !== 'function' || !tool.function) {
-      throw unsupported(`${tool.type} tools`);
+    const type = optionalText(tool.type, 'tools.type');
+    if (type !== 'function' || !tool.function) {
+      throw unsupported(`${type} tools`);
     }
     const { name, description, parameters } = tool.function;
     return { name, description: description ?? '', inputSchema: parameters ?? EMPTY_PARAMETERS };
