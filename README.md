@@ -241,11 +241,21 @@ The [React quickstart](https://tensorpass.app/docs/quickstart/react) and the [Ne
 
 ## Web Components quickstart for sites without React
 
-With the Web Components, one script tag adds every module to a page, and no build step is needed. This suits WordPress pages, static sites and server rendered templates.
+With the Web Components, one script tag adds every module to a page, and no build step is needed. This suits WordPress pages, static sites and server rendered templates. Load the script from jsDelivr:
 
 ```html
-<script src="/aiconnect-elements.js" data-site-key="tpk_..." defer></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorpass/aiconnect-elements@0.1/dist/aiconnect-elements.js"
+  data-site-key="tpk_..." defer></script>
 
+<aiconnect-chat variant="popup" credit
+  system="You recommend books from this site's catalog. Always search the catalog first."></aiconnect-chat>
+```
+
+To self-host instead, serve `dist/aiconnect-elements.js` from the npm package `@tensorpass/aiconnect-elements` with your site's files and point the script tag at it, for example `src="/aiconnect-elements.js"`. Version 0.1.26 weighs 1,036 KB on jsDelivr, about 297 KB with gzip, measured on 20 December 2026. A page with a tight script budget can load `aiconnect-loader.js` first. This file, under 10 KB and about 4 KB with gzip, draws the chat's button and loads the full script when the visitor points at the button or presses it. The [Web Components guide](https://tensorpass.app/docs/modules/web-components) lists every attribute.
+
+When your site's data should answer, add your MCP server's address as `mcp` on each element:
+
+```html
 <aiconnect-chat variant="popup" mcp="/api/mcp" credit
   system="You recommend books from this site's catalog. Always search the catalog first."
   tool-labels='{"search_books": "Searching the catalog"}'></aiconnect-chat>
@@ -255,7 +265,7 @@ With the Web Components, one script tag adds every module to a page, and no buil
   suggestions='["A calm book for tonight", "Something funny"]'></aiconnect-search>
 ```
 
-The script is `dist/aiconnect-elements.js` of the npm package `@tensorpass/aiconnect-elements`. Load it from jsDelivr as in [Add it to your site](#add-it-to-your-site), or host the file with your site's files. Version 0.1.26 weighs 1,036 KB on jsDelivr, about 297 KB with gzip, measured on 20 December 2026. A page with a tight script budget can load `aiconnect-loader.js` first. This file, under 10 KB and about 4 KB with gzip, draws the chat's button and loads the full script when the visitor points at the button or presses it. The [Web Components guide](https://tensorpass.app/docs/modules/web-components) lists every attribute.
+Leave `mcp` out until an MCP server answers at that address, since an address with no MCP server behind it fails every question. A static site without an MCP server can instead give the chat its tools through the element's `tools` property, below.
 
 A static site without an MCP server gives the chat its tools through the element's `tools` property, which takes any object with `listTools` and `callTool`. `listTools()` returns the definitions of your tools. `callTool(name, args)` runs one call and returns its result as a string for the model to read. The page may set the property before the script loads, because the element takes the value over when the script defines it.
 
@@ -290,7 +300,8 @@ A static site without an MCP server gives the chat its tools through the element
     },
   };
 </script>
-<script src="/aiconnect-elements.js" data-site-key="tpk_..." defer></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorpass/aiconnect-elements@0.1/dist/aiconnect-elements.js"
+  data-site-key="tpk_..." defer></script>
 ```
 
 When `callTool` throws, the model reads the exception as a `Tool error: ` result.
