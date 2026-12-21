@@ -105,7 +105,7 @@ test('calls onCancel when the reader cancels and drops late sends and settlement
   }
 });
 
-test('drops late sends and errors when run rejects after cancellation', async () => {
+test('ignores a failure of run that comes after cancellation', async () => {
   let cancelled = 0;
   let failRun: ((error: Error) => void) | undefined;
   const stream = eventStream(() => new Promise<void>((_resolve, reject) => {
