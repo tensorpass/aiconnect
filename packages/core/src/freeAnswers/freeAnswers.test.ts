@@ -85,9 +85,6 @@ test('the proof of work finds the number, and finds none past maxNumber', async 
   const found = await solveProof(challengeOf(777));
   assert.equal(found?.number, 777);
   assert.equal(await solveProof(challengeOf(777, 500)), null);
-  const stopped = new AbortController();
-  stopped.abort();
-  assert.equal(await solveProof(challengeOf(777), stopped.signal), null);
 });
 
 test('a browser that says a program drives it is read as automated', () => {
@@ -175,4 +172,36 @@ test('the free answers answer the page only without a wallet or an account', () 
   assert.deepEqual(answering?.reads, { image: false, pdf: false });
   assert.equal(answeringState({ status: 'noWallet' }), null);
   assert.equal(answeringState({ status: 'disconnected' }), null);
+});
+
+test('a question stopped during the proof of work leaves the free answers for the next one', async () => {
+  const played: Played = { left: 3, calls: [] };
+  const storage = mapStorage();
+  const reach = gateway(played);
+  const stopped = new AbortController();
+  const free = new FreeAnswers({ gateway: GATEWAY, siteKey: SITE_KEY, onChange: () => undefined, storage,
+    fetch: (input, init) => {
+      if (input.endsWith('/challenge')) {
+        setTimeout(() => stopped.abort(), 0);
+      }
+      return reach(input, init);
+    } });
+  const { session } = free.state()!;
+
+  await assert.rejects(session!.chat({ ...question, signal: stopped.signal }), { name: 'AbortError' });
+  // Sent at once, while the stopped question's proof is still being searched.
+  const answer = await session!.chat(question);
+
+  assert.equal(answer.message.content, 'Try Piranesi.');
+  assert.equal(free.state()?.left, 2);
+});
+
+test('two questions asked at once both read the refusal of the pass they share', async () => {
+  const { free } = freeAnswers({ left: 0, calls: [] });
+  const { session } = free.state()!;
+
+  await Promise.all([
+    assert.rejects(session!.chat(question), { code: 'free_used' }),
+    assert.rejects(session!.chat(question), { code: 'free_used' }),
+  ]);
 });
