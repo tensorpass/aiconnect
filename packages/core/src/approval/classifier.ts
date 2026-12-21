@@ -61,6 +61,19 @@ const CLASSIFIER_SYSTEM = [
   ].join(' '),
 ].join('\n');
 
+// The calls the model asked for before `call`. The call sits in the latest answer that holds its id, since a provider
+// may number its calls `call_0` in every answer, at the first call with that id, since the loop refuses a repeated id
+// before the gate. A call the messages do not hold comes after all of them.
+function callsBefore(messages: ChatMessage[], call: ToolCall): ToolCall[] {
+  const answers = messages.flatMap((message) => (message.role === 'assistant' ? [message.toolCalls ?? []] : []));
+  const latest = answers.findLastIndex((calls) => calls.some((each) => each.id === call.id));
+  if (latest === -1) {
+    return answers.flat();
+  }
+  const own = answers[latest];
+  return [...answers.slice(0, latest).flat(), ...own.slice(0, own.findIndex((each) => each.id === call.id))];
+}
+
 // The visitor's messages and the earlier calls that were not read only, from the conversation the model reads.
 export function classifierInput(
   messages: ChatMessage[], tools: ToolDefinition[], call: ToolCall, tool: ToolDefinition,
@@ -70,8 +83,7 @@ export function classifierInput(
   const visitorMessages = messages.flatMap((message) => (
     message.role === 'user' && textOf(message.content).trim() ? [textOf(message.content)] : []
   ));
-  const earlierCalls = messages.flatMap((message) => (message.role === 'assistant' ? message.toolCalls ?? [] : []))
-    .filter((earlier) => earlier.id !== call.id && !readOnly.has(earlier.name))
+  const earlierCalls = callsBefore(messages, call).filter((earlier) => !readOnly.has(earlier.name))
     .map(({ name, arguments: args }) => ({ name, arguments: args }));
   const { name, title, description, annotations } = tool;
   return {
