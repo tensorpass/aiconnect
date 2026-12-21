@@ -57,6 +57,7 @@ test('null tool_choice is ignored and unsupported object tool_choice returns 400
   await client.chat.completions.create({
     model: 'x',
     messages: [{ role: 'user', content: 'Hi' }],
+    tools: [{ type: 'function', function: { name: 'weather' } }],
     tool_choice: { type: 'function', function: { name: 'weather' } },
   });
   assert.deepEqual(wallet.requests[2].options?.toolChoice, { name: 'weather' });
@@ -72,6 +73,66 @@ test('null tool_choice is ignored and unsupported object tool_choice returns 400
   });
   assert.equal(badChoice.status, 400);
 });
+
+test('a tool choice that names a tool the request does not declare gets a 400, and the wallet is asked nothing',
+  async () => {
+    const wallet = scriptedWallet(textReply('Chat'), textReply('Responses'), textReply('Anthropic'));
+    const openai = new OpenAI({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
+    const anthropic = new Anthropic({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
+    const parameters = { type: 'object' as const, properties: {} };
+    const messages = [{ role: 'user' as const, content: 'Find a book' }];
+    const undeclared = 'The tool choice names reserve_book, which the request does not declare';
+    const refused = (error: { status?: number; message?: string }) => (
+      error.status === 400 && Boolean(error.message?.includes(undeclared))
+    );
+    await assert.rejects(openai.chat.completions.create({
+      model: 'x', messages,
+      tools: [{ type: 'function', function: { name: 'search_books', parameters } }],
+      tool_choice: { type: 'function', function: { name: 'reserve_book' } },
+    }), refused);
+    await assert.rejects(openai.responses.create({
+      model: 'x', input: 'Find a book',
+      tools: [{ type: 'function', name: 'search_books', parameters, strict: false }],
+      tool_choice: { type: 'function', name: 'reserve_book' },
+    }), refused);
+    await assert.rejects(anthropic.messages.create({
+      model: 'x', max_tokens: 100, messages,
+      tools: [{ name: 'search_books', input_schema: parameters }],
+      tool_choice: { type: 'tool', name: 'reserve_book' },
+    }), refused);
+    assert.equal(wallet.requests.length, 0);
+  });
+
+test('a tool choice whose name is not a text gets a 400 that names the field, and the wallet is asked nothing',
+  async () => {
+    const wallet = scriptedWallet();
+    const openai = new OpenAI({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
+    const anthropic = new Anthropic({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
+    const parameters = { type: 'object' as const, properties: {} };
+    const messages = [{ role: 'user' as const, content: 'Find a book' }];
+    const refused = (field: string) => (error: { status?: number; message?: string }) => (
+      error.status === 400 && Boolean(error.message?.includes(`The field ${field} of the request is not a text`))
+    );
+    // `{ toString: null }` cannot be turned into a text at all, and `['search_books']` turns into a declared name.
+    for (const name of [{ toString: null }, 7, ['search_books']] as unknown as string[]) {
+      await assert.rejects(openai.chat.completions.create({
+        model: 'x', messages,
+        tools: [{ type: 'function', function: { name: 'search_books', parameters } }],
+        tool_choice: { type: 'function', function: { name } },
+      }), refused('tool_choice.function.name'));
+      await assert.rejects(openai.responses.create({
+        model: 'x', input: 'Find a book',
+        tools: [{ type: 'function', name: 'search_books', parameters, strict: false }],
+        tool_choice: { type: 'function', name },
+      }), refused('tool_choice.name'));
+      await assert.rejects(anthropic.messages.create({
+        model: 'x', max_tokens: 100, messages,
+        tools: [{ name: 'search_books', input_schema: parameters }],
+        tool_choice: { type: 'tool', name },
+      }), refused('tool_choice.name'));
+    }
+    assert.equal(wallet.requests.length, 0);
+  });
 
 test('the OpenAI SDK gets a 400 for an answer in audio, and the wallet is asked nothing', async () => {
   const wallet = scriptedWallet();
