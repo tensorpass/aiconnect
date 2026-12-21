@@ -61,6 +61,32 @@ test('the int64 bounds Google\'s Gen AI SDK writes as strings become the integer
   assert.deepEqual(format?.schema, { type: 'array', items: { type: 'string' }, maxItems: 5 });
 });
 
+test('the values of a number enum, which Google\'s Gen AI SDK writes as strings, become numbers', () => {
+  const apartment = { type: 'INTEGER', format: 'enum', enum: ['101', '201', '301'] };
+  const { request } = geminiContents.read({
+    contents: QUESTION,
+    tools: [{ functionDeclarations: [{
+      name: 'reserve',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          apartment,
+          floor: { type: 'INTEGER', nullable: true, enum: ['1', '2'] },
+          rate: { type: 'NUMBER', enum: ['0.5', '1'] },
+          code: { type: 'STRING', enum: ['101', '201'] },
+        },
+      },
+    }] }],
+    generationConfig: { responseMimeType: 'application/json', responseSchema: apartment },
+  }, URL_GENERATE);
+  const properties = request.tools?.[0].inputSchema.properties as Record<string, { enum: unknown[] }>;
+  assert.deepEqual(properties.apartment.enum, [101, 201, 301]);
+  assert.deepEqual(properties.floor.enum, [1, 2, null]);
+  assert.deepEqual(properties.rate.enum, [0.5, 1]);
+  assert.deepEqual(properties.code.enum, ['101', '201']);
+  assert.deepEqual(request.options?.responseFormat?.schema?.enum, [101, 201, 301]);
+});
+
 test('allowedFunctionNames offers the model only the functions it names', () => {
   const tools = [{ functionDeclarations: [{ name: 'search' }, { name: 'reserve' }, { name: 'cancel' }] }];
   const read = (functionCallingConfig: Record<string, unknown>) => geminiContents.read(
@@ -237,4 +263,64 @@ test('consecutive model contents are one answer, as a chat keeps a streamed answ
     { role: 'tool', toolCallId: 'call_1', name: 'search', content: '{"title":"Dune"}' },
     { role: 'assistant', content: 'Dune.' },
   ]);
+});
+
+test('a calling mode Gemini does not know is refused with a 400 that names it, where the model chose freely', () => {
+  const tools = [{ functionDeclarations: [{ name: 'search' }] }];
+  const read = (mode: string) => geminiContents.read(
+    { contents: QUESTION, tools, toolConfig: { functionCallingConfig: { mode } } },
+    URL_GENERATE,
+  ).request.options?.toolChoice;
+  assert.equal(read('ANY'), 'required');
+  assert.equal(read('VALIDATED'), 'auto');
+  assert.equal(read('MODE_UNSPECIFIED'), undefined);
+  for (const mode of ['REQUIRED', 'constructor']) {
+    const refusal = { status: 400, message: `AI Wallet does not take the ${mode} function calling mode` };
+    assert.throws(() => read(mode), refusal, mode);
+  }
+});
+
+// The fastest of five reads of a body, so one pause of the garbage collector or of a loaded machine counts for nothing.
+function fastestRead(contents: unknown[]): number {
+  let fastest = Infinity;
+  for (let run = 0; run < 5; run += 1) {
+    const started = performance.now();
+    geminiContents.read({ contents }, URL_GENERATE);
+    fastest = Math.min(fastest, performance.now() - started);
+  }
+  return fastest;
+}
+
+test('many streamed model chunks merge in linear time, so a follow-up does not pay for each past piece again', () => {
+  const answer = 'Dune costs 120 SEK. '.repeat(1600);
+  const pieces = 8000;
+  const size = answer.length / pieces;
+  const texts = Array.from({ length: pieces }, (_, i) => ({ text: answer.slice(i * size, (i + 1) * size) }));
+  const question = { role: 'user', parts: [{ text: 'Price?' }] };
+  const followUp = { role: 'user', parts: [{ text: 'In stock?' }] };
+  const contents = [question, ...texts.map((part) => ({ role: 'model', parts: [part] })), followUp];
+  const { request } = geminiContents.read({ contents }, URL_GENERATE);
+  assert.deepEqual(request.messages, [
+    { role: 'user', content: 'Price?' },
+    { role: 'assistant', content: answer },
+    { role: 'user', content: 'In stock?' },
+  ]);
+  assert.equal(contents[1].parts.length, 1);
+  // The same answer in one content of 8,000 parts reads in linear time on main too, and the machine's load slows
+  // both reads alike. On main, turns() copied every earlier part at each chunk: 8,000 chunks read in 190 to 260 ms
+  // on a quiet machine, over 100 times the one content.
+  const chunked = fastestRead(contents);
+  const whole = fastestRead([question, { role: 'model', parts: texts }, followUp]);
+  assert.ok(chunked < whole * 10 + 20, `8,000 chunks: ${chunked.toFixed(1)} ms, one content: ${whole.toFixed(1)} ms`);
+});
+
+test('a model content of 200,000 parts after another one is read, where spreading them overflowed the stack', () => {
+  const parts = Array.from({ length: 200_000 }, () => ({ text: 'a' }));
+  const { request } = geminiContents.read({ contents: [
+    { role: 'user', parts: [{ text: 'Price?' }] },
+    { role: 'model', parts: [{ text: 'Dune ' }] },
+    { role: 'model', parts },
+    { role: 'user', parts: [{ text: 'In stock?' }] },
+  ] }, URL_GENERATE);
+  assert.equal(request.messages[1].content, `Dune ${'a'.repeat(200_000)}`);
 });

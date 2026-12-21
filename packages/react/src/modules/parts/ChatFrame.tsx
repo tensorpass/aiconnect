@@ -1,7 +1,7 @@
 // The frame every chat module shares: a header with the module's title, the account that answers
-// and its buttons, then the conversation, then the question box, then the site's own line and the
-// TensorPass credit when the site gives them. When the site takes attachments, files dropped anywhere on
-// the frame join the question.
+// and its buttons, the account menu beside the close button among them, then the conversation, then the
+// question box, then the site's own line and the TensorPass credit when the site gives them. When the site
+// takes attachments, files dropped anywhere on the frame join the question.
 
 import type { ReactNode, RefObject } from 'react';
 import { attachmentsOn } from '@tensorpass/aiconnect/attachments';
@@ -12,6 +12,7 @@ import type { ModuleLayerState } from '../moduleLayer.ts';
 import { ModuleField } from '../useFocusHandoff.ts';
 import type { AiModuleProps } from '../types.ts';
 import { AccountBadge } from './AccountBadge.tsx';
+import { AccountMenu } from './AccountMenu.tsx';
 import { DropZone } from './attachments/DropZone.tsx';
 import { useAttachments } from './attachments/useAttachments.ts';
 import { Composer } from './Composer.tsx';
@@ -58,6 +59,7 @@ function FrameHeader({ chat, title, titleId, onClose, fieldRef }: Omit<ChatFrame
       {started ? (
         <RoundButton label={moduleMessages.newChat} onClick={reset}><NewChatIcon /></RoundButton>
       ) : null}
+      <AccountMenu />
       {onClose ? <RoundButton label={moduleMessages.close} onClick={onClose}><CloseIcon /></RoundButton> : null}
     </header>
   );

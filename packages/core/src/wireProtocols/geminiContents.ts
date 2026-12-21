@@ -128,9 +128,15 @@ const GOOGLE_STATUSES: Record<number, string> = {
 // strings, such as `minItems: '1'`. JSON Schema takes them as integers only.
 const INT64_BOUNDS = ['minItems', 'maxItems', 'minLength', 'maxLength', 'minProperties', 'maxProperties'];
 
-// Gemini's OpenAPI style schema as JSON Schema: lower case types, `nullable` as a null type, int64 bounds
-// as numbers, and no `propertyOrdering`, which other providers refuse. A nullable enum lists null among its
-// values too, since JSON Schema checks `enum` apart from `type` and would refuse the null the type allows.
+// Gemini's schema writes every enum value as a string, such as `{ type: INTEGER, enum: ['101', '201'] }`.
+function numberValue(value: unknown): unknown {
+  return typeof value === 'string' && value.trim() && Number.isFinite(Number(value)) ? Number(value) : value;
+}
+
+// Gemini's OpenAPI style schema as JSON Schema: lower case types, `nullable` as a null type, int64 bounds and the
+// values of a number enum as numbers, and no `propertyOrdering`, which other providers refuse. A nullable enum lists
+// null among its values too, since JSON Schema checks `enum` apart from `type` and would refuse the null the type
+// allows.
 function jsonSchemaOf(schema: JsonSchema): JsonSchema {
   const converted: JsonSchema = { ...schema };
   delete converted.propertyOrdering;
@@ -143,9 +149,12 @@ function jsonSchemaOf(schema: JsonSchema): JsonSchema {
   if (typeof schema.type === 'string') {
     const type = schema.type.toLowerCase();
     converted.type = schema.nullable ? [type, 'null'] : type;
+    if (Array.isArray(schema.enum) && (type === 'integer' || type === 'number')) {
+      converted.enum = schema.enum.map(numberValue);
+    }
   }
-  if (schema.nullable && Array.isArray(schema.enum) && !schema.enum.includes(null)) {
-    converted.enum = [...schema.enum, null];
+  if (schema.nullable && Array.isArray(converted.enum) && !converted.enum.includes(null)) {
+    converted.enum = [...converted.enum, null];
   }
   if (schema.properties) {
     const properties = Object.entries(schema.properties as Record<string, JsonSchema>);
@@ -230,15 +239,20 @@ function readUser(reading: Reading, parts: WirePart[]): void {
 
 // Consecutive model contents are one answer: a chat of Google's Gen AI SDK keeps a streamed answer in its history as
 // one content per chunk, so their parts are read as one assistant message rather than one message per piece of text.
-// The contents are copied, so the app's body stays as it sent it.
+// Each content's parts are validated once and appended, so a long stream stays linear in the number of chunks. The
+// contents are copied, so the app's body stays as it sent it.
 function turns(contents: WireContent[]): WireContent[] {
-  const merged: WireContent[] = [];
+  const merged: (WireContent & { parts: WirePart[] })[] = [];
   for (const content of contents) {
+    const parts = objectList(content.parts, 'parts');
     const last = merged.at(-1);
     if (last?.role === 'model' && content.role === 'model') {
-      last.parts = [...objectList(last.parts, 'parts'), ...objectList(content.parts, 'parts')];
+      // One push per part: push(...parts) passes every part as an argument, and 200,000 parts overflow the stack.
+      for (const part of parts) {
+        last.parts.push(part);
+      }
     } else {
-      merged.push({ ...content });
+      merged.push({ ...content, parts: [...parts] });
     }
   }
   return merged;
@@ -281,11 +295,23 @@ function readTools(tools: GenerateBody['tools']): ToolDefinition[] | undefined {
   });
 }
 
+// The calling mode Gemini names, the default for none or MODE_UNSPECIFIED. A mode Gemini does not know is refused, as
+// Gemini refuses it, where it read as no choice and the model chose freely.
+function callingMode(mode: string | undefined): ToolMode | undefined {
+  if (!mode || mode === 'MODE_UNSPECIFIED') {
+    return undefined;
+  }
+  if (!Object.hasOwn(TOOL_MODES, mode)) {
+    throw unsupported(`the ${mode} function calling mode`);
+  }
+  return TOOL_MODES[mode];
+}
+
 // `allowedFunctionNames` names the functions the model may call, in the calling mode.
 function readToolUse(body: GenerateBody): ToolUse {
   const tools = readTools(body.tools);
   const calling = body.toolConfig?.functionCallingConfig;
-  const mode = calling?.mode ? TOOL_MODES[calling.mode] : undefined;
+  const mode = callingMode(calling?.mode);
   const names = calling?.allowedFunctionNames ?? [];
   return names.length ? allowedToolUse(tools, mode, names) : { tools, toolChoice: mode };
 }
