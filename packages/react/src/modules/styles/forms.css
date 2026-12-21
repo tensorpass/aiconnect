@@ -227,8 +227,14 @@
     border: 0;
     border-radius: 0;
   }
+   /* The desktop RTL placement (left: 20px) is more specific than the rule above,
+      so without this the popup keeps its 20px offset and runs past the right edge. */
+   .aic-popup[dir='rtl'] {
+      left: 0;
+      right: 0;
+   }
 
-  .aic-popup:not([hidden]) ~ .aic-fab {
+      .aic-popup:not([hidden]) ~ .aic-fab {
     display: none;
   }
 
