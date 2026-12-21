@@ -8,6 +8,7 @@ import type { ConnectionState, PlanAccess, PlanOffer as Offer, WalletFailureCode
 import { useAiConnect } from '../../AiConnectProvider.tsx';
 import { useFocusHandoff } from '../useFocusHandoff.ts';
 import { modelLabel } from './accountModel.ts';
+import { openBillingPage } from './billingPage.ts';
 import { priceText } from './planPrice.ts';
 
 // The refusals of a TensorPass account without a plan: none at all, and its week's free answers used.
@@ -47,25 +48,6 @@ function usePlans(access: PlanAccess | null, onActive: () => void) {
     return () => window.removeEventListener('focus', read);
   }, [read]);
   return { plans, read };
-}
-
-// Opens the tab during the click, as browsers allow, then sends it to the billing page once TensorPass
-// gives its address. The tab gets no handle on the site's page.
-function openBillingPage(access: PlanAccess, plan: string): Promise<void> {
-  const tab = window.open('', '_blank');
-  if (tab) {
-    tab.opener = null;
-  }
-  return access.billingPage(plan).then((url) => {
-    if (tab) {
-      tab.location.href = url;
-    } else {
-      location.assign(url);
-    }
-  }, (error: unknown) => {
-    tab?.close();
-    throw error;
-  });
 }
 
 function PlanRow({ offer, onChoose }: { offer: Offer; onChoose: () => void }) {
