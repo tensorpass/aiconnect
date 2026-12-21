@@ -26,6 +26,21 @@ const tools: ToolSource = {
   callTool: async (name, args) => `${name}:${JSON.stringify(args)}`,
 };
 
+test('a maxSteps that is not a whole number of 1 or more is refused before the model is asked', async () => {
+  for (const maxSteps of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    const session = scriptedSession([{ role: 'assistant', content: 'hi' }]);
+    await assert.rejects(
+      runConversation({ session, messages: [{ role: 'user', content: 'q' }], maxSteps }),
+      { name: 'RangeError', message: /maxSteps must be a whole number of 1 or more/ },
+      String(maxSteps),
+    );
+    assert.equal(session.requests.length, 0, String(maxSteps));
+  }
+  const session = scriptedSession([{ role: 'assistant', content: 'hi' }]);
+  const added = await runConversation({ session, messages: [{ role: 'user', content: 'q' }], maxSteps: 1 });
+  assert.equal(finalAnswer(added)?.content, 'hi');
+});
+
 const SEARCH: ToolCall = { id: 'a', name: 'search', arguments: { q: 'calm' } };
 
 test('runs requested tools and returns the final answer', async () => {

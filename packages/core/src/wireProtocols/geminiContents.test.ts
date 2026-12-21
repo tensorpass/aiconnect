@@ -275,6 +275,70 @@ test('consecutive model contents are one answer, as a chat keeps a streamed answ
   ]);
 });
 
+// The AI SDK's google() models send each text part of a tool's result as a function response of its own for a Gemini 2
+// model, all answering the same call, with the parts' media in between.
+test('function responses that answer the same call read as one result, a response to a line', () => {
+  const piece = (content: string) => ({ functionResponse: { id: 'c1', name: 'search', response: { content } } });
+  const { request } = geminiContents.read({
+    contents: [
+      ...QUESTION,
+      { role: 'model', parts: [{ functionCall: { id: 'c1', name: 'search', args: { q: 'Dune' } } }] },
+      { role: 'user', parts: [
+        piece('Dune, 12 EUR'), { inlineData: { mimeType: 'image/png', data: 'iVBO' } }, piece('Dune Messiah, 10 EUR'),
+      ] },
+    ],
+  }, URL_GENERATE);
+  assert.deepEqual(request.messages.slice(2), [
+    {
+      role: 'tool', toolCallId: 'c1', name: 'search',
+      content: '{"content":"Dune, 12 EUR"}\n{"content":"Dune Messiah, 10 EUR"}',
+    },
+    { role: 'user', content: [{ type: 'image', url: 'data:image/png;base64,iVBO' }] },
+  ]);
+});
+
+test('a response without an id answers an open call of its name only, and a call answered before stays shut', () => {
+  const piece = (title: string) => ({ functionResponse: { name: 'search', response: { title } } });
+  const call = { role: 'model', parts: [{ functionCall: { name: 'search', args: {} } }] };
+  const refusal = { status: 400, message: 'A function response answers search, which no open call made' };
+  const contents = [...QUESTION, call, { role: 'user', parts: [piece('Dune')] }];
+  assert.deepEqual(geminiContents.read({ contents }, URL_GENERATE).request.messages.at(-1), {
+    role: 'tool', toolCallId: 'call_1', name: 'search', content: '{"title":"Dune"}',
+  });
+  const pieces = [...QUESTION, call, { role: 'user', parts: [piece('Dune'), piece('Emma')] }];
+  assert.throws(() => geminiContents.read({ contents: pieces }, URL_GENERATE), refusal);
+  const late = [
+    ...contents, { role: 'model', parts: [{ text: 'Two books.' }] }, { role: 'user', parts: [piece('Ulysses')] },
+  ];
+  assert.throws(() => geminiContents.read({ contents: late }, URL_GENERATE), refusal);
+});
+
+// Two parallel calls of one name, each answered in two pieces. Joined by name, call 1 got only its first piece and
+// call 2 got the three others, so the model read a Dune price as Emma's.
+test('pieces join by their call id only, so two parallel calls of one name keep their own results', () => {
+  const call = (id?: string) => ({ functionCall: { id, name: 'search', args: {} } });
+  const piece = (title: string, id?: string) => ({ functionResponse: { id, name: 'search', response: { title } } });
+  const read = (first?: string, second?: string) => geminiContents.read({ contents: [
+    ...QUESTION,
+    { role: 'model', parts: [call(first), call(second)] },
+    { role: 'user', parts: [
+      piece('Dune, 12 EUR', first), piece('Dune Messiah, 10 EUR', first),
+      piece('Emma, 8 EUR', second), piece('Emma (Penguin), 9 EUR', second),
+    ] },
+  ] }, URL_GENERATE).request.messages.slice(2);
+  assert.deepEqual(read('c1', 'c2'), [
+    {
+      role: 'tool', toolCallId: 'c1', name: 'search',
+      content: '{"title":"Dune, 12 EUR"}\n{"title":"Dune Messiah, 10 EUR"}',
+    },
+    {
+      role: 'tool', toolCallId: 'c2', name: 'search',
+      content: '{"title":"Emma, 8 EUR"}\n{"title":"Emma (Penguin), 9 EUR"}',
+    },
+  ]);
+  assert.throws(() => read(), { status: 400, message: 'A function response answers search, which no open call made' });
+});
+
 test('a file part whose type, data, name or address is not a text is refused with a 400 that names the field', () => {
   const read = (part: Record<string, unknown>) => geminiContents.read(
     { contents: [{ role: 'user', parts: [{ text: 'What is on this page?' }, part] }] }, URL_GENERATE,
