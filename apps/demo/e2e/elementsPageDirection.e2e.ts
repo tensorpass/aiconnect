@@ -1,5 +1,6 @@
 // The Web Components page takes the direction of the language its address names: right to left in Hebrew and
-// Arabic, the modules' two right to left languages, and left to right in English, French and simplified Chinese.
+// Arabic, the modules' two right to left languages, with or without a region such as ar-EG, and left to right in
+// English, French and simplified Chinese.
 
 import { expect, test } from '@playwright/test';
 
@@ -9,6 +10,7 @@ const DIRECTIONS = [
   { lang: 'he', dir: 'rtl' },
   { lang: 'ar', dir: 'rtl' },
   { lang: 'zh', dir: 'ltr' },
+  { lang: 'ar-EG', dir: 'rtl' },
 ];
 
 for (const { lang, dir } of DIRECTIONS) {
