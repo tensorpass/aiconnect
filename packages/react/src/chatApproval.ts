@@ -32,7 +32,7 @@ export interface ToolApproval {
   result?: string;
 }
 
-type UpdateTurn = (change: (turn: ChatTurn) => ChatTurn) => void;
+export type UpdateTurn = (change: (turn: ChatTurn) => ChatTurn) => void;
 
 // The turn with the call's activity changed, or added at the end of its tools when the turn has none for it yet.
 export function withActivity(turn: ChatTurn, call: ToolCall, change: (activity: ToolActivity) => ToolActivity,
@@ -53,6 +53,8 @@ export interface RunApprovalOptions {
   allowAnyway: (call: ToolCall) => void;
   // Opens a paragraph for the text after a call that was settled without running.
   callShown: () => void;
+  // Keeps a blocked call's block in the conversation with the classifier's reason, so Allow anyway continues it.
+  keepBlock: (call: ToolCall, reason: string) => void;
 }
 
 function pendingCard(request: ApprovalRequest, decide: (answer: ApprovalAnswer) => void) {
@@ -68,12 +70,26 @@ function pendingCard(request: ApprovalRequest, decide: (answer: ApprovalAnswer) 
   });
 }
 
-// The answer of a card at the factor's step leaves the card checking, without its buttons, while the site checks the
-// factor; any other answer settles the card at once.
+// Whether an answer at the factor's step confirms the card's factor: `verify` for a passkey, a `{ code }` holding text
+// for a typed code. It only decides what the card shows while the site checks the factor; the gate in the core package
+// decides whether the call runs, and reads every other answer as declined.
+function confirmsFactor(request: ApprovalRequest, answer: unknown): boolean {
+  if (request.step !== 'verify') {
+    return false;
+  }
+  if (request.factor === 'passkey') {
+    return answer === 'verify';
+  }
+  return request.factor === 'code' && typeof answer === 'object' && answer !== null
+    && typeof (answer as { code?: unknown }).code === 'string';
+}
+
+// The answer of a card at the factor's step that confirms its factor leaves the card checking, without its buttons,
+// while the site checks the factor. Any other answer settles the card at once.
 function answerOf(request: ApprovalRequest, resolve: (answer: ApprovalAnswer) => void, updateTurn: UpdateTurn,
   visible: boolean) {
   return (answer: ApprovalAnswer) => {
-    if (request.step === 'verify' && answer !== 'decline') {
+    if (confirmsFactor(request, answer)) {
       updateTurn((turn) => withActivity(turn, request.call, (activity) => ({
         ...activity, approval: { ...activity.approval!, checking: true }, decide: undefined,
       }), visible));
@@ -93,8 +109,8 @@ function settledFrom(approval: ToolApproval | undefined): Partial<ToolApproval> 
 
 // The approval of one question's run. The answer of a card resolves once, and a card the run no longer waits for, as
 // after Stop, takes no answer.
-export function runApproval({ setting, memory, guard, updateTurn, allowAnyway, callShown }: RunApprovalOptions):
-  ConversationApproval {
+export function runApproval({ setting, memory, guard, updateTurn, allowAnyway, callShown, keepBlock }:
+  RunApprovalOptions): ConversationApproval {
   return {
     policy: approvalPolicyOf(setting),
     memory,
@@ -106,6 +122,10 @@ export function runApproval({ setting, memory, guard, updateTurn, allowAnyway, c
     onUpdate: (call, { status, reason, ticket }, tool: ToolDefinition) => {
       if (status !== 'approved') {
         callShown();
+      }
+      // The gate gives the reason of every block, which the model reads in the block.
+      if (status === 'blocked' && reason !== undefined) {
+        keepBlock(call, reason);
       }
       updateTurn((turn) => withActivity(turn, call, (activity) => ({
         ...activity,

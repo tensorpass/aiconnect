@@ -1,20 +1,30 @@
 // One socket between the page and the TensorPass app on the phone's loopback. Any app on the phone can listen on
 // a port of LOCAL_PORTS (localPorts.ts) before TensorPass does, so the page takes the app at its word only once
 // it proves it holds the session's keys. The page opens each socket with a challenge of its own, and the app's
-// first frame is its hello in clear JSON, `{ "type": "hello", "key": <its public key>, "version": 2, "proof" }`,
-// whose proof signs that challenge and the port with a key only the session's two sides derive (frameCipher.ts).
-// The page then sends its first sealed frame, `{ ready: true }`, which proves the page to the app in turn, and
-// the socket is ready once the app answers with its own. Each side numbers its sealed frames from 1, and the
-// page closes the socket on a frame that fails to open or whose number is not one more than the last.
+// first frame is its hello in clear JSON,
+// `{ "type": "hello", "key": <its public key>, "version": 2, "proof", "originProof": 1 }`, whose proof signs that
+// challenge and the port with a key only the session's two sides derive (frameCipher.ts), and whose `originProof`
+// says the app checks the page's proof of the site's origin. The page then sends its first sealed frame,
+// `{ ready: true }` with that proof (originBinding.ts), which proves the page to the app in turn, and the socket is
+// ready once the app answers with its own. An app that sends `alive` events for the requests it works on says so in
+// that answer, `{ ready: true, liveness: 1 }`, sealed where no other app can forge it, and the wallet then limits how
+// long a request waits in silence (requestLiveness.ts). Each side numbers its sealed frames from 1, and the page
+// closes the socket on a frame that fails to open or whose number is not one more than the last.
 // Sealing and opening are asynchronous, so the channel chains them: frames leave and arrive in their order.
 // The page tries the ports one at a time and keeps the first whose app completes this handshake in time, so
-// another app holding a port, silent or answering, only makes the page move on to the next port.
+// another app holding a port, silent or answering, only makes the page move on to the next port. Until the first
+// release after 28 December 2026, the page also takes an app of protocol 1, whose hello proves nothing, once it
+// seals an answer and when no port proves the session, and sends an app whose hello declares no `originProof` a
+// ready frame without proof (protocolOneTransition.ts).
 
 import {
   CHALLENGE_BYTES, deriveConnectionKeys, helloProven, openFrame, publicPointOf, randomBytes, sealFrame, toBase64url,
 } from './frameCipher.ts';
 import { LOCAL_CONNECT_SOURCES, LOCAL_PORTS } from './localPorts.ts';
 import type { LocalSession } from './localSession.ts';
+import { ORIGIN_PROOF_VERSION } from './originBinding.ts';
+import type { ReadyFrame } from './originBinding.ts';
+import { isProtocolOneHello, ProtocolOneFallback, READY_WITHOUT_PROOF } from './protocolOneTransition.ts';
 
 // How long the handshake may take, counted from the socket's opening, or from the moment the browser says the
 // site may reach the loopback when that comes first. Before that, Chrome may hold the opening while it asks the
@@ -30,6 +40,18 @@ export interface ChannelEvents {
   onClose(channel: LocalChannel): void;
 }
 
+// The page's ready frame for a socket whose app proved itself with the public key `appPoint`.
+export type ReadyFrameOf = (appPoint: Uint8Array<ArrayBuffer>) => Promise<ReadyFrame>;
+
+// What a page needs to open a channel to the app: its session, the channel's events, how it reaches the ports, and
+// its ready frame.
+export interface ChannelRequest {
+  session: LocalSession;
+  events: ChannelEvents;
+  opener: ChannelOpener;
+  readyFrame: ReadyFrameOf;
+}
+
 // How the page reaches the app's ports: it opens a socket, and learns when the browser lets the site reach the
 // loopback, from a listener that the returned function stops.
 export interface ChannelOpener {
@@ -43,24 +65,24 @@ interface ChannelSetup {
   port: number;
   challenge: Uint8Array<ArrayBuffer>;
   events: ChannelEvents;
+  readyFrame: ReadyFrameOf;
 }
 
-interface PortAttempt {
+interface PortAttempt extends ChannelRequest {
   port: number;
   source: string;
-  session: LocalSession;
-  events: ChannelEvents;
-  opener: ChannelOpener;
 }
 
+// The proof is null in a hello of protocol 1. `checksOrigin` when the hello declares the origin proof.
 interface AppHello {
   point: Uint8Array<ArrayBuffer>;
-  proof: string;
+  proof: string | null;
+  checksOrigin: boolean;
 }
 
 // `hello` until the app's hello is proven, `confirming` until the app answers the page's ready frame, then `open`
-// until the socket closes.
-type Phase = 'hello' | 'confirming' | 'open' | 'closed';
+// until the socket closes. A hello of protocol 1 leads to `unproven` instead, until the scan takes the channel.
+type Phase = 'hello' | 'confirming' | 'unproven' | 'open' | 'closed';
 
 function localSocketUrl(source: string, session: Pick<LocalSession, 'id'>, challenge: Uint8Array): string {
   return `${source}/tensorpass?session=${session.id}&challenge=${toBase64url(challenge)}`;
@@ -71,12 +93,16 @@ function appHelloOf(text: unknown): AppHello | null {
     return null;
   }
   try {
-    const hello = JSON.parse(text) as { type?: unknown; key?: unknown; version?: unknown; proof?: unknown } | null;
-    if (hello?.type !== 'hello' || hello.version !== PROTOCOL_VERSION || typeof hello.proof !== 'string') {
+    const hello = JSON.parse(text) as
+      { type?: unknown; key?: unknown; version?: unknown; proof?: unknown; originProof?: unknown } | null;
+    if (hello?.type !== 'hello') {
       return null;
     }
     const point = publicPointOf(hello.key);
-    return point && { point, proof: hello.proof };
+    if (point && hello.version === PROTOCOL_VERSION && typeof hello.proof === 'string') {
+      return { point, proof: hello.proof, checksOrigin: hello.originProof === ORIGIN_PROOF_VERSION };
+    }
+    return point && isProtocolOneHello(hello) ? { point, proof: null, checksOrigin: false } : null;
   } catch {
     return null;
   }
@@ -85,6 +111,9 @@ function appHelloOf(text: unknown): AppHello | null {
 function isReady(message: unknown): boolean {
   return (message as { ready?: unknown } | null)?.ready === true;
 }
+
+// The version of the liveness events an app declares in its ready frame.
+const LIVENESS_VERSION = 1;
 
 export class LocalChannel {
   // Resolves true once the handshake is complete, false when the socket ends before.
@@ -98,6 +127,12 @@ export class LocalChannel {
   private receiving: Promise<void> = Promise.resolve();
   private settleReady: (ready: boolean) => void = () => undefined;
   private handshakeTimer: ReturnType<typeof setTimeout> | undefined;
+  private appProven = false;
+  private appLiveness = false;
+  // The messages an app of protocol 1 sends before the scan takes its channel.
+  private held: unknown[] = [];
+  // Settles the probe of an app of protocol 1: true at its first sealed frame, false when the socket closes.
+  private settleProbe: (answered: boolean) => void = () => undefined;
 
   constructor(setup: ChannelSetup) {
     this.setup = setup;
@@ -120,11 +155,55 @@ export class LocalChannel {
     }
   }
 
+  /** Whether the app proved the session with a hello of protocol 2 and answered the page's ready frame. */
+  get proven(): boolean {
+    return this.appProven;
+  }
+
+  /** Whether the app's sealed ready frame declared that it sends `alive` events for the requests it works on. */
+  get liveness(): boolean {
+    return this.appLiveness;
+  }
+
+  /**
+   * Seals a message on a channel of protocol 1 before the scan takes it, and resolves true once the app seals a
+   * frame back, which proves it holds the session's keys, or false when the socket closes first
+   * (protocolOneTransition.ts). A sealed frame the app sent before already proves it.
+   */
+  probeUnproven(message: unknown): Promise<boolean> {
+    if (this.phase !== 'unproven' || this.held.length > 0) {
+      return Promise.resolve(this.phase === 'unproven');
+    }
+    const answered = new Promise<boolean>((resolve) => {
+      this.settleProbe = resolve;
+    });
+    this.seal(message);
+    return answered;
+  }
+
+  /**
+   * Takes a channel of protocol 1 for the wallet, with the messages its app sent meanwhile, once the scan found no
+   * app that proves the session (protocolOneTransition.ts). False when its socket closed in the meantime.
+   */
+  takeUnproven(): boolean {
+    if (this.phase !== 'unproven') {
+      return false;
+    }
+    this.phase = 'open';
+    this.held.splice(0).forEach((message) => this.setup.events.onMessage(message));
+    return true;
+  }
+
   /** Seals and sends a message of the window protocol, after every message sent before it. */
   send(message: unknown): void {
     if (this.phase === 'open') {
       this.seal(message);
     }
+  }
+
+  /** Closes the socket once the frames sealed before have left. */
+  end(): void {
+    void this.sending.then(() => this.close());
   }
 
   close(): void {
@@ -136,6 +215,7 @@ export class LocalChannel {
     clearTimeout(this.handshakeTimer);
     this.setup.socket.close();
     this.settleReady(false);
+    this.settleProbe(false);
     if (wasOpen) {
       this.setup.events.onClose(this);
     }
@@ -170,6 +250,9 @@ export class LocalChannel {
       this.received = frame.seq;
       if (this.phase === 'confirming') {
         this.confirm(frame.message);
+      } else if (this.phase === 'unproven') {
+        this.held.push(frame.message);
+        this.settleProbe(true);
       } else if (this.phase === 'open') {
         this.setup.events.onMessage(frame.message);
       }
@@ -186,13 +269,18 @@ export class LocalChannel {
     }
     const { session, challenge, port } = this.setup;
     const keys = await deriveConnectionKeys(session.privateKey, hello.point, session.idBytes);
+    if (hello.proof === null) {
+      this.holdUnproven(keys.frame);
+      return;
+    }
     if (!await helloProven(keys.hello, challenge, port, hello.proof)) {
       throw new Error('The hello does not prove the session\'s keys');
     }
+    const ready = hello.checksOrigin ? await this.setup.readyFrame(hello.point) : READY_WITHOUT_PROOF;
     if (this.phase === 'hello') {
       this.key = keys.frame;
       this.phase = 'confirming';
-      this.seal({ ready: true });
+      this.seal(ready);
     }
   }
 
@@ -201,13 +289,27 @@ export class LocalChannel {
       throw new Error('The app\'s first sealed frame is not its answer to the page\'s');
     }
     clearTimeout(this.handshakeTimer);
+    this.appProven = true;
+    this.appLiveness = (message as { liveness?: unknown }).liveness === LIVENESS_VERSION;
     this.phase = 'open';
     this.settleReady(true);
+  }
+
+  // A hello of protocol 1 (protocolOneTransition.ts): the socket is ready at once with the frame key of the hello's
+  // key, as it was before protocol 2, and waits for the scan to take it.
+  private holdUnproven(frameKey: CryptoKey): void {
+    if (this.phase === 'hello') {
+      clearTimeout(this.handshakeTimer);
+      this.key = frameKey;
+      this.phase = 'unproven';
+      this.settleReady(true);
+    }
   }
 }
 
 // The channel of one port, ready or not, with the handshake's time limit started once no prompt holds it.
-async function tryPort({ port, source, session, events, opener }: PortAttempt): Promise<LocalChannel | null> {
+async function tryPort(attempt: PortAttempt): Promise<LocalChannel | null> {
+  const { port, source, session, events, opener, readyFrame } = attempt;
   const challenge = randomBytes(CHALLENGE_BYTES);
   let socket: WebSocket;
   try {
@@ -215,22 +317,28 @@ async function tryPort({ port, source, session, events, opener }: PortAttempt): 
   } catch {
     return null;
   }
-  const channel = new LocalChannel({ socket, session, port, challenge, events });
+  const channel = new LocalChannel({ socket, session, port, challenge, events, readyFrame });
   const stopWaiting = opener.whenGranted(() => channel.limitHandshake());
   const ready = await channel.ready;
   stopWaiting();
   return ready ? channel : null;
 }
 
-/** The channel of the first port whose app proves this session, or null when none does. */
-export async function openChannel(
-  session: LocalSession, events: ChannelEvents, opener: ChannelOpener,
-): Promise<LocalChannel | null> {
+/**
+ * The channel of the first port whose app proves this session, else of the first port whose app said a hello of
+ * protocol 1 and sealed an answer to the page's probe, or null when none did.
+ */
+export async function openChannel(request: ChannelRequest): Promise<LocalChannel | null> {
+  const fallback = new ProtocolOneFallback();
   for (const [index, port] of LOCAL_PORTS.entries()) {
-    const channel = await tryPort({ port, source: LOCAL_CONNECT_SOURCES[index], session, events, opener });
-    if (channel) {
+    const channel = await tryPort({ ...request, port, source: LOCAL_CONNECT_SOURCES[index] });
+    if (channel?.proven) {
+      fallback.drop();
       return channel;
     }
+    if (channel) {
+      fallback.offer(channel);
+    }
   }
-  return null;
+  return fallback.take();
 }

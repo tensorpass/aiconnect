@@ -1,183 +1,18 @@
+// The local connection to the TensorPass app on Android against a played app (playedApp.testing.ts): the hand
+// over, the scan of the ports and the proofs it checks, the sealed frames, the time limits of an app that declares
+// liveness, and the page's freeze, resume and reload. The origin binding and its landing are tested in
+// originBinding.test.ts, and the transition to protocol 2 in protocolOneTransition.test.ts.
+
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { WalletRequestError } from '../walletProvider.ts';
 import type { ChatEvent } from '../walletProvider.ts';
-import {
-  createPageKeys, deriveConnectionKeys, fromBase64url, openFrame, randomBytes, sealFrame, signHello, toBase64url,
-} from './frameCipher.ts';
-import type { ConnectionKeys } from './frameCipher.ts';
-import type { PermissionQuery } from './localAccess.ts';
+import { fromBase64url, toBase64url } from './frameCipher.ts';
 import { LOCAL_PORTS } from './localPorts.ts';
 import { LocalConnection, localConnection } from './localConnection.ts';
 import { SESSION_LIFETIME_MS } from './localSession.ts';
-
-const PAGE = 'https://shop.example/books?q=sea&lang=fr#top';
-const INTENT = /^intent:\/\/tensorpass\.app\/open\?url=([^&]+)&session=([\w-]+)&key=([\w-]+)#Intent;scheme=https;package=app\.tensorpass\.aiwallet;end$/;
-
-// `greet` is the app. `protocol1` is an app of the first protocol, whose hello proves nothing. `squat` is another
-// app holding the port that greets with a key of its own, `relay` one that passes on the hello the app makes on
-// the next port, `replay` one that sends a hello the app made for another socket, and `stall` one that takes the
-// connection and never answers it.
-type PortPlay = 'refuse' | 'greet' | 'protocol1' | 'squat' | 'relay' | 'replay' | 'stall';
-
-// A socket the test plays the app's side of: it opens, greets or refuses, and records what the page sends.
-class PlayedSocket extends EventTarget {
-  readonly url: string;
-  readonly sent: string[] = [];
-  closed = false;
-  private readonly waiters: (() => void)[] = [];
-
-  constructor(url: string) {
-    super();
-    this.url = url;
-  }
-
-  send(text: string): void {
-    this.sent.push(text);
-    this.waiters.splice(0).forEach((wake) => wake());
-  }
-
-  close(): void {
-    if (!this.closed) {
-      this.closed = true;
-      this.dispatchEvent(new Event('close'));
-    }
-  }
-
-  deliver(data: string): void {
-    this.dispatchEvent(new MessageEvent('message', { data }));
-  }
-
-  sentCount(count: number): Promise<void> {
-    return this.sent.length >= count ? Promise.resolve() : new Promise((wake) => this.waiters.push(wake))
-      .then(() => this.sentCount(count));
-  }
-}
-
-// The app's side: its key pair, the session it read from the intent address, and its sockets by port.
-class PlayedApp {
-  readonly sockets: PlayedSocket[] = [];
-  plays: Partial<Record<number, PortPlay>> = { [LOCAL_PORTS[0]]: 'greet' };
-  private keys = createPageKeys();
-  private connectionKeys: Promise<ConnectionKeys> | null = null;
-  private sentSeq = 0;
-  private readSeq = 0;
-  private readonly socketWaiters: (() => void)[] = [];
-
-  handedOver(address: string): void {
-    const [, , session, pageKey] = INTENT.exec(address) ?? [];
-    this.connectionKeys = this.keys.then(({ keys }) => deriveConnectionKeys(
-      keys.privateKey, fromBase64url(pageKey), fromBase64url(session),
-    ));
-  }
-
-  openSocket = (url: string): WebSocket => {
-    const socket = new PlayedSocket(url);
-    this.sockets.push(socket);
-    this.socketWaiters.splice(0).forEach((wake) => wake());
-    const play = this.plays[Number(new URL(url).port)] ?? 'refuse';
-    setImmediate(() => void this.play(socket, play));
-    return socket as unknown as WebSocket;
-  };
-
-  get socket(): PlayedSocket {
-    return this.sockets[this.sockets.length - 1];
-  }
-
-  socketCount(count: number): Promise<void> {
-    return this.sockets.length >= count ? Promise.resolve()
-      : new Promise<void>((wake) => this.socketWaiters.push(wake)).then(() => this.socketCount(count));
-  }
-
-  /** The message of the page's next frame, checked to follow the last one. */
-  async read(): Promise<unknown> {
-    await this.socket.sentCount(this.readSeq + 1);
-    const frame = await openFrame((await this.connectionKeys!).frame, this.socket.sent[this.readSeq]);
-    assert.equal(frame.seq, ++this.readSeq);
-    return frame.message;
-  }
-
-  async reply(message: unknown, seq = ++this.sentSeq): Promise<void> {
-    this.socket.deliver(await sealFrame((await this.connectionKeys!).frame, { seq, message }));
-  }
-
-  private async play(socket: PlayedSocket, play: PortPlay): Promise<void> {
-    if (play === 'refuse') {
-      socket.dispatchEvent(new Event('error'));
-      socket.close();
-      return;
-    }
-    if (play === 'stall') {
-      return;
-    }
-    socket.dispatchEvent(new Event('open'));
-    socket.deliver(JSON.stringify(await this.helloOf(socket.url, play)));
-    if (play === 'greet') {
-      this.sentSeq = 0;
-      this.readSeq = 0;
-      assert.deepEqual(await this.read(), { ready: true });
-      await this.reply({ ready: true });
-    }
-  }
-
-  private async helloOf(url: string, play: PortPlay): Promise<object> {
-    const { searchParams, port } = new URL(url);
-    const challenge = fromBase64url(searchParams.get('challenge') ?? '');
-    const key = toBase64url((await this.keys).keys.publicKey);
-    const { hello } = await this.connectionKeys!;
-    switch (play) {
-      case 'protocol1':
-        return { type: 'hello', key, version: 1 };
-      case 'squat':
-        return { type: 'hello', key: toBase64url((await createPageKeys()).keys.publicKey), version: 2,
-          proof: toBase64url(randomBytes(32)) };
-      case 'relay':
-        return { type: 'hello', key, version: 2, proof: await signHello(hello, challenge, Number(port) + 1) };
-      case 'replay':
-        return { type: 'hello', key, version: 2, proof: await signHello(hello, randomBytes(16), Number(port)) };
-      default:
-        return { type: 'hello', key, version: 2, proof: await signHello(hello, challenge, Number(port)) };
-    }
-  }
-}
-
-// The Permissions API of a browser whose answer for the loopback the test sets and changes.
-function playedPermission(state: string) {
-  const status = Object.assign(new EventTarget(), { state });
-  const permissions: PermissionQuery = { query: async () => status };
-  const change = (next: string) => {
-    status.state = next;
-    status.dispatchEvent(new Event('change'));
-  };
-  return { permissions, change };
-}
-
-function memoryStorage(): Storage {
-  const items = new Map<string, string>();
-  return {
-    get length() {
-      return items.size;
-    },
-    clear: () => items.clear(),
-    getItem: (key) => items.get(key) ?? null,
-    key: (index) => [...items.keys()][index] ?? null,
-    removeItem: (key) => void items.delete(key),
-    setItem: (key, value) => void items.set(key, value),
-  };
-}
-
-function setup(now = () => 1_000, permissions?: PermissionQuery) {
-  const app = new PlayedApp();
-  const storage = memoryStorage();
-  const connection = new LocalConnection({ storage, openSocket: app.openSocket, now, permissions });
-  return { app, storage, connection };
-}
-
-async function handedOver(now?: () => number, permissions?: PermissionQuery) {
-  const context = setup(now, permissions);
-  context.app.handedOver(await context.connection.handOver(PAGE));
-  return context;
-}
+import { BINDING_KEY, handedOver, INTENT, PAGE, playedPermission, settledYet, setup } from './playedApp.testing.ts';
+import { FIRST_EVENT_WAIT_MS } from './requestLiveness.ts';
 
 test('a second Use TensorPass before the app connects reuses the session, and a later tap starts another', async () => {
   const { app, connection } = setup();
@@ -202,12 +37,13 @@ test('a session no app greeted is not handed again: the next Use TensorPass star
 });
 
 test('Use TensorPass makes the tab\'s session and the intent address of the app, with no fallback', async () => {
-  const { connection, storage } = setup();
+  const { connection, storage, siteStorage } = setup();
   const address = await connection.handOver(PAGE);
-  const [, url, session, key] = INTENT.exec(address) ?? [];
+  const [, url, session, key, binding] = INTENT.exec(address) ?? [];
   assert.equal(decodeURIComponent(url), PAGE);
   assert.equal(fromBase64url(session).length, 16);
   assert.equal(fromBase64url(key).length, 65);
+  assert.equal(binding, JSON.parse(siteStorage.getItem(BINDING_KEY)!).id);
   assert.doesNotMatch(address, /fallback/i);
   const stored = JSON.parse(storage.getItem('tensorpass.localConnection')!);
   assert.deepEqual([stored.id, stored.key, stored.jwk.crv], [session, key, 'P-256']);
@@ -233,7 +69,9 @@ test('the page tries the ports in order, each with a challenge of its own, and k
     const challenges = urls.map((url) => fromBase64url(url.searchParams.get('challenge')!));
     assert.deepEqual(challenges.map((challenge) => challenge.length), [16, 16, 16]);
     assert.equal(new Set(challenges.map((challenge) => toBase64url(challenge))).size, 3);
+    // The hello of protocol 1 on the second port proves nothing, so the app that proves the session wins.
     assert.equal(app.sockets[1].closed, true);
+    assert.deepEqual(app.sockets[1].sent, []);
   });
 
 test('another app greeting on the first port is not taken for the app, which the page finds on the next', async () => {
@@ -249,19 +87,56 @@ test('another app greeting on the first port is not taken for the app, which the
   assert.deepEqual(await status, { connected: true });
 });
 
-test('a hello the app made on another port or for another socket does not prove the app', async () => {
-  const { app, connection } = await handedOver();
-  app.plays = { [LOCAL_PORTS[0]]: 'relay', [LOCAL_PORTS[1]]: 'replay', [LOCAL_PORTS[2]]: 'greet' };
-  assert.equal((await connection.connect())?.host, 'local');
-  assert.deepEqual(app.sockets.map((socket) => socket.closed), [true, true, false]);
-  assert.deepEqual(app.sockets.slice(0, 2).map((socket) => socket.sent), [[], []]);
-});
+test('a hello the app made on another port or for another socket, or with no proof, does not prove the app',
+  async () => {
+    const { app, connection } = await handedOver();
+    app.plays = {
+      [LOCAL_PORTS[0]]: 'relay', [LOCAL_PORTS[1]]: 'replay', [LOCAL_PORTS[2]]: 'bare', [LOCAL_PORTS[3]]: 'greet',
+    };
+    assert.equal((await connection.connect())?.host, 'local');
+    assert.deepEqual(app.sockets.map((socket) => socket.closed), [true, true, true, false]);
+    assert.deepEqual(app.sockets.slice(0, 3).map((socket) => socket.sent), [[], [], []]);
+  });
+
+test('an app that declares liveness and stays silent on a chat fails it after 10 seconds, and its socket closes',
+  async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { app, connection } = await handedOver();
+    app.liveness = true;
+    const wallet = (await connection.connect())!;
+    const chat = wallet.request('chat', { messages: [] });
+    const { request } = await app.read() as { request: { id: string } };
+    t.mock.timers.tick(FIRST_EVENT_WAIT_MS - 1);
+    assert.equal(await settledYet(chat), false);
+    t.mock.timers.tick(1);
+    await assert.rejects(chat, (error: WalletRequestError) => error.status === 503 && error.reason === 'interrupted'
+      && error.code === 'wallet_stopped');
+    assert.deepEqual(await app.read(), { cancel: request.id });
+    assert.equal(app.socket.closed, true);
+  });
+
+test('the app of protocol 1, and an app of protocol 2 that declares no liveness, keep a chat through 3 silent minutes',
+  async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    for (const play of ['protocol1', 'greet'] as const) {
+      const { app, connection } = await handedOver();
+      app.plays = { [LOCAL_PORTS[0]]: play };
+      const wallet = (await connection.connect())!;
+      const chat = wallet.request('chat', { messages: [] });
+      const { request } = await app.read() as { request: { id: string } };
+      t.mock.timers.tick(3 * 60_000);
+      assert.equal(await settledYet(chat), false);
+      await app.reply({ event: { id: request.id, kind: 'result', result: { text: 'Piranesi.' } } });
+      assert.deepEqual(await chat, { text: 'Piranesi.' });
+      assert.equal(app.socket.closed, false);
+    }
+  });
 
 test('a port that takes the connection and never answers costs 5 seconds once the browser allows the loopback',
   async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const { permissions } = playedPermission('granted');
-    const { app, connection } = await handedOver(undefined, permissions);
+    const { app, connection } = await handedOver({ permissions });
     app.plays = { [LOCAL_PORTS[0]]: 'stall', [LOCAL_PORTS[1]]: 'greet' };
     const connecting = connection.connect();
     await app.socketCount(1);
@@ -275,7 +150,7 @@ test('while Chrome asks the visitor, the first socket waits, and the limit start
   async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const { permissions, change } = playedPermission('prompt');
-    const { app, connection } = await handedOver(undefined, permissions);
+    const { app, connection } = await handedOver({ permissions });
     app.plays = { [LOCAL_PORTS[0]]: 'stall', [LOCAL_PORTS[1]]: 'greet' };
     const connecting = connection.connect();
     await app.socketCount(1);
@@ -373,10 +248,10 @@ test('a tampered frame closes the socket', async () => {
 });
 
 test('after a reload the page connects again with the session its tab kept', async () => {
-  const { app, connection, storage } = await handedOver();
+  const { app, connection, env } = await handedOver();
   await connection.connect();
   app.socket.close();
-  const reloaded = new LocalConnection({ storage, openSocket: app.openSocket, now: () => 2_000 });
+  const reloaded = new LocalConnection({ ...env, now: () => 2_000 });
   const wallet = (await reloaded.connect())!;
   const status = wallet.request('status');
   const { request } = await app.read() as { request: { id: string } };
@@ -387,7 +262,7 @@ test('after a reload the page connects again with the session its tab kept', asy
 
 test('a session no app answered for 5 minutes is forgotten, and a younger one is kept', async () => {
   let now = 1_000;
-  const { app, connection, storage } = await handedOver(() => now);
+  const { app, connection, storage } = await handedOver({ now: () => now });
   app.plays = {};
   now += SESSION_LIFETIME_MS;
   assert.equal(await connection.connect(), null);

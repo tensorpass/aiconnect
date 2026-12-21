@@ -10,6 +10,11 @@ export const frFailures: FailureMessages = {
       + '{wallet}, ou attendez le mois prochain.',
     plan_level_not_included: 'Votre forfait TensorPass ne comprend pas ce niveau d\'intelligence. Choisissez un '
       + 'autre niveau dans {wallet}, ou passez à un forfait supérieur.',
+    free_used: 'Vous avez utilisé les réponses gratuites de ce site. Connectez-vous pour continuer.',
+    free_busy: 'Les réponses gratuites de ce site sont en pause pour aujourd\'hui. Connectez-vous pour continuer.',
+    free_refused: 'Les réponses gratuites ne sont pas disponibles ici. Connectez-vous pour continuer.',
+    free_week_used: 'Vous avez utilisé les réponses gratuites de la semaine. Choisissez un forfait TensorPass pour '
+      + 'continuer.',
     account_signed_out: '{account} vous a déconnecté. Reconnectez-vous à {account} dans {wallet}, puis réessayez.',
     account_key_invalid: 'Votre clé d\'API {account} a été refusée. Remplacez-la dans {wallet}, puis réessayez.',
     account_no_credit: 'Votre compte {account} n\'a plus de crédit. Ajoutez du crédit chez {account}, ou choisissez '
@@ -54,7 +59,7 @@ export const frFailures: FailureMessages = {
     approval_needed: 'TensorPass attend votre accord pour ce site. Touchez la notification de TensorPass pour '
       + 'l\'approuver.',
     wallet_window_closed: 'TensorPass s\'est fermé avant la fin. Touchez de nouveau Utiliser TensorPass pour terminer.',
-    wallet_stopped: 'TensorPass s\'est fermé sur ce téléphone. Ouvrez TensorPass, puis réessayez.',
+    wallet_stopped: 'TensorPass ne répond plus sur ce téléphone. Ouvrez TensorPass, puis réessayez.',
   },
   web: {
     plan_inactive: 'Votre forfait TensorPass n\'est pas actif. Choisissez un forfait pour continuer à l\'utiliser.',
