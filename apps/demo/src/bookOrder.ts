@@ -39,7 +39,8 @@ export function readOrder(args: Record<string, unknown>): Omit<BookOrder, 'order
   if (!book) {
     return { error: `The catalog holds no book titled ${JSON.stringify(args.title)}.` };
   }
-  // A model may send the count as text, such as "2", but other types must keep their own meaning.
+  // A model may send the count as text, such as "2". A boolean or an array is not a count, although Number() reads
+  // true as 1 and [2] as 2.
   const value = args.copies ?? 1;
   const copies = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
   if (typeof copies !== 'number' || !Number.isInteger(copies) || copies < 1 || copies > MAX_COPIES) {
