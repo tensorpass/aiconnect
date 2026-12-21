@@ -3,7 +3,8 @@
 // as plain data events of the same response shape; the last one carries the tool calls, the
 // finish reason and the token counts. Gemini may leave tool call ids out: calls then get one in
 // order, and each result answers the first open call of its name. A function response carries its images in its
-// `parts`. A failure once the stream began is one more data event holding the error in Google's shape.
+// `parts`, and one with an `error` reads as a failed tool's result. A failure once the stream began is one more data
+// event holding the error in Google's shape.
 // HONOURED lists the top level fields the reader takes into the request, and IGNORED the fields it leaves out: those
 // that change neither the shape nor the content of the answer, and `safetySettings`, which tunes Google's filters with
 // a setting the wallet's chat format has no place for. The settings inside `generationConfig` have their own two
@@ -11,10 +12,11 @@
 // `thinkingConfig`, which the model answers without. Any other field, at the top level or inside `generationConfig`,
 // gets a 400 that names it, a field Google adds later too, until someone adds it to one of the lists.
 
-import { textOf } from '../chatContent.ts';
+import { instructionsText, textOf } from '../chatContent.ts';
 import type {
   ChatMessage, ChatResponse, ContentPart, FinishReason, JsonSchema, ToolCall, ToolDefinition, ToolResultPart, Usage,
 } from '../types.ts';
+import { toolError } from '../toolError.ts';
 import { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
@@ -30,7 +32,7 @@ interface WirePart {
   inlineData?: { mimeType: string; data: string; displayName?: string };
   fileData?: { mimeType?: string; fileUri: string };
   functionCall?: { id?: string; name: string; args?: Record<string, unknown> };
-  functionResponse?: { id?: string; name: string; response?: unknown; parts?: unknown[] };
+  functionResponse?: { id?: string; name: string; response?: Record<string, unknown>; parts?: unknown[] };
 }
 
 interface WireContent {
@@ -126,9 +128,15 @@ const GOOGLE_STATUSES: Record<number, string> = {
 // strings, such as `minItems: '1'`. JSON Schema takes them as integers only.
 const INT64_BOUNDS = ['minItems', 'maxItems', 'minLength', 'maxLength', 'minProperties', 'maxProperties'];
 
-// Gemini's OpenAPI style schema as JSON Schema: lower case types, `nullable` as a null type, int64 bounds
-// as numbers, and no `propertyOrdering`, which other providers refuse. A nullable enum lists null among its
-// values too, since JSON Schema checks `enum` apart from `type` and would refuse the null the type allows.
+// Gemini's schema writes every enum value as a string, such as `{ type: INTEGER, enum: ['101', '201'] }`.
+function numberValue(value: unknown): unknown {
+  return typeof value === 'string' && value.trim() && Number.isFinite(Number(value)) ? Number(value) : value;
+}
+
+// Gemini's OpenAPI style schema as JSON Schema: lower case types, `nullable` as a null type, int64 bounds and the
+// values of a number enum as numbers, and no `propertyOrdering`, which other providers refuse. A nullable enum lists
+// null among its values too, since JSON Schema checks `enum` apart from `type` and would refuse the null the type
+// allows.
 function jsonSchemaOf(schema: JsonSchema): JsonSchema {
   const converted: JsonSchema = { ...schema };
   delete converted.propertyOrdering;
@@ -141,9 +149,12 @@ function jsonSchemaOf(schema: JsonSchema): JsonSchema {
   if (typeof schema.type === 'string') {
     const type = schema.type.toLowerCase();
     converted.type = schema.nullable ? [type, 'null'] : type;
+    if (Array.isArray(schema.enum) && (type === 'integer' || type === 'number')) {
+      converted.enum = schema.enum.map(numberValue);
+    }
   }
-  if (schema.nullable && Array.isArray(schema.enum) && !schema.enum.includes(null)) {
-    converted.enum = [...schema.enum, null];
+  if (schema.nullable && Array.isArray(converted.enum) && !converted.enum.includes(null)) {
+    converted.enum = [...converted.enum, null];
   }
   if (schema.properties) {
     const properties = Object.entries(schema.properties as Record<string, JsonSchema>);
@@ -203,9 +214,12 @@ function answeredCall(reading: Reading, response: NonNullable<WirePart['function
 }
 
 // A function response as a tool result: its response as JSON, then the images of its `parts`, which hold media
-// only (`FunctionResponsePart` in @google/genai). A file there is refused.
+// only (`FunctionResponsePart` in @google/genai). A file there is refused. A response with an `error`, which Gemini
+// reads as the call's failure and the Vercel AI SDK's google() models send for a tool that threw, leads with the
+// tool error's prefix, as the Anthropic protocol reads `is_error`.
 function functionResult(response: NonNullable<WirePart['functionResponse']>): string | ToolResultPart[] {
-  const text = JSON.stringify(response.response ?? {});
+  const json = JSON.stringify(response.response ?? {});
+  const text = response.response?.error ? toolError(json) : json;
   const media = objectList(response.parts, 'parts').map((part) => partOf(part as WirePart));
   return media.length ? toolResultContent([{ type: 'text', text }, ...media]) : text;
 }
@@ -223,16 +237,32 @@ function readUser(reading: Reading, parts: WirePart[]): void {
   }
 }
 
+// Consecutive model contents are one answer: a chat of Google's Gen AI SDK keeps a streamed answer in its history as
+// one content per chunk, so their parts are read as one assistant message rather than one message per piece of text.
+// The contents are copied, so the app's body stays as it sent it.
+function turns(contents: WireContent[]): WireContent[] {
+  const merged: WireContent[] = [];
+  for (const content of contents) {
+    const last = merged.at(-1);
+    if (last?.role === 'model' && content.role === 'model') {
+      last.parts = [...objectList(last.parts, 'parts'), ...objectList(content.parts, 'parts')];
+    } else {
+      merged.push({ ...content });
+    }
+  }
+  return merged;
+}
+
 // Thought parts hold the provider's own reasoning, which another account cannot read.
 function readMessages(body: GenerateBody): ChatMessage[] {
   const reading: Reading = { messages: [], open: [], calls: 0 };
   const system = typeof body.systemInstruction === 'string'
     ? body.systemInstruction
-    : textOf(objectList(body.systemInstruction?.parts, 'parts').map(partOf));
+    : instructionsText(objectList(body.systemInstruction?.parts, 'parts').map(partOf));
   if (system) {
     reading.messages.push({ role: 'system', content: system });
   }
-  for (const content of objectList(body.contents, 'contents')) {
+  for (const content of turns(objectList(body.contents, 'contents'))) {
     const parts = objectList(content.parts, 'parts').filter((part) => !part.thought);
     if (content.role === 'model') {
       readModel(reading, parts);
@@ -260,11 +290,23 @@ function readTools(tools: GenerateBody['tools']): ToolDefinition[] | undefined {
   });
 }
 
+// The calling mode Gemini names, the default for none or MODE_UNSPECIFIED. A mode Gemini does not know is refused, as
+// Gemini refuses it, where it read as no choice and the model chose freely.
+function callingMode(mode: string | undefined): ToolMode | undefined {
+  if (!mode || mode === 'MODE_UNSPECIFIED') {
+    return undefined;
+  }
+  if (!Object.hasOwn(TOOL_MODES, mode)) {
+    throw unsupported(`the ${mode} function calling mode`);
+  }
+  return TOOL_MODES[mode];
+}
+
 // `allowedFunctionNames` names the functions the model may call, in the calling mode.
 function readToolUse(body: GenerateBody): ToolUse {
   const tools = readTools(body.tools);
   const calling = body.toolConfig?.functionCallingConfig;
-  const mode = calling?.mode ? TOOL_MODES[calling.mode] : undefined;
+  const mode = callingMode(calling?.mode);
   const names = calling?.allowedFunctionNames ?? [];
   return names.length ? allowedToolUse(tools, mode, names) : { tools, toolChoice: mode };
 }
@@ -349,13 +391,16 @@ function chunk(context: AnswerContext, model: string, parts: WirePart[], respons
   };
 }
 
+// The last event never has empty parts: Google's Gen AI SDK takes a chunk with no part for an invalid answer, and a
+// chat of that SDK then keeps an empty turn in its history in place of the whole answer streamed before it.
 async function stream(answer: WalletAnswer, write: EventWriter, context: AnswerContext): Promise<void> {
   const { model } = await answer.started;
   for await (const text of answer.texts()) {
     write.send(chunk(context, model, [{ text }]));
   }
   const response = await answer.result;
-  write.send(chunk(context, response.model, callParts(response.message.toolCalls), response));
+  const calls = callParts(response.message.toolCalls);
+  write.send(chunk(context, response.model, calls.length ? calls : [{ text: '' }], response));
 }
 
 function body(response: ChatResponse, context: AnswerContext) {

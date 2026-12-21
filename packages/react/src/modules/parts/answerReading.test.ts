@@ -43,6 +43,11 @@ const ANSWERS = [
   // Line breaks written as <br>, whose tag arrives a character at a time, in cells, bold words, links and lines.
   '| Plan | Notes |\n|---|---|\n| Basic | **1 user<br>5 GB** |\n| Code | \x60a<br>b\x60 [c<BR/>d](https://a.com) |\n'
     + 'Open<br />daily\n- a<br>b\n## Menu<br>today\nx\\<br>y <b>no</b>',
+  // Addresses written a line at a time with a backslash at the end of each, in a paragraph and in list items, which
+  // drop the backslash once the next line joins them, and backslashes that stay: escaped, before a blank line, before
+  // a table and at the end.
+  '12 Marina Road\\\nVictoria Island\\\n  Lagos\n\n- Ship to:\\\n  14 Allen Avenue\\\nIkeja\n  - **Gate 2**\\\n'
+    + '    Bay 4\n\nPaid\\\\\nin full\\\n| A |\n|---|\n| 1 |\n\nEnd\\',
 ];
 
 function freeze(value: unknown): void {

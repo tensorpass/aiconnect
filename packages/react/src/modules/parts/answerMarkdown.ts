@@ -16,7 +16,7 @@
 // it, and a last line that starts with a pipe waits for the delimiter row that would make it a table's header),
 // so the visitor never sees the marks themselves.
 
-import { inlineRuns } from './answerInline.ts';
+import { inlineRuns, joinLine } from './answerInline.ts';
 import type { InlineRun } from './answerInline.ts';
 import { addItemLine, addListItem, listItem } from './answerList.ts';
 import type { OpenItem } from './answerList.ts';
@@ -85,8 +85,9 @@ function withoutClosingHashes(text: string): string {
 // Adds a line to the blocks read so far: an underline turns the paragraph right above it into a heading,
 // a list item joins the list above it or a list inside one of its items (answerList.ts), a heading and a divider
 // stand alone, a line that belongs to a list item above it joins that item, and other lines join the paragraph
-// above them until a blank line ends it.
-function addLine(state: LinesState, line: string): void {
+// above them until a blank line ends it. `above` is the line right above, whose closing backslash is a hard line
+// break when this line joins its paragraph or item (joinLine in answerInline.ts).
+function addLine(state: LinesState, line: string, above: string): void {
   const { blocks, afterBlank } = state;
   const last = blocks.at(-1);
   const inParagraph = last?.kind === 'paragraph' && !afterBlank;
@@ -108,13 +109,13 @@ function addLine(state: LinesState, line: string): void {
     blocks.push({ kind: 'heading', runs: inlineRuns(withoutClosingHashes(heading[1])) });
     return;
   }
-  const open = addItemLine(blocks, state.open, line, afterBlank);
+  const open = addItemLine(blocks, state.open, { text: line, above, afterBlank });
   if (open) {
     state.open = open;
     return;
   }
   if (inParagraph) {
-    last.runs.push({ kind: 'text', text: '\n' }, ...inlineRuns(line));
+    joinLine(last.runs, above, line);
     return;
   }
   blocks.push({ kind: 'paragraph', runs: inlineRuns(line) });
@@ -288,7 +289,7 @@ function readLine(state: LinesState, at: number): number {
     return 1;
   }
   if (taken === 0) {
-    addLine(state, line);
+    addLine(state, line, lines[at - 1] ?? '');
   }
   state.afterBlank = false;
   return Math.max(taken, 1);

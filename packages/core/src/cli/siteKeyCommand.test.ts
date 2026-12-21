@@ -34,6 +34,7 @@ function playedGateway(): { fetch: CliFetch; calls: Call[]; challenge: { value: 
     return Response.json({
       key: 'tpk_abcdefghijklmnopqrstuvwx', domain: fields.domain,
       origins: [`https://${fields.domain}`, 'http://localhost:*', 'http://127.0.0.1:*'], createdAt: 1,
+      listing: { state: 'unverified', missing: ['category'], name: 'Shop', category: null },
     });
   };
   return { fetch, calls, challenge };
@@ -102,6 +103,11 @@ test('the command signs in through its loopback callback and prints the key for 
   assert.equal(siteKey.key, 'tpk_abcdefghijklmnopqrstuvwx');
   assert.ok(lines.some((line) => line.includes(browser.opened[0])));
   assert.ok(lines.includes('  NEXT_PUBLIC_TENSORPASS_SITE_KEY=tpk_abcdefghijklmnopqrstuvwx'));
+  assert.ok(lines.includes(`${GATEWAY}/sites/listing?key=tpk_abcdefghijklmnopqrstuvwx`),
+    'the listing lacks its category');
+  assert.ok(lines.includes('  tensorpass-key=tpk_abcdefghijklmnopqrstuvwx'), 'the line the domain publishes');
+  assert.ok(lines.some((line) => line.includes('TXT record named _tensorpass.shop.example')
+    && line.includes('https://shop.example/.well-known/tensorpass-site.txt')));
   await assert.rejects(globalThis.fetch(redirectUri), 'the server closed after its one sign in');
 });
 

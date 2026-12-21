@@ -1,7 +1,7 @@
 // The chat's offer to subscribe, in place of the error, when the TensorPass account the visitor signed in
-// with has no plan yet: the plans with their levels and monthly price as TensorPass sends them, and a
-// button for each that opens TensorPass's billing page in a new tab. When the page regains focus, the
-// subscription is read once; once it is active, the visitor's question goes out on its own.
+// with has no plan yet, or used the free answers of its week: the plans with their levels and monthly price as
+// TensorPass sends them, and a button for each that opens TensorPass's billing page in a new tab. When the page
+// regains focus, the subscription is read once; once it is active, the visitor's question goes out on its own.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
@@ -10,13 +10,15 @@ import type {
 import { useAiConnect } from '../../AiConnectProvider.tsx';
 import { useFocusHandoff } from '../useFocusHandoff.ts';
 import { modelLabel } from './accountModel.ts';
+import { openBillingPage } from './billingPage.ts';
 import { priceText } from './planPrice.ts';
 
-const PLAN_INACTIVE: WalletFailureCode = 'plan_inactive';
+// The refusals of a TensorPass account without a plan: none at all, and its week's free answers used.
+const NO_PLAN = new Set<WalletFailureCode>(['plan_inactive', 'free_week_used']);
 
 // Whether a failed turn should offer TensorPass plans in place of the generic error.
 export function offersPlan(refusal: WalletFailureCode | null, state: ConnectionState): boolean {
-  return refusal === PLAN_INACTIVE && state.status === 'connected' && state.account === 'tensorpass';
+  return refusal !== null && NO_PLAN.has(refusal) && state.status === 'connected' && state.account === 'tensorpass';
 }
 
 type Plans = { kind: 'loading' } | { kind: 'ready'; plans: Offer[] } | { kind: 'failed' };
@@ -78,25 +80,6 @@ function usePlans(access: PlanAccess | null, onActive: () => void) {
   return { plans, read };
 }
 
-// Opens the tab during the click, as browsers allow, then sends it to the billing page once TensorPass
-// gives its address. The tab gets no handle on the site's page.
-function openBillingPage(access: PlanAccess, plan: string): Promise<void> {
-  const tab = window.open('', '_blank');
-  if (tab) {
-    tab.opener = null;
-  }
-  return access.billingPage(plan).then((url) => {
-    if (tab) {
-      tab.location.href = url;
-    } else {
-      location.assign(url);
-    }
-  }, (error: unknown) => {
-    tab?.close();
-    throw error;
-  });
-}
-
 function PlanRow({ offer, onChoose }: { offer: Offer; onChoose: () => void }) {
   const { locale, webMessages } = useAiConnect();
   const copy = webMessages.plan;
@@ -116,7 +99,8 @@ function PlanRow({ offer, onChoose }: { offer: Offer; onChoose: () => void }) {
   );
 }
 
-export function PlanOffer({ onActive }: { onActive: () => void }) {
+// `weekUsed` gives the offer the words of an account whose week of free answers is used.
+export function PlanOffer({ onActive, weekUsed = false }: { onActive: () => void; weekUsed?: boolean }) {
   const { client, webMessages, moduleMessages } = useAiConnect();
   const [access] = useState(() => client.planAccess());
   const { plans, read } = usePlans(access, onActive);
@@ -131,8 +115,8 @@ export function PlanOffer({ onActive }: { onActive: () => void }) {
   };
   return (
     <div className="aic-plan-offer" role="status">
-      <p className="aic-plan-title">{copy.title}</p>
-      <p className="aic-plan-text">{choice === 'waiting' ? copy.waiting : copy.text}</p>
+      <p className="aic-plan-title">{weekUsed ? copy.weekTitle : copy.title}</p>
+      <p className="aic-plan-text">{choice === 'waiting' ? copy.waiting : weekUsed ? copy.weekText : copy.text}</p>
       {plans.kind === 'ready' ? (
         <ul className="aic-plans">
           {plans.plans.map((offer) => <PlanRow key={offer.id} offer={offer} onChoose={() => choose(offer.id)} />)}

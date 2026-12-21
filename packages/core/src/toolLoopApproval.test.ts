@@ -1,7 +1,7 @@
 // The approval gate in the conversation loop: a run without `approval` unchanged, the approval instructions the model
 // reads, a card approved, declined, left to expire or stopped, a kind approved for the conversation, a read only
 // tool, the Auto classifier's allow and block with its fallback to Ask after 3 blocks in a row or 20 in the
-// conversation, a blocked call allowed anyway, and a deny rule in Trust.
+// conversation, the classifier's own session, a blocked call allowed anyway, and a deny rule in Trust.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -10,6 +10,7 @@ import type { ConversationApproval } from './approval/approvalGate.ts';
 import { DECLINED, DENIED } from './approval/approvalGate.ts';
 import { APPROVAL_INSTRUCTIONS } from './approval/approvalInstructions.ts';
 import { createApprovalMemory } from './approval/approvalMemory.ts';
+import { NO_COSIGN, NO_FACTOR } from './approval/secondFactor.ts';
 import { approvalPolicyOf } from './approval/approvalPolicy.ts';
 import type { ApprovalAnswer, ApprovalPolicy, ApprovalRequest } from './approval/approvalPolicy.ts';
 import { runConversation } from './toolLoop.ts';
@@ -114,6 +115,32 @@ test('a declined card runs nothing, and the model reads that the visitor decline
   assert.deepEqual(updates, ['o1:declined']);
   assert.deepEqual(requests[1].messages.at(-1), { role: 'tool', toolCallId: 'o1', name: 'place_order',
     content: DECLINED });
+});
+
+test('a card answered with anything but approve fails closed: false, undefined or deny run nothing', async () => {
+  // A site that draws its own card, or writes its `ask` in JavaScript, may answer with a value of its own.
+  const answers = [false, null, undefined, '', 'deny', 'reject', 'cancel', 'no', 'Approve', 'verify', { code: '1' }];
+  for (const answer of answers) {
+    const { tools, ran } = bookshop();
+    const { session, requests } = playedSession([calling(ORDER), says('Alright, I did not order it.')]);
+    const { approval, updates } = answering({ mode: 'ask' });
+    approval.ask = async () => answer as unknown as ApprovalAnswer;
+    await runConversation({ session, tools, messages: QUESTION, approval });
+    const shown = JSON.stringify(answer) ?? 'undefined';
+    assert.equal(ran.length, 0, shown);
+    assert.deepEqual(updates, ['o1:declined'], shown);
+    assert.equal(requests[1].messages.at(-1)?.content, DECLINED, shown);
+  }
+});
+
+test('a card approved for the conversation still runs, and approves the tool from then on', async () => {
+  const { tools, ran } = bookshop();
+  const second: ToolCall = { ...ORDER, id: 'o2' };
+  const { session } = playedSession([calling(ORDER), calling(second), says('Ordered twice.')]);
+  const { approval, cards } = answering({ mode: 'ask' }, ['approveKind']);
+  await runConversation({ session, tools, messages: QUESTION, approval });
+  assert.equal(ran.length, 2);
+  assert.equal(cards.length, 1);
 });
 
 const MAX_TIMER_MS = 2_147_483_647;
@@ -266,26 +293,29 @@ test('a card with a 60-day delay chains 3 timers and expires only after the full
   assert.match(String(requests[1].messages.at(-1)?.content), /did not answer the approval card within 86400 minutes,/);
 });
 
-test('answering during a chunked delay clears the active timer, and unshrinkable delays schedule none',
+test('answering a chunked delay clears its timer, and only Infinity waits with none (review of #457 by @NGrey9)',
   async (context) => {
     context.mock.timers.enable({ apis: ['setTimeout'] });
     const scheduled = context.mock.method(globalThis, 'setTimeout');
     const cleared = context.mock.method(globalThis, 'clearTimeout');
 
-    for (const timeoutMs of [Infinity, Number.MAX_VALUE]) {
+    for (const [timeoutMs, timers] of [[Infinity, 0], [Number.MAX_VALUE, 1]]) {
       const { tools, ran } = bookshop();
       const card = openCard({ mode: 'ask', timeoutMs });
+      const before = scheduled.mock.callCount();
       const run = runConversation({
         session: playedSession([calling(ORDER), says('Ordered.')]).session,
         tools, messages: QUESTION, approval: card.approval,
       });
       await card.shown;
-      assert.equal(scheduled.mock.callCount(), 0);
+      assert.equal(scheduled.mock.callCount() - before, timers, String(timeoutMs));
       card.answer('approve');
       await run;
       assert.deepEqual(ran, [{ name: 'place_order', title: 'Piranesi' }]);
       assert.deepEqual(card.updates, ['o1:approved']);
     }
+    scheduled.mock.resetCalls();
+    cleared.mock.resetCalls();
 
     const { tools, ran } = bookshop();
     const { session } = playedSession([calling(ORDER), says('Ordered.')]);
@@ -414,7 +444,8 @@ test('a read only tool runs with no card and no classifier', async () => {
   assert.equal(ran.length, 2);
 });
 
-test('a deny rule refuses the call in Trust, and an ask rule shows a card with no "approve this kind"', async () => {
+test('a deny rule refuses the call in Trust, and an ask rule shows a card with no "approve this kind", which declines '
+  + 'the call when answered anyway', async () => {
   const { tools, ran } = bookshop();
   const denied = playedSession([calling(ORDER), says('This shop does not take orders here.')]);
   const deny = answering({ mode: 'trust', rules: [{ tool: 'place_*', effect: 'deny' }] });
@@ -425,7 +456,8 @@ test('a deny rule refuses the call in Trust, and an ask rule shows a card with n
   await runConversation({ session: asked.session, tools, messages: QUESTION, approval: ask.approval });
   assert.equal(ask.cards[0].reason, 'rule');
   assert.equal(ask.approval.memory?.approvedKinds.size, 0, 'a rule that asks keeps asking');
-  assert.equal(ran.length, 1);
+  assert.equal(asked.requests[1].messages.at(-1)?.content, DECLINED);
+  assert.equal(ran.length, 0);
 });
 
 test('in Auto, the classifier lets a call run or blocks it, and the model reads the reason', async () => {
@@ -453,6 +485,21 @@ test('the classifier reads the visitor\'s messages and the earlier calls, and no
   assert.ok(!input.includes('search_books done'), 'the search\'s result stays out');
   assert.ok(!input.includes(APPROVAL_INSTRUCTIONS.slice(0, 40)), 'the SDK\'s own instructions stay out');
 });
+
+test('with `classifier` set, the classifier asks that session and the run\'s session receives no classifier request',
+  async () => {
+    const { tools, ran } = bookshop();
+    const run = playedSession([calling(ORDER), says('Ordered.')]);
+    const judge = playedSession([], [ALLOW]);
+    const auto = answering({ mode: 'auto' });
+    auto.approval.classifier = judge.session;
+    await runConversation({ session: run.session, tools, messages: QUESTION, approval: auto.approval });
+    assert.equal(ran.length, 1);
+    assert.equal(judge.classified.length, 1);
+    assert.equal(judge.requests.length, 0);
+    assert.equal(run.classified.length, 0);
+    assert.equal(run.requests.length, 2);
+  });
 
 test('3 blocks in a row switch Auto to Ask, and an approval on the card switches it back', async () => {
   const { tools } = bookshop();
@@ -514,15 +561,16 @@ test('a blocked call the visitor allows anyway runs once with its arguments, the
     content: 'place_order done' });
 });
 
-test('verify, cosign and combined rules fail closed in the gate without showing a card or running the tool',
+test('verify, cosign and combined rules of a policy with no factor or cosign fail closed with no card and no run',
   async () => {
-    for (const effect of ['verify', 'cosign', ['verify', 'cosign']] as const) {
+    const effects = [['verify', NO_FACTOR], ['cosign', NO_COSIGN], [['verify', 'cosign'], NO_FACTOR]] as const;
+    for (const [effect, refusal] of effects) {
       const { tools, ran } = bookshop();
       const { session, requests } = playedSession([calling(ORDER), says('Not allowed.')]);
       const { approval, cards } = answering({ mode: 'trust', rules: [{ tool: 'place_order', effect }] });
       await runConversation({ session, tools, messages: QUESTION, approval });
       assert.equal(ran.length, 0);
       assert.equal(cards.length, 0);
-      assert.equal(requests[1].messages.at(-1)?.content, DENIED);
+      assert.equal(requests[1].messages.at(-1)?.content, refusal);
     }
   });

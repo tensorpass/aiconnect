@@ -3,13 +3,15 @@
 // events the wallet sends. The account names who answers before the first text or the result, a refused
 // call becomes a `WalletRequestError` with the provider's status, its own message for the site's developer
 // and the code the site words for the visitor (failures.ts), and a call refused with 401 renews the
-// credential once where the account can, then signs the visitor out of the credential it refused.
+// credential once where the account can, then signs the visitor out of the credential it refused. A provider that
+// sends no byte for 5 minutes ends the call (providerSilence.ts).
 
 import { refusalCodeOf } from '../failures.ts';
 import type { ChatRequest, ChatResponse, ProviderSession } from '../types.ts';
 import { WalletRequestError } from '../walletProvider.ts';
 import { AnswerAssembly, requestBody } from './openAiWire.ts';
 import type { Chunk } from './openAiWire.ts';
+import { PROVIDER_SILENCE_MS, ProviderSilence } from './providerSilence.ts';
 import { serverSentEvents } from './serverSentEvents.ts';
 import type { WebAccountId, WebCredential } from './webAccountStore.ts';
 
@@ -22,8 +24,8 @@ export interface WebSessionConfig {
   endpoint: string;
   // The credential a call carries, read for each call, or null while the store holds none of this account.
   credential: () => Promise<WebCredential | null>;
-  // A new credential after a 401, or null where the account has none to renew.
-  renew: () => Promise<WebCredential | null>;
+  // A new credential after a 401 for `refused`, or null where the account has none to renew.
+  renew: (refused: WebCredential | null) => Promise<WebCredential | null>;
   // The credential no longer opens the account: the visitor is signed out of it. The page only knows which
   // credential the provider refused, and another tab may have stored a newer one meanwhile.
   onRefused: (refused: WebCredential) => void;
@@ -72,11 +74,27 @@ async function refusalOf(config: WebSessionConfig, response: Response): Promise<
 // The status of a provider the page could not reach.
 const UNREACHABLE_STATUS = 502;
 
-// The failure of a call the page could not send, as on a network failure: a chat call, or the renewal of a
-// TensorPass plan token (tensorPassAccount.ts).
-export function unreachable(providerName: string, failure: unknown): WalletRequestError {
+// The failure of a call the page could not send, as on a network failure.
+function unreachable(providerName: string, failure: unknown): WalletRequestError {
   const message = failure instanceof Error ? failure.message : String(failure);
   return new WalletRequestError(`${providerName}: ${message}`, UNREACHABLE_STATUS, undefined, 'provider_unreachable');
+}
+
+// The fetch of every call the page makes to a provider: a chat call, and for TensorPass the code exchange, the
+// renewal, the plan and the revocation (tensorPassAccount.ts). A call that reaches no provider, as on a network
+// failure, fails with the provider's name and the code `provider_unreachable`; a call the page stopped keeps
+// its abort.
+export function reaching(providerName: string, send: HttpFetch): HttpFetch {
+  return async (input, init) => {
+    try {
+      return await send(input, init);
+    } catch (failure) {
+      if (init.signal?.aborted) {
+        throw failure;
+      }
+      throw unreachable(providerName, failure);
+    }
+  };
 }
 
 // The header that carries a credential to its provider: an OpenRouter key or a TensorPass plan token.
@@ -87,35 +105,50 @@ export function bearerOf(credential: WebCredential | null): Record<string, strin
   return { Authorization: `Bearer ${credential.account === 'openrouter' ? credential.key : credential.accessToken}` };
 }
 
-// A call that reaches no provider, as on a network failure, fails with its code; a call the page stopped
-// keeps its abort.
-async function send(
-  config: WebSessionConfig, headers: Record<string, string>, request: ChatRequest,
-): Promise<Response> {
+// The status of a provider that stopped sending: the status of a gateway that timed out.
+const SILENT_STATUS = 504;
+
+// A provider silent for the whole limit failed before any text, so Auto moves to the next account as for any
+// failure before text, and stopped the answer in its middle once text arrived.
+function silentProvider(config: WebSessionConfig, started: boolean): WalletRequestError {
+  const message = `${config.providerName}: no byte for ${PROVIDER_SILENCE_MS / 1_000} seconds`;
+  return new WalletRequestError(message, SILENT_STATUS, undefined, started ? 'answer_interrupted' : 'provider_down');
+}
+
+// A chat call and the silence limit it runs under, which the page's stop aborts as well.
+interface ChatCall {
+  config: WebSessionConfig;
+  request: ChatRequest;
+  silence: ProviderSilence;
+}
+
+// The call, whose wait for the headers counts as silence. A provider silent until the limit failed before any text.
+async function send({ config, request, silence }: ChatCall, headers: Record<string, string>): Promise<Response> {
+  silence.heard();
   try {
-    return await (config.fetch ?? fetch)(config.endpoint, {
+    const response = await reaching(config.providerName, config.fetch ?? fetch)(config.endpoint, {
       method: 'POST',
-      signal: request.signal,
+      signal: silence.signal,
       headers: { 'Content-Type': 'application/json', ...config.headers, ...headers },
       body: JSON.stringify(requestBody(config.model, request)),
     });
+    silence.heard();
+    return response;
   } catch (failure) {
-    if (request.signal?.aborted) {
-      throw failure;
-    }
-    throw unreachable(config.providerName, failure);
+    throw silence.expired && !request.signal?.aborted ? silentProvider(config, false) : failure;
   }
 }
 
-async function answered(config: WebSessionConfig, request: ChatRequest): Promise<Response> {
+async function answered(call: ChatCall): Promise<Response> {
+  const { config } = call;
   let sent = await config.credential();
-  let response = await send(config, bearerOf(sent), request);
+  let response = await send(call, bearerOf(sent));
   if (response.status === 401) {
-    const renewed = await config.renew();
+    const renewed = await config.renew(sent);
     if (renewed) {
       await response.body?.cancel().catch(() => undefined);
       sent = renewed;
-      response = await send(config, bearerOf(sent), request);
+      response = await send(call, bearerOf(sent));
     }
   }
   if (response.status === 401 && sent) {
@@ -153,7 +186,16 @@ function brokenStream(config: WebSessionConfig, failure: unknown, started: boole
 const NO_FINISH_SIGNAL = 'the answer ended without a finish signal';
 
 async function chat(config: WebSessionConfig, request: ChatRequest): Promise<ChatResponse> {
-  const response = await answered(config, request);
+  const silence = new ProviderSilence(request.signal);
+  const call = { config, request, silence };
+  try {
+    return await streamedAnswer(call, await answered(call));
+  } finally {
+    silence.end();
+  }
+}
+
+async function streamedAnswer({ config, request, silence }: ChatCall, response: Response): Promise<ChatResponse> {
   const answer = new AnswerAssembly(config.model);
   let started = false;
   const start = () => {
@@ -162,7 +204,7 @@ async function chat(config: WebSessionConfig, request: ChatRequest): Promise<Cha
       request.onStart?.({ providerName: config.providerName, model: answer.model });
     }
   };
-  const events = serverSentEvents(response);
+  const events = serverSentEvents(response.body && silence.watch(response.body));
   try {
     let next = await events.next();
     for (; !next.done; next = await events.next()) {
@@ -179,6 +221,9 @@ async function chat(config: WebSessionConfig, request: ChatRequest): Promise<Cha
     start();
     return answer.response();
   } catch (failure) {
+    if (silence.expired && !request.signal?.aborted) {
+      throw silentProvider(config, started);
+    }
     throw failure instanceof WalletRequestError || request.signal?.aborted
       ? failure : brokenStream(config, failure, started);
   } finally {

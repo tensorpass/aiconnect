@@ -5,12 +5,13 @@
 // main pieces are here too.
 
 export {
-  APPROVAL_INSTRUCTIONS, approvalPolicyOf, CONFIRMED_ACTIONS, createApprovalMemory, decideApproval,
-  DEFAULT_APPROVAL_TIMEOUT_MS,
+  APPROVAL_INSTRUCTIONS, APPROVAL_TOKEN_META, approvalPolicyOf, CONFIRMED_ACTIONS, createApprovalMemory,
+  decideApproval, DEFAULT_APPROVAL_TIMEOUT_MS, DEFAULT_COSIGN_TIMEOUT_MS,
 } from './approval/index.ts';
 export type {
   ApprovalAnswer, ApprovalDecision, ApprovalEffect, ApprovalMemory, ApprovalMode, ApprovalPolicy, ApprovalRequest,
-  ApprovalRule, ApprovalSetting, ApprovalStatus, ApprovalUpdate, ConfirmedAction, ConversationApproval,
+  ApprovalRule, ApprovalSetting, ApprovalStatus, ApprovalUpdate, ConfirmedAction, ConversationApproval, CosignOutcome,
+  CosignRequest, CosignTicket, SecondFactorKind, VerifyRequest,
 } from './approval/index.ts';
 export type { AttachmentPolicy } from './attachments/attachmentPolicy.ts';
 export {
@@ -22,7 +23,7 @@ export { AiConnect } from './client.ts';
 export type {
   ActiveWebKey, AiConnectOptions, ConnectedState, ConnectionState, SdkOptions, WebSignInFailure,
 } from './client.ts';
-export { takesToolImages } from './connectionState.ts';
+export { answeringState, takesToolImages } from './connectionState.ts';
 export type { LocalAccess } from './localConnection/localAccess.ts';
 export { DICTATION_SAMPLE_RATE } from './dictation.ts';
 export type {
@@ -58,6 +59,7 @@ export { finishSignIn } from './webAccounts/finishSignIn.ts';
 export type { SignInReturn } from './webAccounts/finishSignIn.ts';
 export { isSignInReturn } from './webAccounts/signInWindow.ts';
 export { PLAN_GATEWAY } from './webAccounts/tensorPassAccount.ts';
+export type { FreeAnswersState } from './freeAnswers/freeAnswers.ts';
 export type { PlanAccess, PlanOffer, PlanPrice, PlanSubscription } from './webAccounts/tensorPassPlan.ts';
 export type { PlanLevel } from './webAccounts/tensorPassAccount.ts';
 export { WEB_ACCOUNT_NAMES } from './webAccounts/webAccount.ts';

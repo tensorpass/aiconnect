@@ -1,9 +1,13 @@
+// The failure texts a module shows the visitor: each code in each language, worded for the visitor's wallet, the
+// TensorPass app on the phone or an account on the page.
+
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { WALLET_FAILURE_CODES, WalletRequestError } from '@tensorpass/aiconnect';
 import type { WalletFailureCode } from '@tensorpass/aiconnect';
 import { builtInMessages, refusalStep } from '../messages.ts';
-import { builtInFailureMessages, failureText } from './failureMessages.ts';
+import { builtInFailureMessages, failureCopyOf, failureText } from './failureMessages.ts';
+import type { FailureMessages } from './failureMessages.ts';
 
 const en = builtInFailureMessages.en;
 const failure = (code: WalletFailureCode, status = 403) => new WalletRequestError('technical words', status, undefined,
@@ -37,8 +41,10 @@ test('a failure names the visitor\'s wallet, and the phone and an account on the
     'TensorPass is locked. Unlock it, then try again.');
   assert.equal(failureText(failure('plan_inactive', 402), { ...context, host: 'local' }),
     'Your TensorPass plan is not active. Choose a plan in TensorPass to keep using it.');
-  assert.match(failureText(failure('approval_needed'), { ...context, host: 'local' }), /Tap the TensorPass notification/);
-  assert.match(failureText(failure('wallet_stopped', 503), { ...context, host: 'local' }), /closed on this phone/);
+  assert.match(failureText(failure('approval_needed'), { ...context, host: 'local' }),
+    /Tap the TensorPass notification/);
+  assert.match(failureText(failure('wallet_stopped', 503), { ...context, host: 'local' }),
+    /stopped answering on this phone/);
   for (const [locale, messages] of Object.entries(builtInFailureMessages)) {
     for (const code of WEB_CODES) {
       const line = failureText(failure(code), { account: 'OpenRouter', host: null, messages });
@@ -72,4 +78,15 @@ test('the connect window names the wallet in its steps and words a failure from 
     { account: '', host: 'extension', messages: en });
   assert.deepEqual(locked, { title: 'AI Wallet could not connect', text: 'AI Wallet is locked. Unlock it, then try '
     + 'again.', action: 'Try again' });
+});
+
+test('failure words written before the free answers keep the site\'s lines and give the new codes their own', () => {
+  const codes = Object.fromEntries(Object.entries(en.codes).filter(([code]) => !code.startsWith('free_')));
+  const own = { ...en, codes: { ...codes, wallet_locked: 'Your wallet is locked.' }, generic: 'Oops.' };
+  const messages = failureCopyOf('fr', own as unknown as FailureMessages);
+  const context = { account: 'TensorPass', host: null, messages };
+  assert.equal(failureText(failure('free_used'), context), builtInFailureMessages.fr.codes.free_used);
+  assert.equal(failureText(failure('wallet_locked'), { ...context, host: 'extension' }), 'Your wallet is locked.');
+  assert.equal(failureText(new Error('no code'), context), 'Oops.');
+  assert.deepEqual(messages.web, en.web);
 });
