@@ -62,18 +62,21 @@ export function AiConnectProvider(props: AiConnectProviderProps) {
     }
   }), [client]);
 
+  // The copy's locale is a code the modules ship, English for any other, so the picker, the web accounts and the
+  // failures read their words in the same language as the modules.
   const copy = useMemo(() => moduleCopyOf(locale, moduleMessages), [locale, moduleMessages]);
+  const shipped = copy.locale;
   const value = useMemo(() => ({
     client,
     state,
     ...copy,
-    messages: messages ?? builtInMessages[locale],
-    webMessages: webMessages ? webCopyOf(locale, webMessages) : builtInWebMessages[locale],
-    failureMessages: failureMessages ? failureCopyOf(locale, failureMessages) : builtInFailureMessages[locale],
+    messages: messages ?? builtInMessages[shipped],
+    webMessages: webMessages ? webCopyOf(shipped, webMessages) : builtInWebMessages[shipped],
+    failureMessages: failureMessages ? failureCopyOf(shipped, failureMessages) : builtInFailureMessages[shipped],
     isPickerOpen,
     openPicker,
     closePicker,
-  }), [client, state, copy, messages, webMessages, failureMessages, locale, isPickerOpen, openPicker, closePicker]);
+  }), [client, state, copy, shipped, messages, webMessages, failureMessages, isPickerOpen, openPicker, closePicker]);
 
   return (
     <ModuleCopyContext.Provider value={copy}>
