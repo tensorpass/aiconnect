@@ -173,8 +173,9 @@ function throwStreamError(config: WebSessionConfig, event: Record<string, unknow
 }
 
 // A stream that breaks on its own, too long or cut by the network, stopped the answer: in its middle once
-// text arrived, before it otherwise. An answer whose tool call cannot be read, cut at the token limit or with
-// arguments that are not a JSON object, ends after its start, so it stopped in its middle.
+// text arrived, before it otherwise. An answer whose tool call has arguments that are not a JSON object ends after
+// its start, so it stopped in its middle. A tool call cut at the token limit ends the answer with the reason of the
+// limit (openAiWire.ts).
 function brokenStream(config: WebSessionConfig, failure: unknown, started: boolean): WalletRequestError {
   const message = failure instanceof Error ? failure.message : String(failure);
   const code = started ? 'answer_interrupted' : 'provider_unreachable';
