@@ -176,6 +176,23 @@ test('a failed request, an unreadable verdict or a block without a reason count 
   assert.deepEqual(await classifyCall(answering('{"allow":false,"reason":""}'), INPUT), blockedAnyway);
 });
 
+// From #709: a reasoning model counts its thinking inside the token limit, so a limit sized for the verdict alone
+// ended every answer at `length` with no text, and the call the visitor asked for was blocked.
+test('a reasoning model that thinks before its verdict still gives one', async () => {
+  const thinking = 500;
+  const session: ProviderSession = {
+    providerId: 'test', model: 'test',
+    chat: async (request) => {
+      const limit = request.options?.maxTokens;
+      return limit !== undefined && limit <= thinking
+        ? { message: { role: 'assistant', content: '' }, finishReason: 'length', model: 'test' }
+        : { message: { role: 'assistant', content: '{"allow":true,"reason":"The visitor asked."}' },
+          finishReason: 'stop', model: 'test' };
+    },
+  };
+  assert.deepEqual(await classifyCall(session, INPUT), { allow: true, reason: 'The visitor asked.' });
+});
+
 test('a Stop while the classifier answers ends the conversation', async () => {
   const stop = new AbortController();
   stop.abort(new Error('stopped'));
