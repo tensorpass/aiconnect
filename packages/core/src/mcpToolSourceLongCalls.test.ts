@@ -1,7 +1,8 @@
 // A site's tool that runs for minutes (mcpToolSource.ts): a server that sends progress keeps its call open past the
 // client's 60 seconds, with no total limit, and a call that hears nothing for 60 seconds is cancelled on the server
 // and reads to the model as interrupted with an unknown outcome. The client's clock is Node's mocked setTimeout, so
-// minutes pass at once while the requests travel over real HTTP to servers of both revisions.
+// minutes pass at once while the requests travel over real HTTP to servers of both revisions, and to the stateless
+// server the aiconnect-mcp-tools skill describes.
 
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -120,6 +121,33 @@ function legacyReportServer(): ReportServer {
   return { http: createServer(toNodeHandler({ fetch: answer })), running: tool.running, runs: tool.runs };
 }
 
+// A stateless server as the aiconnect-mcp-tools skill builds one: a new server and transport for each POST, no
+// session, GET answered with 405. Left to its default, the transport answers each POST with an event stream that
+// carries the call's progress before its result. With `enableJsonResponse` it answers in JSON once the result is
+// ready and drops every notification of the call on the way.
+function statelessReportServer({ json }: { json: boolean }): ReportServer {
+  const tool = reportTool();
+  const answer = async (request: Request): Promise<Response> => {
+    if (request.method !== 'POST') {
+      return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+    }
+    const server = new McpServer({ name: 'reports', version: '1.0.0' });
+    server.registerTool('report', { description: 'Build the yearly report' }, (extra) => {
+      const notify = (sent: ProgressToken, step: number) => extra.sendNotification({
+        method: 'notifications/progress', params: progressParams(sent, step),
+      });
+      return tool.run({ token: extra._meta?.progressToken, notify, signal: extra.signal });
+    });
+    const transport = new WebStandardStreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      ...(json && { enableJsonResponse: true }),
+    });
+    await server.connect(transport);
+    return transport.handleRequest(request);
+  };
+  return { http: createServer(toNodeHandler({ fetch: answer })), running: tool.running, runs: tool.runs };
+}
+
 async function listening(http: Server, context: { after: (fn: () => void) => void }): Promise<string> {
   http.listen(0, '127.0.0.1');
   context.after(() => {
@@ -189,6 +217,32 @@ for (const [revision, reportServer] of SERVERS) {
       assert.equal(server.runs(), 1, 'the call is not sent again');
     });
 }
+
+test('a stateless server built as the skill says streams its progress, so its tool runs for 3 minutes',
+  async (context) => {
+    const server = statelessReportServer({ json: false });
+    const source = await connectedSource(server, context);
+    const call = source.callTool('report', {});
+    const running = await server.running;
+    await reportForThreeMinutes(running);
+    running.finish('The yearly report is ready.');
+    assert.equal(await call, 'The yearly report is ready.');
+    assert.equal(server.runs(), 1);
+  });
+
+test('a stateless server that answers in JSON drops its progress, so its tool reads as interrupted at 60 seconds',
+  async (context) => {
+    const server = statelessReportServer({ json: true });
+    const source = await connectedSource(server, context);
+    const call = source.callTool('report', {});
+    const running = await server.running;
+    mock.timers.tick(20 * SECOND);
+    await running.progress(1);
+    await settle();
+    mock.timers.tick(40 * SECOND);
+    assert.equal(await call, INTERRUPTED, 'the progress at 20 seconds never restarted the 60 seconds');
+    running.finish('The yearly report is ready.');
+  });
 
 test('the 60 seconds start again at each progress, so a tool that goes silent after it ends 60 seconds later',
   async (context) => {
