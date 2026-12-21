@@ -23,27 +23,38 @@ export function offersPlan(refusal: WalletFailureCode | null, state: ConnectionS
 
 type Plans = { kind: 'loading' } | { kind: 'ready'; plans: Offer[] } | { kind: 'failed' };
 
-// A subscription answer of one read. A later read or the offer leaving the page supersedes it, so a New chat
-// after focus does not resend the cleared question through the stale retry the offer closed over.
-export function takeSubscription(
-  subscription: PlanSubscription,
-  mine: number,
-  current: number,
-): { kind: 'ready'; plans: Offer[] } | { kind: 'active' } | null {
-  if (mine !== current) {
-    return null;
-  }
-  return subscription.status === 'active' ? { kind: 'active' } : { kind: 'ready', plans: subscription.plans };
+// The reads of one offer: `generation` counts its subscription reads, and `mount` counts the times the offer left the
+// page or changed its access.
+interface ReadCount {
+  generation: number;
+  mount: number;
 }
 
-// The plans, read when the card shows, and the question sent again, once, when the plan is active.
+// What a subscription answer does to the offer. An active plan sends the question once while the offer is on the
+// page, whichever read reports it, since the visitor just paid. A plan still inactive shows only when it answers the
+// newest read. No answer counts once the offer left the page, so New chat after a focus check does not resend the
+// cleared question through the retry the offer closed over (#446).
+export function takeSubscription(
+  subscription: PlanSubscription,
+  read: ReadCount,
+  current: ReadCount,
+): { kind: 'ready'; plans: Offer[] } | { kind: 'active' } | null {
+  if (read.mount !== current.mount) {
+    return null;
+  }
+  if (subscription.status === 'active') {
+    return { kind: 'active' };
+  }
+  return read.generation === current.generation ? { kind: 'ready', plans: subscription.plans } : null;
+}
+
+// The plans, read when the card shows, and the question sent again, once, when the plan is active. A failed read
+// shows only when it is the newest read of the offer still on the page.
 function usePlans(access: PlanAccess | null, onActive: () => void) {
   const [plans, setPlans] = useState<Plans>(access ? { kind: 'loading' } : { kind: 'failed' });
   const activated = useRef(false);
   const latestOnActive = useRef(onActive);
-  // Counts the reads of this offer. A new read or unmount advances it, so a late answer of an earlier read is
-  // dropped.
-  const generation = useRef(0);
+  const counts = useRef<ReadCount>({ generation: 0, mount: 0 });
   useEffect(() => {
     latestOnActive.current = onActive;
   });
@@ -51,29 +62,28 @@ function usePlans(access: PlanAccess | null, onActive: () => void) {
     if (!access) {
       return;
     }
-    const mine = ++generation.current;
+    const mine: ReadCount = { generation: ++counts.current.generation, mount: counts.current.mount };
     access.subscription().then((subscription) => {
-      const next = takeSubscription(subscription, mine, generation.current);
-      if (next === null) {
-        return;
-      }
-      if (next.kind === 'ready') {
+      const next = takeSubscription(subscription, mine, counts.current);
+      if (next?.kind === 'ready') {
         setPlans({ kind: 'ready', plans: next.plans });
-      } else if (!activated.current) {
+      } else if (next?.kind === 'active' && !activated.current) {
         activated.current = true;
         latestOnActive.current();
       }
     }, () => {
-      if (mine === generation.current) {
+      if (mine.generation === counts.current.generation && mine.mount === counts.current.mount) {
         setPlans({ kind: 'failed' });
       }
     });
   }, [access]);
   useEffect(() => {
+    // The counts object stays the same for the offer's life, so the cleanup advances the one the reads compare with.
+    const shared = counts.current;
     read();
     window.addEventListener('focus', read);
     return () => {
-      generation.current += 1;
+      shared.mount += 1;
       window.removeEventListener('focus', read);
     };
   }, [read]);

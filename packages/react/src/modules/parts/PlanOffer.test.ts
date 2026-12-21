@@ -1,4 +1,5 @@
-// The plan offer's subscription read: a late answer of a superseded or unmounted offer is ignored, so New chat
+// The plan offer's subscription reads: an active plan sends the question once whichever read reports it, a plan
+// still inactive shows only from the newest read, and no answer counts once the offer left the page, so New chat
 // after a focus check does not resend the cleared question.
 
 import assert from 'node:assert/strict';
@@ -41,15 +42,19 @@ test('the offer shows only for a TensorPass account whose plan is inactive', () 
   assert.equal(offersPlan('plan_inactive', { ...connected, status: 'disconnected' } as ConnectionState), false);
 });
 
-test('a subscription answer of the current read activates or shows the plans', () => {
-  assert.deepEqual(takeSubscription(active, 2, 2), { kind: 'active' });
-  assert.deepEqual(takeSubscription(inactive, 1, 1), { kind: 'ready', plans });
+const now = { generation: 2, mount: 0 };
+
+test('a subscription answer of the newest read activates or shows the plans', () => {
+  assert.deepEqual(takeSubscription(active, { generation: 2, mount: 0 }, now), { kind: 'active' });
+  assert.deepEqual(takeSubscription(inactive, { generation: 2, mount: 0 }, now), { kind: 'ready', plans });
 });
 
-test('a subscription answer of a superseded or unmounted read is ignored', () => {
-  // A later focus or Try again started a newer read (superseded).
-  assert.equal(takeSubscription(active, 1, 2), null);
-  // The offer left the page (unmounted); generation advanced in cleanup.
-  assert.equal(takeSubscription(active, 3, 4), null);
-  assert.equal(takeSubscription(inactive, 1, 3), null);
+test('an active plan from an earlier read still activates, and a plan still inactive from it is dropped', () => {
+  assert.deepEqual(takeSubscription(active, { generation: 1, mount: 0 }, now), { kind: 'active' });
+  assert.equal(takeSubscription(inactive, { generation: 1, mount: 0 }, now), null);
+});
+
+test('no answer counts once the offer left the page', () => {
+  assert.equal(takeSubscription(active, { generation: 2, mount: 0 }, { generation: 2, mount: 1 }), null);
+  assert.equal(takeSubscription(inactive, { generation: 2, mount: 0 }, { generation: 2, mount: 1 }), null);
 });
