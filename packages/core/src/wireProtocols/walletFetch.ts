@@ -57,11 +57,34 @@ function notAnswered(request: Request, url: URL): Response {
   return jsonResponse(404, { type: 'error', error: { type: 'not_found_error', message, code: 404 } });
 }
 
+const CONNECTION_FAILED = 'The connection failed';
+
+// Response accepts 200 to 599, and a fetch that answers a rejection must not look successful, so only an HTTP
+// error status is kept. Anything else, including 0, a fraction, NaN or a 2xx, becomes 500.
+function errorStatus(status: unknown): number {
+  return typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599 ? status : 500;
+}
+
+function errorMessage(error: unknown, message: unknown): string {
+  if (typeof message === 'string' && message.length > 0) {
+    return message;
+  }
+  if (typeof error === 'string' && error.length > 0) {
+    return error;
+  }
+  if (error instanceof Error && error.message.length > 0) {
+    return error.message;
+  }
+  return CONNECTION_FAILED;
+}
+
 // The wallet's errors carry their status and their code; anything else is a failure of the page itself.
+// A rejection that is not an object, or whose status is not an HTTP error, still answers 500 so fetch never
+// throws a second exception or returns a success status.
 function walletError(error: unknown): WalletRequestError {
-  const { message, status } = error as { message?: string; status?: unknown };
+  const source = typeof error === 'object' && error !== null ? error as { message?: unknown; status?: unknown } : {};
   const code = failureCodeOf(error) ?? undefined;
-  return new WalletRequestError(message ?? String(error), typeof status === 'number' ? status : 500, undefined, code);
+  return new WalletRequestError(errorMessage(error, source.message), errorStatus(source.status), undefined, code);
 }
 
 const holdsToolImages = (messages: ChatMessage[]) => messages.some((message) => (

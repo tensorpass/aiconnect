@@ -1,5 +1,6 @@
-// AiConnect.fetch at its edge: a request the SDK stops before the visitor approves the site, and a body or a field
-// of the wrong shape or of a type other than text, each answered in the protocol's own error before any connection.
+// AiConnect.fetch at its edge: a request the SDK stops before the visitor approves the site, a body or a field
+// of the wrong shape or of a type other than text, and a connection that rejects before any text, each answered in
+// the protocol's own error.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -211,4 +212,82 @@ test('the OpenAI SDK fails on attempt 1 with BadRequestError instead of retrying
     OpenAI.BadRequestError,
   );
   assert.equal(attempts, 1);
+});
+
+const CONNECTION_BODIES = {
+  'chat completions': { messages: [{ role: 'user', content: 'hello' }] },
+  responses: { input: 'hello' },
+  'anthropic messages': { messages: [{ role: 'user', content: 'hello' }] },
+  gemini: { contents: [{ role: 'user', parts: [{ text: 'hello' }] }] },
+} as const;
+
+async function fetchAfterRejection(error: unknown, url: string, body: Record<string, unknown>) {
+  const walletFetch = createWalletFetch(async () => {
+    throw error;
+  });
+  return walletFetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+function payloadMessage(payload: { error?: { message?: string } }): string {
+  return payload.error?.message ?? '';
+}
+
+// A connection that rejects before any text comes back as an HTTP error of the protocol. A missing reason, a status
+// of 0 or a success status used to throw a second exception or come back as HTTP 200 (#1050).
+test('a connection rejection with no usable HTTP error status answers 500 in each protocol', async () => {
+  const rejections: unknown[] = [
+    null,
+    undefined,
+    { status: 0, message: 'offline' },
+    { status: 200, message: 'failed' },
+    { status: 302, message: 'redirect' },
+    { status: 600, message: 'beyond' },
+    { status: 429.5, message: 'fraction' },
+    { status: Number.NaN, message: 'nan' },
+  ];
+  for (const endpoint of PROTOCOL_ENDPOINTS) {
+    for (const error of rejections) {
+      const response = await fetchAfterRejection(error, endpoint.url, CONNECTION_BODIES[endpoint.name]);
+      const label = `${endpoint.name} after ${error === undefined ? 'undefined' : JSON.stringify(error)}`;
+      assert.equal(response.status, 500, label);
+      assert.equal(response.ok, false, label);
+      const payload = await response.json() as { error?: { message?: string } };
+      assert.ok(payloadMessage(payload).length > 0, `${label} names the failure`);
+    }
+  }
+});
+
+test('a connection rejection keeps a valid HTTP error status in each protocol', async () => {
+  const kept = [
+    { status: 400, message: 'bad request' },
+    { status: 401, message: 'signed out' },
+    { status: 403, message: 'declined' },
+    { status: 404, message: 'missing' },
+    { status: 429, message: 'limited' },
+    { status: 499, message: 'stopped' },
+    { status: 500, message: 'wallet failed' },
+    { status: 503, message: 'overloaded' },
+    { status: 529, message: 'busy' },
+    { status: 599, message: 'upper bound' },
+  ];
+  for (const endpoint of PROTOCOL_ENDPOINTS) {
+    for (const error of kept) {
+      const response = await fetchAfterRejection(error, endpoint.url, CONNECTION_BODIES[endpoint.name]);
+      assert.equal(response.status, error.status, `${endpoint.name} keeps ${error.status}`);
+      const payload = await response.json() as { error?: { message?: string } };
+      assert.equal(payloadMessage(payload), error.message);
+    }
+  }
+});
+
+test('a connection rejection with a missing message still names the failure', async () => {
+  const response = await fetchAfterRejection(null, CHAT_URL, CONNECTION_BODIES['chat completions']);
+  assert.equal(response.status, 500);
+  const payload = await response.json() as { error?: { message?: string } };
+  assert.ok(payloadMessage(payload).length > 0);
+  assert.notEqual(payloadMessage(payload), 'null');
 });
