@@ -42,6 +42,25 @@ test('a bare address becomes a link labelled with its host and path, without the
   ]);
 });
 
+test('a bare address ends before the mark that closes the sentence in Amharic, Arabic, Urdu, Hindi and Chinese', () => {
+  const href = 'https://shop.example/menu';
+  const link = { kind: 'link', runs: [{ kind: 'text', text: 'shop.example/menu' }], href, address: true };
+  for (const mark of ['\u1362', '\u1363', '\u1367', '\u1361\u1361', '\u060c', '\u061b', '\u061f', '\u06d4', '\u0964',
+    '\u3002', '\uff0c', '\uff01', '\uff1f']) {
+    assert.deepEqual(inlineRuns(`${href}${mark}`), [link, { kind: 'text', text: mark }], mark);
+    assert.deepEqual(inlineRuns(`${href}${mark} next`), [link, { kind: 'text', text: `${mark} next` }], mark);
+  }
+});
+
+test('a sentence mark inside an address, or in its angle brackets, stays part of it', () => {
+  const inside = 'https://shop.example/\u1230\u120b\u121d\u1361\u12d3\u1208\u121d';
+  const [bare] = inlineRuns(inside);
+  assert.equal(bare.kind === 'link' && bare.href, inside);
+  const ending = 'https://shop.example/menu\u1362';
+  const [angled] = inlineRuns(`<${ending}>`);
+  assert.equal(angled.kind === 'link' && angled.href, ending);
+});
+
 test('a title after a link is not part of its address, so a pair of parentheses stays whole', () => {
   const href = 'https://en.wikipedia.org/wiki/Mercury_(planet)';
   assert.deepEqual(inlineRuns(`[Mercury](${href} "planet")`), [

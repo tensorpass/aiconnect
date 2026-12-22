@@ -21,12 +21,23 @@ export type InlineRun =
   | { kind: 'link'; runs: InlineRun[]; href: string; address?: true };
 
 // A bare address ends before a space, a closing bracket, a quote or an asterisk, and never on the
-// punctuation that closes a sentence: the same address the answer guard reads (WEB_ADDRESS in core). Its
+// punctuation that closes a sentence: the address the answer guard reads (WEB_ADDRESS in core), which keeps the
+// marks outside ASCII, so each link drawn is checked again on its own (keepAllowedLinks in answerMarkdown.ts). Its
 // parentheses come in pairs, as in Wikipedia's `/wiki/Mercury_(planet)`, so a closing parenthesis with no
 // opening one ends it. The address is read in pieces that each end on a letter or a pair, so the pair is
 // tried as the address's end before its opening parenthesis is.
+//
+// The marks that close a sentence or a clause, in the scripts whose own marks a model writes right after an address:
+// Latin, Ethiopic, Arabic and Urdu, Devanagari, and Chinese and Japanese. Read as part of the address, the full stop
+// of `https://shop.example/menu።` sent the visitor to a page the site does not have. Amharic is often typed with two
+// word separators, U+1361, for its full stop, so that mark is one of them.
+const SENTENCE_MARKS = '.,;:!?'
+  + '\u1361\u1362\u1363\u1364\u1365\u1366\u1367'
+  + '\u060c\u061b\u061f\u06d4'
+  + '\u0964\u0965'
+  + '\u3001\u3002\uff0c\uff1a\uff1b\uff01\uff1f';
 const ADDRESS_PAIR = String.raw`\([^\s()\]>"'\x60*]*\)`;
-const BARE_ADDRESS = String.raw`(?:[^\s()\]>"'\x60*]*(?:${ADDRESS_PAIR}|[^\s)\]>"'\x60*.,;:!?]))+`;
+const BARE_ADDRESS = String.raw`(?:[^\s()\]>"'\x60*]*(?:${ADDRESS_PAIR}|[^\s)\]>"'\x60*${SENTENCE_MARKS}]))+`;
 // A link's destination is read as the answer guard reads it (MARKDOWN_DESTINATION in core's answerGuard.ts), so
 // the module draws no address the guard did not check: no space and no `>`, its parentheses in pairs, an
 // unpaired opening one kept and an unpaired closing one ending it. `(?=(…))\k<…>` takes the guard's whole
