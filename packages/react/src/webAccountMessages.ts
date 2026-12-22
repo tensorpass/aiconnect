@@ -280,7 +280,54 @@ const zh: WebAccountMessages = {
   },
 };
 
-export const builtInWebMessages: Record<Locale, WebAccountMessages> = { en, fr, he, ar, zh };
+const es: WebAccountMessages = {
+  offerTitle: 'O use una cuenta aquí',
+  signInWith: 'Iniciar sesión con {account}',
+  signingInTitle: 'Continúe en la ventana de {account}',
+  signingInText: 'Inicie sesión allí. Esta página continúa por sí sola.',
+  cancel: 'Cancelar',
+  answers: { tensorpass: 'Responde su plan de TensorPass', openrouter: 'Responde su cuenta de OpenRouter' },
+  storedText: 'Este sitio guarda su sesión en este navegador y los scripts del sitio pueden leerla. La extensión '
+    + 'AI Wallet mantiene sus cuentas fuera del alcance de los sitios.',
+  signOut: 'Cerrar sesión',
+  failures: {
+    declined: 'Ha cancelado el inicio de sesión en {account}.',
+    failed: '{account} no completó el inicio de sesión. Inténtelo de nuevo.',
+    expired: 'El inicio de sesión en {account} tardó demasiado. Inténtelo de nuevo.',
+  },
+  activeKey: {
+    text: 'Ha cerrado sesión en este sitio. Su clave de {account} sigue funcionando hasta que la elimine.',
+    link: 'Eliminar la clave en {account}',
+  },
+  plan: {
+    title: 'Su cuenta de TensorPass aún no tiene plan',
+    text: 'Elija un plan para obtener la respuesta aquí. Su pregunta se guarda y se responde cuando el plan esté '
+      + 'activo.',
+    weekTitle: 'Ha usado las respuestas gratuitas de esta semana',
+    weekText: 'Elija un plan para obtener la respuesta aquí. Su pregunta se guarda y se responde cuando el plan esté '
+      + 'activo. Sus respuestas gratuitas vuelven el lunes.',
+    choose: 'Elegir {plan}',
+    perMonth: '{price} al mes',
+    waiting: 'Termine en la pestaña de TensorPass. Este chat responde cuando el plan esté activo.',
+    failed: 'TensorPass no envió sus planes. Inténtelo de nuevo.',
+  },
+  free: {
+    intro: 'Este sitio responde gratis a sus primeras preguntas. Sin necesidad de iniciar sesión.',
+    left: 'Quedan {count} respuestas gratuitas en este sitio',
+    leftOne: 'Queda 1 respuesta gratuita en este sitio',
+    title: 'Continúe la conversación',
+    used: 'Ha usado las respuestas gratuitas de este sitio. Inicie sesión con TensorPass para obtener 5 respuestas '
+      + 'gratuitas a la semana en cada sitio que lo use.',
+    busy: 'Las respuestas gratuitas de este sitio están en pausa por hoy. Inicie sesión con TensorPass para obtener '
+      + '5 respuestas gratuitas a la semana en cada sitio que lo use.',
+    refused: 'Las respuestas gratuitas no están disponibles aquí. Inicie sesión con TensorPass para obtener 5 '
+      + 'respuestas gratuitas a la semana en cada sitio que lo use.',
+    continueWith: 'Continuar con TensorPass',
+    ownAi: 'O use su propia IA',
+  },
+};
+
+export const builtInWebMessages: Record<Locale, WebAccountMessages> = { en, fr, he, ar, zh, es };
 
 // A site's own words laid over the built in words of the page's language, set by set, so a word its object leaves out
 // shows the built in word. A site that wrote its words for an earlier version lacks the words added since, such as the

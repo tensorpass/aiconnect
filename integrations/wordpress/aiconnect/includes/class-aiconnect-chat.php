@@ -16,7 +16,7 @@ final class AIConnect_Chat {
 
 	const SHORTCODE = 'aiconnect_chat';
 	const VARIANTS  = array( 'inline', 'panel', 'popup', 'page' );
-	const LOCALES   = array( 'en', 'fr', 'he', 'ar', 'zh' );
+	const LOCALES   = array( 'en', 'fr', 'he', 'ar', 'zh', 'es' );
 
 	public static function register(): void {
 		add_shortcode( self::SHORTCODE, array( self::class, 'shortcode' ) );

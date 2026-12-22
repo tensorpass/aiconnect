@@ -407,6 +407,75 @@ const zh: PickerMessages = {
   },
 };
 
-export const builtInMessages = { en, fr, he, ar, zh };
+const es: PickerMessages = {
+  dir: 'ltr',
+  title: 'Conecte su IA',
+  close: 'Cerrar',
+  back: 'Atrás',
+  help: 'Cómo funciona',
+  aboutTitle: 'Su IA, en este sitio',
+  aboutPoints: [
+    'Sus cuentas de IA permanecen en la extensión AI Wallet, en su ordenador.',
+    'Este sitio pide respuestas a la cartera y nunca ve sus claves ni sus otras conversaciones.',
+    'Usted elige la cuenta para cada sitio y puede desactivar el sitio desde la cartera en cualquier momento.',
+  ],
+  checking: 'Buscando {wallet}',
+  connectTitle: 'Use su propia IA aquí',
+  connectText: '{wallet} responde a este sitio con el plan de IA que ya paga.',
+  connectButton: 'Conectar {wallet}',
+  waitingTitle: 'Continúe en {wallet}',
+  waitingText: 'Su ventana está abierta. Esta página continúa por sí sola.',
+  installTitle: 'Use aquí su plan de ChatGPT, Claude o Gemini',
+  installText: (browser) => `Añada AI Wallet a ${browser ?? 'su navegador'} y este sitio responderá con el plan `
+    + 'de IA que ya paga: ChatGPT, Claude, Gemini, Grok y más.',
+  addToBrowser: (browser) => `Añadir a ${browser}`,
+  installButton: 'Instalar AI Wallet',
+  safariAlreadyAdded: '¿Ya lo añadió? Haga clic en AI Wallet en la barra de herramientas de Safari y elija '
+    + 'Permitir siempre en todos los sitios web.',
+  phone: {
+    appTitle: 'Use su IA en este dispositivo',
+    appText: 'La aplicación TensorPass guarda sus cuentas de IA en este dispositivo y responde a los sitios que '
+      + 'usted aprueba. Instálela y luego permita AI Wallet en Safari para usar su IA aquí.',
+    appButton: 'Obtener la aplicación TensorPass',
+    switchTitle: 'Continúe en Safari o en AI Wallet',
+    switchText: 'AI Wallet responde a los sitios en Safari y en su propia aplicación. Abra esta página en cualquiera '
+      + 'de los dos.',
+    appOnlyTitle: 'Continúe en AI Wallet',
+    appOnlyText: 'AI Wallet responde a los sitios en su propia aplicación. Abra esta página allí.',
+    safariButton: 'Abrir en Safari',
+    appBrowserButton: 'Abrir en AI Wallet',
+  },
+  android: {
+    title: 'Use su IA en este teléfono',
+    text: 'Este sitio responde a través de la aplicación TensorPass en este teléfono, con sus cuentas de IA.',
+    button: 'Usar TensorPass',
+    blockedTitle: 'Permita que este sitio acceda a la aplicación TensorPass',
+    blockedText: 'Este navegador impide que este sitio acceda a las aplicaciones de este teléfono. En Chrome, toque '
+      + 'Más, luego Controles del sitio, luego Permisos, y permita Aplicaciones en el dispositivo. El botón Usar '
+      + 'TensorPass vuelve aquí una vez permitido el sitio.',
+    allowLine: 'Cuando el navegador pregunte si desea permitir que este sitio acceda a otras aplicaciones y servicios '
+      + 'en este dispositivo, toque Permitir.',
+  },
+  refusals: {
+    declined: {
+      title: 'Ha rechazado este sitio',
+      text: 'Para usar su IA aquí, vuelva a conectar y apruebe el sitio en {wallet}.',
+      action: 'Volver a conectar',
+    },
+    closed: {
+      title: 'La ventana de {wallet} se cerró',
+      text: 'Ábrala de nuevo para terminar de conectar este sitio.',
+      action: 'Abrir {wallet}',
+    },
+    interrupted: {
+      title: '{wallet} se detuvo antes de terminar',
+      text: 'Ábralo de nuevo para terminar de conectar este sitio.',
+      action: 'Abrir {wallet}',
+    },
+    failed: { title: '{wallet} no pudo conectarse', text: '', action: 'Inténtelo de nuevo' },
+  },
+};
+
+export const builtInMessages = { en, fr, he, ar, zh, es };
 
 export type Locale = keyof typeof builtInMessages;

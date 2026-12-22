@@ -10,6 +10,7 @@ const DIRECTIONS = [
   { lang: 'he', dir: 'rtl' },
   { lang: 'ar', dir: 'rtl' },
   { lang: 'zh', dir: 'ltr' },
+  { lang: 'es', dir: 'ltr' },
   { lang: 'ar-EG', dir: 'rtl' },
 ];
 

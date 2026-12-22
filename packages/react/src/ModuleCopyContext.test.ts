@@ -11,6 +11,7 @@ import type { Locale } from './pickerMessages.ts';
 test('a shipped code gives its own words, and no code gives English', (t) => {
   const error = t.mock.method(console, 'error', () => undefined);
   assert.deepEqual(moduleCopyOf('he'), { locale: 'he', moduleMessages: builtInModuleMessages.he });
+  assert.deepEqual(moduleCopyOf('es'), { locale: 'es', moduleMessages: builtInModuleMessages.es });
   assert.deepEqual(moduleCopyOf(), { locale: 'en', moduleMessages: builtInModuleMessages.en });
   assert.equal(moduleCopyOf('ar', { send: 'أرسل' }).moduleMessages.dir, 'rtl');
   assert.equal(error.mock.callCount(), 0);
@@ -25,5 +26,5 @@ test('a code the modules do not ship gives English and a console error that name
     assert.deepEqual(copy.moduleMessages, { ...builtInModuleMessages.en, send: 'Go' }, code);
   }
   assert.equal(error.mock.callCount(), codes.length);
-  assert.equal(error.mock.calls[0].arguments[0], 'AI Connect speaks en, fr, he, ar, zh, not ar-EG.');
+  assert.equal(error.mock.calls[0].arguments[0], 'AI Connect speaks en, fr, he, ar, zh, es, not ar-EG.');
 });

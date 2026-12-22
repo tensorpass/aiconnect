@@ -10,6 +10,7 @@ import type { WalletFailureCode, WalletHost } from '@tensorpass/aiconnect';
 import type { Locale } from '../pickerMessages.ts';
 import { arFailures } from './ar.ts';
 import { enFailures } from './en.ts';
+import { esFailures } from './es.ts';
 import { frFailures } from './fr.ts';
 import { heFailures } from './he.ts';
 import { zhFailures } from './zh.ts';
@@ -31,6 +32,7 @@ export const builtInFailureMessages: Record<Locale, FailureMessages> = {
   he: heFailures,
   ar: arFailures,
   zh: zhFailures,
+  es: esFailures,
 };
 
 // A site's own failure words laid over the built in words of the page's language, so a code its `codes` leave out

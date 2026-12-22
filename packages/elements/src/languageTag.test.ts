@@ -28,3 +28,13 @@ test('the stand in button reads ar-EG as the Arabic copy, drawn right to left', 
   assert.equal(copy, builtInLauncherMessages.ar);
   assert.equal(copy.dir, 'rtl');
 });
+
+test('a Spanish tag of any region gives the Spanish copy, drawn left to right', () => {
+  for (const tag of ['es', 'es-ES', 'es-MX', 'es_AR']) {
+    assert.equal(spokenLanguage(tag, builtInModuleMessages), 'es', tag);
+    assert.equal(spokenLanguage(tag, builtInLauncherMessages), 'es', tag);
+  }
+  const copy = builtInLauncherMessages[spokenLanguage('es-MX', builtInLauncherMessages) ?? 'en'];
+  assert.equal(copy, builtInLauncherMessages.es);
+  assert.equal(copy.dir, 'ltr');
+});

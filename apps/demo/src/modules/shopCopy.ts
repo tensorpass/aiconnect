@@ -94,4 +94,18 @@ export const SHOP_COPY: Record<Locale, ShopCopy> = {
       [REFUND_ORDER]: '为订单退款', [DELETE_ORDER]: '删除订单',
       [EMPTY_CART]: '清空购物车' },
   },
+  es: {
+    shopName: 'Librería',
+    heading: 'Libros para cada estado de ánimo',
+    lede: 'Cuéntele a la librería cómo se siente esta noche y su propia IA encontrará el libro en nuestro '
+      + 'catálogo.',
+    shelf: 'En la estantería',
+    pages: (count) => `${count} páginas`,
+    intro: '¿Qué le apetece leer?',
+    suggestions: ['Un libro tranquilo para esta noche', 'Algo divertido y lleno de esperanza',
+      'Una aventura de menos de 320 páginas'],
+    toolLabels: { [SEARCH_BOOKS]: 'Buscando en el catálogo', [PLACE_ORDER]: 'Pedir un libro',
+      [REFUND_ORDER]: 'Reembolsar un pedido', [DELETE_ORDER]: 'Eliminar un pedido',
+      [EMPTY_CART]: 'Vaciar el carrito' },
+  },
 };

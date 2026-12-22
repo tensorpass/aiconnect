@@ -179,4 +179,31 @@ const zh: ApprovalMessages = {
   cosignWithdrawn: '请求已撤回',
 };
 
-export const builtInApprovalMessages: Record<Locale, ApprovalMessages> = { en, fr, he, ar, zh };
+const es: ApprovalMessages = {
+  approvalTitle: '¿Aprobar esta acción?',
+  approve: 'Aprobar',
+  decline: 'Rechazar',
+  approveKind: 'Aprobar siempre en este chat',
+  approvalAction: 'Esta acción',
+  approvalWaiting: 'Esperando su respuesta',
+  approvalApproved: 'Aprobada',
+  approvalDeclined: 'Rechazada',
+  approvalExpired: 'Sin respuesta a tiempo',
+  approvalUnanswered: 'Sin respuesta',
+  approvalBlocked: 'Acción bloqueada',
+  allowAnyway: 'Permitir de todos modos',
+  approvalFellBack: 'Se bloquearon demasiadas acciones. Este chat ahora le pregunta antes de cada acción.',
+  approvalReadOnlyClaim: 'Esta herramienta indica que solo lee, pero esta llamada modificaría datos.',
+  verifyTitle: 'Confirme esta acción con su segundo factor',
+  verifyPasskey: 'Confirmar con una clave de acceso',
+  verifyCodeLabel: 'Código',
+  verifyCode: 'Confirmar',
+  verifyChecking: 'Comprobando',
+  cosignWaiting: 'Esperando la aprobación de {name}',
+  cosignApproved: 'Aprobada por {name}',
+  cosignRefused: 'Rechazada por {name}',
+  cosignWithdraw: 'Retirar la solicitud',
+  cosignWithdrawn: 'Solicitud retirada',
+};
+
+export const builtInApprovalMessages: Record<Locale, ApprovalMessages> = { en, fr, he, ar, zh, es };
