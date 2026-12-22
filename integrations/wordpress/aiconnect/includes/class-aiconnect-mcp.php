@@ -175,6 +175,14 @@ final class AIConnect_Mcp {
 		if ( mb_strlen( $query ) > self::MAX_QUERY ) {
 			return self::tool_error( sprintf( 'Give a query of %d characters at most.', self::MAX_QUERY ) );
 		}
+		if ( ! self::searched_words( $query ) ) {
+			return self::tool_error(
+				sprintf(
+					'WordPress searches none of the words of "%s", since each is a single letter or a word as common as "the". Give the words of what to find, such as a topic or a product name.',
+					$query
+				)
+			);
+		}
 		$limit = self::whole_number( $arguments['limit'] ?? 5 );
 		if ( null === $limit ) {
 			return self::tool_error( 'Give limit as a whole number of matches to return.' );
@@ -195,6 +203,26 @@ final class AIConnect_Mcp {
 			return self::text( sprintf( 'No post or page matches "%s". Try other words.', $query ) );
 		}
 		return self::text( self::json( $entries ) );
+	}
+
+	/**
+	 * The words of a query WordPress searches for, read by WP_Query's own rules: it leaves out a single letter and
+	 * the stopwords of the site's language, which the wp_search_stopwords filter may change. When it leaves out every
+	 * word, WP_Query searches for the whole query as one piece of text, so "the" and "a" listed nearly every post as
+	 * a match. A visitor's model that found nothing for a question the site does not answer searched "the", "a" and
+	 * "00" before it said so (#985). "00" is a word WordPress searches, as in a time such as 9:00.
+	 *
+	 * @param string $query The visitor's model's query.
+	 */
+	private static function searched_words( string $query ): array {
+		$reader = new class() extends WP_Query {
+			public function words( string $query ): array {
+				// The pattern WP_Query::parse_search() splits a search into words with.
+				preg_match_all( '/".*?("|$)|((?<=[\t ",+])|^)[^\t ",+]+/', $query, $matches );
+				return $this->parse_search_terms( $matches[0] );
+			}
+		};
+		return $reader->words( $query );
 	}
 
 	/**

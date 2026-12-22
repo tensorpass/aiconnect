@@ -177,6 +177,29 @@ test('the MCP tools bound their arguments and refuse a query longer than WP_Quer
   expect(longest.content[0].text).toContain('No post or page matches');
 });
 
+// A visitor's model that found no opening hours on a site that gives none searched "the", "a" and "00" before it said
+// so (#985). WordPress leaves single letters and stopwords out of a search, and searched a query of only those as one
+// piece of text, so "the" and "a" listed the newest posts as matches.
+test('a search of only single letters and stopwords is refused, where WordPress listed nearly every post', async () => {
+  const client = await mcpClient();
+  const search = (query: string) => client.callTool({ name: 'search_posts', arguments: { query } });
+  for (const query of ['the', 'a', 'A', 'what is the', 'how to']) {
+    const refused = await search(query);
+    expect(refused.isError).toBe(true);
+    expect(toolText(refused)).toBe(`WordPress searches none of the words of "${query}", since each is a single `
+      + 'letter or a word as common as "the". Give the words of what to find, such as a topic or a product name.');
+  }
+
+  // A stopword beside a word WordPress searches, and a number such as the 00 of a time, are searched as before.
+  expect(JSON.parse(toolText(await search('the starter')))[0].title).toBe(POST_TITLE);
+  const titles = async (query: string) => JSON.parse(toolText(await search(query))).map(
+    (post: { title: string }) => post.title,
+  );
+  expect(await titles('48')).toContain('Class questions');
+  expect(await titles('00')).toContain('Class questions');
+  await client.close();
+});
+
 test('the block writes the chat with the site\'s MCP server, return page and dev-id, and loads its script', async ({
   page,
 }) => {
