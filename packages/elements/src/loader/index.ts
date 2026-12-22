@@ -59,10 +59,12 @@ function prepareOverlay(element: HTMLElement, src: string, variant: string): voi
       fetchChat().catch(report);
     }
   });
-  const fetchChat = () => loadElements(src).then(() => whenDrawn(element)).then(() => {
+  const drawn = customElements.whenDefined(element.localName).then(() => whenDrawn(element));
+  void drawn.then(() => {
     observer.disconnect();
     standIn?.remove();
   });
+  const fetchChat = () => loadElements(src).then(() => drawn);
   if (element.hasAttribute('open')) {
     fetchChat().catch(report);
     return;
