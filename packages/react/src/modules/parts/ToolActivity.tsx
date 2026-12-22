@@ -9,6 +9,7 @@
 import { isToolError } from '@tensorpass/aiconnect';
 import type { ToolActivity as Activity } from '../../useAiChat.ts';
 import { useModuleCopy } from '../../ModuleCopyContext.ts';
+import type { ModuleMessages } from '../../moduleMessages.ts';
 import { ApprovalCard } from './ApprovalCard.tsx';
 import type { ApprovalDetails } from './ApprovalCard.tsx';
 import { CheckIcon } from './icons.tsx';
@@ -68,16 +69,19 @@ export interface ToolActivityListProps {
 // Whether the call shows its approval card in place of its line.
 const showsCard = ({ approval }: Activity): boolean => Boolean(approval && approval.status !== 'approved');
 
+// The action's name on its card: the site's label, the tool's title, or its name when the site shows the tool.
+export function approvalLabel(activity: Activity, copy: ModuleMessages, labels?: Record<string, string>): string {
+  const { name } = activity.call;
+  return labels?.[name] ?? activity.approval?.title ?? (activity.visible === false ? copy.approvalAction : name);
+}
+
 function ApprovalItem({ activity, labels, live, approvalDetails }: Omit<ToolActivityListProps, 'tools'> & {
   activity: Activity;
 }) {
   const { moduleMessages } = useModuleCopy();
-  const name = activity.call.name;
-  const label = labels?.[name] ?? activity.approval?.title
-    ?? (activity.visible === false ? moduleMessages.approvalAction : name);
   return (
     <li className="aic-approval-item">
-      <ApprovalCard activity={activity} label={label} live={live ?? true}
+      <ApprovalCard activity={activity} label={approvalLabel(activity, moduleMessages, labels)} live={live ?? true}
         details={approvalDetails?.(activity.call)} />
     </li>
   );
