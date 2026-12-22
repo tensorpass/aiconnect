@@ -46,6 +46,7 @@ async function followTask(channel: TaskChannel, task: TaskState, signal: AbortSi
   let attempts = 0;
   try {
     for (;;) {
+      watched.throwIfAborted();
       const opened = Date.now();
       const subscription = new TaskSubscription(channel, task.taskId, lifetime);
       const outcome = await Promise.race([subscription.watch(watched), lifetime.expired]);
@@ -55,6 +56,8 @@ async function followTask(channel: TaskChannel, task: TaskState, signal: AbortSi
       if (outcome !== 'dropped' && outcome !== 'unreached') {
         return null;
       }
+      // Closing the previous stream can abort the caller before pause starts listening.
+      watched.throwIfAborted();
       attempts = outcome === 'dropped' && Date.now() - opened >= HEALTHY_STREAM_MS ? 0 : attempts;
       if (attempts >= RECONNECT_DELAYS_MS.length) {
         return null;

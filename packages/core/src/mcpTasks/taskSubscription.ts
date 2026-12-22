@@ -133,15 +133,21 @@ export class TaskSubscription {
     }
   }
 
-  // The one `tasks/get` of an acknowledged subscription. A task the server no longer knows ends the wait, and a read
-  // that did not reach the server is left to the next subscription.
+  // A read whose stream ends before its answer leaves the task to the next subscription.
   private async read(signal: AbortSignal): Promise<void> {
+    const ended = new AbortController();
     try {
-      this.received(readTask(await this.channel.request('tasks/get', { taskId: this.taskId }, { signal })));
+      const result = await this.channel.request('tasks/get', { taskId: this.taskId }, {
+        signal: eitherSignal(signal, ended.signal), onStreamEnd: () => ended.abort(),
+      });
+      this.received(readTask(result));
     } catch (error) {
       if (!signal.aborted) {
-        this.settle(neverAnswered(error) ? 'unreached' : 'unknown');
+        this.settle(ended.signal.aborted || neverAnswered(error) ? 'unreached' : 'unknown');
       }
+    } finally {
+      // Release the listeners of eitherSignal on browsers without AbortSignal.any.
+      ended.abort();
     }
   }
 
