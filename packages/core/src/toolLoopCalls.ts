@@ -100,6 +100,8 @@ export async function runToolCall(tools: ToolSource, call: ToolCall, run: Conver
     content = toolError(error instanceof Error ? error.message : String(error));
   }
   hooks.onToolResult?.(call, toolResultStandIn(content));
+  // The site can show this result, so a later blank answer may keep it. A refused call never reaches here.
+  run.toolsRan = true;
   return { role: 'tool', toolCallId: call.id, name: call.name, content };
 }
 

@@ -251,6 +251,43 @@ test('an answer that ends normally with no text once its tools ran keeps the too
   assert.equal(finalAnswer(added)?.content, '');
 });
 
+// A refused call writes a tool message the model reads, but the site never sees a result. A blank answer after
+// that leaves the visitor nothing, so it stops as interrupted. A call that ran, even one whose tool failed, keeps
+// its result.
+test('a blank answer after only refused tool calls stops as interrupted', async () => {
+  const refused: { name: string; call: ToolCall; maxToolCalls?: number }[] = [
+    { name: 'unavailable', call: { id: 'a', name: 'unavailable', arguments: {} } },
+    { name: 'not an object', call: { id: 'a', name: 'search', arguments: null as unknown as ToolCall['arguments'] } },
+    { name: 'too many', call: SEARCH, maxToolCalls: 0 },
+  ];
+  const blank = { ...INTERRUPTED, message: 'The answer ended without any text, with the finish reason stop' };
+  for (const { name, call, maxToolCalls } of refused) {
+    const ran: string[] = [];
+    const watched: ToolSource = { ...tools, callTool: async (tool) => { ran.push(tool); return 'Found'; } };
+    const session = answeredSession([ended('', 'toolCalls', [call]), ended('', 'stop')]);
+    await assert.rejects(
+      runConversation({ session, tools: watched, maxToolCalls, messages: [{ role: 'user', content: 'x' }] }),
+      blank, name,
+    );
+    assert.deepEqual(ran, [], name);
+  }
+  const declined = answeredSession([ended('', 'toolCalls', [SEARCH]), ended('', 'stop')]);
+  await assert.rejects(runConversation({
+    session: declined, tools, messages: [{ role: 'user', content: 'x' }],
+    approval: { policy: { mode: 'ask' }, ask: async () => 'decline' },
+  }), blank);
+  const mixed = answeredSession([
+    ended('', 'toolCalls', [{ id: 'u', name: 'unavailable', arguments: {} }, SEARCH]), ended('', 'stop'),
+  ]);
+  const kept = await runConversation({ session: mixed, tools, messages: [{ role: 'user', content: 'x' }] });
+  assert.equal(finalAnswer(kept)?.content, '');
+  const failing: ToolSource = { ...tools, callTool: async () => { throw new Error('down'); } };
+  const failed = answeredSession([ended('', 'toolCalls', [SEARCH]), ended('', 'stop')]);
+  const shown = await runConversation({ session: failed, tools: failing, messages: [{ role: 'user', content: 'x' }] });
+  assert.equal(shown[1].role === 'tool' && shown[1].content, 'Tool error: down');
+  assert.equal(finalAnswer(shown)?.content, '');
+});
+
 test('an answer the visitor stopped before its text ends without an error', async () => {
   const controller = new AbortController();
   const session: ProviderSession = {

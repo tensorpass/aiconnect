@@ -96,6 +96,9 @@ export interface ConversationRun {
   approvalMemory?: ApprovalMemory;
   signal?: AbortSignal;
   watch?: StreamWatch;
+  // True once a call of this run produced a result the site can show. A refused call writes a tool message the
+  // model reads, but it never reaches `onToolResult`, so the visitor has nothing from it.
+  toolsRan: boolean;
 }
 
 // The text is joined as the page joins it, with `answerPiece` and the same tool calls. Read end to end, a
@@ -141,7 +144,7 @@ function startRun(options: ConversationOptions): ConversationRun {
   const history = approval ? withApprovalInstructions(options.messages) : options.messages;
   const approvalMemory = approval ? memoryOf(approval) : undefined;
   if (!guard) {
-    return { options, history, added: [], approvalMemory, signal: options.signal };
+    return { options, history, added: [], approvalMemory, signal: options.signal, toolsRan: false };
   }
   guard.remember(options.messages);
   const question = options.messages.findLast((message) => message.role === 'user');
@@ -152,7 +155,7 @@ function startRun(options: ConversationOptions): ConversationRun {
   const cut = new AbortController();
   const signal = eitherSignal(options.signal, cut.signal);
   const watch = watchStream(guard, options.onText, () => cut.abort());
-  return { options, history, added: [], approvalMemory, signal, watch };
+  return { options, history, added: [], approvalMemory, signal, watch, toolsRan: false };
 }
 
 // The model receives each tool's name, description and input schema. A tool's title and annotations are for the
@@ -227,8 +230,7 @@ function refuseEmptyAnswer(run: ConversationRun, { message, finishReason }: Chat
   if (message.content.trim() || run.options.signal?.aborted) {
     return;
   }
-  const toolsRan = run.added.some((added) => added.role === 'tool');
-  if (finishReason !== 'stop' || !toolsRan) {
+  if (finishReason !== 'stop' || !run.toolsRan) {
     throw interrupted(`The answer ended without any text, with the finish reason ${finishReason}`);
   }
 }
