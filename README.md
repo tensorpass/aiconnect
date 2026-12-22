@@ -188,9 +188,9 @@ export function App() {
 }
 ```
 
-On a first visit, the visitor clicks the floating button and connects their AI in the popup before asking a question. A visitor without the wallet sees an "Add to Chrome" button, named after their browser, that leads to the AI Wallet page.
+On a first visit, the visitor clicks the floating button to open the popup. On a site with [free answers](#free-answers-need-the-site-key), a visitor without a wallet or a signed in account can ask right away. When the free answers end or are unavailable, the popup offers to connect the visitor's AI.
 
-For an interface of your own, use `useAiChat`, which holds the conversation and runs the tool loop. This chat shows the connect button until the visitor's AI is connected, then each question with its answer as it streams, and a form to ask the next one:
+For an interface of your own, use `useAiChat`, which holds the conversation and runs the tool loop. Its `answering` flag tells you whether a wallet, a signed in account or a free answer can take the next question. The last free answer can still be streaming when `answering` turns false, so the chat keeps Stop available while `busy` is true:
 
 ```tsx
 // src/Chat.tsx
@@ -203,7 +203,7 @@ const SYSTEM = 'You recommend books from this site\'s catalog. Always search the
 const tools = new McpToolSource('/api/mcp');
 
 export function Chat() {
-  const { turns, send, stop, busy, error, connected } = useAiChat({ system: SYSTEM, tools });
+  const { turns, send, stop, busy, error, answering, free } = useAiChat({ system: SYSTEM, tools });
   const [question, setQuestion] = useState('');
 
   const ask = (event: FormEvent<HTMLFormElement>) => {
@@ -212,9 +212,6 @@ export function Chat() {
     setQuestion('');
   };
 
-  if (!connected) {
-    return <ConnectButton />;
-  }
   return (
     <section>
       {turns.map((turn, index) => (
@@ -224,10 +221,16 @@ export function Chat() {
         </article>
       ))}
       {error ? <p role="alert">{error}</p> : null}
-      <form onSubmit={ask}>
-        <input value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask a question" />
-        {busy ? <button type="button" onClick={stop}>Stop</button> : <button type="submit">Send</button>}
-      </form>
+      {free?.left ? <p role="status">Free answers left: {free.left}</p> : null}
+      {answering || busy ? (
+        <form onSubmit={ask}>
+          <input value={question} disabled={busy} placeholder="Ask a question"
+            onChange={(event) => setQuestion(event.target.value)} />
+          {busy ? <button type="button" onClick={stop}>Stop</button> : <button type="submit">Send</button>}
+        </form>
+      ) : (
+        <ConnectButton />
+      )}
     </section>
   );
 }
@@ -566,7 +569,7 @@ The interface modules are ready made AI interfaces that connect to the visitor's
 | A full page AI mode | `AiChatPage` | `<aiconnect-chat variant="page">` |
 | A search bar that answers | `AiSearch` | `<aiconnect-search>` |
 
-Each module streams the answer and shows each tool call while it runs. A web address in the answer becomes a link labelled with its host and path, and the guards check it as they check every link. The header names the account and the model that answer. Since 0.1.11, a fenced code block in an answer is drawn as a monospaced block with its language and a Copy code button, and it scrolls sideways inside the module. A Stop button ends an answer early, and the install and connect steps appear until the visitor's AI is connected. A question asked before the connection stays on screen and goes out once the wallet connects the site.
+Each module streams the answer and shows each tool call while it runs. A web address in the answer becomes a link labelled with its host and path, and the guards check it as they check every link. The header names the account and the model that answer. Since 0.1.11, a fenced code block in an answer is drawn as a monospaced block with its language and a Copy code button, and it scrolls sideways inside the module. A Stop button ends an answer early. When neither the visitor's AI nor [free answers](#free-answers-need-the-site-key) are available, the modules offer to connect. A question asked then stays on screen and goes out once the visitor connects.
 
 On a screen up to 640 pixels wide, the side panel and the popup take the whole screen. While they are open there, the page behind them holds its scroll and its position, so a swipe on the module leaves the page in place, and the module sits on the part of the screen the keyboard leaves visible. On a touch screen, opening a module focuses the module itself, and the keyboard opens when the visitor taps the question box. On a wider screen, the page beside the panel and the popup stays usable. The full page mode holds the page's scroll on every screen. A site needs no scroll lock of its own around them.
 
