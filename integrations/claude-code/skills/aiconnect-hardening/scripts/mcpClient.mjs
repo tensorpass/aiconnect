@@ -114,9 +114,22 @@ export function createMcpClient(url, extraHeaders = {}) {
     return answer;
   }
 
+  // Every page of the tool list, since the SDK gives the model the tools of all of them. A page that fails leaves no
+  // tools, so a check never passes on part of them, and a cursor the server already gave ends the list.
   async function listTools() {
-    const answer = await request('tools/list');
-    return { ...answer, tools: answer.result?.tools ?? [] };
+    const tools = [];
+    const cursors = new Set();
+    let answer = await request('tools/list');
+    while (answer.result) {
+      tools.push(...answer.result.tools ?? []);
+      const cursor = answer.result.nextCursor;
+      if (cursor === undefined || cursors.has(cursor)) {
+        break;
+      }
+      cursors.add(cursor);
+      answer = await request('tools/list', { cursor });
+    }
+    return { ...answer, tools: answer.result ? tools : [] };
   }
 
   // A tool call, with the text the model reads of its result.
