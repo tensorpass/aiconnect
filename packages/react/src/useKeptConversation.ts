@@ -29,7 +29,7 @@ import {
   belongsTo, claimConversation, conversationKey, forgetSaved, keptConversation, readConversation, writeConversation,
 } from './savedConversation.ts';
 import type { ChatVariant, SavedConversation } from './savedConversation.ts';
-import type { RunningAnswer } from './chatRun.ts';
+import type { AnswerFailure, RunningAnswer } from './chatRun.ts';
 import type { ChatTurn } from './useAiChat.ts';
 
 // The states of a page that lost the AI it had: no wallet and no web account, or a wallet that does not connect the
@@ -65,12 +65,13 @@ export interface KeptChat {
   running: KeptRun;
 }
 
-// What the chat shows and runs: its turns as rendered and as written last, whether an answer runs, and the answer
-// itself.
+// What the chat shows and runs: its turns as rendered and as written last, whether an answer runs, the last answer's
+// failure as written last, and the running answer itself.
 interface KeptRun {
   turns: ChatTurn[];
   busy: boolean;
   latestTurns: RefObject<ChatTurn[]>;
+  latestFailure: RefObject<AnswerFailure | null>;
   answer: RefObject<RunningAnswer | null>;
 }
 
@@ -121,9 +122,11 @@ function putBack(saved: SavedConversation, kept: KeptChat): void {
 }
 
 // Keeps the conversation with the account that answers it, from the turns as written last. A running answer's turn is
-// kept as a stop would leave it. A page no AI answers keeps nothing, so a conversation forgotten as the visitor
-// disconnected is not written back as the page goes. Neither do the free answers once an account connected the page:
-// the turns it shows are that account's.
+// kept as a stop would leave it, and so is the turn of an answer that failed once its tools ran: Firefox and WebKit
+// cancel the request of a running answer before `pagehide`, so the answer fails as the page leaves, and the next page
+// has no failure to show. A page no AI answers keeps nothing, so a conversation forgotten as the visitor disconnected
+// is not written back as the page goes. Neither do the free answers once an account connected the page: the turns it
+// shows are that account's.
 function save(key: string, kept: KeptChat, answered: Answered): void {
   const answering = answererOf(kept.client.state);
   if (!answering || (answering.free && answered === 'linked')) {
@@ -134,7 +137,8 @@ function save(key: string, kept: KeptChat, answered: Answered): void {
   const running = kept.running.answer.current;
   const asKept = running?.asKept;
   const shown = asKept && turns.length > 0 ? turns.with(-1, asKept(turns.at(-1)!)) : turns;
-  const conversation = keptConversation({ turns: shown, busy: running !== null, transcript: kept.transcript.current,
+  const busy = running !== null || kept.running.latestFailure.current !== null;
+  const conversation = keptConversation({ turns: shown, busy, transcript: kept.transcript.current,
     starts: kept.turnStarts.current });
   writeConversation(key, { ...conversation, open, account: answering.account, ...(answering.free && { free: true }) });
 }

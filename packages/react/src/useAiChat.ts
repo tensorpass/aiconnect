@@ -118,7 +118,9 @@ function useLeftPage(leave: () => void): RefObject<boolean> {
 // approvals, and its turns. The guard is created at the conversation's first question and kept until `reset`, in a
 // ref for the questions and in the state for the links the interface draws. The turns are also held in a ref, written
 // at each change, which the conversation kept for the next page reads at once, before the chat renders them again,
-// with where each turn's messages begin in the transcript, so it keeps each turn with its own.
+// with where each turn's messages begin in the transcript, so it keeps each turn with its own. The last answer's
+// failure is held in a ref for the same reason: a browser may cancel the answer's request as the page leaves, and the
+// page goes before the chat renders that failure.
 function useChatState(system: string) {
   const transcriptRef = useRef<ChatMessage[]>([{ role: 'system', content: system }]);
   const runningRef = useRef<RunningAnswer | null>(null);
@@ -126,18 +128,23 @@ function useChatState(system: string) {
   const [guard, setGuard] = useState<ChatGuard | null>(null);
   const [turns, setShownTurns] = useState<ChatTurn[]>([]);
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<AnswerFailure | null>(null);
+  const [failure, setShownFailure] = useState<AnswerFailure | null>(null);
   const approvalMemoryRef = useRef<ApprovalMemory>(createApprovalMemory());
   const restartsRef = useRef(0);
   const latestTurnsRef = useRef<ChatTurn[]>(turns);
   const turnStartsRef = useRef<number[]>([]);
+  const latestFailureRef = useRef<AnswerFailure | null>(failure);
   const setTurns = useCallback((change: SetStateAction<ChatTurn[]>) => {
     latestTurnsRef.current = typeof change === 'function' ? change(latestTurnsRef.current) : change;
     setShownTurns(latestTurnsRef.current);
   }, [latestTurnsRef, setShownTurns]);
+  const setFailure = useCallback((next: AnswerFailure | null) => {
+    latestFailureRef.current = next;
+    setShownFailure(next);
+  }, [latestFailureRef, setShownFailure]);
   return {
     transcriptRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef, guard, setGuard, turns, setTurns, busy,
-    setBusy, failure, setFailure, latestTurnsRef, turnStartsRef,
+    setBusy, failure, setFailure, latestTurnsRef, latestFailureRef, turnStartsRef,
   };
 }
 
@@ -252,12 +259,13 @@ export function useChatKeptUnder(options: UseAiChatOptions, key: string | null) 
   const { client, state } = useAiConnect();
   const chat = useChatState(system);
   const { transcriptRef, turnStartsRef, runningRef, activeGuardRef, setGuard, setTurns } = chat;
-  const { turns, busy, latestTurnsRef } = chat;
+  const { turns, busy, latestTurnsRef, latestFailureRef } = chat;
   const stop = useCallback(() => runningRef.current?.controller.abort(), [runningRef]);
   const left = useLeftPage(useCallback(() => runningRef.current?.controller.abort(PAGE_LEFT), [runningRef]));
   const { restored, forget, keep } = useKeptConversation({ key, client, system, guards, transcript: transcriptRef,
     turnStarts: turnStartsRef, resumes: options.tools?.resume !== undefined, activeGuard: activeGuardRef, setGuard,
-    setTurns, running: { turns, busy, latestTurns: latestTurnsRef, answer: runningRef } });
+    setTurns, running: { turns, busy, latestTurns: latestTurnsRef, latestFailure: latestFailureRef,
+      answer: runningRef } });
   const contextOf = useRunContext(options, chat, left, keep);
   const { send, continueLast } = useRuns(contextOf, left);
   useResumedCalls(restored, chat, contextOf, left);

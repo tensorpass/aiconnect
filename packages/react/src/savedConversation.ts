@@ -21,10 +21,11 @@
 // that added none, as a question the guard stopped or an answer stopped before the model asked for a tool, keeps an
 // empty one. The files the visitor attached and the images the tools returned give way to notes, since one photo
 // would fill the storage; their chips keep their name and size. A turn that failed stays out, and an answer still
-// streaming when the page left is kept as stopped. A call the page left before its result came reads back with the
-// interrupted result (interruptedCalls.ts), unless the chat's tool source can resume it: the calls of the last answer
-// then read back waiting for their result. Past `SAVED_CONVERSATION_LIMIT` characters the oldest turns give way with
-// their exchanges. A conversation that does not read back, or that another version of this format wrote, is dropped.
+// streaming when the page left, or that failed once its tools ran, is kept as stopped. A call the page left before its
+// result came reads back with the interrupted result (interruptedCalls.ts), unless the chat's tool source can resume
+// it: the calls of the last answer then read back waiting for their result. Past `SAVED_CONVERSATION_LIMIT` characters
+// the oldest turns give way with their exchanges. A conversation that does not read back, or that another version of
+// this format wrote, is dropped.
 
 import { toolResultsForModel } from '@tensorpass/aiconnect';
 import type { ChatMessage, WebAccountId } from '@tensorpass/aiconnect';
@@ -58,7 +59,7 @@ interface StoredConversation extends SavedConversation {
 }
 
 // What a conversation holds as it runs: its turns, its transcript from the instructions on, where each turn's
-// messages begin in that transcript, turn by turn, and whether an answer is still streaming.
+// messages begin in that transcript, turn by turn, and whether the last answer has no end: it still streams, or failed.
 export interface RunningConversation {
   turns: ChatTurn[];
   transcript: ChatMessage[];
@@ -120,7 +121,7 @@ function turnWithoutFiles(turn: ChatTurn): ChatTurn {
 }
 
 // The conversation as it is kept: each turn with its exchange, the failed ones left out with theirs, which hold no
-// message, an answer still streaming flagged as stopped, and the files and the tools' images as notes.
+// message, an answer without an end flagged as stopped, and the files and the tools' images as notes.
 export function keptConversation({ turns, transcript, starts, busy }: RunningConversation):
   Pick<SavedConversation, 'turns' | 'exchanges'> {
   const ended = busy && turns.length > 0 ? turns.with(-1, { ...turns.at(-1)!, stopped: true }) : turns;

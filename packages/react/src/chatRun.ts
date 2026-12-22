@@ -210,7 +210,7 @@ export interface SendContext {
   restarts: RefObject<number>;
   running: RefObject<RunningAnswer | null>;
   setTurns: Dispatch<SetStateAction<ChatTurn[]>>;
-  setFailure: Dispatch<SetStateAction<AnswerFailure | null>>;
+  setFailure: (failure: AnswerFailure | null) => void;
   setBusy: Dispatch<SetStateAction<boolean>>;
   copy: ModuleMessages;
   failures: { client: AiConnect; messages: FailureMessages };

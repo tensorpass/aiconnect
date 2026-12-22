@@ -55,10 +55,11 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 // The cells of the hook, in the order it asks for them: the key, read once, comes first, then the transcript, the
 // running answer, the guard's ref and state and the turns; whether the page took the conversation back follows the
 // ref of the conversation's approvals, the count of its restarts, the ref of the turns as written last, the ref of
-// where each turn's messages begin, the ref of whether the chat left the page and the three refs of the kept
-// conversation: what answered the page, whether this chat holds the key, and the latest values of the hook.
+// where each turn's messages begin, the ref of the failure as written last, the ref of whether the chat left the page
+// and the three refs of the kept conversation: what answered the page, whether this chat holds the key, and the latest
+// values of the hook.
 const turnsCell = 5;
-const restoredCell = 16;
+const restoredCell = 17;
 
 const BOOKS = 'You answer about books.';
 const options: UseAiChatOptions = { system: BOOKS };
@@ -393,6 +394,67 @@ test('a chat that leaves the page while the answer after an order runs keeps the
     assert.deepEqual(next.requests[0].messages.map(({ role }) => role),
       ['system', 'user', 'assistant', 'tool', 'user']);
   });
+
+// The model of the shop on a page that leaves: it orders the book, and the browser cancels the request that carries the
+// order's result, which rejects as `fetch` does, unless `failsFirst` has it cancel the question's own request.
+function cancelledSession(failsFirst = false): ProviderSession {
+  return { providerId: 'aiwallet', model: 'm', chat: async (request) => {
+    if (failsFirst || request.messages.at(-1)!.role === 'tool') {
+      throw new TypeError('Load failed');
+    }
+    return ORDERING;
+  } };
+}
+
+test('a page whose browser cancels the answer after an order before it goes keeps its turn as stopped', async (t) => {
+  const tab = openTab(t);
+  let leavePage = () => {};
+  Object.assign(window, { addEventListener: (type: string, listener: () => void) => {
+    leavePage = type === 'pagehide' ? listener : leavePage;
+  } });
+  const { shop } = orderingShop();
+  connect(cancelledSession());
+  const chat = useRenderedChat(shop);
+  await settle();
+  await chat.send('Order Piranesi');
+  // The page goes before the chat renders the failure.
+  leavePage();
+  const kept = JSON.parse(tab.get(SHOP)!) as { turns: ChatTurn[]; exchanges: ChatMessage[][] };
+  assert.deepEqual(kept.turns.map(({ stopped, tools: calls }) => [stopped, calls.length]), [[true, 1]]);
+  assert.deepEqual(kept.exchanges.map((each) => each.map(({ role }) => role)), [['user', 'assistant', 'tool']]);
+  // A page that stays shows the failure, with its Try again, and no stop.
+  const stayed = useRenderedChat(shop);
+  assert.equal(stayed.turns[0].stopped, undefined);
+  assert.notEqual(stayed.failure, null);
+});
+
+test('a question that failed before any tool ran still stays out of the kept conversation', async (t) => {
+  const tab = openTab(t);
+  const { shop } = orderingShop();
+  connect(cancelledSession(true));
+  const chat = useRenderedChat(shop);
+  await settle();
+  await chat.send('Order Piranesi');
+  useRenderedChat(shop);
+  assert.equal(tab.has(SHOP), false);
+});
+
+test('an answer that ends after one that failed is not kept as stopped', async (t) => {
+  const tab = openTab(t);
+  const { shop } = orderingShop();
+  connect(cancelledSession());
+  const chat = useRenderedChat(shop);
+  await settle();
+  await chat.send('Order Piranesi');
+  const { session } = bookSession('Order 1 is placed.');
+  const { client } = cells.context as { client: { state: ConnectionState } };
+  Object.assign(client.state, { session });
+  await useRenderedChat(shop).send('Did it go through?');
+  useRenderedChat(shop);
+  const kept = JSON.parse(tab.get(SHOP)!) as { turns: ChatTurn[] };
+  assert.equal(kept.turns.at(-1)!.answer, 'Order 1 is placed.');
+  assert.equal(kept.turns.at(-1)!.stopped, undefined);
+});
 
 test('a page that closes while the order runs keeps its call, which the next page reads as interrupted', async (t) => {
   const tab = openTab(t);
