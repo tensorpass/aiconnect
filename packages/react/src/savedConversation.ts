@@ -15,6 +15,13 @@
 // would each write over the other's conversation, so the second one keeps none and is reported in the console
 // (`claimConversation`).
 //
+// A conversation a web account answered is kept with the id of its sign in (`signInId` of the connected state), a
+// random token the store drew at the sign in, which holds nothing of the key or the token. A page takes back only the
+// conversations of the sign in that answers it, so a tab that missed a sign out, as one the browser froze or a page it
+// gives back later, never hands one visitor's conversation to the next visitor's account, even one of the same kind.
+// Every page with `AiConnectProvider` forgets the tab's conversations of a sign in that ended as soon as it sees the
+// state without it (`forgetEndedSignIns`), whichever chat it shows, or none.
+//
 // It keeps what the conversation needs to go on, in a size that leaves the tab's storage to the rest of the page,
 // whose web account sign in waits in the same storage. Each turn is kept with its exchange, the messages it added to
 // the transcript, which the chat knows from where each turn's messages begin (`RunningConversation.starts`): a turn
@@ -27,7 +34,7 @@
 // their exchanges. A conversation that does not read back, or that another version of this format wrote, is dropped.
 
 import { toolResultsForModel } from '@tensorpass/aiconnect';
-import type { ChatMessage, WebAccountId } from '@tensorpass/aiconnect';
+import type { ChatMessage, ConnectionState, WebAccountId } from '@tensorpass/aiconnect';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import { withInterruptedResults } from './interruptedCalls.ts';
 import { withoutAttachments } from './transcriptBudget.ts';
@@ -49,6 +56,8 @@ export interface SavedConversation {
   // The web account that answered the conversation, or null for the wallet. A page connected to another one
   // forgets the conversation in place of sending it to that account.
   account: WebAccountId | null;
+  // The sign in of that web account, absent for the wallet and the free answers.
+  signInId?: string;
   // True when TensorPass's free answers answered it, which `account` names as the TensorPass account.
   free?: boolean;
 }
@@ -158,8 +167,10 @@ function joined(head: Omit<StoredConversation, 'turns' | 'exchanges'>, turns: st
 // message is serialized once, and none past the first turn that does not fit, so a long conversation costs the size
 // it keeps. Null when the record does not fit even empty of them.
 export function storedText(conversation: SavedConversation, limit = SAVED_CONVERSATION_LIMIT): string | null {
-  const { turns, exchanges, open, account, free } = conversation;
-  const head = { format: CONVERSATION_FORMAT, account, open, ...(free === true && { free }) };
+  const { turns, exchanges, open, account, signInId, free } = conversation;
+  const head = {
+    format: CONVERSATION_FORMAT, account, ...(signInId && { signInId }), open, ...(free === true && { free }),
+  };
   const base = joined(head, [], []).length;
   const keptTurns = new JoinedList();
   const keptExchanges = new JoinedList();
@@ -209,6 +220,7 @@ const isExchange = (value: unknown): boolean => Array.isArray(value) && value.ev
 function isStored(value: unknown): value is StoredConversation {
   return isRecord(value) && value.format === CONVERSATION_FORMAT && typeof value.open === 'boolean'
     && (value.account === null || typeof value.account === 'string')
+    && (value.signInId === undefined || typeof value.signInId === 'string')
     && Array.isArray(value.turns) && value.turns.every(isTurn)
     && Array.isArray(value.exchanges) && value.exchanges.length === value.turns.length
     && value.exchanges.every(isExchange);
@@ -228,19 +240,67 @@ export function readConversation(key: string, storage: Storage | null = tabStora
     forgetSaved(key, storage);
     return null;
   }
-  const { turns, exchanges, open, account, free } = stored;
+  const { turns, exchanges, open, account, signInId, free } = stored;
   const last = exchanges.length - 1;
   const completed = exchanges.map(
     (exchange, index) => withInterruptedResults(exchange, leavesWaiting && index === last),
   );
-  return { turns, exchanges: completed, open, account, ...(free === true && { free }) };
+  return { turns, exchanges: completed, open, account, ...(signInId && { signInId }), ...(free === true && { free }) };
 }
 
-// Whether a later page may go on with the conversation when `account` answers it, or the free answers when `free`:
-// the one that answered it, or any for a conversation with no turn yet. No account's conversation goes on with the
-// free answers, whose providers may train on what they read.
-export function belongsTo(saved: SavedConversation, account: WebAccountId | null, free = false): boolean {
-  return saved.turns.length === 0 || (saved.account === account && (saved.free === true) === free);
+// Who answers a page: the web account, or null for the wallet, the id of its sign in, null for the wallet and the free
+// answers, and whether it is TensorPass's free answers, which `answeringState` names as the TensorPass account.
+export interface Answerer {
+  account: WebAccountId | null;
+  signInId: string | null;
+  free: boolean;
+}
+
+// Whether a later page may go on with the conversation when `answerer` answers it: the account and the sign in that
+// answered it, or any for a conversation with no turn yet. A conversation kept before records named their sign in has
+// none, so no sign in goes on with it. No account's conversation goes on with the free answers, whose providers may
+// train on what they read.
+export function belongsTo(saved: SavedConversation, { account, signInId, free }: Answerer): boolean {
+  return saved.turns.length === 0 || (saved.account === account && (saved.signInId ?? null) === signInId
+    && (saved.free === true) === free);
+}
+
+// The states in which the connection is still settling, which tell nothing of the sign in.
+const SETTLING = new Set<ConnectionState['status']>(['checking', 'connecting', 'signingIn']);
+
+// The web sign in `state` shows: its id while its account answers, null when no web account is signed in on the page,
+// and undefined while the state does not tell, as during a check, or while the wallet answers beside a signed in
+// account, whose state names the account alone (`otherSource`).
+export function webSignInOf(state: ConnectionState): string | null | undefined {
+  if (state.status === 'connected') {
+    if (state.account) {
+      return state.signInId;
+    }
+    return state.otherSource ? undefined : null;
+  }
+  return SETTLING.has(state.status) ? undefined : null;
+}
+
+// Forgets every conversation the tab kept for a sign in of the accounts the page offers, `offered`, other than the
+// one `state` shows, and all of them once no web account is signed in: the visitor signed out on this page or in
+// another tab, its provider ended the sign in, or another sign in replaced it. The wallet's and the free answers'
+// stay. A state that does not tell the sign in forgets nothing, and neither does a page that does not offer an
+// account, as a page without the site key for TensorPass's, since it never sees that account's sign in.
+export function forgetEndedSignIns(state: ConnectionState, offered: readonly WebAccountId[],
+  storage: Storage | null = tabStorage()): void {
+  const current = webSignInOf(state);
+  if (current === undefined || !storage) {
+    return;
+  }
+  const keys = attempt(() => Array.from({ length: storage.length }, (_, index) => storage.key(index))) ?? [];
+  for (const key of keys) {
+    const kept = key?.startsWith(KEY_PREFIX) ? attempt(() => JSON.parse(storage.getItem(key) ?? 'null')) : null;
+    const { account, signInId, free } = (isRecord(kept) ? kept : {}) as Partial<SavedConversation>;
+    const ended = current === null || signInId !== current;
+    if (key && offered.includes(account as WebAccountId) && free !== true && ended) {
+      forgetSaved(key, storage);
+    }
+  }
 }
 
 // Keeps the conversation under `key`. An empty conversation of a closed module leaves nothing behind. A storage that

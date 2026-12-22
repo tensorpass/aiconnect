@@ -3,11 +3,12 @@
 // goes out at once to TensorPass's free answers while the visitor has some left. Otherwise that question opens the
 // connect window and stays on screen; it goes out on its own once the wallet connects the site or the
 // visitor signs in on the page, and stays with the connection step while a sign in waits. Signing out of a
-// web account starts the conversation again from the connection step. Another iPhone browser's hand over to
+// web account starts the conversation again from the connection step, and so does a module shown again after a sign
+// out or another sign in it missed while React kept it hidden. Another iPhone browser's hand over to
 // Safari carries that question, which comes back in Safari as a draft in the question box (useDraftText.ts). The
 // conversation is kept for the tab's visit under a key named after the module's form (savedConversation.ts).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { answeringState } from '@tensorpass/aiconnect';
 import type { ApprovalSetting, ConnectionState, GuardPolicy, ToolSource } from '@tensorpass/aiconnect';
 import { useAiConnect } from '../../AiConnectProvider.tsx';
@@ -113,18 +114,37 @@ function useCarriedDraft(): string {
   return draft;
 }
 
-// Starts the conversation again when the web account that answered it signs out, by the visitor or because
-// its credential stopped opening the account: its answers and errors belong to that account.
+// Whether the sign in of the web account that answered in `before` ended by `next`: the page lost its connection, or
+// connected with another sign in, or with the wallet alone, which no web account answers beside.
+function signInEnded(before: ConnectionState, next: ConnectionState): boolean {
+  if (before.status !== 'connected' || !before.account) {
+    return false;
+  }
+  if (next.status !== 'connected') {
+    return true;
+  }
+  return next.account ? next.signInId !== before.signInId : next.otherSource === undefined;
+}
+
+// Starts the conversation again when the sign in of the web account that answered it ends, by the visitor, because
+// its credential stopped opening the account, or because another sign in replaced it: its answers and errors belong
+// to that sign in. React unmounts the effects of a module it keeps hidden, as in an Activity, which Next.js uses for
+// the pages a visitor left, so the module reads the state again as it is shown, before the page paints, and compares
+// it with the last one it saw.
 function useResetOnSignOut(reset: () => void) {
   const { client } = useAiConnect();
   const previous = useRef<ConnectionState>(client.state);
-  useEffect(() => client.subscribe((next) => {
-    const before = previous.current;
-    previous.current = next;
-    if (before.status === 'connected' && before.account && next.status !== 'connected') {
-      reset();
-    }
-  }), [client, reset]);
+  useLayoutEffect(() => {
+    const follow = (next: ConnectionState) => {
+      const before = previous.current;
+      previous.current = next;
+      if (signInEnded(before, next)) {
+        reset();
+      }
+    };
+    follow(client.state);
+    return client.subscribe(follow);
+  }, [client, reset]);
 }
 
 // The refusals that end TensorPass's free answers on the page (freeAnswers.ts of the core).

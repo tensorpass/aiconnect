@@ -121,7 +121,8 @@ function renewer(endpoint: TokenEndpoint, store: WebAccountStore, onSignedOut: S
     if (replaced(store, held)) {
       return heldIn(store);
     }
-    store.save(renewed);
+    // The same sign in goes on, so the conversations the tab kept for it stay its own.
+    store.renew(renewed);
     return renewed;
   });
 }

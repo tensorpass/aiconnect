@@ -6,7 +6,8 @@
 // a site key, TensorPass's free answers (freeAnswers/freeAnswers.ts). It keeps the visitor's pick between the signed in
 // account and the wallet too, which the client reads once both can answer (client.ts). A connected
 // account whose provider says what its model reads, OpenRouter, is asked once, and the state carries the answer
-// from then on, so the page sends images and PDFs only to a model that reads them.
+// from then on, so the page sends images and PDFs only to a model that reads them. The connected state names the sign
+// in too (`signInId`, webAccountStore.ts), which tells a new sign in to the same account from the one before.
 
 import type { ActiveWebKey, ConnectionState, WebSignInFailure } from '../connectionState.ts';
 import type { ProviderSession, ReadableParts } from '../types.ts';
@@ -114,6 +115,13 @@ export class WebAccountSource {
         this.onChange();
       }
     });
+    // A page the browser gives back from its back/forward cache missed the sign ins and sign outs of the pages that
+    // followed it in the tab, so its state is read again from the store.
+    globalThis.addEventListener?.('pageshow', (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        this.onChange();
+      }
+    });
   }
 
   // The accounts the connect window offers, TensorPass first when the site has a key.
@@ -137,8 +145,10 @@ export class WebAccountSource {
       };
     }
     const reads = this.readsOf(account);
+    const signInId = this.store.signInId() ?? undefined;
     return { status: 'connected', providerName: account.name, model: account.model, session: this.sessionOf(account),
-      account: account.id, ...(reads ? { reads } : {}), ...(account.toolImages ? { toolImages: true } : {}) };
+      account: account.id, ...(signInId ? { signInId } : {}), ...(reads ? { reads } : {}),
+      ...(account.toolImages ? { toolImages: true } : {}) };
   }
 
   // Whether the visitor picked the signed in web account over the wallet for this site (client.ts).

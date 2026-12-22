@@ -315,6 +315,68 @@ for (const status of ['noWallet', 'disconnected'] as const) {
   });
 }
 
+// The state of a page that OpenRouter answers under the sign in `signInId`.
+const signedIn = (signInId: string) => ({ account: 'openrouter' as const, signInId });
+
+test('a chat keeps its conversation with the sign in that answers it', async (t) => {
+  const tab = openTab(t);
+  const { session } = bookSession('Noted.');
+  connect(session, signedIn('first-visitor'));
+  useRenderedChat(options);
+  await settle();
+  await useRenderedChat(options).send('My file number is 4411');
+  useRenderedChat(options);
+  await settle();
+  const kept = JSON.parse(tab.get(SHOP)!) as { account: string; signInId?: string };
+  assert.deepEqual([kept.account, kept.signInId], ['openrouter', 'first-visitor']);
+});
+
+test('a conversation another sign in to the same account kept is forgotten in place of reaching this one',
+  async (t) => {
+    const tab = openTab(t);
+    tab.set(SHOP, keptBy({ account: 'openrouter', signInId: 'first-visitor' }));
+    const { session, requests } = bookSession('Hello.');
+    connect(session, signedIn('next-visitor'));
+    useRenderedChat(options);
+    await settle();
+    const chat = useRenderedChat(options);
+    await settle();
+    assert.equal(cells.values[restoredCell], false);
+    assert.deepEqual(cells.values[turnsCell], []);
+    assert.equal(tab.has(SHOP), false);
+    await chat.send('A book?');
+    assert.deepEqual(requests[0].messages.filter(({ role }) => role === 'user').map(({ content }) => content),
+      ['A book?']);
+  });
+
+test('a chat that still shows the turns of a sign in that ended keeps them for no one, until New chat', async (t) => {
+  const tab = openTab(t);
+  const { session } = bookSession('Noted.', 'Hello.');
+  connect(session, signedIn('first-visitor'));
+  const { client } = cells.context as { client: AiConnect & { state: ConnectionState } };
+  useRenderedChat(options);
+  await settle();
+  await useRenderedChat(options).send('My file number is 4411');
+  useRenderedChat(options);
+  await settle();
+  assert.equal(tab.has(SHOP), true);
+  // The visitor signed out, which forgot the conversation, and the next visitor signed in, as a page that missed both
+  // in a frozen tab, or kept hidden by React, finds it.
+  tab.clear();
+  client.state = { ...client.state, ...signedIn('next-visitor') };
+  const stale = useRenderedChat(options);
+  await settle();
+  useRenderedChat(options);
+  assert.equal(stale.turns.length, 1, 'the page itself still shows them');
+  assert.equal(tab.has(SHOP), false, 'the first visitor\'s turns are kept for the next visitor\'s pages');
+  stale.reset();
+  await useRenderedChat(options).send('A book?');
+  useRenderedChat(options);
+  await settle();
+  const kept = JSON.parse(tab.get(SHOP)!) as { signInId: string; turns: ChatTurn[] };
+  assert.deepEqual([kept.signInId, kept.turns.map(({ question }) => question)], ['next-visitor', ['A book?']]);
+});
+
 test('a chat keeps its conversation under the key it started with when its instructions change', async (t) => {
   const tab = openTab(t);
   const { session } = bookSession('Try Piranesi.');
