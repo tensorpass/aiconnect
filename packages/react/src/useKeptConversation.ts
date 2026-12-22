@@ -2,8 +2,8 @@
 // (savedConversation.ts): the key, read once as the chat starts; taking back what an earlier page kept once an AI
 // answers the page; keeping the conversation each time an answer ends, at once each time a running answer writes into
 // it (runRecord.ts), and as the page goes; and forgetting it when the page loses the AI it had. An answer that runs as
-// the page goes, or as the chat leaves it, is kept as stopped with the calls and results it saved, so the next page's
-// model reads what the tools did.
+// the page goes, or as the chat leaves it, or that failed once its tools ran, is kept as stopped with the calls and
+// results it saved, so the next page's model reads what the tools did.
 //
 // A page forgets the conversation only once it was connected during this visit and then lost the connection, as when
 // the visitor signs out of a web account or disconnects the site in the wallet. A page that has not connected yet keeps

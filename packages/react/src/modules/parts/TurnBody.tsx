@@ -20,7 +20,7 @@ export interface TurnBodyProps {
   turn: ChatTurn;
   // Whether the answer of this turn is still coming.
   live: boolean;
-  // Whether the visitor stopped the answer of this turn.
+  // Whether the answer of this turn stopped before its end (`ChatTurn.stopped`).
   stopped: boolean;
   view: TurnView;
   // Which links of the answer are drawn as links.

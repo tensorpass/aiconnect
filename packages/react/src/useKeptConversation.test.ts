@@ -439,7 +439,7 @@ test('a question that failed before any tool ran still stays out of the kept con
   assert.equal(tab.has(SHOP), false);
 });
 
-test('an answer that ends after one that failed is not kept as stopped', async (t) => {
+test('a question after an answer that failed once its order ran keeps the order as stopped', async (t) => {
   const tab = openTab(t);
   const { shop } = orderingShop();
   connect(cancelledSession());
@@ -452,8 +452,22 @@ test('an answer that ends after one that failed is not kept as stopped', async (
   await useRenderedChat(shop).send('Did it go through?');
   useRenderedChat(shop);
   const kept = JSON.parse(tab.get(SHOP)!) as { turns: ChatTurn[] };
-  assert.equal(kept.turns.at(-1)!.answer, 'Order 1 is placed.');
-  assert.equal(kept.turns.at(-1)!.stopped, undefined);
+  assert.deepEqual(kept.turns.map(({ question, stopped }) => [question, stopped]),
+    [['Order Piranesi', true], ['Did it go through?', undefined]]);
+});
+
+test('a site that takes back the failure of an answer whose order ran keeps the order as stopped', async (t) => {
+  const tab = openTab(t);
+  const { shop } = orderingShop();
+  connect(cancelledSession());
+  const chat = useRenderedChat(shop);
+  await settle();
+  await chat.send('Order Piranesi');
+  useRenderedChat(shop).dropFailedTurn();
+  const shown = useRenderedChat(shop);
+  assert.deepEqual([shown.failure, shown.turns[0].stopped], [null, true]);
+  const kept = JSON.parse(tab.get(SHOP)!) as { turns: ChatTurn[] };
+  assert.deepEqual(kept.turns.map(({ stopped }) => stopped), [true]);
 });
 
 test('a page that closes while the order runs keeps its call, which the next page reads as interrupted', async (t) => {

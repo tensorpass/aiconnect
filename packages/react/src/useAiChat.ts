@@ -27,7 +27,9 @@ import { UNKNOWN_READS } from '@tensorpass/aiconnect/attachments';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import { useAiConnect } from './AiConnectProvider.tsx';
 import type { ToolApproval } from './chatApproval.ts';
-import { allowCall, continueTurn, PAGE_LEFT, resumeWaitingCalls, sendQuestion } from './chatRun.ts';
+import {
+  allowCall, continueTurn, PAGE_LEFT, resumeWaitingCalls, sendQuestion, withoutItsFailure,
+} from './chatRun.ts';
 import { useCosignWatch } from './cosignWatch.ts';
 import { waitingCalls } from './interruptedCalls.ts';
 import type { AnswerFailure, ChatApproval, RunningAnswer, SendContext } from './chatRun.ts';
@@ -70,8 +72,9 @@ export interface ChatTurn {
   // holds the site's safe answer, after the words of the steps whose tools ran before the stop.
   blocked?: 'question' | 'answer';
   // The answer was stopped before its end, by `stop`, by a question sent while it ran or by the visitor leaving the
-  // page; `answer` keeps the words written until then. Once the model asked for tools, the conversation keeps their
-  // calls and results, and `answer` loses the words written since, which the model never reads.
+  // page, or it failed once its tools ran and the chat went on, to another question or to the next page; `answer`
+  // keeps the words written until then. Once the model asked for tools, the conversation keeps their calls and
+  // results, and `answer` loses the words written since, which the model never reads.
   stopped?: boolean;
   // The answer failed before the model asked for any tool; the hook's `error` says why while it is the last turn. A
   // failed turn adds nothing to the conversation the model reads. An answer that failed after the model asked for
@@ -157,7 +160,7 @@ function useRunContext(options: UseAiChatOptions, chat: ChatState, left: RefObje
   const { client, moduleMessages, failureMessages } = useAiConnect();
   const { tools, guards, toolImages = true, approval } = options;
   const { transcriptRef, turnStartsRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef } = chat;
-  const { setGuard, setTurns, setFailure, setBusy } = chat;
+  const { latestFailureRef, setGuard, setTurns, setFailure, setBusy } = chat;
   return useCallback(function contextOf(connection: SendContext['connection']): SendContext {
     activeGuardRef.current ??= createChatGuard(guards);
     setGuard(activeGuardRef.current);
@@ -172,10 +175,11 @@ function useRunContext(options: UseAiChatOptions, chat: ChatState, left: RefObje
       : undefined;
     return { connection, toolImages, guard: activeGuardRef.current, tools, approval: chatApproval,
       transcript: transcriptRef, turnStarts: turnStartsRef, keep, restarts: restartsRef, running: runningRef, setTurns,
-      setFailure, setBusy, copy: moduleMessages, failures: { client, messages: failureMessages } };
+      latestFailure: latestFailureRef, setFailure, setBusy, copy: moduleMessages,
+      failures: { client, messages: failureMessages } };
   }, [client, tools, guards, toolImages, approval, moduleMessages, failureMessages, left, keep, transcriptRef,
-    turnStartsRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef, setGuard, setTurns, setFailure,
-    setBusy]);
+    turnStartsRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef, latestFailureRef, setGuard,
+    setTurns, setFailure, setBusy]);
 }
 
 // The runs a chat starts on the connection of that moment, unless the chat left the page: a question, and the last
@@ -223,10 +227,11 @@ function useResumedCalls(restored: boolean, chat: ChatState,
 // What takes turns back: `reset` starts the conversation again, and the answer it ran and the one that answer stopped
 // keep nothing. `dropFailedTurn` takes back the last turn when it failed before the model asked for any tool and shows
 // no text of its answer, so asking it again does not repeat it; such a turn holds no message of the transcript. A
-// turn whose model asked for tools keeps their calls and results in the conversation.
+// turn whose model asked for tools keeps their calls and results in the conversation, and reads as stopped once its
+// failure is taken back.
 function useTakeBacks(chat: ChatState, system: string, forget: () => void) {
   const { transcriptRef, turnStartsRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef } = chat;
-  const { setGuard, setTurns, setFailure, latestTurnsRef } = chat;
+  const { setGuard, setTurns, setFailure, latestTurnsRef, latestFailureRef } = chat;
   const reset = useCallback(() => {
     restartsRef.current += 1;
     runningRef.current?.controller.abort();
@@ -245,9 +250,11 @@ function useTakeBacks(chat: ChatState, system: string, forget: () => void) {
     if (last?.failed && !last.answer) {
       setTurns((current) => current.slice(0, -1));
       turnStartsRef.current = turnStartsRef.current.slice(0, -1);
+    } else if (last && latestFailureRef.current) {
+      setTurns((current) => current.with(-1, withoutItsFailure(last)));
     }
     setFailure(null);
-  }, [latestTurnsRef, turnStartsRef, setTurns, setFailure]);
+  }, [latestTurnsRef, latestFailureRef, turnStartsRef, setTurns, setFailure]);
   return { reset, dropFailedTurn };
 }
 

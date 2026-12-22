@@ -210,6 +210,8 @@ export interface SendContext {
   restarts: RefObject<number>;
   running: RefObject<RunningAnswer | null>;
   setTurns: Dispatch<SetStateAction<ChatTurn[]>>;
+  // The last answer's failure as written last, until the next run starts.
+  latestFailure: RefObject<AnswerFailure | null>;
   setFailure: (failure: AnswerFailure | null) => void;
   setBusy: Dispatch<SetStateAction<boolean>>;
   copy: ModuleMessages;
@@ -301,15 +303,22 @@ const withoutAllowAnyway = (turn: ChatTurn): ChatTurn => (turn.tools.some((activ
   ? { ...turn, tools: turn.tools.map((activity): ToolActivity => ({ ...activity, allowAnyway: undefined })) }
   : turn);
 
-// Opens the run's turn. A question's turn holds the messages from the end of the transcript on, since the run
-// before it has ended and written all it keeps, whatever its calls became: run, refused by a rule, declined,
-// interrupted or never started.
-function openTurn({ setTurns, transcript, turnStarts }: SendContext, opening: TurnOpening): void {
+// The turn of an answer that failed once its tools ran, as the chat leaves its failure behind: it reads as stopped, so
+// the turn still says why it has no answer. A failed turn, whose question added nothing, stays as it is.
+export const withoutItsFailure = (turn: ChatTurn): ChatTurn => (turn.failed ? turn : { ...turn, stopped: true });
+
+// Opens the run's turn, before the failure of the last answer is cleared. A question's turn holds the messages from the
+// end of the transcript on, since the run before it has ended and written all it keeps, whatever its calls became: run,
+// refused by a rule, declined, interrupted or never started.
+function openTurn({ setTurns, transcript, turnStarts, latestFailure }: SendContext, opening: TurnOpening): void {
   if ('continued' in opening) {
     setTurns((current) => updateLast(current, opening.continued));
     return;
   }
   turnStarts.current = [...turnStarts.current, transcript.current.length];
+  if (latestFailure.current) {
+    setTurns((current) => updateLast(current, withoutItsFailure));
+  }
   setTurns((current) => [...current.map(withoutAllowAnyway), opening.asked]);
 }
 
@@ -355,8 +364,8 @@ async function runAnswer(context: SendContext, answer: RunningAnswer, opening: T
   work: (run: QuestionRun) => Promise<void>): Promise<void> {
   const { connection, guard, tools, approval, setFailure } = context;
   const { signal } = answer.controller;
-  setFailure(null);
   openTurn(context, opening);
+  setFailure(null);
   const writes = runWrites(signal, context);
   const turn = lastTurnHooks(writes.updateTurn, guard);
   const record = new RunRecord({ write: writes.lasting.record, settle: turn.settle, unsettle: turn.unsettle });
