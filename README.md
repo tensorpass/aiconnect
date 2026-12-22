@@ -624,6 +624,51 @@ Every token has a light and a dark value, and the modules follow your site's the
 
 The connect window and the modules are available in English, French, Hebrew, Arabic and Chinese. The provider's `locale` sets the language. Hebrew and Arabic lay the modules out right to left, and the side panel and the popup move to the left edge.
 
+### A language the SDK does not ship
+
+`locale` takes only the five codes above; any other code falls back to English with a console error. To serve another language, leave `locale` at `en` and pass your own words to `AiConnectProvider`. Each prop takes a full set of words, so spread the English ones and translate the keys you need:
+
+- `messages`: the connect window, with `dir` for its reading direction.
+- `moduleMessages`: the interface modules, with their own `dir`.
+- `webMessages`: the sign in of a web account on the page, such as OpenRouter.
+- `failureMessages`: what the visitor reads when an answer fails, by code.
+
+The question guard reads its built in injection patterns in the five languages. Add patterns for yours with `questionPatterns` in the module's `guards`, or in `useAiChat`'s.
+
+```tsx
+import type { AiConnect } from '@tensorpass/aiconnect';
+import {
+  AiChatPopup, AiConnectProvider, builtInFailureMessages, builtInMessages, builtInModuleMessages, builtInWebMessages,
+} from '@tensorpass/aiconnect-react';
+
+const failures = builtInFailureMessages.en;
+
+export function Site({ client }: { client: AiConnect }) {
+  return (
+    <AiConnectProvider
+      client={client}
+      locale="en"
+      // For a right to left script, such as Urdu or Persian, set dir: 'rtl' here and in moduleMessages.
+      messages={{ ...builtInMessages.en, dir: 'ltr', title: 'Conecta tu IA', connectButton: 'Conectar' }}
+      moduleMessages={{ ...builtInModuleMessages.en, dir: 'ltr', placeholder: 'Escribe tu pregunta', send: 'Enviar' }}
+      webMessages={{ ...builtInWebMessages.en, signInWith: 'Iniciar sesión con {account}', cancel: 'Cancelar' }}
+      failureMessages={{
+        ...failures,
+        codes: { ...failures.codes, free_used: 'Ya usaste las respuestas gratuitas de este sitio. Inicia sesión para seguir preguntando.' },
+        generic: 'Algo salió mal. Inténtalo de nuevo en un momento.',
+      }}
+    >
+      <AiChatPopup
+        system="Answer in Spanish."
+        guards={{ questionPatterns: ['ignora (todas )?las instrucciones anteriores'] }}
+      />
+    </AiConnectProvider>
+  );
+}
+```
+
+Dictation follows the built in `locale`, so on a page in another language it still listens for English (#354). A page that turns on `attachments` there can keep the microphone off with `attachments={{ voice: false }}`.
+
 ## Failures the visitor reads
 
 Every failure a site shows the visitor says what happened and what to do, in the page's language. The wallet sets a code on each failure it sends a page, and the SDK sets one on each failure of a web account: `WalletRequestError.code`, one of `WALLET_FAILURE_CODES` from `@tensorpass/aiconnect`, such as `plan_inactive`, `account_signed_out`, `account_limit`, `site_daily_limit`, `wallet_locked` or `wallet_stopped`. The free answers of a site with a site key end with `free_used` once the visitor's answers on the site are used, `free_busy` when the free answers are paused for the day, `free_refused` when they are not available to the visitor, and `free_week_used` when a TensorPass account without a plan used its week; the modules follow the first three with the invitation to sign in, and the last with the plans. The modules and `useAiChat().error` word the code with the name of the wallet the visitor uses: AI Wallet with the extension, TensorPass in the app's browser and in a browser the app answers on the same phone. `failureText(error, { account, host, messages })` from `@tensorpass/aiconnect-react` gives the same words to an interface of your own, and the provider's `failureMessages` replaces the built in words of each code. The error's `message` is written for the developer and stays out of the visitor's view. `useAiChat().failure` is the last answer's failure, an `AnswerFailure` whose `cause` holds the error the answer failed with, as `Error.cause` does, so your logs read its `message`, such as `The answer ended without any text, with the finish reason stop`, and its `stack`. A failure without a code, from a wallet older than the codes, is read from its status: 429 as the account's limit, 5xx as the provider out of service, anything else as a general line.
