@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Lists every operation of an OpenAPI 3 description as a Markdown table, to choose which ones become MCP
 // tools: method, path, operation id, summary, parameters, whether it takes a body, whether it needs
-// authentication, and whether it reads or writes. A parameter given as a `$ref` is followed within the
+// authentication, and whether it reads or writes. A path or a parameter given as a `$ref` is followed within the
 // description; one the script cannot follow is listed as the reference and named on stderr, never dropped.
 //
 //   node openapi-inventory.mjs openapi.json
@@ -77,6 +77,17 @@ function parametersOf(spec, pathItem, operation, unread) {
   return listed.map((item) => item.text);
 }
 
+// The path item with the operations its `$ref` names, if it has one. A field written beside the `$ref` wins over the
+// referenced one. `unread` is the reference when no operation is found through it, or else null.
+function pathItemOf(spec, entry) {
+  if (typeof entry.$ref !== 'string') {
+    return { pathItem: entry, unread: null };
+  }
+  const target = resolved(spec, entry);
+  const found = METHODS.some((name) => target?.[name]);
+  return { pathItem: { ...(found ? target : {}), ...entry }, unread: found ? null : entry.$ref };
+}
+
 function needsAuth(operation, globalSecurity) {
   const security = operation.security ?? globalSecurity ?? [];
   return security.some((requirement) => Object.keys(requirement).length > 0);
@@ -84,7 +95,12 @@ function needsAuth(operation, globalSecurity) {
 
 function inventory(spec, warnings) {
   const rows = [];
-  for (const [path, pathItem] of Object.entries(spec.paths ?? {})) {
+  for (const [path, entry] of Object.entries(spec.paths ?? {})) {
+    const { pathItem, unread: unreadPath } = pathItemOf(spec, entry);
+    if (unreadPath) {
+      warnings.push(`${path}: found no operation through $ref ${unreadPath}; listed as the reference`);
+      rows.push({ path, summary: `$ref ${unreadPath}` });
+    }
     for (const method of METHODS.filter((name) => pathItem[name])) {
       const operation = pathItem[method];
       const unread = [];
@@ -119,7 +135,7 @@ async function main() {
   for (const warning of warnings) {
     console.error(warning);
   }
-  console.log(`${spec.info?.title ?? 'API'}: ${rows.length} operations\n`);
+  console.log(`${spec.info?.title ?? 'API'}: ${rows.filter((row) => row.method).length} operations\n`);
   console.log('| Method | Path | Operation | Summary | Parameters | Body | Auth | Kind |');
   console.log('| --- | --- | --- | --- | --- | --- | --- | --- |');
   for (const row of rows) {

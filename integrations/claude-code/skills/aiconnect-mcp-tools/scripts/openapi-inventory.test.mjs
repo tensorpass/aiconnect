@@ -25,7 +25,7 @@ async function inventoryOf(spec) {
       const cells = line.split(' | ');
       parameters[cells[2]] = cells[4];
     }
-    return { parameters, stderr };
+    return { parameters, stdout, stderr };
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
@@ -94,4 +94,43 @@ test('a reference the script cannot follow, or that reaches no parameter, shows 
   assert.match(stderr, /#\/components\/parameters\/Missing/);
   assert.match(stderr, /#\/components\/parameters\/Loop/);
   assert.match(stderr, /#\/components\/schemas\/Book/);
+});
+
+test('a path written as a reference lists the operations of the path item it names', async () => {
+  const { parameters, stdout, stderr } = await inventoryOf({
+    openapi: '3.1.0',
+    components: { pathItems: {
+      Books: { $ref: '#/components/pathItems/BooksBase' },
+      BooksBase: {
+        parameters: [{ name: 'lang', in: 'query' }],
+        get: { operationId: 'listBooks' },
+        post: { operationId: 'addBook' },
+      },
+    } },
+    paths: {
+      '/books': { $ref: '#/components/pathItems/Books' },
+      '/authors': { get: { operationId: 'listAuthors' } },
+    },
+  });
+  assert.deepEqual(parameters, { listBooks: 'lang (query)', addBook: 'lang (query)', listAuthors: '' });
+  assert.match(stdout, /^Bookshop: 3 operations$/m);
+  assert.equal(stderr, '');
+});
+
+test('a path whose reference gives no operation shows as the reference and on stderr', async () => {
+  const { parameters, stdout, stderr } = await inventoryOf({
+    paths: {
+      '/books': { $ref: 'other.json#/Books', get: { operationId: 'listBooks' } },
+      '/authors': { $ref: '#/components/pathItems/Missing' },
+      '/shops': { $ref: '#/info/title' },
+    },
+  });
+  assert.deepEqual(parameters, { listBooks: '' });
+  assert.match(stdout, /^Bookshop: 1 operations$/m);
+  for (const [path, ref] of [
+    ['/books', 'other.json#/Books'], ['/authors', '#/components/pathItems/Missing'], ['/shops', '#/info/title'],
+  ]) {
+    assert.ok(stdout.includes(`|  | ${path} |  | $ref ${ref} |`));
+    assert.ok(stderr.includes(`${path}: found no operation through $ref ${ref}`));
+  }
 });
