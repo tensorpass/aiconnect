@@ -53,12 +53,16 @@ export function handOverAddress(
   return `intent://tensorpass.app/open?${query}#Intent;scheme=https;package=${APP_PACKAGE};end`;
 }
 
+// JSON.parse reads `null` and an array as objects too, and neither is the jwk of a session the app wrote.
+function isJwk(value: unknown): value is JsonWebKey {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 function isStored(stored: Partial<StoredSession> | null): stored is StoredSession {
   const code = stored?.code === undefined
     || (typeof stored.code === 'string' && fromBase64url(stored.code).length === SECRET_BYTES);
   return typeof stored?.id === 'string' && fromBase64url(stored.id).length === SESSION_BYTES
-    && publicPointOf(stored.key) !== null && typeof stored.jwk === 'object' && typeof stored.alive === 'number'
-    && code;
+    && publicPointOf(stored.key) !== null && isJwk(stored.jwk) && typeof stored.alive === 'number' && code;
 }
 
 /** The session stored as JSON, or null for anything else. */
