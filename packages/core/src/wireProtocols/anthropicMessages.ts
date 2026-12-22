@@ -116,26 +116,28 @@ function blocksOf(content: string | WireBlock[] | undefined, field = 'content'):
 }
 
 function imageUrl(source: NonNullable<WireBlock['source']>): string {
-  if (source.type === 'base64' && source.media_type && source.data) {
+  const type = optionalText(source.type, 'source.type');
+  if (type === 'base64' && source.media_type && source.data) {
     return dataUrl({ mediaType: source.media_type, data: source.data });
   }
-  if (source.type === 'url' && source.url) {
+  if (type === 'url' && source.url) {
     return source.url;
   }
-  throw unsupported(`${source.type} image sources`);
+  throw unsupported(`${type} image sources`);
 }
 
 // A document block: a PDF or a text file given as base64, or a text file given as its text.
 function documentPart(block: WireBlock): ContentPart {
   const source = block.source;
-  if (source?.type === 'base64' && source.media_type && source.data) {
+  const type = optionalText(source?.type, 'source.type');
+  if (type === 'base64' && source?.media_type && source.data) {
     return filePart(dataUrl({ mediaType: source.media_type, data: source.data }), block.title);
   }
-  if (source?.type === 'text' && typeof source.data === 'string') {
+  if (type === 'text' && typeof source?.data === 'string') {
     const mediaType = source.media_type ?? 'text/plain';
     return filePart(dataUrl({ mediaType, data: encodeBase64Text(source.data) }), block.title);
   }
-  throw unsupported(`${source?.type ?? 'untyped'} document sources`);
+  throw unsupported(`${type ?? 'untyped'} document sources`);
 }
 
 function partOf(block: WireBlock): ContentPart {
@@ -214,8 +216,9 @@ function readTools(tools?: WireTool[] | null): ToolDefinition[] | undefined {
     return undefined;
   }
   return objectList(tools, 'tools').map((tool) => {
-    if (tool.type && tool.type !== 'custom') {
-      throw unsupported(`the ${tool.type} tool`);
+    const type = optionalText(tool.type, 'tools.type');
+    if (type && type !== 'custom') {
+      throw unsupported(`the ${type} tool`);
     }
     return { name: tool.name, description: tool.description ?? '', inputSchema: tool.input_schema ?? EMPTY_PARAMETERS };
   });

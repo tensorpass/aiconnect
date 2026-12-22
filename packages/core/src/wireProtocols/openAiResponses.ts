@@ -130,27 +130,28 @@ interface Reading {
   answered: AnsweredMessages;
 }
 
-function partOf(part: InputPart): ContentPart {
-  if (part.type === 'input_text' || part.type === 'output_text') {
+function partOf(part: InputPart, field: string): ContentPart {
+  const type = optionalText(part.type, `${field}.type`);
+  if (type === 'input_text' || type === 'output_text') {
     return { type: 'text', text: part.text ?? '' };
   }
-  if (part.type === 'refusal') {
+  if (type === 'refusal') {
     return { type: 'text', text: part.refusal ?? '' };
   }
-  if (part.type === 'input_image' && part.image_url) {
+  if (type === 'input_image' && part.image_url) {
     return { type: 'image', url: part.image_url };
   }
-  if (part.type === 'input_file') {
+  if (type === 'input_file') {
     return filePart(part.file_data, part.filename);
   }
-  throw unsupported(`${part.type} content`);
+  throw unsupported(`${type} content`);
 }
 
 function partsOf(content: string | InputPart[] | undefined, field: string): ContentPart[] {
   if (typeof content === 'string') {
     return content ? [{ type: 'text', text: content }] : [];
   }
-  return objectList(content, field).map(partOf);
+  return objectList(content, field).map((part) => partOf(part, field));
 }
 
 // The id that ties a function call to its output, which neither may leave out.
@@ -177,8 +178,9 @@ function readFunctionCall({ messages, names }: Reading, item: InputItem): void {
 }
 
 function readMessage(item: InputItem): ChatMessage {
+  const role = optionalText(item.role, 'input.role');
   const parts = partsOf(item.content, 'content');
-  switch (item.role) {
+  switch (role) {
     case 'system':
     case 'developer':
       return { role: 'system', content: textOf(parts) };
@@ -187,7 +189,7 @@ function readMessage(item: InputItem): ChatMessage {
     case 'assistant':
       return { role: 'assistant', content: textOf(parts) } satisfies AssistantMessage;
     default:
-      throw unsupported(`${item.role} messages`);
+      throw unsupported(`${role} messages`);
   }
 }
 
@@ -201,18 +203,19 @@ function readReference({ messages, answered }: Reading, item: InputItem): void {
 
 // Reasoning items hold the provider's own thinking, which another account cannot read.
 function readItem(reading: Reading, item: InputItem): void {
-  if (item.type === 'item_reference') {
+  const type = optionalText(item.type, 'input.type');
+  if (type === 'item_reference') {
     readReference(reading, item);
-  } else if (item.type === 'function_call') {
+  } else if (type === 'function_call') {
     readFunctionCall(reading, item);
-  } else if (item.type === 'function_call_output') {
+  } else if (type === 'function_call_output') {
     const toolCallId = callIdOf(item);
     const content = toolResultContent(partsOf(item.output, 'output'));
     reading.messages.push({ role: 'tool', toolCallId, name: toolNameOf(reading.names, toolCallId), content });
-  } else if (item.type === undefined || item.type === 'message') {
+  } else if (type === undefined || type === 'message') {
     reading.messages.push(readMessage(item));
-  } else if (item.type !== 'reasoning') {
-    throw unsupported(`${item.type} input items`);
+  } else if (type !== 'reasoning') {
+    throw unsupported(`${type} input items`);
   }
 }
 
@@ -233,8 +236,9 @@ function readTools(tools?: WireTool[] | null): ToolDefinition[] | undefined {
     return undefined;
   }
   return objectList(tools, 'tools').map((tool) => {
-    if (tool.type !== 'function' || !tool.name) {
-      throw unsupported(`${tool.type} tools`);
+    const type = optionalText(tool.type, 'tools.type');
+    if (type !== 'function' || !tool.name) {
+      throw unsupported(`${type} tools`);
     }
     return { name: tool.name, description: tool.description ?? '', inputSchema: tool.parameters ?? EMPTY_PARAMETERS };
   });

@@ -158,7 +158,7 @@ test('a field of the wrong shape answers 400 naming the field, in each protocol,
 });
 
 // Each reader quotes these fields in the refusal of a value it does not take, and a value that cannot become a text
-// threw a TypeError while the refusal was built, a 500 the SDKs try again (#900).
+// threw a TypeError while the refusal was built, a 500 the SDKs try again (#900, #996).
 test('a type, a role or a mode that is not a text answers 400 naming the field, in each protocol, without connecting',
   async () => {
     let connected = 0;
@@ -166,14 +166,29 @@ test('a type, a role or a mode that is not a text answers 400 naming the field, 
       connected += 1;
       throw new Error('should not connect');
     });
-    const [chat, , messages, gemini] = PROTOCOL_ENDPOINTS;
+    const [chat, responses, messages, gemini] = PROTOCOL_ENDPOINTS;
     const hi = [{ role: 'user', parts: [{ text: 'Hi' }] }];
     const search = [{ functionDeclarations: [{ name: 'search' }] }];
     const cases: [typeof PROTOCOL_ENDPOINTS[number], string, (value: unknown) => Record<string, unknown>][] = [
       [chat, 'tools.type', (type) => ({ messages: [{ role: 'user', content: 'Hi' }], tools: [{ type }] })],
       [chat, 'messages.role', (role) => ({ messages: [{ role, content: 'Hi' }] })],
+      [chat, 'content.type', (type) => ({ messages: [{ role: 'user', content: [{ type }] }] })],
+      [responses, 'content.type', (type) => ({ input: [{ role: 'user', content: [{ type }] }] })],
+      [responses, 'input.role', (role) => ({ input: [{ type: 'message', role, content: 'Hi' }] })],
+      [responses, 'input.type', (type) => ({ input: [{ type }] })],
+      [responses, 'tools.type', (type) => ({ input: 'Hi', tools: [{ type }] })],
       [messages, 'content.type', (type) => ({ messages: [{ role: 'user', content: [{ type, text: 'Hi' }] }] })],
       [messages, 'system.type', (type) => ({ system: [{ type }], messages: [{ role: 'user', content: 'Hi' }] })],
+      [messages, 'source.type', (type) => ({
+        messages: [{ role: 'user', content: [{ type: 'image', source: { type } }] }],
+      })],
+      [messages, 'source.type', (type) => ({
+        messages: [{ role: 'user', content: [{ type: 'document', source: { type } }] }],
+      })],
+      [messages, 'tools.type', (type) => ({
+        messages: [{ role: 'user', content: 'Hi' }],
+        tools: [{ type, name: 'search', input_schema: { type: 'object' } }],
+      })],
       [gemini, 'generationConfig.responseMimeType', (responseMimeType) => ({
         contents: hi, generationConfig: { responseMimeType },
       })],

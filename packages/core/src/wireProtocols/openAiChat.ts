@@ -109,19 +109,20 @@ const FINISH_REASONS: Record<FinishReason, string> = {
 };
 
 function partOf(part: WirePart): ContentPart {
-  if (part.type === 'text') {
+  const type = optionalText(part.type, 'content.type');
+  if (type === 'text') {
     return { type: 'text', text: part.text ?? '' };
   }
-  if (part.type === 'refusal') {
+  if (type === 'refusal') {
     return { type: 'text', text: part.refusal ?? '' };
   }
-  if (part.type === 'image_url' && part.image_url) {
+  if (type === 'image_url' && part.image_url) {
     return { type: 'image', url: typeof part.image_url === 'string' ? part.image_url : part.image_url.url };
   }
-  if (part.type === 'file' && part.file) {
+  if (type === 'file' && part.file) {
     return filePart(part.file.file_data, part.file.filename);
   }
-  throw unsupported(`${part.type} content`);
+  throw unsupported(`${type} content`);
 }
 
 function partsOf(content: WireMessage['content']): ContentPart[] {
