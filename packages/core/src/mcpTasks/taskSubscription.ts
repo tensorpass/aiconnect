@@ -8,7 +8,7 @@ import { DEFAULT_REQUEST_TIMEOUT_MSEC, SdkHttpError, SUBSCRIPTION_ID_META_KEY } 
 import type { JSONRPCNotification } from '@modelcontextprotocol/client';
 import { eitherSignal } from '../eitherSignal.ts';
 import type { TaskChannel } from './taskChannel.ts';
-import { readTask, taskEnd } from './taskShapes.ts';
+import { LONGEST_WAIT_MS, readTask, taskEnd } from './taskShapes.ts';
 import type { TaskEnd, TaskState } from './taskShapes.ts';
 
 // How long the server has to acknowledge a subscription, the time the MCP client gives a `subscriptions/listen`
@@ -62,7 +62,8 @@ export class TaskLifetime {
     this.ttlMs = ttlMs;
     clearTimeout(this.timer);
     if (ttlMs !== null) {
-      this.timer = setTimeout(() => this.expire('expired'), Math.max(0, this.received + ttlMs - Date.now()));
+      const remaining = Math.min(LONGEST_WAIT_MS, Math.max(0, this.received + ttlMs - Date.now()));
+      this.timer = setTimeout(() => this.expire('expired'), remaining);
     }
   }
 }

@@ -10,12 +10,8 @@
 
 import { ProtocolError } from '@modelcontextprotocol/client';
 import type { Client, RequestOptions, StandardSchemaV1 } from '@modelcontextprotocol/client';
-import { createdLegacyTask, isCallToolResult, readTask, stoppedByVisitor } from './taskShapes.ts';
+import { createdLegacyTask, isCallToolResult, LONGEST_WAIT_MS, readTask, stoppedByVisitor } from './taskShapes.ts';
 import type { CallOutcome, TaskState, ToolCallParams } from './taskShapes.ts';
-
-// The longest delay a timer of the browser or Node takes, about 24.8 days. A task kept with no time to live is
-// awaited that long, which the visitor's Stop or the page's end comes well before.
-const LONGEST_WAIT_MS = 2_147_483_647;
 
 // A result the client takes as the server sent it, the task or the tool's own result, which the functions of
 // taskShapes.ts then read.

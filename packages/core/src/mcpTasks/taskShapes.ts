@@ -11,6 +11,10 @@ import type { CallToolResult } from '@modelcontextprotocol/client';
 // own.
 export const TASKS_EXTENSION = 'io.modelcontextprotocol/tasks';
 
+// The longest delay a timer of the browser or Node takes, about 24.8 days. A task kept with no time to live, or one
+// whose time to live exceeds it, is bounded by it so `setTimeout` never overflows a 32-bit signed integer to 1 ms.
+export const LONGEST_WAIT_MS = 2_147_483_647;
+
 // The params of a `tools/call` request.
 export interface ToolCallParams {
   name: string;
