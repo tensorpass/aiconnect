@@ -104,11 +104,17 @@ async function jsonBody(request: Request): Promise<Record<string, unknown>> {
   return parsed as Record<string, unknown>;
 }
 
-function streamResponse(protocol: WireProtocol, answer: WalletAnswer, context: AnswerContext, stop: () => void) {
+function streamResponse(
+  protocol: WireProtocol, answer: WalletAnswer, context: AnswerContext, controller: AbortController,
+) {
+  const stop = () => controller.abort(new DOMException('The SDK stopped reading the answer', 'AbortError'));
   const body = eventStream(async (writer) => {
     try {
-      await protocol.stream(answer, writer, context);
+      await untilStopped(protocol.stream(answer, writer, context), controller.signal);
     } catch (error) {
+      if (controller.signal.aborted) {
+        throw controller.signal.reason;
+      }
       if (!protocol.streamError || (error as Error)?.name === 'AbortError') {
         throw error;
       }
@@ -126,7 +132,6 @@ async function answer(protocol: WireProtocol, wire: WireRequest, session: Provid
   // Stopped by the SDK's signal, or by the SDK cancelling the stream it reads.
   const controller = new AbortController();
   signal.addEventListener('abort', () => controller.abort(signal.reason), { once: true });
-  const stop = () => controller.abort(new DOMException('The SDK stopped reading the answer', 'AbortError'));
   const context = { id: crypto.randomUUID(), created: Math.floor(Date.now() / 1000), wire };
   const walletAnswer = askWallet(session, { ...wire.request, signal: controller.signal });
   if (!wire.stream) {
@@ -134,7 +139,7 @@ async function answer(protocol: WireProtocol, wire: WireRequest, session: Provid
   }
   // The stream opens once the wallet names who answers; a failure before that is an HTTP error.
   await walletAnswer.started;
-  return streamResponse(protocol, walletAnswer, context, stop);
+  return streamResponse(protocol, walletAnswer, context, controller);
 }
 
 export function createWalletFetch(connected: () => Promise<ConnectedState>): WalletFetch {
