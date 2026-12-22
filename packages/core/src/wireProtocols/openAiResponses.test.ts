@@ -316,6 +316,16 @@ test('a function_call_output\'s text items reach the model an item to a line, so
   });
 });
 
+test('the text items of a system or developer message reach the model as paragraphs, not run together', () => {
+  const url = new URL('https://api.openai.com/v1/responses');
+  for (const role of ['system', 'developer']) {
+    const content = [{ type: 'input_text', text: 'Answer in French.' }, { type: 'input_text', text: 'Keep it short.' }];
+    const input = [{ role, content }, { role: 'user', content: 'Hi' }];
+    const { request } = createOpenAiResponses().read({ input, store: false }, url);
+    assert.deepEqual(request.messages[0], { role: 'system', content: 'Answer in French.\n\nKeep it short.' }, role);
+  }
+});
+
 // Each event of OpenAI's Responses stream has a sequence number, the error event too. The Vercel AI SDK refuses an
 // error event without one, and gave a TypeValidationError in place of the failure.
 test('a failure after the stream began takes the next sequence number, and the Vercel AI SDK reads it', async () => {

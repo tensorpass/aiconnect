@@ -115,6 +115,14 @@ test('a tool message\'s text parts reach the model a part to a line, so `42` and
   });
 });
 
+test('the text parts of a system or developer message reach the model as paragraphs, not run together', () => {
+  for (const role of ['system', 'developer']) {
+    const content = [{ type: 'text', text: 'Answer in French.' }, { type: 'text', text: 'Keep it short.' }];
+    const read = openAiChat.read({ messages: [{ role, content }, { role: 'user', content: 'Hi' }] }, URL_CHAT).request;
+    assert.deepEqual(read.messages[0], { role: 'system', content: 'Answer in French.\n\nKeep it short.' }, role);
+  }
+});
+
 test('null or omitted tool description and parameters default to empty string and empty schema', () => {
   const tools = [
     { type: 'function', function: { name: 'omitted' } },

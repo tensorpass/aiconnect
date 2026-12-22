@@ -15,7 +15,7 @@
 // them are `previous_response_id`, `conversation` and `prompt`, which name what OpenAI stores and the wallet keeps
 // none of, and `background`, which asks OpenAI to keep the answer for a later call.
 
-import { textOf } from '../chatContent.ts';
+import { instructionsText, textOf } from '../chatContent.ts';
 import type {
   AssistantMessage, ChatMessage, ChatResponse, ContentPart, JsonSchema, ResponseFormat, ToolCall, ToolChoice,
   ToolDefinition, Usage,
@@ -181,7 +181,7 @@ function readMessage(item: InputItem): ChatMessage {
   switch (item.role) {
     case 'system':
     case 'developer':
-      return { role: 'system', content: textOf(parts) };
+      return { role: 'system', content: instructionsText(parts) };
     case 'user':
       return { role: 'user', content: userContent(parts) };
     case 'assistant':
