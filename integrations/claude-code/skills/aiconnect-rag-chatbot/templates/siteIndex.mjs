@@ -123,12 +123,24 @@ export function searchIndex(index, query, limit = 5) {
     .map(({ passage }) => ({ title: passage.title, heading: passage.heading, url: passage.url, text: passage.text }));
 }
 
-// A whole page of the index, by its address path, for a follow up question about one page.
+// A whole page of the index, by its address path, for a follow up question about one page. passagesOf keeps
+// each heading beside its passage and out of its text, so the headings are written back here, each once where
+// its section starts: without them, the plans of a pricing page or the sections of a policy come back as
+// paragraphs with nothing that says which plan or section each one belongs to.
 /** @param {SiteIndex} index @param {string} url @returns {Page | null} */
 export function pageText(index, url) {
   const passages = index.passages.filter((passage) => passage.url === url);
   if (!passages.length) {
     return null;
   }
-  return { title: passages[0].title, url, text: passages.map((passage) => passage.text).join('\n\n') };
+  const parts = [];
+  let previous;
+  for (const passage of passages) {
+    if (passage.heading && passage.heading !== previous) {
+      parts.push(passage.heading);
+    }
+    parts.push(passage.text);
+    previous = passage.heading;
+  }
+  return { title: passages[0].title, url, text: parts.join('\n\n') };
 }
