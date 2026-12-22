@@ -51,8 +51,9 @@ function useOpenState({ open, defaultOpen = false, onOpenChange }: AiOverlayProp
 // Opens the module again once the page took back a conversation the visitor left open, where the module leaves
 // the page usable. The panel and the popup on a phone, and the full page mode anywhere, would cover the page the
 // visitor just opened, so they stay closed there, the conversation kept for when the visitor opens them. It
-// happens once: a rotation later leaves the module as the visitor has it.
-function useReopen({ key, restored }: KeptOpen, covers: boolean,
+// happens once: a rotation later leaves the module as the visitor has it. A module already open, as on a page given
+// back from the browser's cache, opens no second time.
+function useReopen({ key, restored }: KeptOpen, open: boolean, covers: boolean,
   setOpen: (open: boolean, restored: boolean) => void) {
   const done = useRef(false);
   useEffect(() => {
@@ -60,10 +61,10 @@ function useReopen({ key, restored }: KeptOpen, covers: boolean,
       return;
     }
     done.current = true;
-    if (key && reopens(key, covers)) {
+    if (!open && key && reopens(key, covers)) {
       setOpen(true, true);
     }
-  }, [restored, key, covers, setOpen]);
+  }, [restored, key, open, covers, setOpen]);
 }
 
 // `watched` is true while the module holds the browser's close watcher (closeRequest.ts). The watcher then takes a
@@ -132,7 +133,7 @@ export function useOverlay(props: AiOverlayProps, cover: OverlayCover, kept: Kep
   useCoveringLayer(layerRef, open && covers);
   useCloseRequest(watched, close);
   useTopLayer(layerRef, open);
-  useReopen(kept, covers, setOpen);
+  useReopen(kept, open, covers, setOpen);
   useFocusOnOpen(open, { layerRef, fieldRef, launcherRef });
   const layer = useMemo(() => ({ shown: open, watched }), [open, watched]);
   return { open, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId, layer };

@@ -236,6 +236,22 @@ export function readConversation(key: string, storage: Storage | null = tabStora
   return { turns, exchanges: completed, open, account, ...(free === true && { free }) };
 }
 
+// What tells the conversation kept under `key` from another: who answered it, its turns and its exchanges, or null for
+// none. Whether the module is open is left out, and a call kept without its result counts as interrupted, as the next
+// page writes it back: neither goes on with the conversation.
+export function conversationMark(key: string): string | null {
+  const saved = readConversation(key);
+  return saved && saved.turns.length > 0
+    ? JSON.stringify([saved.account, saved.turns, saved.exchanges, saved.free === true]) : null;
+}
+
+// Whether the conversation kept under `key` goes on from the one `mark` tells, so whoever wrote it had read that one.
+export function goesOnFrom(mark: string | null, key: string): boolean {
+  const [, read] = mark ? JSON.parse(mark) as [unknown, ChatTurn[]] : [null, []];
+  const turns = readConversation(key)?.turns ?? [];
+  return read.every((turn, index) => JSON.stringify(turn) === JSON.stringify(turns[index]));
+}
+
 // Whether a later page may go on with the conversation when `account` answers it, or the free answers when `free`:
 // the one that answered it, or any for a conversation with no turn yet. No account's conversation goes on with the
 // free answers, whose providers may train on what they read.

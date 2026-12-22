@@ -12,7 +12,7 @@ import { conversationKey } from './savedConversation.ts';
 import type { ChatTurn, UseAiChatOptions } from './useAiChat.ts';
 import { answer, bookSession, cells, connect, runCleanups, useAiChat } from './chatHook.testing.ts';
 
-// A page's tab, whose sessionStorage a test reads and writes in the map it returns. The page never goes.
+// A page's tab, whose sessionStorage a test reads and writes in the map it returns.
 function openTab(t: { after: (cleanup: () => void) => void }): Map<string, string> {
   const values = new Map<string, string>();
   const sessionStorage = {
@@ -20,7 +20,7 @@ function openTab(t: { after: (cleanup: () => void) => void }): Map<string, strin
     setItem: (key: string, value: string) => void values.set(key, value),
     removeItem: (key: string) => void values.delete(key),
   };
-  Object.assign(globalThis, { window: { sessionStorage, addEventListener() {}, removeEventListener() {} } });
+  Object.assign(globalThis, { window: Object.assign(new EventTarget(), { sessionStorage }) });
   // The chat leaves the page before the tab goes, so its cleanups find the window they listened on.
   t.after(() => {
     runCleanups();
@@ -55,10 +55,11 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 // The cells of the hook, in the order it asks for them: the key, read once, comes first, then the transcript, the
 // running answer, the guard's ref and state and the turns; whether the page took the conversation back follows the
 // ref of the conversation's approvals, the count of its restarts, the ref of the turns as written last, the ref of
-// where each turn's messages begin, the ref of whether the chat left the page and the three refs of the kept
-// conversation: what answered the page, whether this chat holds the key, and the latest values of the hook.
+// where each turn's messages begin, the ref of whether the chat left the page and the four refs of the kept
+// conversation: what answered the page, whether this chat holds the key, the latest values of the hook, and the mark
+// of the record.
 const turnsCell = 5;
-const restoredCell = 16;
+const restoredCell = 17;
 
 const BOOKS = 'You answer about books.';
 const options: UseAiChatOptions = { system: BOOKS };
@@ -277,6 +278,57 @@ for (const account of [null, 'tensorpass'] as const) {
       assert.deepEqual(linked.turns.map(({ question }) => question), ['Which book?']);
     });
 }
+
+// What the browser tells a page as the visitor leaves it, `pagehide`, or comes back to it, `pageshow`.
+const goes = (type: string) => void window.dispatchEvent(new Event(type));
+
+// The next page goes on with the conversation the tab keeps, answered as `fields` say.
+function nextPageAsks(tab: Map<string, string>, fields: object): void {
+  const kept = JSON.parse(tab.get(SHOP)!) as { turns: object[]; exchanges: object[][] };
+  const asked = [{ role: 'user', content: 'Second?' }, { role: 'assistant', content: 'Circe.' }];
+  tab.set(SHOP, JSON.stringify({ ...kept, ...fields, exchanges: [...kept.exchanges, asked],
+    turns: [...kept.turns, { question: 'Second?', answer: 'Circe.', tools: [] }] }));
+}
+
+const questions = ({ turns }: { turns: { question: string }[] }) => turns.map(({ question }) => question);
+
+test('a page the browser gives back takes what the free answers answered on the next page', async (t) => {
+  const tab = openTab(t);
+  unconnectedPage('free');
+  useRenderedChat(options);
+  await settle();
+  await useRenderedChat(options).send('First?');
+  useRenderedChat(options);
+  goes('pagehide');
+  nextPageAsks(tab, {});
+  goes('pageshow');
+  assert.deepEqual(questions(useRenderedChat(options)), ['First?', 'Second?']);
+  goes('pagehide');
+  const kept = JSON.parse(tab.get(SHOP)!) as { free?: boolean; turns: ChatTurn[] };
+  assert.deepEqual([kept.free, questions(kept)], [true, ['First?', 'Second?']]);
+});
+
+test('a page the free answers answer as the browser gives it back leaves the conversation of the account the next '
+  + 'page signed in to, whatever the visitor asks there', async (t) => {
+  const tab = openTab(t);
+  const { connected, tell } = unconnectedPage('free');
+  useRenderedChat(options);
+  await settle();
+  await useRenderedChat(options).send('First?');
+  useRenderedChat(options);
+  goes('pagehide');
+  nextPageAsks(tab, { account: 'openrouter', free: undefined });
+  const kept = tab.get(SHOP);
+  goes('pageshow');
+  const chat = useRenderedChat(options);
+  assert.deepEqual(questions(chat), []);
+  await chat.send('Third?');
+  useRenderedChat(options);
+  goes('pagehide');
+  assert.equal(tab.get(SHOP), kept);
+  tell({ ...connected, account: 'openrouter' } as ConnectionState);
+  assert.deepEqual(questions(useRenderedChat(options)), ['First?', 'Second?', 'Third?']);
+});
 
 test('a conversation another account answered is forgotten in place of reaching this page\'s account', async (t) => {
   const tab = openTab(t);

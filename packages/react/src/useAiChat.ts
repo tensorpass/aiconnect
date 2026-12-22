@@ -195,34 +195,39 @@ function useRuns(contextOf: (connection: SendContext['connection']) => SendConte
   return { send, continueLast };
 }
 
-// Once the page took back a conversation whose last answer's calls wait for their result, continues that turn once
-// (chatRun.ts): the run it starts asks the tool source for each result.
-function useResumedCalls(restored: boolean, chat: ChatState,
+// Each time the page took back a conversation whose last answer's calls wait for their result, continues that turn
+// once (chatRun.ts): the run it starts asks the tool source for each result. A call that waits while an answer runs is
+// one this page runs, unless the page stopped that answer to take the conversation back (`PAGE_LEFT`).
+function useResumedCalls(takenBack: number, chat: ChatState,
   contextOf: (connection: SendContext['connection']) => SendContext, left: RefObject<boolean>) {
   const { client } = useAiConnect();
-  const resumedRef = useRef(false);
-  const { transcriptRef } = chat;
+  const resumedRef = useRef(0);
+  const { transcriptRef, runningRef } = chat;
   useEffect(() => {
     const connection = answeringState(client.state);
     const waiting = waitingCalls(transcriptRef.current);
-    if (!restored || resumedRef.current || left.current || !connection || waiting.length === 0) {
+    const runs = runningRef.current !== null && runningRef.current.controller.signal.reason !== PAGE_LEFT;
+    if (resumedRef.current === takenBack || left.current || runs || !connection || waiting.length === 0) {
       return;
     }
-    resumedRef.current = true;
+    resumedRef.current = takenBack;
     void resumeWaitingCalls(contextOf(connection), waiting);
-  }, [restored, client, contextOf, left, transcriptRef]);
+  }, [takenBack, client, contextOf, left, transcriptRef, runningRef]);
 }
 
-// What takes turns back: `reset` starts the conversation again, and the answer it ran and the one that answer stopped
-// keep nothing. `dropFailedTurn` takes back the last turn when it failed before the model asked for any tool and shows
-// no text of its answer, so asking it again does not repeat it; such a turn holds no message of the transcript. A
-// turn whose model asked for tools keeps their calls and results in the conversation.
-function useTakeBacks(chat: ChatState, system: string, forget: () => void) {
+// What takes turns back: `restart` empties the chat, and the answer it ran, stopped with `reason`, and the one that
+// answer stopped keep nothing. `dropFailedTurn` takes back the last turn when it failed before the model asked for any
+// tool and shows no text of its answer, so asking it again does not repeat it; such a turn holds no message of the
+// transcript. A turn whose model asked for tools keeps their calls and results in the conversation.
+function useTakeBacks(chat: ChatState, system: string) {
   const { transcriptRef, turnStartsRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef } = chat;
   const { setGuard, setTurns, setFailure, latestTurnsRef } = chat;
-  const reset = useCallback(() => {
+  const restart = useCallback((reason?: Error) => {
     restartsRef.current += 1;
-    runningRef.current?.controller.abort();
+    if (runningRef.current) {
+      runningRef.current.controller.abort(reason);
+      runningRef.current.asKept = undefined;
+    }
     transcriptRef.current = [{ role: 'system', content: system }];
     turnStartsRef.current = [];
     activeGuardRef.current = null;
@@ -230,8 +235,7 @@ function useTakeBacks(chat: ChatState, system: string, forget: () => void) {
     setGuard(null);
     setTurns([]);
     setFailure(null);
-    forget();
-  }, [system, forget, restartsRef, runningRef, transcriptRef, turnStartsRef, activeGuardRef, approvalMemoryRef,
+  }, [system, restartsRef, runningRef, transcriptRef, turnStartsRef, activeGuardRef, approvalMemoryRef,
     setGuard, setTurns, setFailure]);
   const dropFailedTurn = useCallback(() => {
     const last = latestTurnsRef.current.at(-1);
@@ -241,7 +245,7 @@ function useTakeBacks(chat: ChatState, system: string, forget: () => void) {
     }
     setFailure(null);
   }, [latestTurnsRef, turnStartsRef, setTurns, setFailure]);
-  return { reset, dropFailedTurn };
+  return { restart, dropFailedTurn };
 }
 
 // The chat, with its conversation kept under `key` (useKeptConversation.ts), or under none when it is null. The
@@ -255,14 +259,20 @@ export function useChatKeptUnder(options: UseAiChatOptions, key: string | null) 
   const { turns, busy, latestTurnsRef } = chat;
   const stop = useCallback(() => runningRef.current?.controller.abort(), [runningRef]);
   const left = useLeftPage(useCallback(() => runningRef.current?.controller.abort(PAGE_LEFT), [runningRef]));
-  const { restored, forget, keep } = useKeptConversation({ key, client, system, guards, transcript: transcriptRef,
-    turnStarts: turnStartsRef, resumes: options.tools?.resume !== undefined, activeGuard: activeGuardRef, setGuard,
-    setTurns, running: { turns, busy, latestTurns: latestTurnsRef, answer: runningRef } });
+  const { restart, dropFailedTurn } = useTakeBacks(chat, system);
+  const { restored, takenBack, forget, keep } = useKeptConversation({ key, client, system, guards,
+    transcript: transcriptRef, turnStarts: turnStartsRef, resumes: options.tools?.resume !== undefined,
+    activeGuard: activeGuardRef, setGuard, setTurns, restart,
+    running: { turns, busy, latestTurns: latestTurnsRef, answer: runningRef } });
   const contextOf = useRunContext(options, chat, left, keep);
   const { send, continueLast } = useRuns(contextOf, left);
-  useResumedCalls(restored, chat, contextOf, left);
+  useResumedCalls(takenBack, chat, contextOf, left);
   useCosignWatch(turns, setTurns, options.approval);
-  const { reset, dropFailedTurn } = useTakeBacks(chat, system, forget);
+  // New chat: the conversation starts again, on this page and for the next one.
+  const reset = useCallback(() => {
+    restart();
+    forget();
+  }, [restart, forget]);
 
   const answering = answeringState(state);
   const aiChat = {
