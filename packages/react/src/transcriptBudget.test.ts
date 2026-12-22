@@ -30,6 +30,24 @@ test('replaces the oldest attachments with notes until the request fits, and kee
   assert.deepEqual(fitted[3], messages[3]);
 });
 
+test('when one note makes the request fit exactly, the next photo stays and the original history keeps both', () => {
+  const messages: ChatMessage[] = [
+    { role: 'user', content: [image(600)] },
+    { role: 'assistant', content: 'First photo' },
+    { role: 'user', content: [image(400)] },
+    { role: 'assistant', content: 'Second photo' },
+    { role: 'user', content: 'Compare them' },
+  ];
+  const original = structuredClone(messages);
+  const expected = original.with(0, {
+    role: 'user', content: [{ type: 'text', text: '[An image the visitor attached earlier]' }],
+  });
+  const budget = JSON.stringify(expected).length;
+
+  assert.deepEqual(withinRequestBudget(messages, budget), expected);
+  assert.deepEqual(messages, original);
+});
+
 // The budget as it was first written, which measured the whole request after each message: the reference the
 // budget must still match.
 function measuredWhole(messages: ChatMessage[], budget: number): ChatMessage[] {
