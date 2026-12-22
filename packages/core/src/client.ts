@@ -19,6 +19,7 @@ import { findWallet, presentWallet, walletHostOf, WalletRequestError } from './w
 import type { WalletHost, WalletLinkParams, WalletProvider, WalletRefusal } from './walletProvider.ts';
 import { visitorBrowser, walletInstallUrl } from './visitorBrowser.ts';
 import type { VisitorBrowser } from './visitorBrowser.ts';
+import { warnInsecurePage } from './insecurePage.ts';
 import { warnMissingSiteKey } from './missingSiteKey.ts';
 import { siteBeacon } from './siteBeacon.ts';
 import type { SiteEvent } from './siteBeacon.ts';
@@ -192,6 +193,7 @@ export class AiConnect {
     // A client built during a server render stays in the checking state, and so does a sign in's popup,
     // which hands its answer to the page that opened it and closes.
     if (typeof window !== 'undefined' && this.web.takeCallback() !== 'window') {
+      warnInsecurePage(window.isSecureContext);
       warnMissingSiteKey(options.siteKey);
       this.announce = siteBeacon(options);
       this.announce('load');
