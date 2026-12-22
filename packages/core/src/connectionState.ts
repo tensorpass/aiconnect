@@ -23,6 +23,12 @@ export interface ActiveWebKey {
   url: string;
 }
 
+/**
+ * Whether the answering account in a connected state matches the previous connected observation of this
+ * client lifecycle (`'same'`), is confirmed to have changed (`'different'`), or cannot be established (`'unknown'`).
+ */
+export type AccountContinuity = 'same' | 'different' | 'unknown';
+
 export type ConnectionState =
   | { status: 'checking' }
   // `free` is there on a site that set its site key: the session of TensorPass's free answers and the count left, or
@@ -47,6 +53,8 @@ export type ConnectionState =
     dictation?: Dictation;
     toolImages?: boolean;
     otherSource?: 'wallet' | WebAccountId;
+    // Observed continuity with the previous connected state in this client lifecycle (#624).
+    accountContinuity?: AccountContinuity;
   }
   // `code` says what failed, which the site words for the visitor (failures.ts).
   | { status: 'error'; message: string; reason?: WalletRefusal; code?: WalletFailureCode };

@@ -21,7 +21,7 @@ export {
 export type { InlineData } from './chatContent.ts';
 export { AiConnect } from './client.ts';
 export type {
-  ActiveWebKey, AiConnectOptions, ConnectedState, ConnectionState, SdkOptions, WebSignInFailure,
+  AccountContinuity, ActiveWebKey, AiConnectOptions, ConnectedState, ConnectionState, SdkOptions, WebSignInFailure,
 } from './client.ts';
 export { answeringState, takesToolImages } from './connectionState.ts';
 export type { LocalAccess } from './localConnection/localAccess.ts';

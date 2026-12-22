@@ -12,6 +12,7 @@
 // visitor picked last answers (`answerWith`), the wallet when the visitor picked none (`sourceState`).
 // `fetch` lets the AI SDK a site already uses answer through the same connection.
 
+import { AccountContinuityTracker } from './accountContinuity.ts';
 import type { ConnectedState, ConnectionState } from './connectionState.ts';
 import { failureCodeOf } from './failures.ts';
 import type { WalletLink } from './types.ts';
@@ -36,7 +37,9 @@ import { walletDictation, walletSession } from './walletSession.ts';
 import { createWalletFetch } from './wireProtocols/walletFetch.ts';
 import type { WalletFetch } from './wireProtocols/walletFetch.ts';
 
-export type { ActiveWebKey, ConnectedState, ConnectionState, WebSignInFailure } from './connectionState.ts';
+export type {
+  AccountContinuity, ActiveWebKey, ConnectedState, ConnectionState, WebSignInFailure,
+} from './connectionState.ts';
 
 // What a site sets on its client: its TensorPass site key, which turns on the free answers and the TensorPass plan's
 // sign in for a visitor without the wallet and lists the site in Explore, and the models the web accounts answer
@@ -184,6 +187,7 @@ export class AiConnect {
   private readonly linkParams: WalletLinkParams | undefined;
   // Tells TensorPass the page loaded with the site key and a visitor connected, for Explore (siteBeacon.ts).
   private announce: (event: SiteEvent) => void = () => undefined;
+  private readonly continuity = new AccountContinuityTracker();
 
   constructor(options: AiConnectOptions = {}) {
     this.web = new WebAccountSource({ options, onChange: () => this.webChanged() });
@@ -433,12 +437,14 @@ export class AiConnect {
       this.setWalletState({ status: 'disconnected' });
       return;
     }
+    const session = walletSession(wallet, link, this.devId);
+    this.continuity.rememberWalletLink(session, link.continuityId);
     const dictation = walletDictation(wallet, link);
     this.setWalletState({
       status: 'connected',
       providerName: link.providerName,
       model: link.model,
-      session: walletSession(wallet, link, this.devId),
+      session,
       ...(link.reads ? { reads: link.reads } : {}),
       ...(dictation ? { dictation } : {}),
       ...(link.toolImages === true ? { toolImages: true } : {}),
@@ -446,12 +452,13 @@ export class AiConnect {
   }
 
   private setState(state: ConnectionState): void {
-    this.current = state;
-    if (state.status === 'connected') {
+    const next = this.continuity.annotate(state, this.web.continuity());
+    this.current = next;
+    if (next.status === 'connected') {
       this.announce('connect');
     }
     for (const listener of this.listeners) {
-      listener(state);
+      listener(next);
     }
   }
 }

@@ -9,6 +9,7 @@
 // from then on, so the page sends images and PDFs only to a model that reads them.
 
 import type { ActiveWebKey, ConnectionState, WebSignInFailure } from '../connectionState.ts';
+import type { WebAccountObservation } from '../accountContinuity.ts';
 import type { ProviderSession, ReadableParts } from '../types.ts';
 import { FreeAnswers } from '../freeAnswers/freeAnswers.ts';
 import { challengeFor, randomToken } from './pkce.ts';
@@ -101,6 +102,12 @@ export class WebAccountSource {
   private readonly signInCallback?: string;
   // TensorPass's free answers, on a site that set its site key and did not turn them off.
   private readonly free: FreeAnswers | null;
+  // Opaque per-instance continuity tracking so credentials never leave this module.
+  private readonly openRouterTokens = new Map<string, string>();
+  private nextWebToken = 0;
+  private tensorPassToken: string | null = null;
+  private tensorPassKnown = true;
+  private lastTensorPassRefresh: string | null = null;
 
   constructor({ options, onChange, store = new WebAccountStore(), fetch: fetchImpl }: WebAccountSourceDeps) {
     this.onChange = onChange;
@@ -109,8 +116,12 @@ export class WebAccountSource {
     this.signInCallback = options.signInCallback;
     this.free = options.siteKey && options.freeAnswers !== false ? new FreeAnswers({
       gateway: options.planGateway ?? PLAN_GATEWAY, siteKey: options.siteKey, onChange, fetch: fetchImpl }) : null;
+    this.syncExternalCredential(true);
     globalThis.addEventListener?.('storage', (event: StorageEvent) => {
-      if (event.key === WEB_ACCOUNT_KEY || event.key === WEB_CHOICE_KEY) {
+      if (event.key === WEB_ACCOUNT_KEY) {
+        this.syncExternalCredential(false);
+        this.onChange();
+      } else if (event.key === WEB_CHOICE_KEY) {
         this.onChange();
       }
     });
@@ -241,6 +252,7 @@ export class WebAccountSource {
     this.cancel();
     const held = this.store.read();
     this.store.forget();
+    this.clearTensorPassContinuity();
     this.failure = undefined;
     this.activeKey = undefined;
     this.onChange();
@@ -325,6 +337,11 @@ export class WebAccountSource {
         return;
       }
       this.store.save(credential);
+      if (credential.account === 'tensorpass') {
+        this.lastTensorPassRefresh = credential.refreshToken;
+        this.tensorPassToken = this.freshToken('tensorpass');
+        this.tensorPassKnown = false;
+      }
       this.signingIn = null;
       this.onChange();
     } catch (error) {
@@ -338,7 +355,58 @@ export class WebAccountSource {
   // stored meanwhile stays.
   private signedOut(refused: WebCredential): void {
     this.store.forgetRefused(refused);
+    if (!this.store.read()) {
+      this.clearTensorPassContinuity();
+    } else {
+      this.syncExternalCredential(false);
+    }
     this.onChange();
+  }
+
+  /** Returns an opaque, credential-free continuity observation for the active stored web account. */
+  continuity(): WebAccountObservation | null {
+    const held = this.store.read();
+    if (!held || !this.accounts.has(held.account)) {
+      return null;
+    }
+    if (held.account === 'openrouter') {
+      let token = this.openRouterTokens.get(held.key);
+      if (!token) {
+        token = this.freshToken('openrouter');
+        this.openRouterTokens.set(held.key, token);
+      }
+      return { account: 'openrouter', token, known: true };
+    }
+    if (this.tensorPassToken === null) {
+      this.lastTensorPassRefresh = held.refreshToken;
+      this.tensorPassToken = this.freshToken('tensorpass');
+      this.tensorPassKnown = true;
+    }
+    return { account: 'tensorpass', token: this.tensorPassToken, known: this.tensorPassKnown };
+  }
+
+  private freshToken(account: WebAccountId): string {
+    this.nextWebToken += 1;
+    return `${account}:${this.nextWebToken}`;
+  }
+
+  private clearTensorPassContinuity(): void {
+    this.lastTensorPassRefresh = null;
+    this.tensorPassToken = null;
+    this.tensorPassKnown = true;
+  }
+
+  private syncExternalCredential(initial: boolean): void {
+    const held = this.store.read();
+    if (held?.account !== 'tensorpass') {
+      this.clearTensorPassContinuity();
+      return;
+    }
+    if (held.refreshToken !== this.lastTensorPassRefresh) {
+      this.lastTensorPassRefresh = held.refreshToken;
+      this.tensorPassToken = this.freshToken('tensorpass');
+      this.tensorPassKnown = initial;
+    }
   }
 
   private begin(popup: Window | null): AbortSignal {

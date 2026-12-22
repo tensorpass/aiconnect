@@ -177,6 +177,9 @@ export type WalletLink =
     reads?: ReadableParts;
     dictation?: DictationMode;
     toolImages?: boolean;
+    // An optional, opaque per-page/per-session handle emitted by wallets that support continuity tracking,
+    // used internally by the SDK to compute `accountContinuity` without exposing an account identifier.
+    continuityId?: string;
   };
 
 // What a tool call receives besides its arguments. `signal` aborts when the visitor stops the answer: a
