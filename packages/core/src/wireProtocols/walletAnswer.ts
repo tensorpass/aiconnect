@@ -18,7 +18,9 @@ const UNNAMED = 'AI Wallet answered without naming the account that answers';
 
 export function askWallet(session: ProviderSession, request: Omit<ChatRequest, 'onStart' | 'onText'>): WalletAnswer {
   const queue: string[] = [];
-  let streamed = false;
+  // The text streamed so far, every delta joined. An empty delta adds nothing to it, so an answer
+  // that streamed only empty deltas streamed no text.
+  let streamed = '';
   let settled = false;
   let wake = () => {};
   let start: (answering: ChatStart) => void = () => {};
@@ -33,18 +35,22 @@ export function askWallet(session: ProviderSession, request: Omit<ChatRequest, '
     ...request,
     onStart: start,
     onText: (delta) => {
-      if (delta) {
-        streamed = true;
-      }
+      streamed += delta;
       queue.push(delta);
       wake();
     },
   });
-  // A provider that answers in one piece streams nothing through `onText`, so its text joins the
-  // queue once the result arrives instead of disappearing from streamed protocols.
+  // The result's text is the whole answer, and the streamed text may be only its start: a provider
+  // can stream part of an answer and return the rest only in its result. Whatever the result adds
+  // after the text streamed joins the queue, so a streamed protocol gives the same text as a whole
+  // answer. A provider that answers in one piece streamed nothing, so its whole text joins the queue.
+  // A result that does not begin with the streamed text revised it; what streamed cannot be taken
+  // back, and sending the whole result after it would repeat it, so nothing more joins the queue.
   const finish = (response: ChatResponse) => {
-    if (!streamed && response.message.content) {
-      queue.push(response.message.content);
+    // A wallet outside this page may send a result with no text.
+    const text = response.message.content ?? '';
+    if (text.length > streamed.length && text.startsWith(streamed)) {
+      queue.push(text.slice(streamed.length));
     }
     settled = true;
     wake();
