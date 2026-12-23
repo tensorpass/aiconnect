@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type {
-  AiConnect, ChatRequest, ChatResponse, ConnectionState, ProviderSession, ToolCallOptions, ToolSource,
+  AiConnect, ChatRequest, ChatResponse, ConnectionState, ProviderSession, ToolCall, ToolCallOptions, ToolSource,
 } from '@tensorpass/aiconnect';
 import type { UseAiChatOptions } from './useAiChat.ts';
 import { answer, bookSession, cells, connect, runCleanups, useAiChat } from './chatHook.testing.ts';
@@ -193,4 +193,42 @@ test('the end of the sign in drops the tasks the tab kept for its conversation, 
     await settle();
     assert.equal(calls.length, 2);
     assert.notEqual(calls[1].conversationId, first);
+  });
+
+test('a blocked call of the sign in that ended runs nothing when the interface calls its Allow anyway afterwards',
+  async (t) => {
+    openTab(t);
+    const order: ToolCall = { id: 'call_0', name: 'place_order', arguments: { file: 4411 } };
+    const block = '{"allow":false,"reason":"The visitor did not confirm the order."}';
+    const first: ProviderSession = { providerId: 'aiwallet', model: 'm', chat: async (request) => {
+      if (request.options?.responseFormat) {
+        return { message: { role: 'assistant', content: block }, finishReason: 'stop', model: 'm' };
+      }
+      const asked = request.messages.some(({ role }) => role === 'tool');
+      return asked ? answer(request, 'The check blocked the order.') : { message: { role: 'assistant',
+        content: 'Ordering.', toolCalls: [order] }, finishReason: 'toolCalls', model: 'm' };
+    } };
+    const next = bookSession('Try Piranesi.');
+    const ran: string[] = [];
+    const tools: ToolSource = {
+      listTools: async () => [{ name: 'place_order', description: 'Orders', inputSchema: { type: 'object' } }],
+      callTool: async (name) => String(ran.push(name)),
+    };
+    const ordering: UseAiChatOptions = { ...options, tools, approval: 'auto' };
+    const { tell } = signedInPage(signedIn(first, 'first-visitor'));
+    useRenderedChat(ordering);
+    await settle();
+    await useRenderedChat(ordering).send('Order with my file 4411');
+    const [blocked] = useRenderedChat(ordering).turns[0].tools;
+    assert.equal(blocked.approval?.status, 'blocked');
+    tell(signedIn(next.session, 'next-visitor'));
+    useRenderedChat(ordering);
+    await settle();
+    await useRenderedChat(ordering).send('A book?');
+    useRenderedChat(ordering);
+    blocked.allowAnyway?.();
+    await settle();
+    await settle();
+    assert.deepEqual(ran, [], 'the first visitor\'s order does not run');
+    assert.deepEqual(next.requests.map(questionsOf), [['A book?']], 'the next visitor\'s model receives nothing of it');
   });

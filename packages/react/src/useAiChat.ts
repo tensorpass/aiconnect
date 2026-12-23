@@ -161,9 +161,12 @@ function useRunContext(options: UseAiChatOptions, chat: ChatState, left: RefObje
   return useCallback(function contextOf(connection: SendContext['connection']): SendContext {
     activeGuardRef.current ??= createChatGuard(guards);
     setGuard(activeGuardRef.current);
+    // A call blocked in this conversation runs only in it: once the chat started again, as New chat or the end of the
+    // sign in that answered does, an interface that still holds the card's `allowAnyway` runs nothing.
+    const restarts = restartsRef.current;
     const allowAnyway = (call: ToolCall) => {
       const now = answeringState(client.state);
-      if (!runningRef.current && !left.current && now) {
+      if (!runningRef.current && !left.current && now && restartsRef.current === restarts) {
         void allowCall(call, contextOf(now));
       }
     };
