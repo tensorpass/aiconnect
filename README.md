@@ -190,7 +190,7 @@ export function App() {
 
 On a first visit, the visitor clicks the floating button and connects their AI in the popup before asking a question. A visitor without the wallet sees an "Add to Chrome" button, named after their browser, that leads to the AI Wallet page.
 
-For an interface of your own, use `useAiChat`, which holds the conversation and runs the tool loop. This chat shows the connect button until the visitor's AI is connected, then each question with its answer as it streams, and a form to ask the next one:
+For an interface of your own, use `useAiChat`, which holds the conversation and runs the tool loop. The form is available whenever `answering` is true. That includes visitors who have [free answers](#free-answers-need-the-site-key) left, even when `connected` is false. Once those answers run out, the connect button replaces the form and the conversation stays visible:
 
 ```tsx
 // src/Chat.tsx
@@ -203,7 +203,7 @@ const SYSTEM = 'You recommend books from this site\'s catalog. Always search the
 const tools = new McpToolSource('/api/mcp');
 
 export function Chat() {
-  const { turns, send, stop, busy, error, connected } = useAiChat({ system: SYSTEM, tools });
+  const { turns, send, stop, busy, error, answering } = useAiChat({ system: SYSTEM, tools });
   const [question, setQuestion] = useState('');
 
   const ask = (event: FormEvent<HTMLFormElement>) => {
@@ -212,9 +212,6 @@ export function Chat() {
     setQuestion('');
   };
 
-  if (!connected) {
-    return <ConnectButton />;
-  }
   return (
     <section>
       {turns.map((turn, index) => (
@@ -224,10 +221,12 @@ export function Chat() {
         </article>
       ))}
       {error ? <p role="alert">{error}</p> : null}
-      <form onSubmit={ask}>
-        <input value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask a question" />
-        {busy ? <button type="button" onClick={stop}>Stop</button> : <button type="submit">Send</button>}
-      </form>
+      {busy || answering ? (
+        <form onSubmit={ask}>
+          <input value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask a question" />
+          {busy ? <button type="button" onClick={stop}>Stop</button> : <button type="submit">Send</button>}
+        </form>
+      ) : <ConnectButton />}
     </section>
   );
 }

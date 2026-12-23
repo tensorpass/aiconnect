@@ -133,7 +133,8 @@ function unconnectedPage(status: 'disconnected' | 'noWallet' | 'free',
   link: Partial<ConnectionState & { status: 'connected' }> = {}) {
   const { session } = bookSession();
   connect(session, link);
-  const { client } = cells.context as { client: AiConnect & { state: ConnectionState } };
+  const provider = cells.context as { client: AiConnect & { state: ConnectionState }; state: ConnectionState };
+  const { client } = provider;
   const connected = client.state;
   const free: ConnectionState = { status: 'noWallet', free: { session, left: 2 } };
   let follow: (state: ConnectionState) => void = () => undefined;
@@ -142,7 +143,12 @@ function unconnectedPage(status: 'disconnected' | 'noWallet' | 'free',
     follow = listener;
     return () => undefined;
   } });
-  return { connected, free, tell: (state: ConnectionState) => follow(client.state = state) };
+  // A render reads the provider's state, while send reads the client's state directly.
+  provider.state = client.state;
+  return { connected, free, tell: (state: ConnectionState) => {
+    provider.state = state;
+    follow(client.state = state);
+  } };
 }
 
 for (const status of ['noWallet', 'disconnected'] as const) {
@@ -212,6 +218,29 @@ test('a sign out of the web account that connected the page forgets the conversa
   useRenderedChat(options);
   await settle();
   assert.equal(tab.size, 0, 'the page keeps nothing once no AI answers it');
+});
+
+test('the chat can answer before connecting, stops when free answers run out and resumes on connection', async (t) => {
+  openTab(t);
+  const { tell, connected } = unconnectedPage('free');
+  const chat = useRenderedChat(options);
+  await settle();
+  assert.equal(chat.connected, false);
+  assert.equal(chat.answering, true);
+  await chat.send('Which book next?');
+
+  tell({ status: 'noWallet', free: { left: 0, ended: 'free_used' } });
+  const exhausted = useRenderedChat(options);
+  await settle();
+  assert.equal(exhausted.connected, false);
+  assert.equal(exhausted.answering, false);
+  assert.deepEqual(exhausted.turns.map(({ question }) => question), ['Which book next?']);
+
+  tell(connected);
+  const signedIn = useRenderedChat(options);
+  await settle();
+  assert.equal(signedIn.connected, true);
+  assert.equal(signedIn.answering, true);
 });
 
 test('the free answers keep what they answer for the next page they answer, past their end', async (t) => {
