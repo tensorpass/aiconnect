@@ -12,9 +12,10 @@ function finds(text, query) {
 }
 
 test('an Amharic word finds its page in each of its spellings', () => {
-  // World, sun, peace, work and power.
+  // World, sun, peace, work and power, then after, Gondar, number, water and is.
   for (const spellings of [['ዓለም', 'አለም', 'ዐለም'], ['ፀሐይ', 'ጸሐይ', 'ፀሀይ', 'ጸሀይ'], ['ሠላም', 'ሰላም'], ['ሥራ', 'ስራ'],
-    ['ኃይል', 'ሃይል', 'ሀይል', 'ኀይል']]) {
+    ['ኃይል', 'ሃይል', 'ሀይል', 'ኀይል'],
+    ['በኋላ', 'በኃላ', 'በሗላ'], ['ጎንደር', 'ጐንደር'], ['ቁጥር', 'ቊጥር'], ['ውሃ', 'ዉሃ'], ['ነው', 'ነዉ']]) {
     for (const written of spellings) {
       for (const query of spellings) {
         assert.ok(finds(`${written} 2026`, query), `the page says ${written}, the visitor asks ${query}`);
@@ -28,6 +29,10 @@ test('each letter keeps its vowel', () => {
   assert.deepEqual(tokenize('ሠሡሢሣሤሥሦ'), ['ሰሱሲሳሴስሶ']);
   assert.deepEqual(tokenize('ዐዑዒዓዔዕዖ'), ['አኡኢአኤእኦ']);
   assert.deepEqual(tokenize('ፀፁፂፃፄፅፆ'), ['ጸጹጺጻጼጽጾ']);
+});
+
+test('a letter such as ኋ or ጐ is stored as the letter people often write in its place', () => {
+  assert.deepEqual(tokenize('ሗኋቈቊኰጐዉ'), ['ሀሀቆቁኮጎው']);
 });
 
 test('two different Amharic words stay apart', () => {

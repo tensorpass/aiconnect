@@ -22,15 +22,15 @@ const STOP_WORDS = new Set([
   'את', 'של', 'על', 'עם', 'זה', 'מה', 'איך', 'יש', 'לא', 'גם', 'או',
 ]);
 const HEBREW_PREFIXES = /^[והבלמשכ](?=[֐-׿]{3,})/u;
-// Amharic letters that sound the same, and below each one the letter it is stored as: people write the same word
+// Amharic letters that sound alike, and below each one the letter it is stored as: people write the same word
 // with either, such as "ዓለም" and "አለም" (world).
-const AMHARIC_WRITTEN = 'ሃሐሑሒሓሔሕሖኀኁኂኃኄኅኆሠሡሢሣሤሥሦኣዐዑዒዓዔዕዖፀፁፂፃፄፅፆ';
-const AMHARIC_STORED = 'ሀሀሁሂሀሄህሆሀሁሂሀሄህሆሰሱሲሳሴስሶአአኡኢአኤእኦጸጹጺጻጼጽጾ';
+const AMHARIC_WRITTEN = 'ሃሐሑሒሓሔሕሖኀኁኂኃኄኅኆሠሡሢሣሤሥሦኣዐዑዒዓዔዕዖፀፁፂፃፄፅፆሗኋቈቊኰጐዉ';
+const AMHARIC_STORED = 'ሀሀሁሂሀሄህሆሀሁሂሀሄህሆሰሱሲሳሴስሶአአኡኢአኤእኦጸጹጺጻጼጽጾሀሀቆቁኮጎው';
 const AMHARIC_LETTERS = new RegExp(`[${AMHARIC_WRITTEN}]`, 'gu');
 
 // Words as the index stores them: lower case, accents removed, a final plural "s" dropped, and in Hebrew
 // the word with and without its one letter prefix (ה, ו, ב, ל, מ, ש, כ).
-// Amharic letters that sound the same are stored as one letter.
+// Amharic letters that sound alike are stored as one letter.
 /** @param {string} text @returns {string[]} */
 export function tokenize(text) {
   const plain = String(text).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
