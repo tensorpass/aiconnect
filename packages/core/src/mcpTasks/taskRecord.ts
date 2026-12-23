@@ -4,10 +4,11 @@
 // id alone, under a key that names the conversation, the server and the call:
 // `aiconnect:task:<conversation id>:<server address>:<call id>`, the conversation id written with
 // `encodeURIComponent`. The record lives in the tab's sessionStorage, where the chat keeps its conversation, so it
-// lasts as long as that conversation and no other site reads it. A call with no conversation id, and a page with no
-// such storage, as a background worker or a server render, keep it in memory for the page's life. An entry goes once
-// its task ended, and `forgetConversationTasks` drops the entries of a conversation the chat forgot, as at New chat or
-// at the end of the sign in that answered it.
+// lasts as long as that conversation and no other site reads it. A page with no such storage, as a background worker
+// or a server render, keeps it in memory for the page's life. A call with no conversation id gets no entry, since two
+// conversations without one could share a source and an id (mcpToolSource.ts). An entry goes once its task ended, and
+// `forgetConversationTasks` drops the entries of a conversation the chat forgot, as at New chat or at the end of the
+// sign in that answered it.
 //
 // Version 0.1.26 kept its entries under `aiconnect:mcp-task:<server address>:<call id>`, with no conversation. The
 // source reads none of them and drops those of its server as it starts (`TaskRecord`).
@@ -45,10 +46,10 @@ export function forgetConversationTasks(conversationId: string, storage: Storage
   }
 }
 
-// Where a call's task is recorded: the id of the model's call, and the conversation it belongs to when it has one.
+// Where a call's task is recorded: the id of the model's call, and the conversation it belongs to.
 export interface CallAddress {
   callId: string;
-  conversationId?: string;
+  conversationId: string;
 }
 
 export class TaskRecord {
@@ -65,34 +66,25 @@ export class TaskRecord {
     }
   }
 
-  // The key of the call in the tab's storage, or null for a call of no conversation, which the tab does not keep.
-  private stored({ callId, conversationId }: CallAddress): string | null {
-    return conversationId === undefined ? null : `${conversationPrefix(conversationId)}${this.server}:${callId}`;
-  }
-
-  private remembered({ callId, conversationId }: CallAddress): string {
-    return JSON.stringify([conversationId ?? null, callId]);
+  // The key of the call, in the tab's storage and in memory.
+  private keyOf({ callId, conversationId }: CallAddress): string {
+    return `${conversationPrefix(conversationId)}${this.server}:${callId}`;
   }
 
   get(call: CallAddress): string | null {
-    const key = this.stored(call);
-    const kept = key === null ? null : attempt(() => tabStorage()?.getItem(key) ?? null);
-    return kept ?? this.memory.get(this.remembered(call)) ?? null;
+    const key = this.keyOf(call);
+    return attempt(() => tabStorage()?.getItem(key) ?? null) ?? this.memory.get(key) ?? null;
   }
 
   set(call: CallAddress, taskId: string): void {
-    this.memory.set(this.remembered(call), taskId);
-    const key = this.stored(call);
-    if (key !== null) {
-      attempt(() => tabStorage()?.setItem(key, taskId));
-    }
+    const key = this.keyOf(call);
+    this.memory.set(key, taskId);
+    attempt(() => tabStorage()?.setItem(key, taskId));
   }
 
   delete(call: CallAddress): void {
-    this.memory.delete(this.remembered(call));
-    const key = this.stored(call);
-    if (key !== null) {
-      attempt(() => tabStorage()?.removeItem(key));
-    }
+    const key = this.keyOf(call);
+    this.memory.delete(key);
+    attempt(() => tabStorage()?.removeItem(key));
   }
 }

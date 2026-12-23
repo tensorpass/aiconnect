@@ -58,15 +58,15 @@ test('the task one conversation left answers no call of another conversation wit
   assert.equal(tab.size, 1, 'the first conversation keeps its task');
 });
 
-test('a call of no conversation keeps its task in the page\'s memory and out of the tab', async (t) => {
-  const tab = openTab(t);
-  const { url, before } = await leftTask(t);
-  assert.equal(tab.size, 0);
-  const held = before.resume('report', 'call_0', { signal: pageLeftAtEnd(t) });
-  held?.catch(() => {});
-  assert.notEqual(held, null, 'the page that started it still finds it');
-  assert.equal(new McpToolSource(url).resume('report', 'call_0'), null);
-});
+test('a call of no conversation records no task, so a loop of another one that shares the source resumes none',
+  async (t) => {
+    const tab = openTab(t);
+    const { before } = await leftTask(t);
+    assert.equal(tab.size, 0);
+    const held = before.resume('report', 'call_0', { signal: pageLeftAtEnd(t) });
+    held?.catch(() => {});
+    assert.equal(held, null);
+  });
 
 test('a record 0.1.26 kept under the call id alone is dropped as the source starts and resumes nothing', async (t) => {
   const tab = openTab(t);

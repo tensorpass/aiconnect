@@ -340,7 +340,9 @@ export class McpToolSource implements ToolSource {
   ): Promise<string | ToolResultPart[]> {
     const meta = approvalToken ? { _meta: { [APPROVAL_TOKEN_META]: approvalToken } } : {};
     const params: ToolCallParams = { name, arguments: args, ...meta };
-    const call = callId === undefined ? null : { callId, ...(conversationId !== undefined && { conversationId }) };
+    // A call of no conversation gets no record, since another conversation without one may share this source and
+    // the call's id.
+    const call = callId !== undefined && conversationId !== undefined ? { callId, conversationId } : null;
     const onTask = (taskId: string) => call && this.tasks.set(call, taskId);
     const outcome = await this.tracked(call, signal, () => this.outcome({ name, params, signal, onTask }));
     return readOutcome(outcome, images);
@@ -372,14 +374,18 @@ export class McpToolSource implements ToolSource {
   }
 
   // Gives null at once, before any request, when the source recorded no task for the call `callId` of the conversation
-  // `options.conversationId`, as for a call that ran as an ordinary call or a call of another conversation; the loop
-  // then gives the call the interrupted result with no card. Otherwise it waits for that task, recorded on this page or
-  // an earlier one, with no `tools/call`, and gives its result checked against the output schema of the tool `name`.
-  // A task the server no longer knows, and a server that no longer runs tools as tasks, give the interrupted result.
-  // Aborting `signal` with the visitor's Stop cancels the task, and any other reason stops the wait.
+  // `options.conversationId`, as for a call that ran as an ordinary call, a call of another conversation or a call of
+  // no conversation, which the source records nothing for; the loop then gives the call the interrupted result with
+  // no card. Otherwise it waits for that task, recorded on this page or an earlier one, with no `tools/call`, and gives
+  // its result checked against the output schema of the tool `name`. A task the server no longer knows, and a server
+  // that no longer runs tools as tasks, give the interrupted result. Aborting `signal` with the visitor's Stop cancels
+  // the task, and any other reason stops the wait.
   resume(name: string, callId: string, options: ToolResumeOptions = {}): Promise<string | ToolResultPart[]> | null {
     const { conversationId } = options;
-    const call = { callId, ...(conversationId !== undefined && { conversationId }) };
+    if (conversationId === undefined) {
+      return null;
+    }
+    const call = { callId, conversationId };
     const taskId = this.tasks.get(call);
     return taskId === null ? null : this.resumeHeld(name, call, taskId, options);
   }

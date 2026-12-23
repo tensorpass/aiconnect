@@ -256,7 +256,7 @@ function useSaving(key: string | null, { turns, busy }: KeptRun, latest: RefObje
 // Keeps the conversation under the chat's key. Returns whether the page took a kept conversation back, for a module
 // to open again where the visitor left it, `forget`, which New chat calls, `keep`, which keeps it at once, and
 // `conversationId`, which gives the id the chat's runs pass to the tool source, or undefined for a chat that keeps no
-// conversation, whose source keeps its tasks for the page's life alone.
+// conversation, whose calls the source records no task for.
 export function useKeptConversation(kept: KeptChat): {
   restored: boolean; forget: () => void; keep: () => void; conversationId: () => string | undefined;
 } {
