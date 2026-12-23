@@ -129,11 +129,13 @@ async function answer(protocol: WireProtocol, wire: WireRequest, session: Provid
   const stop = () => controller.abort(new DOMException('The SDK stopped reading the answer', 'AbortError'));
   const context = { id: crypto.randomUUID(), created: Math.floor(Date.now() / 1000), wire };
   const walletAnswer = askWallet(session, { ...wire.request, signal: controller.signal });
+  // The wallet may ignore the signal and answer late, or never: a request the SDK stops before the answer or
+  // its start arrives rejects at once with the signal's reason, and the late answer is dropped.
   if (!wire.stream) {
-    return jsonResponse(200, protocol.body(await walletAnswer.result, context));
+    return jsonResponse(200, protocol.body(await untilStopped(walletAnswer.result, signal), context));
   }
   // The stream opens once the wallet names who answers; a failure before that is an HTTP error.
-  await walletAnswer.started;
+  await untilStopped(walletAnswer.started, signal);
   return streamResponse(protocol, walletAnswer, context, stop);
 }
 

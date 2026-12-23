@@ -212,3 +212,109 @@ test('the OpenAI SDK fails on attempt 1 with BadRequestError instead of retrying
   );
   assert.equal(attempts, 1);
 });
+
+// No import to add: these blocks use only `assert`, `test`, `ConnectedState`, `ProviderSession`, `createWalletFetch`,
+// `CHAT_URL`, `approvingWallet` and `settle`, already in walletFetch.test.ts, and Node's global `process`.
+
+// A wallet that ignores the signal, as a local session can (#1058): its answer waits for `release` and it never
+// calls `onStart`. `reached` settles once the chat reaches the session.
+function ignoringWallet() {
+  let release: () => void = () => undefined;
+  let reach: () => void = () => undefined;
+  const reached = new Promise<void>((resolve) => {
+    reach = resolve;
+  });
+  const session: ProviderSession = {
+    providerId: 'local',
+    model: '',
+    chat: () => {
+      reach();
+      return new Promise((resolve) => {
+        release = () => resolve({ message: { role: 'assistant', content: 'Late' }, finishReason: 'stop', model: 'm' });
+      });
+    },
+  };
+  const state: ConnectedState = { status: 'connected', providerName: 'Local', session };
+  return { reached, release: () => release(), fetch: createWalletFetch(async () => state) };
+}
+
+// The work's outcome, or a failure once a short wait passes, so a fetch that never settles fails its test instead
+// of holding the suite.
+function within<T>(work: Promise<T>, ms = 200): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`still waiting after ${ms} ms`)), ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
+const isReason = (reason: Error) => (error: unknown) => {
+  assert.equal(error, reason);
+  return true;
+};
+
+for (const stream of [false, true]) {
+  const streamed = stream ? ', streamed' : '';
+  test(
+    `a request stopped after the wallet is asked rejects at once with its reason, ignored by the wallet${streamed}`,
+    { timeout: 5_000 },
+    async (t) => {
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown) => void unhandled.push(reason);
+      process.on('unhandledRejection', onUnhandled);
+      t.after(() => process.off('unhandledRejection', onUnhandled));
+      const wallet = ignoringWallet();
+      t.after(wallet.release);
+      const controller = new AbortController();
+      const reason = new Error('The app stopped the answer');
+      const asked = wallet.fetch(CHAT_URL, {
+        method: 'POST',
+        signal: controller.signal,
+        body: JSON.stringify({ model: 'x', stream, messages: [{ role: 'user', content: 'Hi' }] }),
+      });
+      await within(wallet.reached);
+      controller.abort(reason);
+      // The wallet has not answered: the request settles on the abort alone.
+      await assert.rejects(within(asked), isReason(reason));
+      // Its late answer is dropped.
+      wallet.release();
+      await settle();
+      assert.deepEqual(unhandled, []);
+    },
+  );
+}
+
+// The order of #1058: the late answer arrives after the stop and before the app reads the fetch. A whole answer
+// resolved with it as a 200.
+test('a request stopped after the wallet is asked does not resolve with the late answer', { timeout: 5_000 },
+  async () => {
+    const wallet = ignoringWallet();
+    const controller = new AbortController();
+    const reason = new Error('The app stopped the answer');
+    const asked = wallet.fetch(CHAT_URL, {
+      method: 'POST',
+      signal: controller.signal,
+      body: JSON.stringify({ model: 'x', messages: [{ role: 'user', content: 'Hi' }] }),
+    });
+    await within(wallet.reached);
+    controller.abort(reason);
+    wallet.release();
+    await assert.rejects(within(asked), isReason(reason));
+  });
+
+for (const stream of [false, true]) {
+  test(`a wallet that answers a request whose signal never aborts answers 200${stream ? ', streamed' : ''}`,
+    async () => {
+      const wallet = approvingWallet();
+      wallet.approve();
+      const controller = new AbortController();
+      const response = await within(wallet.fetch(CHAT_URL, {
+        method: 'POST',
+        signal: controller.signal,
+        body: JSON.stringify({ model: 'x', stream, messages: [{ role: 'user', content: 'Hi' }] }),
+      }));
+      assert.equal(response.status, 200);
+      assert.match(await within(response.text()), /Hello/);
+      assert.equal(wallet.chats.length, 1);
+    });
+}
