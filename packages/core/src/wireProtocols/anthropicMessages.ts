@@ -159,10 +159,21 @@ function failedResult(result: string | ToolResultPart[]): string | ToolResultPar
   return [{ type: 'text', text: toolError(toolResultText(result)) }, ...result.filter((part) => part.type === 'image')];
 }
 
+// The id that ties a tool_use to the tool_result answering it, which Anthropic requires on both. Read as an empty
+// text, a tool_use and a tool_result that both left it out answered each other though no id tied them, and a number
+// matched a number in the lookup of the tool's name, then reached the chat format, whose ids are texts.
+function toolIdOf(block: WireBlock, field: 'id' | 'tool_use_id', missing: string): string {
+  const id = optionalText(block[field], field);
+  if (!id) {
+    throw unsupported(missing);
+  }
+  return id;
+}
+
 // A user turn carries the results of the previous tool calls first, then what the user wrote.
 function readUser(blocks: WireBlock[], names: Map<string, string>): ChatMessage[] {
   const results = blocks.filter((block) => block.type === 'tool_result').map((block): ChatMessage => {
-    const toolCallId = block.tool_use_id ?? '';
+    const toolCallId = toolIdOf(block, 'tool_use_id', 'a tool_result block without a tool_use_id');
     const result = toolResultContent(blocksOf(block.content).map(partOf));
     // A result the SDK marks as an error reads as the conversation loop writes a failed tool's.
     const content = block.is_error ? failedResult(result) : result;
@@ -174,7 +185,9 @@ function readUser(blocks: WireBlock[], names: Map<string, string>): ChatMessage[
 
 function readAssistant(blocks: WireBlock[], names: Map<string, string>): ChatMessage {
   const toolCalls: ToolCall[] = blocks.filter((block) => block.type === 'tool_use').map((block) => ({
-    id: block.id ?? '', name: block.name ?? '', arguments: block.input ?? {},
+    id: toolIdOf(block, 'id', 'a tool_use block without an id'),
+    name: block.name ?? '',
+    arguments: block.input ?? {},
   }));
   toolCalls.forEach((call) => names.set(call.id, call.name));
   const content = textOf(blocks.filter((block) => block.type !== 'tool_use').map(partOf));

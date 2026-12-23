@@ -174,3 +174,50 @@ test('the text blocks of the system prompt reach the model as paragraphs, so ins
     role: 'system', content: 'You are the bookshop assistant.\n\nCatalog: Dune, 12 EUR',
   });
 });
+
+
+// The id ties a tool_use to the tool_result answering it, and Anthropic requires it on both. Read as an empty text, a
+// tool_use and a tool_result that both left it out answered each other though no id tied them (#1062).
+test('a tool_use without an id or a tool_result without a tool_use_id is refused with a 400 that names it', () => {
+  const call = (block: Record<string, unknown>) => ({
+    role: 'assistant', content: [{ type: 'tool_use', name: 'cover', input: {}, ...block }],
+  });
+  const answer = (block: Record<string, unknown>) => ({
+    role: 'user', content: [{ type: 'tool_result', content: 'The cover', ...block }],
+  });
+  const noId = 'AI Wallet does not take a tool_use block without an id';
+  const noToolUseId = 'AI Wallet does not take a tool_result block without a tool_use_id';
+  const refusals: [Record<string, unknown>[], string][] = [
+    // (a) Both left out: on main they read as a pair under the id ''.
+    [[call({}), answer({})], noId],
+    // (b) The result alone left it out: on main a 400 of another wording, "A tool result answers , which no earlier
+    // tool call made".
+    [[COVER_CALL, answer({})], noToolUseId],
+    [[COVER_CALL, answer({ tool_use_id: '' })], noToolUseId],
+    [[COVER_CALL, answer({ tool_use_id: null })], noToolUseId],
+    // (c) A tool_use without an id and no result after it: on main it read as a call of id ''.
+    [[call({})], noId],
+    [[call({ id: '' })], noId],
+    [[call({ id: null })], noId],
+    // An id that is not a text, refused as optionalText refuses the block's other fields: on main the number 7 found
+    // the number 7 in the lookup of the tool's name and reached the chat format, whose ids are texts.
+    [[call({ id: 7 }), answer({ tool_use_id: 7 })], 'The field id of the request is not a text'],
+    [[call({ id: ['c1'] })], 'The field id of the request is not a text'],
+    [[COVER_CALL, answer({ tool_use_id: 7 })], 'The field tool_use_id of the request is not a text'],
+  ];
+  for (const [turns, message] of refusals) {
+    assert.throws(() => read({ messages: [...QUESTION, ...turns] }), {
+      name: 'WalletRequestError', status: 400, message,
+    }, JSON.stringify(turns));
+  }
+});
+
+// (d) Control, passing on main too: a tool_use and its tool_result that carry the id read as before.
+test('a tool_use and the tool_result that carry its id still read as a call and its result', () => {
+  const answer = { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c1', content: 'The cover' }] };
+  assert.deepEqual(read({ messages: [...QUESTION, COVER_CALL, answer] }).request.messages, [
+    { role: 'user', content: 'Weather in Paris?' },
+    { role: 'assistant', content: '', toolCalls: [{ id: 'c1', name: 'cover', arguments: {} }] },
+    { role: 'tool', toolCallId: 'c1', name: 'cover', content: 'The cover' },
+  ]);
+});
