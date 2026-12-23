@@ -1,0 +1,133 @@
+<!doctype html>
+<!--
+  An e-commerce product page with an "Ask about this product" chat.
+  One script tag from jsDelivr defines <aiconnect-chat>. The chat answers
+  from this page's product data through two in-page tools (product.mjs),
+  so the example needs no backend and no MCP server. Each answer runs on
+  the visitor's own AI account; the store pays nothing per answer.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Trail Runner X2 — NorthPeak Store</title>
+    <style>
+      body {
+        margin: 0;
+        background: var(--aic-ground, #f7f7f5);
+        color: var(--aic-ink, #1a1a1a);
+        font-family: system-ui, sans-serif;
+      }
+      main {
+        display: grid;
+        gap: 24px;
+        max-width: 860px;
+        margin: 0 auto;
+        padding: 32px 20px 80px;
+      }
+      .product {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 24px;
+      }
+      @media (max-width: 640px) {
+        .product {
+          grid-template-columns: 1fr;
+        }
+      }
+      .photo {
+        display: grid;
+        place-items: center;
+        min-height: 260px;
+        border: 1px solid var(--aic-border, #ddd);
+        border-radius: 16px;
+        font-size: 96px;
+        background: #eef4ee;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: clamp(28px, 4vw, 40px);
+        letter-spacing: -0.02em;
+      }
+      .price {
+        font-size: 24px;
+        font-weight: 700;
+        margin: 8px 0;
+      }
+      p {
+        color: var(--aic-muted, #555);
+        line-height: 1.55;
+      }
+      .sizes {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 12px 0;
+      }
+      .sizes span {
+        border: 1px solid var(--aic-border, #ccc);
+        border-radius: 8px;
+        padding: 6px 12px;
+      }
+      .sizes .out {
+        opacity: 0.45;
+        text-decoration: line-through;
+      }
+      aiconnect-chat {
+        --aic-inline-height: 560px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section class="product">
+        <div class="photo" aria-hidden="true">👟</div>
+        <div>
+          <h1>Trail Runner X2</h1>
+          <p>NorthPeak · Waterproof trail running shoe · 285 g</p>
+          <p class="price">$129</p>
+          <p>
+            A lightweight trail running shoe with a waterproof membrane, grippy
+            outsole and cushioned midsole for wet, rocky paths.
+          </p>
+          <div class="sizes" aria-label="Sizes (EU)">
+            <span>40</span><span>41</span><span class="out">42</span
+            ><span>43</span><span>44</span><span>45</span>
+          </div>
+          <p>
+            Free shipping over $75 · Delivery in 2–4 business days · Free 60-day
+            returns
+          </p>
+        </div>
+      </section>
+      <section>
+        <h2>Ask about this product</h2>
+        <p>
+          The assistant answers from this product's data — price, sizes, stock,
+          shipping and returns — on your own AI account.
+        </p>
+        <aiconnect-chat
+          variant="inline"
+          heading="Product assistant"
+          credit
+          system="You answer questions about the Trail Runner X2 shoe sold on this page. Always call get_product before answering about price, waterproofing, weight, colors, shipping, returns or warranty, and call check_size before answering about a size. If the tools do not cover a question, say so instead of guessing. Answer in the visitor's language."
+          suggestions='["Is it waterproof?", "Do you have size 43?", "How long is delivery?"]'
+          tool-labels='{"get_product": "Reading the product details", "check_size": "Checking size availability"}'
+        ></aiconnect-chat>
+      </section>
+    </main>
+    <script type="module">
+      import { productTools } from "./product.mjs";
+      // A static page gives the chat its tools through the element's
+      // `tools` property. It may be set before the SDK script loads;
+      // the element takes the value over when the script defines it.
+      document.querySelector("aiconnect-chat").tools = productTools;
+    </script>
+    <!-- For a real store, add your site key to the script tag:
+         data-site-key="tpk_..."  (npx @tensorpass/aiconnect site-key shop.example) -->
+    <script
+      src="https://cdn.jsdelivr.net/npm/@tensorpass/aiconnect-elements@0.1/dist/aiconnect-elements.js"
+      defer
+    ></script>
+  </body>
+</html>
