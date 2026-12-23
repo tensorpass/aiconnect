@@ -1,11 +1,5 @@
 <!doctype html>
-<!--
-  An e-commerce product page with an "Ask about this product" chat.
-  One script tag from jsDelivr defines <aiconnect-chat>. The chat answers
-  from this page's product data through two in-page tools (product.mjs),
-  so the example needs no backend and no MCP server. Each answer runs on
-  the visitor's own AI account; the store pays nothing per answer.
--->
+
 <html lang="en">
   <head>
     <meta charset="utf-8" />
@@ -118,13 +112,10 @@
     </main>
     <script type="module">
       import { productTools } from "./product.mjs";
-      // A static page gives the chat its tools through the element's
-      // `tools` property. It may be set before the SDK script loads;
-      // the element takes the value over when the script defines it.
+
       document.querySelector("aiconnect-chat").tools = productTools;
     </script>
-    <!-- For a real store, add your site key to the script tag:
-         data-site-key="tpk_..."  (npx @tensorpass/aiconnect site-key shop.example) -->
+
     <script
       src="https://cdn.jsdelivr.net/npm/@tensorpass/aiconnect-elements@0.1/dist/aiconnect-elements.js"
       defer
