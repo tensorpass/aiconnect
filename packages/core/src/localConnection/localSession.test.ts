@@ -58,6 +58,15 @@ test('a hand over whose jwk is null is not taken into the tab', async () => {
   assert.equal(storage.getItem(STORAGE_KEY), null);
 });
 
+test('a hand over whose jwk is an array is not taken into the tab', async () => {
+  const storage = memoryStorage();
+  const siteStorage = memoryStorage();
+  const handed = { ...(await validSession()), jwk: [] };
+  siteStorage.setItem(HANDED_KEY, JSON.stringify({ [handed.id as string]: handed }));
+  assert.equal(new SessionStore(storage, siteStorage).adopt(landingOn(handed.id), 2_000), false);
+  assert.equal(storage.getItem(STORAGE_KEY), null);
+});
+
 test('the session a hand over left is taken into the tab, with the landing\'s code', async () => {
   const storage = memoryStorage();
   const siteStorage = memoryStorage();
