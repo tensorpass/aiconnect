@@ -12,9 +12,8 @@
 //
 // A web account's conversation is kept with its sign in, and a page another sign in answers forgets it in place of
 // taking it back, whatever account it is (savedConversation.ts). A chat that still shows the turns of a sign in that
-// ended, as `useAiChat` does on the page where the visitor signed out, or a chat React kept hidden meanwhile, keeps
-// them for no one: written with the next sign in, they would reach that sign in's next page. The modules start such a
-// chat again (useModuleChat.ts), and New chat does for any chat.
+// ended keeps them for no one, since written with the next sign in they would reach that sign in's next page. Such a
+// chat starts again as it sees the end of the sign in (`useSignInEnd`, useAiChat.ts), and this rule holds until then.
 //
 // TensorPass's free answers, which `answeringState` names as the TensorPass account, keep their own conversation,
 // marked `free`. A page they answer takes back only theirs and leaves another account's for that account to take back

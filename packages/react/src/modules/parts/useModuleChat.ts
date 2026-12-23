@@ -8,11 +8,11 @@
 // Safari carries that question, which comes back in Safari as a draft in the question box (useDraftText.ts). The
 // conversation is kept for the tab's visit under a key named after the module's form (savedConversation.ts).
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { answeringState } from '@tensorpass/aiconnect';
 import type { ApprovalSetting, ConnectionState, GuardPolicy, ToolSource } from '@tensorpass/aiconnect';
 import { useAiConnect } from '../../AiConnectProvider.tsx';
-import { useChatKeptUnder } from '../../useAiChat.ts';
+import { useChatKeptUnder, useSignInEnd } from '../../useAiChat.ts';
 import { useConversationKey } from '../../useKeptConversation.ts';
 import type { ChatVariant } from '../../savedConversation.ts';
 import type { AskedQuestion, ChatTurn } from '../../useAiChat.ts';
@@ -114,39 +114,6 @@ function useCarriedDraft(): string {
   return draft;
 }
 
-// Whether the sign in of the web account that answered in `before` ended by `next`: the page lost its connection, or
-// connected with another sign in, or with the wallet alone, which no web account answers beside.
-function signInEnded(before: ConnectionState, next: ConnectionState): boolean {
-  if (before.status !== 'connected' || !before.account) {
-    return false;
-  }
-  if (next.status !== 'connected') {
-    return true;
-  }
-  return next.account ? next.signInId !== before.signInId : next.otherSource === undefined;
-}
-
-// Starts the conversation again when the sign in of the web account that answered it ends, by the visitor, because
-// its credential stopped opening the account, or because another sign in replaced it: its answers and errors belong
-// to that sign in. React unmounts the effects of a module it keeps hidden, as in an Activity, which Next.js uses for
-// the pages a visitor left, so the module reads the state again as it is shown, before the page paints, and compares
-// it with the last one it saw.
-function useResetOnSignOut(reset: () => void) {
-  const { client } = useAiConnect();
-  const previous = useRef<ConnectionState>(client.state);
-  useLayoutEffect(() => {
-    const follow = (next: ConnectionState) => {
-      const before = previous.current;
-      previous.current = next;
-      if (signInEnded(before, next)) {
-        reset();
-      }
-    };
-    follow(client.state);
-    return client.subscribe(follow);
-  }, [client, reset]);
-}
-
 // The refusals that end TensorPass's free answers on the page (freeAnswers.ts of the core).
 const FREE_ENDED = new Set<string>(['free_used', 'free_busy', 'free_refused']);
 
@@ -175,7 +142,8 @@ export function useModuleChat({ system, tools, mcp, guards, toolImages, approval
     resetChat();
     forget();
   }, [resetChat, forget]);
-  useResetOnSignOut(reset);
+  // The chat starts again as the sign in that answered it ends (useAiChat.ts), and the question it kept goes with it.
+  useSignInEnd(forget);
 
   useFreeEnd(chat.refusal, turns, dropFailedTurn, ask);
 

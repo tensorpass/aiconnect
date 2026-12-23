@@ -281,6 +281,21 @@ export function webSignInOf(state: ConnectionState): string | null | undefined {
   return SETTLING.has(state.status) ? undefined : null;
 }
 
+// Whether the sign in of the web account that answered in `before` ended by `next`: the page lost its connection, or
+// connected with another account or another sign in, or with the wallet alone, which no web account answers beside.
+export function signInEnded(before: ConnectionState, next: ConnectionState): boolean {
+  if (before.status !== 'connected' || !before.account) {
+    return false;
+  }
+  if (next.status !== 'connected') {
+    return true;
+  }
+  if (!next.account) {
+    return next.otherSource === undefined;
+  }
+  return next.account !== before.account || next.signInId !== before.signInId;
+}
+
 // Forgets every conversation the tab kept for a sign in of the accounts the page offers, `offered`, other than the
 // one `state` shows, and all of them once no web account is signed in: the visitor signed out on this page or in
 // another tab, its provider ended the sign in, or another sign in replaced it. The wallet's and the free answers'

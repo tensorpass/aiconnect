@@ -15,13 +15,18 @@
 // task its server keeps: the next page asks the source for its result and continues the turn. A chat that leaves the
 // page, as on a route change, leaves such a task to run. The conversation is kept for the rest of the tab's visit,
 // after each answer and each of those writes, so the next page of the site takes it back (savedConversation.ts). The
-// kinds of call the visitor approved and the classifier's blocks are kept until `reset` or the next page.
+// kinds of call the visitor approved and the classifier's blocks are kept until `reset` or the next page. A chat a web
+// account's sign in answered starts again once that sign in ends on this page or in another tab, and once another sign
+// in replaces it (`useSignInEnd`). It drops its turns and stops its running answer. The session of the sign in that
+// ended sends no request after it (webAccountSource.ts of the core), so the next account receives no request of the
+// conversation.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { RefObject, SetStateAction } from 'react';
 import { answeringState, createApprovalMemory, createChatGuard } from '@tensorpass/aiconnect';
 import type {
-  ApprovalAnswer, ApprovalMemory, ApprovalSetting, ChatGuard, ChatMessage, GuardPolicy, ToolCall, ToolSource,
+  ApprovalAnswer, ApprovalMemory, ApprovalSetting, ChatGuard, ChatMessage, ConnectionState, GuardPolicy, ToolCall,
+  ToolSource,
 } from '@tensorpass/aiconnect';
 import { UNKNOWN_READS } from '@tensorpass/aiconnect/attachments';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
@@ -30,6 +35,7 @@ import type { ToolApproval } from './chatApproval.ts';
 import { allowCall, continueTurn, PAGE_LEFT, resumeWaitingCalls, sendQuestion } from './chatRun.ts';
 import { useCosignWatch } from './cosignWatch.ts';
 import { waitingCalls } from './interruptedCalls.ts';
+import { signInEnded } from './savedConversation.ts';
 import type { AnswerFailure, ChatApproval, RunningAnswer, SendContext } from './chatRun.ts';
 import { useConversationKey, useKeptConversation } from './useKeptConversation.ts';
 
@@ -244,6 +250,26 @@ function useTakeBacks(chat: ChatState, system: string, forget: () => void) {
   return { reset, dropFailedTurn };
 }
 
+// Runs `end` once the sign in of the web account that answered the chat ends, by the visitor, because its credential
+// stopped opening the account, or because another sign in replaced it (`signInEnded`). React unmounts the effects of a
+// chat it keeps hidden, as in an Activity, which Next.js uses for the pages a visitor left, so the chat reads the state
+// again as it is shown, before the page paints, and compares it with the last one it saw.
+export function useSignInEnd(end: () => void): void {
+  const { client } = useAiConnect();
+  const previous = useRef<ConnectionState>(client.state);
+  useLayoutEffect(() => {
+    const follow = (next: ConnectionState) => {
+      const before = previous.current;
+      previous.current = next;
+      if (signInEnded(before, next)) {
+        end();
+      }
+    };
+    follow(client.state);
+    return client.subscribe(follow);
+  }, [client, end]);
+}
+
 // The chat, with its conversation kept under `key` (useKeptConversation.ts), or under none when it is null. The
 // modules give a key of their own form, and their Try again continues a turn whose tools ran before its answer failed
 // with `continueTurn`, which `useAiChat` leaves out.
@@ -263,6 +289,8 @@ export function useChatKeptUnder(options: UseAiChatOptions, key: string | null) 
   useResumedCalls(restored, chat, contextOf, left);
   useCosignWatch(turns, setTurns, options.approval);
   const { reset, dropFailedTurn } = useTakeBacks(chat, system, forget);
+  // The turns, the running answer and the conversation the tab kept belong to the sign in that answered them.
+  useSignInEnd(reset);
 
   const answering = answeringState(state);
   const aiChat = {
