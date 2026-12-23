@@ -1,5 +1,6 @@
 // The direction of the answer's lists: that of the text above them, or of their own first letter, and the same
-// at every piece of a streaming answer once the list has a letter.
+// at every piece of a streaming answer once the list has a letter. An address the page draws apart from the words
+// around it gives no direction, as the browser reads none from it.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -54,6 +55,36 @@ test('a right to left script above U+FFFF reads right to left, and a left to rig
   for (const text of ['\u{10330}', '\u{1D400}', '\u{20000}']) {
     assert.equal(firstStrongDirection(text), 'ltr', text);
   }
+});
+
+// A Hebrew sentence that opens with an address, a link the page draws apart from its words (AnswerRuns.tsx), and the
+// blocks the direction of its words decides.
+const RETURNS = 'https://shop.example/returns — כאן מדיניות ההחזרות';
+
+test('a list after a Hebrew sentence that opens with an address is right to left, as that sentence is', () => {
+  const directions = listDirections(`${RETURNS}:\n\n- החזרה תוך 30 יום\n- Piranesi`);
+  assert.ok(directions.length > 10);
+  assert.deepEqual(new Set(directions), new Set(['rtl']));
+  const [, list] = answerBlocks(`<mailto:help@shop.example> — כתבו לנו:\n- שאלה\n- Gilead`);
+  assert.equal(list.kind === 'list' && list.dir, 'rtl');
+});
+
+test('a list, a table and a quotation whose Hebrew words open with an address are right to left', () => {
+  const [list] = answerBlocks('1. https://shop.example/he/החזרות — מדיניות ההחזרות\n2. https://shop.example/b — סניף');
+  assert.equal(list.kind === 'list' && list.dir, 'rtl');
+  const [table] = answerBlocks('| https://shop.example/a | חנות |\n| --- | --- |\n| https://shop.example/b | סניף |');
+  assert.equal(table.kind === 'table' && table.dir, 'rtl');
+  const [quote] = answerBlocks(`> ${RETURNS}`);
+  assert.equal(quote.kind === 'quote' && quote.dir, 'rtl');
+});
+
+test('an address gives a list no direction: English words after it keep the list left to right', () => {
+  const [, list] = answerBlocks('https://shop.example/returns has the policy:\n\n- 30 days\n- פריט');
+  assert.equal(list.kind === 'list' && list.dir, 'ltr');
+  // A line that is an address alone has no letter of its own, as a line of numbers has none, so the list takes the
+  // Hebrew line above it.
+  const [, , after] = answerBlocks('קישורים:\n\nhttps://shop.example/returns\n\n- Piranesi');
+  assert.equal(after.kind === 'list' && after.dir, 'rtl');
 });
 
 test('a list and a table under Adlam text are right to left, as the paragraph above them is', () => {

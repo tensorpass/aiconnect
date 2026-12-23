@@ -1,8 +1,9 @@
 // The direction of the answer's blocks. A text reads the direction HTML's `dir="auto"` reads: that of its first
-// letter that has a direction of its own. A table and a quotation name it on their element, since `auto` skips
-// every element that holds a `dir` of its own, such as a list item or a cell, and would read nothing from a block
-// made only of those. A list takes the direction of the text above it, so its numbers or bullets stay in one
-// column whatever its items' words are, and keep their side while it streams.
+// letter that has a direction of its own, outside the addresses the page draws apart from the words around them. A
+// table and a quotation name it on their element, since `auto` skips every element that holds a `dir` of its own,
+// such as a list item or a cell, and would read nothing from a block made only of those. A list takes the direction
+// of the text above it, so its numbers or bullets stay in one column whatever its items' words are, and keep their
+// side while it streams.
 
 import type { InlineRun } from './answerInline.ts';
 import type { AnswerBlock } from './answerMarkdown.ts';
@@ -25,9 +26,19 @@ export function firstStrongDirection(text: string): Direction | undefined {
   return RIGHT_TO_LEFT.test(letter) ? 'rtl' : 'ltr';
 }
 
-/** The text of inline runs, as the reader sees it. */
+/**
+ * The text of inline runs whose letters give the direction of the words around them. A link labelled with its address
+ * carries dir="ltr", which isolates it (AnswerRuns.tsx), so the browser leaves its letters out of the direction of the
+ * paragraph, the item or the cell that holds it, and so does this text: read with them, a Hebrew sentence that opens
+ * with an address was drawn right to left while the list under it put its numbers on the left.
+ */
 export function runsText(runs: InlineRun[]): string {
-  return runs.map((run) => (run.kind === 'text' || run.kind === 'code' ? run.text : runsText(run.runs))).join('');
+  return runs.map((run) => {
+    if (run.kind === 'link' && run.address) {
+      return '';
+    }
+    return run.kind === 'text' || run.kind === 'code' ? run.text : runsText(run.runs);
+  }).join('');
 }
 
 function blockText(block: AnswerBlock): string {
