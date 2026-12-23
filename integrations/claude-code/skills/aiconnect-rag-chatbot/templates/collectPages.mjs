@@ -3,12 +3,25 @@
 // site excludes, stay out, so the chat can only quote what the site already publishes.
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+// HTML replaces these with U+FFFD. String.fromCodePoint throws for a number past Unicode, which stopped the whole
+// index on one page that held such a reference.
+const REPLACEMENT = '\uFFFD';
+
+function numericCharacter(value) {
+  if (!Number.isFinite(value)) {
+    return null;
+  }
+  if (value === 0 || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)) {
+    return REPLACEMENT;
+  }
+  return String.fromCodePoint(value);
+}
 
 function decodeEntities(text) {
   return text.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (whole, code) => {
     if (code.startsWith('#')) {
       const value = code[1].toLowerCase() === 'x' ? parseInt(code.slice(2), 16) : Number(code.slice(1));
-      return Number.isFinite(value) ? String.fromCodePoint(value) : whole;
+      return numericCharacter(value) ?? whole;
     }
     return ENTITIES[code.toLowerCase()] ?? whole;
   });
