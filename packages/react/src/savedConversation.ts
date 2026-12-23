@@ -22,6 +22,11 @@
 // Every page with `AiConnectProvider` forgets the tab's conversations of a sign in that ended as soon as it sees the
 // state without it (`forgetEndedSignIns`), whichever chat it shows, or none.
 //
+// The record holds the conversation's own id too (`conversationId`), 12 random bytes the chat draws as the
+// conversation starts, which each tool call and each resume passes to the tool source. `McpToolSource` keeps the task
+// of a call in the tab under that id and the call's id, so the task of one conversation answers no call of another
+// that reuses the call's id. Forgetting a conversation drops the tasks the tab kept for it (`forgetSaved`).
+//
 // It keeps what the conversation needs to go on, in a size that leaves the tab's storage to the rest of the page,
 // whose web account sign in waits in the same storage. Each turn is kept with its exchange, the messages it added to
 // the transcript, which the chat knows from where each turn's messages begin (`RunningConversation.starts`): a turn
@@ -33,7 +38,7 @@
 // then read back waiting for their result. Past `SAVED_CONVERSATION_LIMIT` characters the oldest turns give way with
 // their exchanges. A conversation that does not read back, or that another version of this format wrote, is dropped.
 
-import { toolResultsForModel } from '@tensorpass/aiconnect';
+import { forgetConversationTasks, toolResultsForModel } from '@tensorpass/aiconnect';
 import type { ChatMessage, ConnectionState, WebAccountId } from '@tensorpass/aiconnect';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import { withInterruptedResults } from './interruptedCalls.ts';
@@ -60,6 +65,8 @@ export interface SavedConversation {
   signInId?: string;
   // True when TensorPass's free answers answered it, which `account` names as the TensorPass account.
   free?: boolean;
+  // The id the chat drew as the conversation started, absent in a record an earlier version kept.
+  conversationId?: string;
 }
 
 interface StoredConversation extends SavedConversation {
@@ -167,9 +174,10 @@ function joined(head: Omit<StoredConversation, 'turns' | 'exchanges'>, turns: st
 // message is serialized once, and none past the first turn that does not fit, so a long conversation costs the size
 // it keeps. Null when the record does not fit even empty of them.
 export function storedText(conversation: SavedConversation, limit = SAVED_CONVERSATION_LIMIT): string | null {
-  const { turns, exchanges, open, account, signInId, free } = conversation;
+  const { turns, exchanges, open, account, signInId, free, conversationId } = conversation;
   const head = {
     format: CONVERSATION_FORMAT, account, ...(signInId && { signInId }), open, ...(free === true && { free }),
+    ...(conversationId && { conversationId }),
   };
   const base = joined(head, [], []).length;
   const keptTurns = new JoinedList();
@@ -186,8 +194,19 @@ export function storedText(conversation: SavedConversation, limit = SAVED_CONVER
   return base > limit ? null : joined(head, keptTurns.pieces, keptExchanges.pieces);
 }
 
+// Forgets the conversation kept under `key`, with the tasks the tab kept for its calls.
 export function forgetSaved(key: string, storage: Storage | null = tabStorage()): void {
+  const kept: unknown = attempt(() => JSON.parse(storage?.getItem(key) ?? 'null'));
+  const conversationId = isRecord(kept) ? kept.conversationId : undefined;
+  if (typeof conversationId === 'string') {
+    forgetConversationTasks(conversationId, storage);
+  }
   attempt(() => storage?.removeItem(key));
+}
+
+// A new conversation's id: 12 random bytes in hexadecimal.
+export function newConversationId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 // The keys the chats of the page keep their conversation under.
@@ -221,6 +240,7 @@ function isStored(value: unknown): value is StoredConversation {
   return isRecord(value) && value.format === CONVERSATION_FORMAT && typeof value.open === 'boolean'
     && (value.account === null || typeof value.account === 'string')
     && (value.signInId === undefined || typeof value.signInId === 'string')
+    && (value.conversationId === undefined || typeof value.conversationId === 'string')
     && Array.isArray(value.turns) && value.turns.every(isTurn)
     && Array.isArray(value.exchanges) && value.exchanges.length === value.turns.length
     && value.exchanges.every(isExchange);
@@ -240,12 +260,13 @@ export function readConversation(key: string, storage: Storage | null = tabStora
     forgetSaved(key, storage);
     return null;
   }
-  const { turns, exchanges, open, account, signInId, free } = stored;
+  const { turns, exchanges, open, account, signInId, free, conversationId } = stored;
   const last = exchanges.length - 1;
   const completed = exchanges.map(
     (exchange, index) => withInterruptedResults(exchange, leavesWaiting && index === last),
   );
-  return { turns, exchanges: completed, open, account, ...(signInId && { signInId }), ...(free === true && { free }) };
+  return { turns, exchanges: completed, open, account, ...(signInId && { signInId }), ...(free === true && { free }),
+    ...(conversationId && { conversationId }) };
 }
 
 // Who answers a page: the web account, or null for the wallet, the id of its sign in, null for the wallet and the free
@@ -330,7 +351,7 @@ export function writeConversation(key: string, conversation: SavedConversation,
     return true;
   }) === true;
   if (!written) {
-    attempt(() => storage?.removeItem(key));
+    forgetSaved(key, storage);
   }
 }
 

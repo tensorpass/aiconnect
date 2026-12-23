@@ -152,7 +152,8 @@ type ChatState = ReturnType<typeof useChatState>;
 // The context of a run on the connection, read when the run starts, with the conversation's guard and `keep`, which
 // keeps the conversation for the next page. A blocked call the visitor allows anyway runs on the connection of that
 // moment, unless an answer runs or the chat left the page.
-function useRunContext(options: UseAiChatOptions, chat: ChatState, left: RefObject<boolean>, keep: () => void) {
+function useRunContext(options: UseAiChatOptions, chat: ChatState, left: RefObject<boolean>,
+  { keep, conversationId }: { keep: () => void; conversationId: () => string | undefined }) {
   const { client, moduleMessages, failureMessages } = useAiConnect();
   const { tools, guards, toolImages = true, approval } = options;
   const { transcriptRef, turnStartsRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef } = chat;
@@ -169,12 +170,14 @@ function useRunContext(options: UseAiChatOptions, chat: ChatState, left: RefObje
     const chatApproval: ChatApproval | undefined = approval
       ? { setting: approval, memory: approvalMemoryRef.current, allowAnyway }
       : undefined;
+    const conversation = conversationId();
     return { connection, toolImages, guard: activeGuardRef.current, tools, approval: chatApproval,
       transcript: transcriptRef, turnStarts: turnStartsRef, keep, restarts: restartsRef, running: runningRef, setTurns,
-      setFailure, setBusy, copy: moduleMessages, failures: { client, messages: failureMessages } };
-  }, [client, tools, guards, toolImages, approval, moduleMessages, failureMessages, left, keep, transcriptRef,
-    turnStartsRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef, setGuard, setTurns, setFailure,
-    setBusy]);
+      setFailure, setBusy, copy: moduleMessages, failures: { client, messages: failureMessages },
+      ...(conversation && { conversationId: conversation }) };
+  }, [client, tools, guards, toolImages, approval, moduleMessages, failureMessages, left, keep, conversationId,
+    transcriptRef, turnStartsRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef, setGuard, setTurns,
+    setFailure, setBusy]);
 }
 
 // The runs a chat starts on the connection of that moment, unless the chat left the page: a question, and the last
@@ -281,10 +284,11 @@ export function useChatKeptUnder(options: UseAiChatOptions, key: string | null) 
   const { turns, busy, latestTurnsRef } = chat;
   const stop = useCallback(() => runningRef.current?.controller.abort(), [runningRef]);
   const left = useLeftPage(useCallback(() => runningRef.current?.controller.abort(PAGE_LEFT), [runningRef]));
-  const { restored, forget, keep } = useKeptConversation({ key, client, system, guards, transcript: transcriptRef,
+  const { restored, forget, keep, conversationId } = useKeptConversation({ key, client, system, guards,
+    transcript: transcriptRef,
     turnStarts: turnStartsRef, resumes: options.tools?.resume !== undefined, activeGuard: activeGuardRef, setGuard,
     setTurns, running: { turns, busy, latestTurns: latestTurnsRef, answer: runningRef } });
-  const contextOf = useRunContext(options, chat, left, keep);
+  const contextOf = useRunContext(options, chat, left, { keep, conversationId });
   const { send, continueLast } = useRuns(contextOf, left);
   useResumedCalls(restored, chat, contextOf, left);
   useCosignWatch(turns, setTurns, options.approval);

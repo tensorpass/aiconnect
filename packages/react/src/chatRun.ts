@@ -128,13 +128,15 @@ interface QuestionRun {
   writes: RunWrites;
   turn: TurnHooks;
   approval?: ChatApproval;
+  // The id of the conversation, which each call and each resume passes to the tool source.
+  conversationId?: string;
 }
 
 // The options every run of the chat gives the conversation loop, with the session and the guard through which the
 // run's record follows it. The tools' images of earlier questions count in the request as the model will read them, so
 // they give way before the visitor's attachments do.
 function conversationOf(run: QuestionRun, messages: ChatMessage[]): ConversationOptions {
-  const { session, tools, guard, toolImages, signal, writes, approval, turn, record } = run;
+  const { session, tools, guard, toolImages, signal, writes, approval, turn, record, conversationId } = run;
   const { onText, callShown } = turn;
   const sent = withinRequestBudget(toolResultsForModel(messages, toolImages));
   return {
@@ -152,6 +154,7 @@ function conversationOf(run: QuestionRun, messages: ChatMessage[]): Conversation
       ...approval, guard, updateTurn: writes.updateTurn, callShown,
       keepBlock: (call, reason) => record.blocked(call, reason),
     }),
+    ...(conversationId && { conversationId }),
   };
 }
 
@@ -214,6 +217,8 @@ export interface SendContext {
   setBusy: Dispatch<SetStateAction<boolean>>;
   copy: ModuleMessages;
   failures: { client: AiConnect; messages: FailureMessages };
+  // The id of the conversation the chat keeps (useKeptConversation.ts), absent for a chat that keeps none.
+  conversationId?: string;
 }
 
 // The words of a failed answer, from its code. An account signed in on the page answers with no wallet.
@@ -353,7 +358,7 @@ function keptTurn(turn: ChatTurn, run: QuestionRun): ChatTurn {
 // stop leaves it (`keptTurn`).
 async function runAnswer(context: SendContext, answer: RunningAnswer, opening: TurnOpening,
   work: (run: QuestionRun) => Promise<void>): Promise<void> {
-  const { connection, guard, tools, approval, setFailure } = context;
+  const { connection, guard, tools, approval, setFailure, conversationId } = context;
   const { signal } = answer.controller;
   setFailure(null);
   openTurn(context, opening);
@@ -361,7 +366,7 @@ async function runAnswer(context: SendContext, answer: RunningAnswer, opening: T
   const turn = lastTurnHooks(writes.updateTurn, guard);
   const record = new RunRecord({ write: writes.lasting.record, settle: turn.settle, unsettle: turn.unsettle });
   const run: QuestionRun = { session: connection.session, toolImages: false, tools, guard, signal, writes, turn, record,
-    approval };
+    approval, ...(conversationId && { conversationId }) };
   answer.asKept = (shown) => keptTurn(shown, run);
   try {
     await work(run);

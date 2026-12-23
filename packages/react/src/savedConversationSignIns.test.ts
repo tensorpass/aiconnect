@@ -121,3 +121,16 @@ test('a state that does not tell the sign in forgets nothing, and a page forgets
   assert.deepEqual([...storage.values.keys()], [keys.wallet, keys.free, keys.plan, 'aiconnect:web-account'],
     'a page without the site key never sees a TensorPass sign in');
 });
+
+test('a sign in that ends drops the tasks the tab kept for the calls of its conversations', () => {
+  const storage = mapStorage();
+  const key = conversationKey({ variant: 'inline', system: 'Books' });
+  const wallet = conversationKey({ variant: 'panel', system: 'Books' });
+  writeConversation(key, conversation({ signInId: 'first-visitor', conversationId: 'first-visitor-chat' }), storage);
+  writeConversation(wallet, conversation({ account: null, conversationId: 'wallet-chat' }), storage);
+  // What `McpToolSource` keeps for a task the server runs a call as (mcpTasks/taskRecord.ts of the core).
+  storage.setItem('aiconnect:task:first-visitor-chat:https://shop.example/mcp:call_0', 'task-1');
+  storage.setItem('aiconnect:task:wallet-chat:https://shop.example/mcp:call_0', 'task-2');
+  forgetEndedSignIns(signedIn('openrouter', 'next-visitor'), ['tensorpass', 'openrouter'], storage);
+  assert.deepEqual([...storage.values.keys()], [wallet, 'aiconnect:task:wallet-chat:https://shop.example/mcp:call_0']);
+});

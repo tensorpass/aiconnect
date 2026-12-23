@@ -78,6 +78,10 @@ export interface ConversationOptions extends ConversationHooks {
   approval?: ConversationApproval;
   // A call the Auto classifier blocked that the visitor allowed anyway: the run runs it once, then asks the model.
   allowedCall?: ToolCall;
+  // An id of the conversation, the same on each page that continues it, which each call and each resume passes to the
+  // tool source (`ToolCallOptions.conversationId`). `McpToolSource` keeps the task of a call in the tab only for a
+  // conversation that has one, so the next page finds it.
+  conversationId?: string;
 }
 
 // The answer's text as it streams, checked with everything streamed before it in the question.

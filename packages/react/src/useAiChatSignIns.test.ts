@@ -1,12 +1,13 @@
 // A chat a web account's sign in answered starts again once that sign in ends (`useSignInEnd`, useAiChat.ts), read
 // from `useAiChat` on the stand-ins of React (chatHook.testing.ts). On main at 9d8e164, 23 December 2026, the turns,
 // the transcript and a running answer stayed in the hook after a sign out, so the next visitor's account on the same
-// page received the earlier visitor's questions with their next request.
+// page received the earlier visitor's questions with their next request. The tasks the tab kept for the calls of the
+// conversation go with it, and the next conversation names itself to the tool source with an id of its own.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type {
-  AiConnect, ChatRequest, ChatResponse, ConnectionState, ProviderSession, ToolSource,
+  AiConnect, ChatRequest, ChatResponse, ConnectionState, ProviderSession, ToolCallOptions, ToolSource,
 } from '@tensorpass/aiconnect';
 import type { UseAiChatOptions } from './useAiChat.ts';
 import { answer, bookSession, cells, connect, runCleanups, useAiChat } from './chatHook.testing.ts';
@@ -15,6 +16,10 @@ import { answer, bookSession, cells, connect, runCleanups, useAiChat } from './c
 function openTab(t: { after: (cleanup: () => void) => void }): Map<string, string> {
   const values = new Map<string, string>();
   const sessionStorage = {
+    get length() {
+      return values.size;
+    },
+    key: (index: number) => [...values.keys()][index] ?? null,
     getItem: (key: string) => values.get(key) ?? null,
     setItem: (key: string, value: string) => void values.set(key, value),
     removeItem: (key: string) => void values.delete(key),
@@ -153,3 +158,39 @@ test('a sign in that ends while the answer runs a tool stops the answer before i
   await settle();
   assert.equal(tab.size, 0);
 });
+
+test('the end of the sign in drops the tasks the tab kept for its conversation, and the next one names another id',
+  async (t) => {
+    const tab = openTab(t);
+    const asking = (request: ChatRequest): ChatResponse => ({ message: { role: 'assistant', content: 'Looking.',
+      toolCalls: [{ id: 'call_0', name: 'find_order', arguments: { visitor: questionsOf(request).length } }] },
+    finishReason: 'toolCalls', model: 'm' });
+    const asker = (): ProviderSession => (
+      { providerId: 'aiwallet', model: 'm', chat: async (request) => asking(request) });
+    const calls: ToolCallOptions[] = [];
+    const tools: ToolSource = {
+      listTools: async () => [{ name: 'find_order', description: 'Finds an order', inputSchema: { type: 'object' } }],
+      callTool: (_name, _args, options = {}) => {
+        calls.push(options);
+        return new Promise(() => {});
+      },
+    };
+    const withTools = { ...options, tools };
+    const { tell } = signedInPage(signedIn(asker(), 'first-visitor'));
+    useRenderedChat(withTools);
+    await settle();
+    void useRenderedChat(withTools).send('Where is order 4411?');
+    await settle();
+    const first = calls[0]?.conversationId;
+    assert.match(first ?? '', /^[\da-f]{24}$/, 'the call names its conversation');
+    // What `McpToolSource` keeps in the tab for the task the server runs the call as (mcpTasks/taskRecord.ts).
+    tab.set(`aiconnect:task:${encodeURIComponent(first!)}:https://shop.example/mcp:call_0`, 'task-1');
+    tell(signedIn(asker(), 'next-visitor'));
+    assert.deepEqual([...tab.keys()].filter((key) => key.startsWith('aiconnect:task:')), []);
+    useRenderedChat(withTools);
+    await settle();
+    void useRenderedChat(withTools).send('Where is my order?');
+    await settle();
+    assert.equal(calls.length, 2);
+    assert.notEqual(calls[1].conversationId, first);
+  });
