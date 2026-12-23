@@ -14,6 +14,8 @@
 // the approval gate first (approval/approvalGate.ts), and the model reads the SDK's approval instructions after the
 // site's own. A call runs, and reaches the gate, only with an object as its arguments: a JSON text that holds one is
 // read once where the loop reads the answer, and a call with any other value reads a tool error (toolArguments.ts).
+// A call that comes with no id, or with an id an earlier call of the conversation used, gets an id of its own before
+// anything reads the answer, so its result, its card and its hooks name that call alone (callIds.ts).
 
 import { answerPiece } from './answerSteps.ts';
 import { DENIED, gateToolCall, memoryOf } from './approval/approvalGate.ts';
@@ -22,6 +24,7 @@ import { withApprovalInstructions } from './approval/approvalInstructions.ts';
 import { checkApprovalPolicy } from './approval/approvalPolicy.ts';
 import { readChangesData, withChangesDataArgument } from './approval/readOnlyClaim.ts';
 import type { ApprovalMemory } from './approval/approvalMemory.ts';
+import { withUniqueCallIds } from './callIds.ts';
 import { eitherSignal } from './eitherSignal.ts';
 import { GuardStop } from './guards/chatGuard.ts';
 import type { ChatGuard } from './guards/chatGuard.ts';
@@ -169,10 +172,11 @@ function modelTools(tools: ToolDefinition[] | undefined, approval: boolean): Too
 async function askModel(run: ConversationRun, tools?: ToolDefinition[]): Promise<ChatResponse> {
   const { options, signal, watch } = run;
   const messages = toolResultsForModel([...run.history, ...run.added], options.toolImages === true);
+  const sent = options.guard ? options.guard.forModel(messages) : messages;
   let response: ChatResponse;
   try {
     response = await options.session.chat({
-      messages: options.guard ? options.guard.forModel(messages) : messages,
+      messages: sent,
       tools: modelTools(tools, Boolean(options.approval)),
       signal,
       onText: watch ? watch.onText : options.onText,
@@ -190,7 +194,10 @@ async function askModel(run: ConversationRun, tools?: ToolDefinition[]): Promise
   if (verdict && !verdict.ok) {
     throw new GuardStop('answer', verdict.reason);
   }
-  return response;
+  // Read against the messages the request carried, which a session that wraps this one reads too: ids it already gave,
+  // as the chat's record of the run does (runRecord.ts of the React package), stay as they come.
+  const message = withUniqueCallIds(response.message, sent);
+  return message === response.message ? response : { ...response, message };
 }
 
 // An answer that stopped in its middle, which the visitor can ask again.
