@@ -448,10 +448,18 @@ export class AiConnect {
   private setState(state: ConnectionState): void {
     this.current = state;
     if (state.status === 'connected') {
-      this.announce('connect');
+      try {
+        this.announce('connect');
+      } catch (error) {
+        console.error('AI Connect connect announcement threw.', error);
+      }
     }
-    for (const listener of this.listeners) {
-      listener(state);
+    for (const listener of [...this.listeners]) {
+      try {
+        listener(state);
+      } catch (error) {
+        console.error('AI Connect state subscriber threw.', error);
+      }
     }
   }
 }

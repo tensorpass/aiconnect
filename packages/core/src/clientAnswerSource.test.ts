@@ -159,3 +159,30 @@ test('without a web account signed in, picking it changes nothing', async () => 
   assert.equal(answering(client.state), 'Claude');
   assert.equal(stored.size, 0);
 });
+
+test('a subscriber throwing after approval does not turn it into a failed connection', async (t) => {
+  const reported: unknown[][] = [];
+  const originalError = console.error;
+  console.error = (...args: unknown[]) => void reported.push(args);
+  t.after(() => {
+    console.error = originalError;
+  });
+
+  pageWithWallet(new Map(), { connected: false });
+  const client = new AiConnect();
+  await settled(client);
+  client.subscribe((state) => {
+    if (state.status === 'connected') {
+      throw new Error('view already disposed');
+    }
+  });
+  const seen: string[] = [];
+  client.subscribe((state) => seen.push(state.status));
+
+  await client.connect();
+
+  assert.deepEqual(seen, ['connecting', 'connected']);
+  assert.equal(client.state.status, 'connected');
+  assert.equal(reported.length, 1);
+  assert.match(String(reported[0]?.[1]), /view already disposed/);
+});
