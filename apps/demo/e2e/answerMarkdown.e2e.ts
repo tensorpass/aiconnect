@@ -99,6 +99,28 @@ test('headings, recipe steps, cell breaks, nested emphasis, escapes and autolink
   await expect(links.locator('a').first()).toHaveAttribute('href', 'http://localhost:4615/books/piranesi');
 });
 
+test('Arabic headings and paragraphs align with their list, while Latin text stays left', async ({ page }) => {
+  await stubWallet(page, [
+    '# العنوان الأول', '**عنوان بخط عريض**', 'هذه فقرة بالعربية.', '- نقطة', '1. خطوة', 'English.', 'En français.',
+  ].join('\n\n'));
+  await page.goto('/?module=inline');
+  // Reproduce the fixed alignment Firefox gives the turn's <li> even in browsers that inherit "start".
+  await page.addStyleTag({ content: '.aic-turn { text-align: left; }' });
+  await ask(page, 'Show the steps');
+
+  const blocks = page.locator('.aic-answer p, .aic-answer li');
+  await expect(blocks.last()).toHaveText('En français.');
+  // Measure the words, not the direction inherited from the module: unicode-bidi can draw them the other way.
+  const sides = await blocks.evaluateAll((elements) => elements.map((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const words = range.getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    return box.right - words.right < words.left - box.left ? 'right' : 'left';
+  }));
+  expect(sides).toEqual(['right', 'right', 'right', 'right', 'right', 'left', 'left']);
+});
+
 test('while bold words stream, an italic word shows only once its closing asterisk arrives', async ({ page }) => {
   await stubWallet(page);
   await page.goto('/?module=inline');
