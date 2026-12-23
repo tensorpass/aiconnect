@@ -26,6 +26,7 @@ import { eitherSignal } from './eitherSignal.ts';
 import { GuardStop } from './guards/chatGuard.ts';
 import type { ChatGuard } from './guards/chatGuard.ts';
 import type { AnswerStop } from './guards/policy.ts';
+import { withLastStepInstructions } from './lastStep.ts';
 import { answerCallArguments, isArgumentObject } from './toolArguments.ts';
 import { toolError } from './toolError.ts';
 import {
@@ -166,9 +167,10 @@ function modelTools(tools: ToolDefinition[] | undefined, approval: boolean): Too
   });
 }
 
-async function askModel(run: ConversationRun, tools?: ToolDefinition[]): Promise<ChatResponse> {
+async function askModel(run: ConversationRun, tools?: ToolDefinition[], outOfSteps = false): Promise<ChatResponse> {
   const { options, signal, watch } = run;
-  const messages = toolResultsForModel([...run.history, ...run.added], options.toolImages === true);
+  const history = outOfSteps ? withLastStepInstructions(run.history) : run.history;
+  const messages = toolResultsForModel([...history, ...run.added], options.toolImages === true);
   let response: ChatResponse;
   try {
     response = await options.session.chat({
@@ -219,6 +221,11 @@ function refuseCutToolCalls({ message, finishReason }: ChatResponse): void {
   }
 }
 
+// Whether this run has given the model a tool result.
+function hasToolResults(run: ConversationRun): boolean {
+  return run.added.some((added) => added.role === 'tool');
+}
+
 // An answer that ends without any text leaves the visitor a blank turn: the token limit cut it before its text,
 // as it cuts a reasoning model that spent its tokens thinking, or the provider's filter stopped it. A model that
 // ends normally once its tools ran may add nothing, since the site shows the tools' results. An answer the
@@ -227,8 +234,7 @@ function refuseEmptyAnswer(run: ConversationRun, { message, finishReason }: Chat
   if (message.content.trim() || run.options.signal?.aborted) {
     return;
   }
-  const toolsRan = run.added.some((added) => added.role === 'tool');
-  if (finishReason !== 'stop' || !toolsRan) {
+  if (finishReason !== 'stop' || !hasToolResults(run)) {
     throw interrupted(`The answer ended without any text, with the finish reason ${finishReason}`);
   }
 }
@@ -421,9 +427,11 @@ export async function runConversation(options: ConversationOptions): Promise<Cha
   for (let step = 0; step < maxSteps; step += 1) {
     // A run stopped once a tool returned, as from `onToolResult`, reads no catalog and asks the model nothing more.
     run.signal?.throwIfAborted();
-    // The last step offers no tools, so the model has to conclude.
+    // The last step offers no tools, so the model has to conclude. Once the run has tool results, the model is told
+    // that it has no call left (lastStep.ts).
     const offered = tools && step < maxSteps - 1 ? await untilStopped(catalogOf(tools), run.signal) : undefined;
-    const response = await askModel(run, offered);
+    const outOfSteps = Boolean(tools) && step === maxSteps - 1 && hasToolResults(run);
+    const response = await askModel(run, offered, outOfSteps);
     refuseCutToolCalls(response);
     const message = withReadArguments(response.message);
     if (!tools || !offered || !message.toolCalls?.length) {
