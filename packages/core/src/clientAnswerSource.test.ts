@@ -186,3 +186,21 @@ test('a subscriber throwing after approval does not turn it into a failed connec
   assert.equal(reported.length, 1);
   assert.match(String(reported[0]?.[1]), /view already disposed/);
 });
+
+test('a subscriber removed during notification does not receive that notification', async () => {
+  pageWithWallet(new Map(), { connected: false });
+  const client = new AiConnect();
+  await settled(client);
+  const seen: string[] = [];
+  let unsubscribeSecond: () => void = () => undefined;
+  client.subscribe((state) => {
+    if (state.status === 'connected') {
+      unsubscribeSecond();
+    }
+  });
+  unsubscribeSecond = client.subscribe((state) => seen.push(state.status));
+
+  await client.connect();
+
+  assert.deepEqual(seen, ['connecting']);
+});

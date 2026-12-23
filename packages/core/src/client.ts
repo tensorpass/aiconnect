@@ -454,7 +454,7 @@ export class AiConnect {
         console.error('AI Connect connect announcement threw.', error);
       }
     }
-    for (const listener of [...this.listeners]) {
+    for (const listener of this.listeners) {
       try {
         listener(state);
       } catch (error) {
