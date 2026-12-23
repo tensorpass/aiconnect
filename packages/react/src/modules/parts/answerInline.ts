@@ -28,16 +28,19 @@ export type InlineRun =
 // tried as the address's end before its opening parenthesis is.
 //
 // The marks that close a sentence or a clause, in the scripts whose own marks a model writes right after an address:
-// Latin, Ethiopic, Arabic and Urdu, Devanagari, and Chinese and Japanese. Read as part of the address, the full stop
-// of `https://shop.example/menu።` sent the visitor to a page the site does not have. Amharic is often typed with two
-// word separators, U+1361, for its full stop, so that mark is one of them.
-const SENTENCE_MARKS = '.,;:!?'
-  + '\u1361\u1362\u1363\u1364\u1365\u1366\u1367'
+// Ethiopic, Arabic and Urdu, Devanagari, and Chinese and Japanese. Read as part of the address, the full stop of
+// `https://shop.example/menu።` sent the visitor to a page the site does not have. Chinese and Japanese go on with no
+// space after the mark, so the first one ends the address wherever it stands; an address that holds one as an escape
+// keeps it. A Latin mark is common inside an address, and Amharic's word separator, U+1361, joins words in one, so
+// those end it only where nothing of the address follows. Two of that separator are often typed for a full stop.
+const SCRIPT_MARKS = '\u1362\u1363\u1364\u1365\u1366\u1367'
   + '\u060c\u061b\u061f\u06d4'
   + '\u0964\u0965'
   + '\u3001\u3002\uff0c\uff1a\uff1b\uff01\uff1f';
+const CLOSING_MARKS = `.,;:!?\u1361${SCRIPT_MARKS}`;
 const ADDRESS_PAIR = String.raw`\([^\s()\]>"'\x60*]*\)`;
-const BARE_ADDRESS = String.raw`(?:[^\s()\]>"'\x60*]*(?:${ADDRESS_PAIR}|[^\s)\]>"'\x60*${SENTENCE_MARKS}]))+`;
+const ADDRESS_RUN = String.raw`[^\s()\]>"'\x60*${SCRIPT_MARKS}]*`;
+const BARE_ADDRESS = String.raw`(?:${ADDRESS_RUN}(?:${ADDRESS_PAIR}|[^\s)\]>"'\x60*${CLOSING_MARKS}]))+`;
 // A link's destination is read as the answer guard reads it (MARKDOWN_DESTINATION in core's answerGuard.ts), so
 // the module draws no address the guard did not check: no space and no `>`, its parentheses in pairs, an
 // unpaired opening one kept and an unpaired closing one ending it. `(?=(…))\k<…>` takes the guard's whole

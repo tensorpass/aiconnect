@@ -52,7 +52,20 @@ test('a bare address ends before the mark that closes the sentence in Amharic, A
   }
 });
 
-test('a sentence mark inside an address, or in its angle brackets, stays part of it', () => {
+test('a bare address ends before that mark when the text goes on with no space, as Chinese and Japanese do', () => {
+  const href = 'https://shop.example/menu';
+  const link = { kind: 'link', runs: [{ kind: 'text', text: 'shop.example/menu' }], href, address: true };
+  for (const rest of ['\uff0c\u7136\u540e\u70b9\u51fb', '\u3002\u6b21\u306b', '\u1362\u1240\u1325\u120e']) {
+    assert.deepEqual(inlineRuns(`\u8bf7\u770b${href}${rest}`), [
+      { kind: 'text', text: '\u8bf7\u770b' }, link, { kind: 'text', text: rest },
+    ], rest);
+  }
+  const escaped = 'https://zh.wikipedia.org/wiki/%E4%BD%A0%E5%A5%BD%EF%BC%8C%E6%9D%8E';
+  const [run] = inlineRuns(`${escaped}\u3002`);
+  assert.equal(run.kind === 'link' && run.href, escaped);
+});
+
+test('the word separator of Amharic inside an address, or a mark in its angle brackets, stays part of it', () => {
   const inside = 'https://shop.example/\u1230\u120b\u121d\u1361\u12d3\u1208\u121d';
   const [bare] = inlineRuns(inside);
   assert.equal(bare.kind === 'link' && bare.href, inside);
