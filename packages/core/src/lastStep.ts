@@ -2,7 +2,8 @@
 // concluding early: a model that searched one category at a time gave what it had found by then as the whole
 // answer (#1146). Once tools ran, the last request says that no call is left, and asks the model to tell the
 // visitor what it did not check. The note depends on what the model still had to do, since a question that
-// needed exactly the steps it had is answered in full.
+// needed exactly the steps it had is answered in full. It follows the last tool result, where a model follows it
+// more reliably than in the system message (#1146).
 
 import type { ChatMessage } from './types.ts';
 
@@ -13,12 +14,17 @@ export const LAST_STEP_INSTRUCTIONS = [
   'If the results already answer the whole question, answer normally and do not mention this limit.',
 ].join(' ');
 
-// The conversation's messages with the note after the site's own instructions. A conversation that has no
-// instructions of its own gets the note as its first message.
+// The request's messages with the note at the end of the last tool result, which in a run is the last message. It is
+// added to what the guard already wrapped, so it stands outside the result's envelope, whose text the model reads as
+// data. The messages given are left as they are.
 export function withLastStepInstructions(messages: ChatMessage[]): ChatMessage[] {
-  const first = messages[0];
-  if (first?.role !== 'system') {
-    return [{ role: 'system', content: LAST_STEP_INSTRUCTIONS }, ...messages];
+  const at = messages.findLastIndex((message) => message.role === 'tool');
+  const result = messages[at];
+  if (result?.role !== 'tool') {
+    return messages;
   }
-  return [{ role: 'system', content: `${first.content}\n\n${LAST_STEP_INSTRUCTIONS}` }, ...messages.slice(1)];
+  const content = typeof result.content === 'string'
+    ? `${result.content}\n\n${LAST_STEP_INSTRUCTIONS}`
+    : [...result.content, { type: 'text' as const, text: LAST_STEP_INSTRUCTIONS }];
+  return messages.with(at, { ...result, content });
 }

@@ -169,12 +169,12 @@ function modelTools(tools: ToolDefinition[] | undefined, approval: boolean): Too
 
 async function askModel(run: ConversationRun, tools?: ToolDefinition[], outOfSteps = false): Promise<ChatResponse> {
   const { options, signal, watch } = run;
-  const history = outOfSteps ? withLastStepInstructions(run.history) : run.history;
-  const messages = toolResultsForModel([...history, ...run.added], options.toolImages === true);
+  const messages = toolResultsForModel([...run.history, ...run.added], options.toolImages === true);
+  const guarded = options.guard ? options.guard.forModel(messages) : messages;
   let response: ChatResponse;
   try {
     response = await options.session.chat({
-      messages: options.guard ? options.guard.forModel(messages) : messages,
+      messages: outOfSteps ? withLastStepInstructions(guarded) : guarded,
       tools: modelTools(tools, Boolean(options.approval)),
       signal,
       onText: watch ? watch.onText : options.onText,
