@@ -7,7 +7,7 @@ export const esFailures: FailureMessages = {
     plan_inactive: 'Su plan de TensorPass no está activo. Elija un plan en {wallet} para seguir usándolo.',
     plan_budget_spent: 'Su plan de TensorPass ha agotado su presupuesto de este mes. Pase a un plan superior en '
       + '{wallet} o espere al mes que viene.',
-    plan_level_not_included: 'Su plan de TensorPass no incluye este nivel de inteligencia. Elija otro nivel en '
+    plan_level_not_included: 'Su plan de TensorPass no incluye este nivel de razonamiento. Elija otro nivel en '
       + '{wallet} o pase a un plan superior.',
     free_used: 'Ha usado las respuestas gratuitas de este sitio. Inicie sesión para seguir preguntando.',
     free_busy: 'Las respuestas gratuitas de este sitio están en pausa por hoy. Inicie sesión para seguir '
@@ -32,7 +32,7 @@ export const esFailures: FailureMessages = {
       + '{wallet}.',
     answer_interrupted: 'La respuesta se detuvo antes de terminar. Vuelva a preguntar para obtener la respuesta '
       + 'completa.',
-    site_busy: 'Este sitio está haciendo demasiadas preguntas a la vez. Espere un momento e inténtelo de nuevo.',
+    site_busy: 'Este sitio hace demasiadas preguntas a la vez. Espere un momento e inténtelo de nuevo.',
     site_daily_limit: 'Este sitio ha agotado el uso de IA permitido para hoy. Aumente su límite diario en los ajustes '
       + 'de {wallet} o inténtelo mañana.',
     site_dictation_limit: 'Este sitio ha agotado sus minutos de dictado de hoy. Escriba su pregunta o aumente el '
@@ -66,7 +66,7 @@ export const esFailures: FailureMessages = {
     plan_inactive: 'Su plan de TensorPass no está activo. Elija un plan para seguir usándolo.',
     plan_budget_spent: 'Su plan de TensorPass ha agotado su presupuesto de este mes. Pase a un plan superior o espere '
       + 'al mes que viene.',
-    plan_level_not_included: 'Su plan de TensorPass no incluye este nivel de inteligencia. Pase a un plan superior '
+    plan_level_not_included: 'Su plan de TensorPass no incluye este nivel de razonamiento. Pase a un plan superior '
       + 'para usarlo.',
     account_signed_out: '{account} ha cerrado su sesión. Vuelva a conectar su IA para iniciar sesión.',
     account_no_credit: 'Su cuenta de {account} no tiene saldo disponible. Añada saldo en '

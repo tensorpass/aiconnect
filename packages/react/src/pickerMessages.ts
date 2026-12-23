@@ -416,8 +416,8 @@ const es: PickerMessages = {
   aboutTitle: 'Su IA, en este sitio',
   aboutPoints: [
     'Sus cuentas de IA permanecen en la extensión AI Wallet, en su ordenador.',
-    'Este sitio pide respuestas a la cartera y nunca ve sus claves ni sus otras conversaciones.',
-    'Usted elige la cuenta para cada sitio y puede desactivar el sitio desde la cartera en cualquier momento.',
+    'Este sitio pide respuestas a AI Wallet y nunca ve sus claves ni sus otras conversaciones.',
+    'Usted elige la cuenta para cada sitio y puede desactivar el sitio desde AI Wallet en cualquier momento.',
   ],
   checking: 'Buscando {wallet}',
   connectTitle: 'Use su propia IA aquí',

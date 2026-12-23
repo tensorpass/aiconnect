@@ -378,7 +378,7 @@ const esModules: ModuleMessages = {
   pendingText: 'Su pregunta está lista. Conecte su IA para ver la respuesta.',
   retry: 'Inténtelo de nuevo',
   guardQuestion: 'Este chat responde preguntas sobre el sitio. Pregunte sobre lo que busca aquí.',
-  guardAnswer: 'Esta respuesta se retuvo porque incumplía las reglas del sitio. Intente preguntar de otra manera.',
+  guardAnswer: 'Se bloqueó esta respuesta porque incumplía las reglas del sitio. Intente preguntar de otra manera.',
   attach: 'Adjuntar archivos',
   attachDrop: 'Suelte para adjuntar',
   attachRefusedType: 'No se puede adjuntar este tipo de archivo. Elija otro archivo.',
