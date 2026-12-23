@@ -134,8 +134,8 @@ interface QuestionRun {
 // run's record follows it. The tools' images of earlier questions count in the request as the model will read them, so
 // they give way before the visitor's attachments do.
 function conversationOf(run: QuestionRun, messages: ChatMessage[]): ConversationOptions {
-  const { session, tools, guard, toolImages, signal, writes, approval, turn, record } = run;
-  const { onText, callShown } = turn;
+  const { session, tools, guard, toolImages, signal, approval, turn, record } = run;
+  const { onText, callShown, changeCall } = turn;
   const sent = withinRequestBudget(toolResultsForModel(messages, toolImages));
   return {
     session: recordedSession(session, record), guard: recordedGuard(guard, sent.length, record),
@@ -149,7 +149,7 @@ function conversationOf(run: QuestionRun, messages: ChatMessage[]): Conversation
       record.returned(call, result);
     },
     approval: approval && runApproval({
-      ...approval, guard, updateTurn: writes.updateTurn, callShown,
+      ...approval, changeCall, callShown,
       keepBlock: (call, reason) => record.blocked(call, reason),
     }),
   };
@@ -345,8 +345,7 @@ function runOnChat(context: SendContext, opening: TurnOpening,
 // the calls its model reads.
 function keptTurn(turn: ChatTurn, run: QuestionRun): ChatTurn {
   const shown = run.record.kept ? run.turn.withoutUnsettled(turn) : turn;
-  return run.record.askedCalls().reduce((kept, call) => withActivity(kept, call, (activity) => activity,
-    run.guard.toolVisible(call.name)), shown);
+  return run.turn.withCalls(shown, run.record.askedCalls());
 }
 
 // Runs `work` on the turn `opening` gives. Should the page go while it runs, the conversation keeps that turn as a
@@ -398,7 +397,7 @@ function continueLast(context: SendContext, change: (turn: ChatTurn) => ChatTurn
 export function allowCall(call: ToolCall, context: SendContext): Promise<void> {
   const allowed = (turn: ChatTurn) => withActivity({ ...turn, stopped: false, failed: false }, call, (activity) => ({
     ...activity, approval: { ...activity.approval, status: 'approved' }, allowAnyway: undefined,
-  }), context.guard.toolVisible(call.name));
+  }), { visible: context.guard.toolVisible(call.name), continued: true });
   return continueLast(context, allowed, call);
 }
 

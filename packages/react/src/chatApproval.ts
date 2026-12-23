@@ -4,8 +4,8 @@
 // interface renders both from the activity alone.
 
 import type {
-  ApprovalAnswer, ApprovalMemory, ApprovalRequest, ApprovalSetting, ApprovalStatus, ChatGuard, ConversationApproval,
-  CosignTicket, SecondFactorKind, ToolCall, ToolDefinition,
+  ApprovalAnswer, ApprovalMemory, ApprovalRequest, ApprovalSetting, ApprovalStatus, ConversationApproval, CosignTicket,
+  SecondFactorKind, ToolCall, ToolDefinition,
 } from '@tensorpass/aiconnect';
 import { approvalPolicyOf } from '@tensorpass/aiconnect';
 import type { ChatTurn, ToolActivity } from './useAiChat.ts';
@@ -34,21 +34,35 @@ export interface ToolApproval {
 
 export type UpdateTurn = (change: (turn: ChatTurn) => ChatTurn) => void;
 
-// The turn with the call's activity changed, or added at the end of its tools when the turn has none for it yet.
-export function withActivity(turn: ChatTurn, call: ToolCall, change: (activity: ToolActivity) => ToolActivity,
-  visible: boolean): ChatTurn {
-  const known = turn.tools.some((activity) => activity.call.id === call.id);
-  const tools = known
-    ? turn.tools.map((activity) => (activity.call.id === call.id ? change(activity) : activity))
-    : [...turn.tools, change({ call, result: null, visible })];
+export type ChangeActivity = (activity: ToolActivity) => ToolActivity;
+
+export interface ActivityOptions {
+  visible: boolean;
+  // Whether the call may be one an earlier run left without a result, which a turn read back from storage holds as
+  // another object: it is then found by its id.
+  continued: boolean;
+}
+
+// The turn with the call's activity changed, or added at the end of its tools when the turn has none for it yet. An id
+// names one call within one answer only: a provider that omits ids has each of its answers numbered from `call_0`, so
+// two calls of a turn may share theirs. The activity is therefore the one that holds the call itself.
+export function withActivity(turn: ChatTurn, call: ToolCall, change: ChangeActivity,
+  { visible, continued }: ActivityOptions): ChatTurn {
+  let index = turn.tools.findIndex((activity) => activity.call === call);
+  if (index === -1 && continued) {
+    index = turn.tools.findLastIndex((activity) => activity.call.id === call.id && activity.result === null);
+  }
+  const tools = index === -1
+    ? [...turn.tools, change({ call, result: null, visible })]
+    : turn.tools.with(index, change(turn.tools[index]));
   return { ...turn, tools };
 }
 
 export interface RunApprovalOptions {
   setting: ApprovalSetting;
   memory: ApprovalMemory;
-  guard: ChatGuard;
-  updateTurn: UpdateTurn;
+  // Changes the call's activity in the turn the run writes into.
+  changeCall: (call: ToolCall, change: ChangeActivity) => void;
   // Runs the blocked call once, when the visitor allows it anyway from the last turn.
   allowAnyway: (call: ToolCall) => void;
   // Opens a paragraph for the text after a call that was settled without running.
@@ -86,13 +100,13 @@ function confirmsFactor(request: ApprovalRequest, answer: unknown): boolean {
 
 // The answer of a card at the factor's step that confirms its factor leaves the card checking, without its buttons,
 // while the site checks the factor. Any other answer settles the card at once.
-function answerOf(request: ApprovalRequest, resolve: (answer: ApprovalAnswer) => void, updateTurn: UpdateTurn,
-  visible: boolean) {
+function answerOf(request: ApprovalRequest, resolve: (answer: ApprovalAnswer) => void,
+  changeCall: RunApprovalOptions['changeCall']) {
   return (answer: ApprovalAnswer) => {
     if (confirmsFactor(request, answer)) {
-      updateTurn((turn) => withActivity(turn, request.call, (activity) => ({
+      changeCall(request.call, (activity) => ({
         ...activity, approval: { ...activity.approval!, checking: true }, decide: undefined,
-      }), visible));
+      }));
     }
     resolve(answer);
   };
@@ -109,15 +123,13 @@ function settledFrom(approval: ToolApproval | undefined): Partial<ToolApproval> 
 
 // The approval of one question's run. The answer of a card resolves once, and a card the run no longer waits for, as
 // after Stop, takes no answer.
-export function runApproval({ setting, memory, guard, updateTurn, allowAnyway, callShown, keepBlock }:
+export function runApproval({ setting, memory, changeCall, allowAnyway, callShown, keepBlock }:
   RunApprovalOptions): ConversationApproval {
   return {
     policy: approvalPolicyOf(setting),
     memory,
     ask: (request) => new Promise<ApprovalAnswer>((resolve) => {
-      const visible = guard.toolVisible(request.call.name);
-      updateTurn((turn) => withActivity(turn, request.call,
-        pendingCard(request, answerOf(request, resolve, updateTurn, visible)), visible));
+      changeCall(request.call, pendingCard(request, answerOf(request, resolve, changeCall)));
     }),
     onUpdate: (call, { status, reason, ticket }, tool: ToolDefinition) => {
       if (status !== 'approved') {
@@ -127,12 +139,12 @@ export function runApproval({ setting, memory, guard, updateTurn, allowAnyway, c
       if (status === 'blocked' && reason !== undefined) {
         keepBlock(call, reason);
       }
-      updateTurn((turn) => withActivity(turn, call, (activity) => ({
+      changeCall(call, (activity) => ({
         ...activity,
         approval: { ...settledFrom(activity.approval), status, reason, title: tool.title, ...(ticket && { ticket }) },
         decide: undefined,
         allowAnyway: status === 'blocked' ? () => allowAnyway(call) : undefined,
-      }), guard.toolVisible(call.name)));
+      }));
     },
   };
 }

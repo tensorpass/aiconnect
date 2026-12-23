@@ -3,15 +3,19 @@
 // saved belong to an answer no model reads again.
 
 import { appendAnswer } from '@tensorpass/aiconnect';
-import type { ChatGuard, ConversationHooks } from '@tensorpass/aiconnect';
+import type { ChatGuard, ConversationHooks, ToolCall } from '@tensorpass/aiconnect';
 import { withActivity } from './chatApproval.ts';
-import type { UpdateTurn } from './chatApproval.ts';
+import type { ChangeActivity, UpdateTurn } from './chatApproval.ts';
 import type { ChatTurn } from './useAiChat.ts';
 
 // The hooks that write a run into the last turn, with what the run's own end takes back.
 export interface TurnHooks extends Required<Pick<ConversationHooks, 'onText' | 'onToolCall' | 'onToolResult'>> {
   // A call the visitor saw on a card or as a block, which did not run: the text after it opens a paragraph too.
   callShown: () => void;
+  // Changes the activity of a call of the run, which joins the turn when it shows none for the call yet.
+  changeCall: (call: ToolCall, change: ChangeActivity) => void;
+  // The turn with an activity for each of `calls`, the calls of the answer saved last.
+  withCalls: (turn: ChatTurn, calls: ToolCall[]) => ChatTurn;
   // The conversation saved the model's answer, which holds the words streamed since the last one it saved.
   settle: () => void;
   // The answer saved last left the conversation, and its words are streamed words the model never reads again.
@@ -35,6 +39,16 @@ function withoutWords(answer: string, { words, opened }: StreamedWords): string 
   return opened && kept.endsWith('\n\n') ? kept.slice(0, -2) : kept;
 }
 
+// The turn with an activity for each call of an answer, one per id. `shown` holds those the turn may show already.
+function withAnswerCalls(turn: ChatTurn, calls: ToolCall[], shown: Map<string, ToolCall>, guard: ChatGuard): ChatTurn {
+  return calls.reduce((kept, asked) => {
+    const call = shown.get(asked.id) ?? asked;
+    shown.set(call.id, call);
+    return withActivity(kept, call, (activity) => activity,
+      { visible: guard.toolVisible(call.name), continued: false });
+  }, turn);
+}
+
 // Writes the conversation's progress into the last turn, as the answer streams and the tools run. The
 // words the model writes after a tool call start a paragraph of their own: `appendAnswer` joins them after
 // the same tool calls as the answer guard does, so the guard reads the answer as the turn shows it. A run's first
@@ -46,17 +60,29 @@ export function lastTurnHooks(updateTurn: UpdateTurn, guard: ChatGuard): TurnHoo
   let newStep = true;
   let unsettled: StreamedWords[] = [];
   let lastSettled: StreamedWords[] = [];
+  // The calls of the answer saved last that the turn shows, by id, as the hooks received them: the gate may read a
+  // call without one of its arguments, as another object than the answer holds. Null before the run's first answer,
+  // while its calls are those of the turn it continues.
+  let answerCalls: Map<string, ToolCall> | null = null;
   const callShown = () => {
     newStep = true;
   };
   const settle = () => {
     lastSettled = unsettled;
     unsettled = [];
+    answerCalls = new Map();
+  };
+  const changeCall = (call: ToolCall, change: ChangeActivity) => {
+    const options = { visible: guard.toolVisible(call.name), continued: answerCalls === null };
+    answerCalls?.set(call.id, call);
+    updateTurn((turn) => withActivity(turn, call, change, options));
   };
   const withoutUnsettled = (turn: ChatTurn): ChatTurn => (
     { ...turn, answer: unsettled.reduceRight(withoutWords, turn.answer) });
   return {
     callShown,
+    changeCall,
+    withCalls: (turn, calls) => withAnswerCalls(turn, calls, new Map(answerCalls), guard),
     settle,
     unsettle: () => {
       unsettled = [...lastSettled, ...unsettled];
@@ -76,12 +102,9 @@ export function lastTurnHooks(updateTurn: UpdateTurn, guard: ChatGuard): TurnHoo
     },
     onToolCall: (call) => {
       callShown();
-      updateTurn((turn) => withActivity(turn, call, (activity) => ({ ...activity, result: null }),
-        guard.toolVisible(call.name)));
+      changeCall(call, (activity) => ({ ...activity, result: null }));
     },
-    onToolResult: (call, result) => updateTurn((turn) => ({
-      ...turn, tools: turn.tools.map((activity) => (activity.call.id === call.id ? { ...activity, result } : activity)),
-    })),
+    onToolResult: (call, result) => changeCall(call, (activity) => ({ ...activity, result })),
     takeBackText: () => {
       const taken = unsettled;
       unsettled = [];

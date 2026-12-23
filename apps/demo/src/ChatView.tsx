@@ -27,8 +27,10 @@ export function ChatView({ turns, busy, error, send, stop }: ChatViewProps) {
       {turns.map((turn, index) => (
         <article key={index} className="turn">
           <p className="question">{turn.question}</p>
-          {turn.tools.map(({ call, result }) => (
-            <pre key={call.id} className="tool">{call.name}({JSON.stringify(call.arguments)}) → {result ?? '…'}</pre>
+          {turn.tools.map(({ call, result }, position) => (
+            <pre key={`${position}:${call.id}`} className="tool">
+              {call.name}({JSON.stringify(call.arguments)}) → {result ?? '…'}
+            </pre>
           ))}
           <p className="answer">{turn.answer}</p>
         </article>
