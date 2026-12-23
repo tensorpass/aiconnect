@@ -65,15 +65,20 @@ test('a call that reuses the id of an earlier answer\'s call gets the interrupte
   assert.deepEqual(withInterruptedResults(repeated), [...repeated, result(BUY, INTERRUPTED_RESULT)]);
 });
 
-test('a conversation 0.1.26 kept with a repeated call id reads back with a result after each call', () => {
-  const values = new Map<string, string>();
-  const storage = {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => void values.set(key, value),
-    removeItem: (key: string) => void values.delete(key),
-  } as Storage;
-  const key = conversationKey({ variant: 'inline', system: 'Books' });
-  const turns = [{ question: 'Find Piranesi and order it', answer: '', tools: [] }];
-  values.set(key, JSON.stringify({ format: 2, account: null, open: false, turns, exchanges: [repeated] }));
-  assert.deepEqual(readConversation(key, storage)?.exchanges, [[...repeated, result(BUY, INTERRUPTED_RESULT)]]);
-});
+test('a conversation 0.1.26 kept with a repeated call id reads back with a result after each call, each its own',
+  () => {
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+      removeItem: (key: string) => void values.delete(key),
+    } as Storage;
+    const key = conversationKey({ variant: 'inline', system: 'Books' });
+    const turns = [{ question: 'Find Piranesi and order it', answer: '', tools: [] }];
+    values.set(key, JSON.stringify({ format: 2, account: null, open: false, turns, exchanges: [repeated] }));
+    const bought = { ...BUY, id: 'call_1' };
+    assert.deepEqual(readConversation(key, storage)?.exchanges, [[
+      ...repeated.slice(0, 3), { role: 'assistant', content: '', toolCalls: [bought] },
+      result(bought, INTERRUPTED_RESULT),
+    ]]);
+  });

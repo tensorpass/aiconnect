@@ -23,13 +23,16 @@
 // would fill the storage; their chips keep their name and size. A turn that failed stays out, and an answer still
 // streaming when the page left is kept as stopped. A call the page left before its result came reads back with the
 // interrupted result (interruptedCalls.ts), unless the chat's tool source can resume it: the calls of the last answer
-// then read back waiting for their result. Past `SAVED_CONVERSATION_LIMIT` characters the oldest turns give way with
-// their exchanges. A conversation that does not read back, or that another version of this format wrote, is dropped.
+// then read back waiting for their result. A call that repeats the id of an earlier answer's call, as 0.1.26 could
+// keep one, reads back under an id of its own (keptCallIds.ts). Past `SAVED_CONVERSATION_LIMIT` characters the oldest
+// turns give way with their exchanges. A conversation that does not read back, or that another version of this format
+// wrote, is dropped.
 
 import { toolResultsForModel } from '@tensorpass/aiconnect';
 import type { ChatMessage, WebAccountId } from '@tensorpass/aiconnect';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import { withInterruptedResults } from './interruptedCalls.ts';
+import { withKeptCallIdsUnique } from './keptCallIds.ts';
 import { withoutAttachments } from './transcriptBudget.ts';
 import type { ChatTurn } from './useAiChat.ts';
 
@@ -228,7 +231,8 @@ export function readConversation(key: string, storage: Storage | null = tabStora
     forgetSaved(key, storage);
     return null;
   }
-  const { turns, exchanges, open, account, free } = stored;
+  const { open, account, free } = stored;
+  const { turns, exchanges } = withKeptCallIdsUnique(stored);
   const last = exchanges.length - 1;
   const completed = exchanges.map(
     (exchange, index) => withInterruptedResults(exchange, leavesWaiting && index === last),
