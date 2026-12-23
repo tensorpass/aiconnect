@@ -79,7 +79,7 @@ function cachingServerWithAccountTool() {
 
 // A server that keeps a session per client, and forgets them all when it restarts, as a redeployed server does.
 // A request with a session it does not hold gets 404, as the Streamable HTTP transport says.
-function serverWithSessions() {
+function serverWithSessions(beforeFirstReply?: () => Promise<void>) {
   const sessions = new Map<string, StreamableHTTPServerTransport>();
   let calls = 0;
   const http = createServer(async (request, response) => {
@@ -95,8 +95,11 @@ function serverWithSessions() {
     }
     const server = new McpServer({ name: 'bookshop', version: '1.0.0' });
     server.registerTool('search', { description: 'Search the catalog' }, async () => {
-      calls += 1;
-      return { content: [{ type: 'text', text: `[{"title":"Piranesi"}] ${calls}` }] };
+      const number = ++calls;
+      if (number === 1 && beforeFirstReply) {
+        await beforeFirstReply();
+      }
+      return { content: [{ type: 'text', text: `[{"title":"Piranesi"}] ${number}` }] };
     });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: randomUUID,
@@ -302,6 +305,27 @@ test('calls made at once after the server ended the session share one new sessio
   const results = await Promise.all([source.callTool('search', {}), source.callTool('search', {})]);
   assert.deepEqual(results.toSorted(), ['[{"title":"Piranesi"}] 1', '[{"title":"Piranesi"}] 2']);
   assert.equal(sessions.size, 1);
+});
+
+test('a call already accepted on the old session finishes while another gets a new session', {
+  timeout: 10_000,
+}, async (context) => {
+  const accepted = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const { http, restart } = serverWithSessions(() => {
+    accepted.resolve();
+    return release.promise;
+  });
+  const source = new McpToolSource(await listening(http, context));
+
+  // The first call has run but its reply is still on the way when the second gets a 404.
+  const first = source.callTool('search', {});
+  const second = accepted.promise.then(() => {
+    restart();
+    return source.callTool('search', {});
+  }).finally(release.resolve);
+
+  assert.deepEqual(await Promise.all([first, second]), ['[{"title":"Piranesi"}] 1', '[{"title":"Piranesi"}] 2']);
 });
 
 test('a 404 from a server that holds no session is not sent again', async (context) => {
