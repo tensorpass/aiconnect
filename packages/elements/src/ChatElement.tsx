@@ -5,18 +5,11 @@
 // the visitor left it open on the page before. The chat keeps its conversation for the rest of the tab's visit, so
 // the chat of the next page takes it back.
 
-import type { ComponentType } from 'react';
-import { AiChatInline, AiChatPage, AiChatPanel, AiChatPopup } from '@tensorpass/aiconnect-react';
-import type { AiChatPanelProps } from '@tensorpass/aiconnect-react';
+import { AiChatInline } from '@tensorpass/aiconnect-react';
 import { SHARED_ATTRIBUTES } from './moduleAttributes.ts';
 import { ModuleElement } from './ModuleElement.tsx';
 import type { SharedProps } from './ModuleElement.tsx';
-
-const OVERLAYS: Record<string, ComponentType<AiChatPanelProps>> = {
-  panel: AiChatPanel,
-  popup: AiChatPopup,
-  page: AiChatPage,
-};
+import { overlayOf } from './overlay.ts';
 
 export class ChatElement extends ModuleElement {
   static observedAttributes = [...SHARED_ATTRIBUTES, 'variant', 'open', 'hide-launcher', 'launcher-label'];
@@ -49,7 +42,7 @@ export class ChatElement extends ModuleElement {
     if (variant === 'inline') {
       return <AiChatInline {...props} />;
     }
-    const Overlay = OVERLAYS[variant];
+    const Overlay = overlayOf(variant);
     if (!Overlay) {
       console.error(`<aiconnect-chat> takes the variant inline, panel, popup or page, not ${variant}.`);
       return null;

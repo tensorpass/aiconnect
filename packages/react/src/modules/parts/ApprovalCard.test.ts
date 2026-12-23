@@ -145,6 +145,15 @@ test('a call handed to a second person names who was asked with Withdraw, then s
   assert.match(drawn({ approval: { status: 'expired', ticket } }), /Not answered in time/);
 });
 
+test('a tool named after a prototype property keeps its own name when the site labels other tools', () => {
+  for (const name of ['constructor', 'toString', 'hasOwnProperty', '__proto__']) {
+    const row = drawn({ call: { ...CALL, name } });
+    assert.match(row, new RegExp(`<code class="aic-tool-name">${name}</code>`), name);
+    const card = drawn({ call: { ...CALL, name }, approval: { status: 'pending', title: undefined }, decide });
+    assert.match(card, new RegExp(`<span class="aic-approval-action">${name}</span>`), name);
+  }
+});
+
 test('every language gives every word of the card, with no dash between words', () => {
   const keys = Object.keys(builtInApprovalMessages.en) as (keyof ApprovalMessages)[];
   for (const [locale, messages] of Object.entries(builtInApprovalMessages)) {

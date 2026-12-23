@@ -34,6 +34,12 @@ function argumentSummary(args: Record<string, unknown>): string {
 
 const STATUS_WORD = { running: 'toolRunning', stopped: 'toolStopped', done: 'toolDone' } as const;
 
+// A site's name for a tool, read only when the label map holds that tool itself. A tool named after a
+// property of the prototype, such as `constructor` or `__proto__`, has no inherited name to show.
+function labelOf(labels: Record<string, string> | undefined, name: string): string | undefined {
+  return labels !== undefined && Object.hasOwn(labels, name) ? labels[name] : undefined;
+}
+
 function ToolRow({ activity, label, live }: { activity: Activity; label?: string; live: boolean }) {
   const { moduleMessages } = useModuleCopy();
   const status = statusOf(activity, live);
@@ -73,7 +79,7 @@ function ApprovalItem({ activity, labels, live, approvalDetails }: Omit<ToolActi
 }) {
   const { moduleMessages } = useModuleCopy();
   const name = activity.call.name;
-  const label = labels?.[name] ?? activity.approval?.title
+  const label = labelOf(labels, name) ?? activity.approval?.title
     ?? (activity.visible === false ? moduleMessages.approvalAction : name);
   return (
     <li className="aic-approval-item">
@@ -94,7 +100,7 @@ export function ToolActivityList({ tools, labels, live = true, approvalDetails }
         <ApprovalItem key={`${index}:${activity.call.id}`} activity={activity} labels={labels} live={live}
           approvalDetails={approvalDetails} />
       ) : (
-        <ToolRow key={`${index}:${activity.call.id}`} activity={activity} label={labels?.[activity.call.name]}
+        <ToolRow key={`${index}:${activity.call.id}`} activity={activity} label={labelOf(labels, activity.call.name)}
           live={live} />
       )))}
     </ul>
