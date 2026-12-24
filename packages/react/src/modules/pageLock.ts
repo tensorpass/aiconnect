@@ -2,8 +2,9 @@
 // phone. While the module covers it, the page holds its scroll, so a swipe on the module's header or past
 // the end of its conversation leaves the page and the browser's address bar in place under the module.
 // Every covering module of the document shares one hold of the page, which the last of them to close gives back.
-// The module also follows the visual viewport, the part of the page the keyboard leaves visible, so the
-// question box stays in view once the keyboard opens.
+// The module also follows the visual viewport, the part of the page the keyboard leaves visible, so its header and
+// its question box both stay in view once the keyboard opens. The panel and the popup follow it on every touch
+// screen, also beside a page they leave usable, since the browser otherwise scrolls their header away.
 
 import { useEffect } from 'react';
 import type { RefObject } from 'react';
@@ -95,10 +96,13 @@ export function useScrollLock(enabled: boolean) {
   }, [enabled]);
 }
 
-// The custom properties forms.css places a covering module with. Without them, the module fills the
-// layout viewport as before.
+// The custom properties forms.css places a module with. Without them, the module keeps to the layout
+// viewport as before.
 export const VIEWPORT_TOP = '--aic-viewport-top';
 export const VIEWPORT_HEIGHT = '--aic-viewport-height';
+
+// The scale past which the visitor pinched the page, above the rounding of a page at its own size.
+const ZOOMED = 1.01;
 
 type LayerStyle = Pick<CSSStyleDeclaration, 'setProperty' | 'removeProperty'>;
 
@@ -112,16 +116,18 @@ export function releaseViewport(style: LayerStyle): void {
   style.removeProperty(VIEWPORT_HEIGHT);
 }
 
-// Keeps the layer on the visual viewport while it covers the screen. The keyboard shrinks the visual
-// viewport and the browser may scroll it, so both events place the layer again.
-export function useViewportFit(layerRef: RefObject<HTMLElement | null>, enabled: boolean) {
+// Keeps the layer on the visual viewport while enabled. The keyboard shrinks the visual viewport and the browser
+// may scroll it, so both events place the layer again. A pinch shrinks it too: a layer `beside` the page then
+// keeps to its own place, so a visitor who zooms in to read it does not see it shrink and move.
+export function useViewportFit(layerRef: RefObject<HTMLElement | null>, enabled: boolean, beside: boolean) {
   useEffect(() => {
     const layer = layerRef.current;
     const viewport = window.visualViewport;
     if (!enabled || !layer || !viewport) {
       return undefined;
     }
-    const fit = () => fitToViewport(layer.style, viewport);
+    const fit = () => (beside && viewport.scale > ZOOMED
+      ? releaseViewport(layer.style) : fitToViewport(layer.style, viewport));
     fit();
     viewport.addEventListener('resize', fit);
     viewport.addEventListener('scroll', fit);
@@ -130,11 +136,13 @@ export function useViewportFit(layerRef: RefObject<HTMLElement | null>, enabled:
       viewport.removeEventListener('scroll', fit);
       releaseViewport(layer.style);
     };
-  }, [layerRef, enabled]);
+  }, [layerRef, enabled, beside]);
 }
 
-// Everything a module does while it covers the screen.
-export function useCoveringLayer(layerRef: RefObject<HTMLElement | null>, covers: boolean) {
-  useScrollLock(covers);
-  useViewportFit(layerRef, covers);
+// What an open module does with the page: it holds its scroll while it `covers` the screen, and keeps to what the
+// keyboard leaves visible while it covers the screen or the visitor points by `touch`.
+export function useOpenLayer(layerRef: RefObject<HTMLElement | null>, open: boolean,
+  { covers, touch }: { covers: boolean; touch: boolean }) {
+  useScrollLock(open && covers);
+  useViewportFit(layerRef, open && (covers || touch), !covers);
 }

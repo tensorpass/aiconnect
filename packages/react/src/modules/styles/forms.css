@@ -2,9 +2,9 @@
    page's edge, in a popup over a floating button, and in a full page AI mode. The buttons that open
    them are in launchers.css. The panel and the popup sit at the end of the reading direction, on the
    right in left to right languages and on the left in right to left ones, and take the whole screen
-   on a phone. A form that covers the screen sits on the visual viewport, the part of the page the
-   keyboard leaves visible, through --aic-viewport-top and --aic-viewport-height (pageLock.ts), and
-   fills the window where the browser has no visual viewport. */
+   on a phone. A form that covers the screen, and the panel and the popup on any touch screen, sit on the
+   visual viewport, the part of the page the keyboard leaves visible, through --aic-viewport-top and
+   --aic-viewport-height (pageLock.ts), and on the window where neither is set. */
 
 @keyframes aic-slide-in {
   from { opacity: 0; transform: translateX(var(--aic-m-slide)); }
@@ -59,11 +59,14 @@
   box-shadow: var(--aic-m-raise);
 }
 
+/* The panel stretches between its top and its bottom, so a site that lowers its top, under its own header, keeps
+   the question box on the screen. */
 .aic-panel {
   --aic-m-slide: 28px;
   position: fixed;
-  inset-block: 0;
+  top: var(--aic-viewport-top, 0px);
   right: 0;
+  bottom: calc(100% - var(--aic-viewport-top, 0px) - var(--aic-viewport-height, 100%));
   z-index: var(--aic-layer);
   width: min(var(--aic-panel-width), 100vw);
   padding-block-start: env(safe-area-inset-top);
@@ -79,13 +82,18 @@
   left: 0;
 }
 
+/* The popup stands 74 pixels above the floating button's foot. Where the keyboard leaves less room than the popup
+   and that gap take, the gap gives way first, then the popup's height. */
 .aic-popup {
+  --aic-m-visible: var(--aic-viewport-height, 100%);
+  --aic-m-height: min(var(--aic-popup-height), 100dvh - 120px, var(--aic-m-visible));
+  --aic-m-gap: min(max(20px, env(safe-area-inset-bottom)) + 74px, var(--aic-m-visible) - var(--aic-m-height));
   position: fixed;
   right: 20px;
-  bottom: calc(max(20px, env(safe-area-inset-bottom)) + 74px);
+  bottom: calc(100% - var(--aic-viewport-top, 0px) - var(--aic-m-visible) + var(--aic-m-gap));
   z-index: var(--aic-layer);
   width: min(var(--aic-popup-width), calc(100vw - 32px));
-  height: min(var(--aic-popup-height), calc(100dvh - 120px));
+  height: var(--aic-m-height);
   overflow: hidden;
   border: 1px solid var(--aic-border);
   border-radius: var(--aic-radius);

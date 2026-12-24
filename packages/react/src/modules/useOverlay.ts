@@ -11,9 +11,9 @@ import type { RefObject } from 'react';
 import { useAiConnect } from '../AiConnectProvider.tsx';
 import { hasCloseWatcher, useCloseRequest } from './closeRequest.ts';
 import { escapeOwnedElsewhere } from './escapeOwner.ts';
-import { COVERS_SCREEN, pointsByTouch, useMediaQuery } from './mediaQuery.ts';
+import { COARSE_POINTER, COVERS_SCREEN, pointsByTouch, useMediaQuery } from './mediaQuery.ts';
 import { isImeKey } from './inputMethod.ts';
-import { useCoveringLayer } from './pageLock.ts';
+import { useOpenLayer } from './pageLock.ts';
 import { useTopLayer } from './topLayer.ts';
 import { keepOpen, reopens } from '../savedConversation.ts';
 import type { AiOverlayProps } from './types.ts';
@@ -125,11 +125,12 @@ export function useOverlay(props: AiOverlayProps, cover: OverlayCover, kept: Kep
   const close = useCallback(() => setOpen(false), [setOpen]);
   const toggle = useCallback(() => setOpen(!open), [setOpen, open]);
   const phone = useMediaQuery(COVERS_SCREEN);
+  const touch = useMediaQuery(COARSE_POINTER);
   const covers = cover === 'always' || phone;
   const watched = open && covers && hasCloseWatcher();
   useEscape(open, close, watched, layerRef);
   // The page is held before the focus moves, so the position the lock gives back is the visitor's.
-  useCoveringLayer(layerRef, open && covers);
+  useOpenLayer(layerRef, open, { covers, touch });
   useCloseRequest(watched, close);
   useTopLayer(layerRef, open);
   useReopen(kept, covers, setOpen);
