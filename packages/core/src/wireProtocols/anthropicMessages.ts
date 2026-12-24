@@ -22,7 +22,7 @@ import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  EMPTY_PARAMETERS, declaredToolChoice, errorType, filePart, invalidField, objectField, objectList,
+  EMPTY_PARAMETERS, declaredToolChoice, errorType, filePart, invalidField, objectField, objectList, optionalText,
   refuseUnlistedFields, toolNameOf, toolResultContent, unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, RequestFields, WireProtocol, WireRequest } from './wireProtocol.ts';
@@ -79,12 +79,12 @@ const HONOURED = new Set([
   'stop_sequences', 'stream',
 ]);
 
-// The model is the one the visitor picked for the site in the wallet. The next fields tag, bill, cache or place the
-// request on Anthropic's side. `thinking` gives the model a budget of tokens to think, and `top_k` narrows its
+// The model is the one the visitor picked for the site in the wallet. The next fields tag, bill, cache, place or speed
+// up the request on Anthropic's side. `thinking` gives the model a budget of tokens to think, and `top_k` narrows its
 // sampling: the model answers on the thinking effort the visitor set in the wallet and on its account's defaults, and
 // its answer holds no thinking blocks.
 const IGNORED = new Set([
-  'model', 'metadata', 'service_tier', 'cache_control', 'inference_geo', 'thinking', 'top_k',
+  'model', 'metadata', 'service_tier', 'cache_control', 'inference_geo', 'speed', 'thinking', 'top_k',
 ]);
 
 const FIELDS: RequestFields = { honoured: HONOURED, ignored: IGNORED };
@@ -105,11 +105,14 @@ const TOOL_CHOICES: Record<string, ToolChoice> = { auto: 'auto', any: 'required'
 // counted nothing.
 const NOTHING_COUNTED = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 };
 
+// Every block passes here before a reader quotes its type in a refusal, so a type that is not a text gets the 400 that
+// names the field.
 function blocksOf(content: string | WireBlock[] | undefined, field = 'content'): WireBlock[] {
   if (typeof content === 'string') {
     return content ? [{ type: 'text', text: content }] : [];
   }
-  return objectList(content, field).filter((block) => !SKIPPED_BLOCKS.has(block.type));
+  const blocks = objectList(content, field);
+  return blocks.filter((block) => !SKIPPED_BLOCKS.has(optionalText(block.type, `${field}.type`) ?? ''));
 }
 
 function imageUrl(source: NonNullable<WireBlock['source']>): string {
