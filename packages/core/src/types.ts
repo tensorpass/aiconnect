@@ -40,7 +40,7 @@ export type ContentPart = TextPart | ImagePart | FilePart;
 // A part of a tool's result: its text, and the images it gives a model that reads them.
 export type ToolResultPart = TextPart | ImagePart;
 
-// A message from the site that instructs the model, not one the visitor wrote.
+// A message of the site that carries its instructions to the model.
 export interface SystemMessage {
   role: 'system';
   content: string;
