@@ -109,6 +109,23 @@ export function optionalText(value: unknown, field: string): string | undefined 
   return value;
 }
 
+// A number the request may leave out, none when the field is missing or null. A whole number written as a text, such as
+// "1", is read as that number, as Google's JSON format lets an app write it. Any other value is refused with the 400
+// that names the field: compared with a number, a value that cannot become one threw a TypeError, a 500 the SDKs try
+// again.
+export function optionalNumber(value: unknown, field: string): number | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value === 'string' && /^\d+$/.test(value)) {
+    return Number(value);
+  }
+  if (typeof value !== 'number') {
+    throw invalidField(field, 'a number');
+  }
+  return value;
+}
+
 function isObject(value: unknown): boolean {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

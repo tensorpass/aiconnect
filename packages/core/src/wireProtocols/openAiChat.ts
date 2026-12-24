@@ -7,7 +7,7 @@
 // which the model answers without. Any other field gets a 400 that names it, a field OpenAI adds later too, until
 // someone adds it to one of the lists.
 
-import { textOf } from '../chatContent.ts';
+import { instructionsText, textOf } from '../chatContent.ts';
 import type {
   ChatMessage, ChatResponse, ContentPart, FinishReason, JsonSchema, ResponseFormat, ToolCall, ToolChoice,
   ToolDefinition, Usage,
@@ -18,8 +18,8 @@ import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
   EMPTY_PARAMETERS, LOGPROBS, allowedToolUse, declaredToolChoice, errorType, filePart, invalidField, objectField,
-  objectList, optionalText, refuseUnlistedFields, requestToolArguments, requiredObject, toolMode, toolNameOf,
-  unsupported, userContent,
+  objectList, optionalNumber, optionalText, refuseUnlistedFields, requestToolArguments, requiredObject, toolMode,
+  toolNameOf, unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, RequestFields, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -166,7 +166,7 @@ function readMessages(messages: WireMessage[]): ChatMessage[] {
     switch (role) {
       case 'system':
       case 'developer':
-        return { role: 'system', content: textOf(partsOf(message.content)) };
+        return { role: 'system', content: instructionsText(partsOf(message.content)) };
       case 'user':
         return { role: 'user', content: userContent(partsOf(message.content)) };
       case 'assistant':
@@ -274,7 +274,7 @@ function refuseUntakenFields(body: Record<string, unknown>): void {
   if (chat.logprobs) {
     throw unsupported(LOGPROBS);
   }
-  if ((chat.n ?? 1) > 1) {
+  if ((optionalNumber(chat.n, 'n') ?? 1) > 1) {
     throw unsupported('several choices per request');
   }
   // The wallet answers in text: an answer asked for in audio would come back without its audio.

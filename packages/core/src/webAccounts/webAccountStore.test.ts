@@ -121,3 +121,40 @@ test('a browser that refuses storage keeps the sign in\'s id with the credential
   store.save({ account: 'openrouter', key: 'sk-or-3' });
   assert.notEqual(store.signInId(), first);
 });
+
+// A storage with no room left keeps what it holds, which another tab still changes, and refuses every write. On main
+// at e699fdb, 24 December 2026, the first refused write left the page reading its own copy of the credential, so a
+// sign out in another tab did not end the sign in on this page.
+function fill(storage: KeyValueStorage): void {
+  storage.setItem = () => {
+    throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+  };
+}
+
+test('a full storage that refuses the id of a credential 0.1.26 stored still shows a sign out in another tab', () => {
+  const storage = mapStorage();
+  storage.values.set(WEB_ACCOUNT_KEY, '{"account":"openrouter","key":"sk-or-1"}');
+  fill(storage);
+  const store = new WebAccountStore(storage);
+  const given = store.signInId();
+  assert.match(given ?? '', /^[\w-]{22}$/);
+  assert.equal(store.signInId(), given, 'the page keeps the id the storage refused');
+  assert.deepEqual(store.read(), { account: 'openrouter', key: 'sk-or-1' });
+  storage.values.delete(WEB_ACCOUNT_KEY);
+  assert.equal(store.read(), null);
+  assert.equal(store.signInId(), null);
+});
+
+test('a TensorPass renewal a full storage refuses goes on in the page until another tab changes the storage', () => {
+  const storage = mapStorage();
+  const store = new WebAccountStore(storage);
+  store.save(PLAN);
+  const first = store.signInId();
+  fill(storage);
+  store.renew({ ...PLAN, accessToken: 'tpp-2', refreshToken: 'tpr-2', expiresAt: 9 });
+  assert.equal(store.read()?.account === 'tensorpass' && store.read()?.accessToken, 'tpp-2');
+  assert.equal(store.signInId(), first, 'the renewal goes on with the same sign in');
+  storage.values.set(WEB_ACCOUNT_KEY, JSON.stringify({ account: 'openrouter', key: 'sk-or-9', signInId: 'other' }));
+  assert.deepEqual(store.read(), { account: 'openrouter', key: 'sk-or-9' }, 'the sign in of another tab replaces it');
+  assert.equal(store.signInId(), 'other');
+});
