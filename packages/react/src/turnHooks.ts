@@ -35,6 +35,15 @@ function withoutWords(answer: string, { words, opened }: StreamedWords): string 
   return opened && kept.endsWith('\n\n') ? kept.slice(0, -2) : kept;
 }
 
+// The turn without `streamed`. A call the model asked for after those words stays in the turn, as one whose card the
+// visitor stopped, so its `answerBefore` moves back to the end of the answer left.
+function withoutStreamed(turn: ChatTurn, streamed: StreamedWords[]): ChatTurn {
+  const answer = streamed.reduceRight(withoutWords, turn.answer);
+  const tools = turn.tools.map((activity) => (activity.answerBefore !== undefined
+    && activity.answerBefore > answer.length ? { ...activity, answerBefore: answer.length } : activity));
+  return { ...turn, answer, tools };
+}
+
 // Writes the conversation's progress into the last turn, as the answer streams and the tools run. The
 // words the model writes after a tool call start a paragraph of their own: `appendAnswer` joins them after
 // the same tool calls as the answer guard does, so the guard reads the answer as the turn shows it. A run's first
@@ -53,8 +62,7 @@ export function lastTurnHooks(updateTurn: UpdateTurn, guard: ChatGuard): TurnHoo
     lastSettled = unsettled;
     unsettled = [];
   };
-  const withoutUnsettled = (turn: ChatTurn): ChatTurn => (
-    { ...turn, answer: unsettled.reduceRight(withoutWords, turn.answer) });
+  const withoutUnsettled = (turn: ChatTurn): ChatTurn => withoutStreamed(turn, unsettled);
   return {
     callShown,
     settle,
@@ -85,7 +93,7 @@ export function lastTurnHooks(updateTurn: UpdateTurn, guard: ChatGuard): TurnHoo
     takeBackText: () => {
       const taken = unsettled;
       unsettled = [];
-      return (turn) => ({ ...turn, answer: taken.reduceRight(withoutWords, turn.answer) });
+      return (turn) => withoutStreamed(turn, taken);
     },
   };
 }
