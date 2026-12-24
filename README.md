@@ -568,6 +568,28 @@ The chat keeps every completed step and tells the model when an action's outcome
 
 A tool that spends money, or changes something that must not happen twice, therefore needs an approval rule. `{ tool, effect: 'ask' }` shows the visitor a card for each call, since a site's rule settles a call before the kinds the visitor approved for the conversation. `{ tool, effect: 'verify' }` also has your server check the one time approval token before the write. The token is bound to the tool, the hash of its arguments, the visitor and an expiry, and the verifier refuses a token used again, so a second identical action needs a second approval. Your server may also refuse the same action from the same visitor within a short window, such as a second identical order within a minute.
 
+The browser may also send one call twice by itself. When a connection drops before the answer, it sends the request again on another connection, and the page never knows: on 24 December 2026, in Chrome 159, one approved order reached a test shop three times within 12 milliseconds. `McpToolSource` therefore gives each call an idempotency key, 16 random bytes in the call's `_meta` under `app.tensorpass/idempotencyKey` (`IDEMPOTENCY_KEY_META`), and every copy of the call carries the same key. Your server keeps the key with what it wrote, writes nothing for a key it already holds, and answers with the first result:
+
+```ts
+import { randomUUID } from 'node:crypto';
+import { IDEMPOTENCY_KEY_META } from '@tensorpass/aiconnect/approval-token';
+
+server.registerTool('place_order', { description: 'Place an order', inputSchema }, async ({ title }, extra) => {
+  const key = String(extra._meta?.[IDEMPOTENCY_KEY_META] ?? randomUUID());
+  // `idempotency_key` is a unique column, so the database refuses a second order for a copy of the call.
+  await db.query(
+    'INSERT INTO orders (idempotency_key, visitor_id, title) VALUES ($1, $2, $3) ON CONFLICT (idempotency_key) DO NOTHING',
+    [key, visitorId, title],
+  );
+  const { rows } = await db.query(
+    'SELECT number FROM orders WHERE idempotency_key = $1 AND visitor_id = $2', [key, visitorId],
+  );
+  return { content: [{ type: 'text', text: `Order ${rows[0].number} is placed` }] };
+});
+```
+
+A tool that charges a card passes the same key to its payment provider, such as Stripe's [`idempotencyKey`](https://docs.stripe.com/api/idempotent_requests) option. A tool under a `verify` or `cosign` rule reads the key before the approval token, since the first copy spent the token and the next one would read as refused. A server that ignores the key works as before, with no protection against a copy. A new request from the visitor, or from the model, is a new call with a new key, so the approval rule above still guards it. A `ToolSource` of your own that calls your API draws a key per `callTool` and sends it with each request.
+
 ## Interface modules
 
 The interface modules are ready made AI interfaces that connect to the visitor's wallet and to your MCP tools.
