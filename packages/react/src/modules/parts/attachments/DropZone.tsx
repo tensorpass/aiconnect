@@ -15,12 +15,17 @@ function carriesFiles(event: DragEvent): boolean {
   return event.dataTransfer.types.includes('Files');
 }
 
+// The type Windows gives a CSV file once Excel is installed, and an old Excel sheet too. A drag hides the file's name,
+// so it reads as CSV here, and the drop checks the name.
+const EXCEL_TYPE = 'application/vnd.ms-excel';
+
 // Whether every dragged file is one the policy takes. A browser that hides the types during the drag gives
 // empty types, which the drop then checks file by file.
 function dragState(event: DragEvent, policy: AttachmentPolicy): DragState {
   const types = [...event.dataTransfer.items].filter((item) => item.kind === 'file').map((item) => item.type);
   // A generic byte stream tells no more of a file than an empty type, so the drop checks such a file by its name.
-  const known = types.filter((type) => type && type !== 'application/octet-stream');
+  const known = types.filter((type) => type && type !== 'application/octet-stream')
+    .map((type) => (type === EXCEL_TYPE ? 'text/csv' : type));
   const accepted = known.every((type) => acceptsType(mediaTypeOf({ name: '', type }), policy));
   return accepted ? 'accepted' : 'refused';
 }
