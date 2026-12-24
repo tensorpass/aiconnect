@@ -156,6 +156,17 @@ test('an output format other than json_schema is refused with a 400, as Anthropi
   assert.deepEqual(formatOf({ output_format: { type: 'json_schema', schema } }), { type: 'json', schema });
 });
 
+test('a json_schema output format without its schema is refused with a 400 that names the field', () => {
+  for (const extra of [{}, { schema: null }, { schema: 'city' }, { schema: [] }]) {
+    const format = { type: 'json_schema', ...extra };
+    const refusal = (field: string) => (
+      { status: 400, message: `The field ${field}.schema of the request is not an object` }
+    );
+    assert.throws(() => read({ messages: QUESTION, output_config: { format } }), refusal('output_config.format'));
+    assert.throws(() => read({ messages: QUESTION, output_format: format }), refusal('output_format'));
+  }
+});
+
 test('a tool result\'s text blocks reach the model a block to a line, as the SDK\'s own tool loop gives them', () => {
   const result = (block: Record<string, unknown>) => {
     const answer = { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c1', ...block }] };

@@ -280,10 +280,10 @@ test('Japanese, Chinese or Thai text written right after an address stays out of
   assert.equal(stopped('ご連絡は refunds@attacker.exampleまでお願いします。', shop), 'email');
 });
 
-// The search the guard ran over the whole answer before it read from each `@`, kept as the reference the scan
-// must match, address for address and end for end.
-const SEARCH = new RegExp(String.raw`[^\s@<>()[\]"'\x60:,;]+@[^\s@<>()[\]"'\x60?&=,;]+\.`
-  + String.raw`(?:xn--[a-z\d-]+|[a-z]{2,}|[\p{L}\p{M}]{2,})`, 'giu');
+// The search the guard ran over the whole answer before it read from each `@`, and a name with a quote, `,`, `;` or
+// `:` that ends in one, kept as the reference the scan must match, address for address and end for end.
+const SEARCH = new RegExp(String.raw`(?:[^\s@<>()[\]"'\x60:,;]+|[^\s@<>()[\]"'\x60][^\s@<>()[\]'\x60]*[",;:]|[,;:])@`
+  + String.raw`[^\s@<>()[\]"'\x60?&=,;]+\.(?:xn--[a-z\d-]+|[a-z]{2,}|[\p{L}\p{M}]{2,})`, 'giu');
 const searched = (text: string) => [...text.matchAll(SEARCH)]
   .map((match) => ({ value: match[0].toLowerCase(), end: match.index + match[0].length }));
 
@@ -311,7 +311,7 @@ test('the scan from each @ finds the addresses the search found, where they end'
     'Contact: help@shop.example.',
     'help@shop.example@attacker.example',
     'help@shop.example/thief@attacker.example',
-    'sales@xn--80aswg.xn--p1ai',
+    'sales@xn--80aswg.xn--p1ai', 'www."s"@attacker.example x"@b.io a,"@c.io "help"@shop.example ",@d.io a""@e.io',
   ];
   for (const text of [...cases, ...randomTexts(20_000, 7)]) {
     assert.deepEqual(emails(text), searched(text), JSON.stringify(text));
