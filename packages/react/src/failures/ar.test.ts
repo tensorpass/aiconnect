@@ -21,3 +21,8 @@ test('Arabic plan failures call the plan a subscription in the wallet and on the
   assert.match(arFailures.codes.free_week_used, /اشتراك/);
   assert.doesNotMatch(arFailures.codes.free_week_used, /خطة/);
 });
+
+test('Arabic wallet plan failures tell visitors to open the wallet before choosing a subscription', () => {
+  assert.match(arFailures.codes.plan_inactive, /افتح \{wallet\} واختر اشتراكًا/);
+  assert.match(arFailures.codes.plan_budget_spent, /افتح \{wallet\} وانتقل إلى اشتراك أكبر/);
+});

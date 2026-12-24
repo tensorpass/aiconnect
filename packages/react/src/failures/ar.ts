@@ -4,8 +4,8 @@ import type { FailureMessages } from './failureMessages.ts';
 
 export const arFailures: FailureMessages = {
   codes: {
-    plan_inactive: 'اشتراكك في TensorPass غير مفعّل. اختر اشتراكًا في {wallet} لمواصلة استخدامه.',
-    plan_budget_spent: 'استهلك اشتراكك في TensorPass ميزانية هذا الشهر. انتقل إلى اشتراك أكبر في {wallet}، أو '
+    plan_inactive: 'اشتراكك في TensorPass غير مفعّل. افتح {wallet} واختر اشتراكًا لمواصلة استخدامه.',
+    plan_budget_spent: 'استهلك اشتراكك في TensorPass ميزانية هذا الشهر. افتح {wallet} وانتقل إلى اشتراك أكبر، أو '
       + 'انتظر الشهر القادم.',
     plan_level_not_included: 'لا يشمل اشتراكك في TensorPass هذا المستوى من الذكاء. اختر مستوى آخر في {wallet}، '
       + 'أو انتقل إلى اشتراك أكبر.',
