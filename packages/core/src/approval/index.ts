@@ -5,12 +5,14 @@
 
 export { APPROVAL_INSTRUCTIONS, withApprovalInstructions } from './approvalInstructions.ts';
 export { blocked, DECLINED, DENIED, expired } from './approvalGate.ts';
-export type { ConversationApproval, GateOutcome, SettledUpdate } from './approvalGate.ts';
+export type { ConversationApproval, SettledUpdate } from './approvalGate.ts';
 export {
   BLOCKS_IN_A_CONVERSATION, BLOCKS_IN_A_ROW, createApprovalMemory, noteApproval,
 } from './approvalMemory.ts';
 export type { ApprovalMemory } from './approvalMemory.ts';
-export { approvalPolicyOf, checkApprovalPolicy, DEFAULT_APPROVAL_TIMEOUT_MS } from './approvalPolicy.ts';
+export {
+  approvalPolicyOf, checkApprovalPolicy, DEFAULT_APPROVAL_TIMEOUT_MS,
+} from './approvalPolicy.ts';
 export type {
   ApprovalAnswer, ApprovalDecision, ApprovalEffect, ApprovalMode, ApprovalPolicy, ApprovalReason, ApprovalRequest,
   ApprovalRule, ApprovalSetting, ApprovalStatus, ApprovalUpdate,

@@ -1,5 +1,5 @@
-// The one time approval token: the round trip, the canonical hash of its arguments, and every refusal a tool's
-// endpoint must make before a write.
+// The one time approval token: the round trip, the canonical hash of its arguments, every refusal a tool's endpoint
+// must make before a write, and a store's answer counted as spent only when it is exactly true.
 
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
@@ -92,6 +92,10 @@ test('a token that is not a whole signed payload is refused before its bindings 
   for (const token of ['', 'v1', 'v1.data', 'v1.data.sig.more', 'v2.data.sig', 'v1.data.sig=']) {
     await refuses('malformed', verifyApprovalToken(token, target(), verifier()));
   }
+  // The endpoint reads the token from the call's `_meta`, where a call sent without the factor carries none.
+  for (const token of [undefined, null, 42, {}, ['v1', 'data', 'sig']]) {
+    await refuses('malformed', verifyApprovalToken(token as unknown as string, target(), verifier()));
+  }
   // Well formed base64url with a signature that is not 32 bytes is a bad signature, not a broken token.
   await refuses('signature', verifyApprovalToken('v1.data.sig', target(), verifier()));
   const valid = { v: 1, tool: 'place_order', args: hashArguments(target().arguments), visitor: 'visitor-42',
@@ -181,6 +185,17 @@ test('the replay store is given the token\'s signed jti as its id', async () => 
   assert.equal(taken.length, 1);
   assert.equal(taken[0], payload.jti);
 });
+
+// From the audit of 15 December 2026: a store whose `consume` answers with anything but a boolean, as a database
+// driver, Redis or a count of rows does, let a token be spent again.
+for (const answer of [{ acknowledged: true, matchedCount: 0 }, 1, 'OK', 'false', 'true', {}, [], undefined, null]) {
+  test(`a store whose consume answers ${JSON.stringify(answer) ?? 'undefined'} spends no token`, async () => {
+    const store = { consume: async () => answer } as unknown as ApprovalTokenStore;
+    const token = issue(claims(), KEY);
+    await refuses('replayed', verifyApprovalToken(token, target(), verifier({ store })));
+    await refuses('replayed', verifyApprovalToken(token, target(), verifier({ store })));
+  });
+}
 
 test('a synthetic clock ages the verifier and its store together', async () => {
   let clock = NOW;

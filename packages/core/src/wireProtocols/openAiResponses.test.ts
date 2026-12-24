@@ -236,6 +236,21 @@ test('an allowed_tools choice offers the named functions, and one the request do
   }, url), { status: 400, message: 'AI Wallet does not take mcp tools in allowed_tools' });
 });
 
+test('a tool choice word OpenAI does not take is refused with a 400 that names it, where the wallet got it', () => {
+  const responses = createOpenAiResponses();
+  const url = new URL('https://api.openai.com/v1/responses');
+  const read = (toolChoice: unknown) => responses.read({
+    input: 'Find me a book', tools: [{ type: 'function', name: 'search' }], tool_choice: toolChoice,
+  }, url).request.options?.toolChoice;
+  for (const word of ['auto', 'none', 'required']) {
+    assert.equal(read(word), word);
+  }
+  for (const word of ['any', 'requried', 'constructor']) {
+    const refusal = { status: 400, message: `AI Wallet does not take the ${word} tool choice` };
+    assert.throws(() => read(word), refusal, word);
+  }
+});
+
 // A screenshot tool whose result the model reads as an image, as toModelOutput writes it for the Responses protocol.
 const screenshot = tool({
   description: 'A screenshot of the page',
@@ -301,6 +316,16 @@ test('a function_call_output\'s text items reach the model an item to a line, so
   });
 });
 
+test('the text items of a system or developer message reach the model as paragraphs, not run together', () => {
+  const url = new URL('https://api.openai.com/v1/responses');
+  for (const role of ['system', 'developer']) {
+    const content = [{ type: 'input_text', text: 'Answer in French.' }, { type: 'input_text', text: 'Keep it short.' }];
+    const input = [{ role, content }, { role: 'user', content: 'Hi' }];
+    const { request } = createOpenAiResponses().read({ input, store: false }, url);
+    assert.deepEqual(request.messages[0], { role: 'system', content: 'Answer in French.\n\nKeep it short.' }, role);
+  }
+});
+
 // Each event of OpenAI's Responses stream has a sequence number, the error event too. The Vercel AI SDK refuses an
 // error event without one, and gave a TypeValidationError in place of the failure.
 test('a failure after the stream began takes the next sequence number, and the Vercel AI SDK reads it', async () => {
@@ -323,4 +348,61 @@ test('a failure after the stream began takes the next sequence number, and the V
   const [error] = errors;
   assert.ok(StreamProviderError.isInstance(error));
   assert.equal(error.message, 'Claude stopped in the middle of the answer');
+});
+
+test('a text format other than text, json_object or json_schema is refused with a 400', () => {
+  const formatOf = (format: unknown) => (
+    createOpenAiResponses().read({ input: 'Hi', text: { format } }, new URL('https://api.openai.com/v1/responses'))
+      .request.options?.responseFormat
+  );
+  assert.equal(formatOf({ type: 'text' }), undefined);
+  assert.deepEqual(formatOf({ type: 'json_object' }), { type: 'json' });
+  const schema = { type: 'object', properties: { city: { type: 'string' } } };
+  assert.deepEqual(formatOf({ type: 'json_schema', name: 'city', schema, strict: true }),
+    { type: 'json', name: 'city', schema, strict: true });
+  for (const format of [{ type: 'xml' }, 'json', [], {}, { type: 7 }, { type: { toString: null } }]) {
+    assert.throws(() => formatOf(format), { status: 400 }, JSON.stringify(format));
+  }
+  assert.throws(() => formatOf({ type: 'xml' }), {
+    status: 400, message: 'AI Wallet does not take the xml response format',
+  });
+  assert.throws(() => formatOf({ type: { toString: null } }), {
+    status: 400, message: 'The field text.format.type of the request is not a text',
+  });
+});
+
+test('the last configuration_update that sets a text format decides the format of the answer', () => {
+  const url = new URL('https://api.openai.com/v1/responses');
+  const formatOf = (updates: Record<string, unknown>[], format?: unknown) => {
+    const items = updates.map((update) => ({ type: 'configuration_update', ...update }));
+    const input = [...items, { role: 'user', content: 'Hi' }];
+    const { request } = createOpenAiResponses().read({ input, text: { format } }, url);
+    assert.deepEqual(request.messages, [{ role: 'user', content: 'Hi' }]);
+    return request.options?.responseFormat;
+  };
+  const schema = { type: 'object', properties: { city: { type: 'string' } } };
+  const city = { type: 'json_schema', name: 'city', schema };
+  const asked = { type: 'json', name: 'city', schema, strict: undefined };
+  const effort = { reasoning: { effort: 'high' } };
+  assert.deepEqual(formatOf([{ text: { format: city } }]), asked);
+  assert.deepEqual(formatOf([{ id: 'cu_1', ...effort, text: { format: city } }]), asked);
+  assert.deepEqual(formatOf([{ text: { format: city } }, effort]), asked);
+  assert.deepEqual(formatOf([{ text: null }], city), asked);
+  assert.deepEqual(formatOf([{ text: { format: city } }], { type: 'text' }), asked);
+  assert.equal(formatOf([{ text: { format: city } }, { text: { format: { type: 'text' } } }]), undefined);
+  assert.equal(formatOf([{ text: { format: { type: 'text' } } }], city), undefined);
+  assert.throws(() => formatOf([{ text: { format: { type: 'xml' } } }]), {
+    status: 400, message: 'AI Wallet does not take the xml response format',
+  });
+});
+
+test('a json_schema text format without its schema is refused with a 400 that names the field', () => {
+  const schema = { type: 'object', properties: { city: { type: 'string' } } };
+  const refusal = { status: 400, message: 'The field text.format.schema of the request is not an object' };
+  // The last one is the shape of the chat completions API, whose schema sits inside `json_schema`.
+  for (const format of [{}, { schema: null }, { schema: 'city' }, { schema: [] }, { json_schema: { schema } }]) {
+    const body = { input: 'Hi', text: { format: { type: 'json_schema', name: 'city', ...format } } };
+    const read = () => createOpenAiResponses().read(body, new URL('https://api.openai.com/v1/responses'));
+    assert.throws(read, refusal, JSON.stringify(format));
+  }
 });

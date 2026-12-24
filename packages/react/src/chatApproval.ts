@@ -15,7 +15,8 @@ export interface ToolApproval {
   status: ApprovalStatus;
   // The classifier's reason, for a blocked call.
   reason?: string;
-  // The tool's title, as its MCP server gives it.
+  // The tool's title, as its MCP server gives it, and none for a title that is empty or holds only spaces, so the card
+  // names the tool.
   title?: string;
   // Whether the card offers to approve the tool for the rest of the conversation, which a site's `ask` rule forbids.
   offersKind?: boolean;
@@ -32,15 +33,17 @@ export interface ToolApproval {
   result?: string;
 }
 
-type UpdateTurn = (change: (turn: ChatTurn) => ChatTurn) => void;
+export type UpdateTurn = (change: (turn: ChatTurn) => ChatTurn) => void;
 
-// The turn with the call's activity changed, or added at the end of its tools when the turn has none for it yet.
+// The turn with the call's activity changed, or added at the end of its tools when the turn has none for it yet. The
+// activity of a call is the one with its id: each call of an answer gets an id that no other call of the conversation
+// and no call the chat shows holds (runRecord.ts), so a call never takes the activity of another.
 export function withActivity(turn: ChatTurn, call: ToolCall, change: (activity: ToolActivity) => ToolActivity,
   visible: boolean): ChatTurn {
   const known = turn.tools.some((activity) => activity.call.id === call.id);
   const tools = known
     ? turn.tools.map((activity) => (activity.call.id === call.id ? change(activity) : activity))
-    : [...turn.tools, change({ call, result: null, visible })];
+    : [...turn.tools, change({ call, result: null, visible, answerBefore: turn.answer.length })];
   return { ...turn, tools };
 }
 
@@ -53,14 +56,23 @@ export interface RunApprovalOptions {
   allowAnyway: (call: ToolCall) => void;
   // Opens a paragraph for the text after a call that was settled without running.
   callShown: () => void;
+  // Keeps a blocked call's block in the conversation with the classifier's reason, so Allow anyway continues it.
+  keepBlock: (call: ToolCall, reason: string) => void;
 }
 
+// The title a card shows for the tool. A title that is empty or holds only spaces names no action, so the card names
+// the tool as it does a tool with no title.
+const titleOf = ({ title }: ToolDefinition): string | undefined => (title?.trim() ? title : undefined);
+
+// The card of a call that waits for the visitor, which draws the call its `decide` settles.
 function pendingCard(request: ApprovalRequest, decide: (answer: ApprovalAnswer) => void) {
   const { step = 'approve', factor } = request;
   return (activity: ToolActivity): ToolActivity => ({
     ...activity,
+    call: request.call,
     approval: {
-      status: 'pending', title: request.tool.title, offersKind: request.reason === 'mode', fellBack: request.fellBack,
+      status: 'pending', title: titleOf(request.tool), offersKind: request.reason === 'mode',
+      fellBack: request.fellBack,
       ...(step === 'verify' ? { step, factor } : {}),
       ...(request.reason === 'readOnlyClaim' ? { readOnlyClaim: true } : {}),
     },
@@ -68,12 +80,26 @@ function pendingCard(request: ApprovalRequest, decide: (answer: ApprovalAnswer) 
   });
 }
 
-// The answer of a card at the factor's step leaves the card checking, without its buttons, while the site checks the
-// factor; any other answer settles the card at once.
+// Whether an answer at the factor's step confirms the card's factor: `verify` for a passkey, a `{ code }` holding text
+// for a typed code. It only decides what the card shows while the site checks the factor; the gate in the core package
+// decides whether the call runs, and reads every other answer as declined.
+function confirmsFactor(request: ApprovalRequest, answer: unknown): boolean {
+  if (request.step !== 'verify') {
+    return false;
+  }
+  if (request.factor === 'passkey') {
+    return answer === 'verify';
+  }
+  return request.factor === 'code' && typeof answer === 'object' && answer !== null
+    && typeof (answer as { code?: unknown }).code === 'string';
+}
+
+// The answer of a card at the factor's step that confirms its factor leaves the card checking, without its buttons,
+// while the site checks the factor. Any other answer settles the card at once.
 function answerOf(request: ApprovalRequest, resolve: (answer: ApprovalAnswer) => void, updateTurn: UpdateTurn,
   visible: boolean) {
   return (answer: ApprovalAnswer) => {
-    if (request.step === 'verify' && answer !== 'decline') {
+    if (confirmsFactor(request, answer)) {
       updateTurn((turn) => withActivity(turn, request.call, (activity) => ({
         ...activity, approval: { ...activity.approval!, checking: true }, decide: undefined,
       }), visible));
@@ -93,8 +119,8 @@ function settledFrom(approval: ToolApproval | undefined): Partial<ToolApproval> 
 
 // The approval of one question's run. The answer of a card resolves once, and a card the run no longer waits for, as
 // after Stop, takes no answer.
-export function runApproval({ setting, memory, guard, updateTurn, allowAnyway, callShown }: RunApprovalOptions):
-  ConversationApproval {
+export function runApproval({ setting, memory, guard, updateTurn, allowAnyway, callShown, keepBlock }:
+  RunApprovalOptions): ConversationApproval {
   return {
     policy: approvalPolicyOf(setting),
     memory,
@@ -107,9 +133,15 @@ export function runApproval({ setting, memory, guard, updateTurn, allowAnyway, c
       if (status !== 'approved') {
         callShown();
       }
+      // The gate gives the reason of every block, which the model reads in the block.
+      if (status === 'blocked' && reason !== undefined) {
+        keepBlock(call, reason);
+      }
       updateTurn((turn) => withActivity(turn, call, (activity) => ({
         ...activity,
-        approval: { ...settledFrom(activity.approval), status, reason, title: tool.title, ...(ticket && { ticket }) },
+        approval: {
+          ...settledFrom(activity.approval), status, reason, title: titleOf(tool), ...(ticket && { ticket }),
+        },
         decide: undefined,
         allowAnyway: status === 'blocked' ? () => allowAnyway(call) : undefined,
       }), guard.toolVisible(call.name)));

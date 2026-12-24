@@ -2,8 +2,11 @@
 // `window.aiwallet` does, with `host: 'local'`, and speaks the same window protocol as the wallet's page script
 // (src/page/inpage.ts of AI Wallet): it sends `request`, `cancel`, `frame`, `finish` and `listening` messages
 // without their `source`, and the app's bridge answers with `event` and `notice` messages. A chat streams who
-// answers, then its text, before its result; a dictation streams its words. When the socket closes, each
-// request still waiting is answered as the wallet's bridge answers it when the wallet stops.
+// answers, then its text, before its result; a dictation streams its words, and its frames and its end wait until
+// its request is on the socket. When the socket closes, each request still waiting is answered as the wallet's
+// bridge answers it when the wallet stops. On a channel whose app declares `liveness: 1`, the app also sends `alive`
+// events, which no site's listener receives, and a request whose app falls silent fails in the same way
+// (requestLiveness.ts).
 
 import { isFailureCode } from '../failures.ts';
 import { WalletRequestError } from '../walletProvider.ts';
@@ -11,6 +14,7 @@ import type { ChatEvent, WalletProvider, WalletRefusal } from '../walletProvider
 import type { DictationEvent, DictationRequest, DictationSession } from '../dictation.ts';
 import type { WalletLink } from '../types.ts';
 import { toBase64 } from './frameCipher.ts';
+import { RequestLiveness } from './requestLiveness.ts';
 
 type RequestEvent = ChatEvent | DictationEvent;
 
@@ -33,6 +37,8 @@ interface Outgoing {
   params?: unknown;
   onEvent?: (event: RequestEvent) => void;
   signal?: AbortSignal;
+  // Called once the request is on the socket.
+  onSent?: () => void;
 }
 
 // The bridge's own words and status for a wallet that stopped before it answered.
@@ -43,11 +49,13 @@ const STREAMED = new Set<string>(['start', 'text', 'partial', 'final']);
 const stopped = () => new WalletRequestError(APP_STOPPED, APP_STOPPED_STATUS, 'interrupted', 'wallet_stopped');
 
 // The socket the wallet writes to. A request opens one when none is open; what follows a request goes on the
-// open socket alone, since a closed socket already ended the request.
+// socket that carried it, since a closed socket already ended the request.
 export interface WalletLine {
   open(): Promise<boolean>;
   // False when no socket is open.
   send(message: object): boolean;
+  // Closes the socket once the messages already sent have left, so the next request tries the app's ports again.
+  close(): void;
 }
 
 export class LocalWallet {
@@ -55,6 +63,9 @@ export class LocalWallet {
   private readonly line: WalletLine;
   private readonly waiting = new Map<string, Waiting>();
   private readonly linkListeners = new Set<(link: WalletLink) => void>();
+  private readonly liveness = new RequestLiveness((id, quiet) => this.expire(id, quiet));
+  // Whether the app of the open socket declared the liveness events in its ready frame.
+  private watched = false;
 
   constructor(line: WalletLine) {
     this.line = line;
@@ -80,8 +91,12 @@ export class LocalWallet {
     }
   }
 
-  /** A new socket to the app: a page that listens for its link says so again. */
-  connected(): void {
+  /**
+   * A new socket to the app, whose app declared the liveness events or not: a page that listens for its link says
+   * so again.
+   */
+  connected(liveness: boolean): void {
+    this.watched = liveness;
     if (this.linkListeners.size > 0) {
       this.line.send({ listening: true });
     }
@@ -89,12 +104,35 @@ export class LocalWallet {
 
   /** The socket closed: no answer reaches the requests still waiting. */
   disconnected(): void {
+    this.watched = false;
+    this.liveness.stopAll();
     const waiting = [...this.waiting.values()];
     this.waiting.clear();
     waiting.forEach((entry) => entry.reject(stopped()));
   }
 
+  /** The page resumed or became visible again: each request waits its whole window again. */
+  awake(): void {
+    this.liveness.restart();
+  }
+
+  // The app was silent for the request's window: the request fails as when the app stops, and the app hears that
+  // the page dropped it. A socket that carried no event of any request in that window is closed too.
+  private expire(id: string, quiet: boolean): void {
+    const entry = this.waiting.get(id);
+    if (!entry) {
+      return;
+    }
+    this.waiting.delete(id);
+    entry.reject(stopped());
+    this.line.send({ cancel: id });
+    if (quiet) {
+      this.line.close();
+    }
+  }
+
   private settle({ id, ...reply }: PageEvent): void {
+    this.liveness.heard(id);
     const entry = this.waiting.get(id);
     if (!entry) {
       return;
@@ -107,22 +145,27 @@ export class LocalWallet {
     // app adds, is skipped: had it ended the request, the request would wait forever, since no later result and
     // no closed socket would reach it.
     if (reply.kind === 'result') {
-      this.waiting.delete(id);
+      this.end(id);
       entry.resolve(reply.result);
     } else if (reply.kind === 'error') {
-      this.waiting.delete(id);
+      this.end(id);
       const code = isFailureCode(reply.code) ? reply.code : undefined;
       entry.reject(new WalletRequestError(reply.message, reply.status, reply.reason, code));
     }
   }
 
-  private send({ id, method, params, onEvent, signal }: Outgoing): Promise<unknown> {
+  private end(id: string): void {
+    this.waiting.delete(id);
+    this.liveness.stop(id);
+  }
+
+  private send({ id, method, params, onEvent, signal, onSent }: Outgoing): Promise<unknown> {
     if (signal?.aborted) {
       return Promise.reject(signal.reason);
     }
     const cancel = () => {
       this.waiting.get(id)?.reject(signal?.reason);
-      this.waiting.delete(id);
+      this.end(id);
       this.line.send({ cancel: id });
     };
     signal?.addEventListener('abort', cancel, { once: true });
@@ -136,21 +179,42 @@ export class LocalWallet {
         if (!open || !this.line.send({ request: { id, method, params } })) {
           this.waiting.delete(id);
           reject(stopped());
+          return;
+        }
+        onSent?.();
+        if (this.watched) {
+          this.liveness.start(id);
         }
       });
     }).finally(() => signal?.removeEventListener('abort', cancel));
   }
 
   // A dictation: the request opens it, the frames follow it, and the end of the recording asks for the
-  // transcript. A failure before the end reaches the listener at once, so the page stops recording.
+  // transcript. A failure before the end reaches the listener at once, so the page stops recording. The frames and
+  // the end wait in `held` until the request is on the socket, which may still be opening, as when the visitor taps
+  // the microphone right after coming back from the app, and then follow it in order. A request that fails or is
+  // stopped first drops them. The wallet caps a recording at two minutes, which bounds what waits.
   private dictate(
     request: DictationRequest, onEvent: (event: DictationEvent) => void, signal?: AbortSignal,
   ): DictationSession {
     const id = crypto.randomUUID();
+    let held: object[] | null = [];
+    const follow = (message: object) => {
+      if (held) {
+        held.push(message);
+      } else {
+        this.line.send(message);
+      }
+    };
+    const onSent = () => {
+      held?.forEach((message) => this.line.send(message));
+      held = null;
+    };
     const transcript = this.send({
-      id, method: 'dictate', params: request, onEvent: onEvent as Outgoing['onEvent'], signal,
+      id, method: 'dictate', params: request, onEvent: onEvent as Outgoing['onEvent'], signal, onSent,
     });
     transcript.catch((error: unknown) => {
+      held = null;
       if (!signal?.aborted) {
         const status = (error as { status?: unknown }).status;
         onEvent({
@@ -162,10 +226,10 @@ export class LocalWallet {
     });
     return {
       sendFrame: (pcm) => {
-        this.line.send({ frame: id, pcm: toBase64(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength)) });
+        follow({ frame: id, pcm: toBase64(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength)) });
       },
       finish: () => {
-        this.line.send({ finish: id });
+        follow({ finish: id });
         return transcript.then((result) => (result as { text: string }).text);
       },
     };

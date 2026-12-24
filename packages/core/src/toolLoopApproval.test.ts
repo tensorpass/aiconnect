@@ -1,7 +1,7 @@
 // The approval gate in the conversation loop: a run without `approval` unchanged, the approval instructions the model
 // reads, a card approved, declined, left to expire or stopped, a kind approved for the conversation, a read only
 // tool, the Auto classifier's allow and block with its fallback to Ask after 3 blocks in a row or 20 in the
-// conversation, a blocked call allowed anyway, and a deny rule in Trust.
+// conversation, the classifier's own session, a blocked call allowed anyway, and a deny rule in Trust.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -115,6 +115,32 @@ test('a declined card runs nothing, and the model reads that the visitor decline
   assert.deepEqual(updates, ['o1:declined']);
   assert.deepEqual(requests[1].messages.at(-1), { role: 'tool', toolCallId: 'o1', name: 'place_order',
     content: DECLINED });
+});
+
+test('a card answered with anything but approve fails closed: false, undefined or deny run nothing', async () => {
+  // A site that draws its own card, or writes its `ask` in JavaScript, may answer with a value of its own.
+  const answers = [false, null, undefined, '', 'deny', 'reject', 'cancel', 'no', 'Approve', 'verify', { code: '1' }];
+  for (const answer of answers) {
+    const { tools, ran } = bookshop();
+    const { session, requests } = playedSession([calling(ORDER), says('Alright, I did not order it.')]);
+    const { approval, updates } = answering({ mode: 'ask' });
+    approval.ask = async () => answer as unknown as ApprovalAnswer;
+    await runConversation({ session, tools, messages: QUESTION, approval });
+    const shown = JSON.stringify(answer) ?? 'undefined';
+    assert.equal(ran.length, 0, shown);
+    assert.deepEqual(updates, ['o1:declined'], shown);
+    assert.equal(requests[1].messages.at(-1)?.content, DECLINED, shown);
+  }
+});
+
+test('a card approved for the conversation still runs, and approves the tool from then on', async () => {
+  const { tools, ran } = bookshop();
+  const second: ToolCall = { ...ORDER, id: 'o2' };
+  const { session } = playedSession([calling(ORDER), calling(second), says('Ordered twice.')]);
+  const { approval, cards } = answering({ mode: 'ask' }, ['approveKind']);
+  await runConversation({ session, tools, messages: QUESTION, approval });
+  assert.equal(ran.length, 2);
+  assert.equal(cards.length, 1);
 });
 
 const MAX_TIMER_MS = 2_147_483_647;
@@ -405,6 +431,29 @@ test('a kind approved for the conversation runs its later calls with no card, in
   assert.equal(ran.length, 3);
 });
 
+test('after approving a kind, each order in the same answer still follows the site rules for its total', async () => {
+  const { tools, ran } = bookshop();
+  const order = (id: string, total: number): ToolCall => ({ id, name: 'place_order', arguments: { total } });
+  const { session, requests } = playedSession([
+    calling(order('a', 20), order('b', 101), order('c', 501), order('d', 100)), says('Done.'),
+  ]);
+  // Answer even unexpected cards so a regression fails the assertion instead of waiting for a timeout.
+  const { approval, cards } = answering({
+    mode: 'ask',
+    rules: [
+      { tool: 'place_order', when: (args) => Number(args.total) > 500, effect: 'deny' },
+      { tool: 'place_order', when: (args) => Number(args.total) > 100, effect: 'ask' },
+    ],
+  }, ['approveKind', 'decline', 'decline', 'decline']);
+  await runConversation({ session, tools, messages: QUESTION, approval });
+  assert.deepEqual(cards.map(({ call, reason }) => [call.id, reason]), [['a', 'mode'], ['b', 'rule']]);
+  assert.deepEqual(ran, [{ name: 'place_order', total: 20 }, { name: 'place_order', total: 100 }]);
+  const results = requests[1].messages.filter((message) => message.role === 'tool');
+  assert.deepEqual(results.map((result) => [result.toolCallId, result.content]), [
+    ['a', 'place_order done'], ['b', DECLINED], ['c', DENIED], ['d', 'place_order done'],
+  ]);
+});
+
 test('a read only tool runs with no card and no classifier', async () => {
   const { tools, ran } = bookshop();
   const search = { id: 's1', name: 'search_books', arguments: {} };
@@ -418,7 +467,8 @@ test('a read only tool runs with no card and no classifier', async () => {
   assert.equal(ran.length, 2);
 });
 
-test('a deny rule refuses the call in Trust, and an ask rule shows a card with no "approve this kind"', async () => {
+test('a deny rule refuses the call in Trust, and an ask rule shows a card with no "approve this kind", which declines '
+  + 'the call when answered anyway', async () => {
   const { tools, ran } = bookshop();
   const denied = playedSession([calling(ORDER), says('This shop does not take orders here.')]);
   const deny = answering({ mode: 'trust', rules: [{ tool: 'place_*', effect: 'deny' }] });
@@ -429,7 +479,8 @@ test('a deny rule refuses the call in Trust, and an ask rule shows a card with n
   await runConversation({ session: asked.session, tools, messages: QUESTION, approval: ask.approval });
   assert.equal(ask.cards[0].reason, 'rule');
   assert.equal(ask.approval.memory?.approvedKinds.size, 0, 'a rule that asks keeps asking');
-  assert.equal(ran.length, 1);
+  assert.equal(asked.requests[1].messages.at(-1)?.content, DECLINED);
+  assert.equal(ran.length, 0);
 });
 
 test('in Auto, the classifier lets a call run or blocks it, and the model reads the reason', async () => {
@@ -457,6 +508,21 @@ test('the classifier reads the visitor\'s messages and the earlier calls, and no
   assert.ok(!input.includes('search_books done'), 'the search\'s result stays out');
   assert.ok(!input.includes(APPROVAL_INSTRUCTIONS.slice(0, 40)), 'the SDK\'s own instructions stay out');
 });
+
+test('with `classifier` set, the classifier asks that session and the run\'s session receives no classifier request',
+  async () => {
+    const { tools, ran } = bookshop();
+    const run = playedSession([calling(ORDER), says('Ordered.')]);
+    const judge = playedSession([], [ALLOW]);
+    const auto = answering({ mode: 'auto' });
+    auto.approval.classifier = judge.session;
+    await runConversation({ session: run.session, tools, messages: QUESTION, approval: auto.approval });
+    assert.equal(ran.length, 1);
+    assert.equal(judge.classified.length, 1);
+    assert.equal(judge.requests.length, 0);
+    assert.equal(run.classified.length, 0);
+    assert.equal(run.requests.length, 2);
+  });
 
 test('3 blocks in a row switch Auto to Ask, and an approval on the card switches it back', async () => {
   const { tools } = bookshop();

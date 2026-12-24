@@ -23,7 +23,7 @@ The full guide is on this site at `/docs/guides/mcp-tools` (Markdown at `/docs/g
 ## 1. Inventory what the server can do
 
 - **Routes in the codebase.** Read the route definitions: `app/**/route.ts` and server actions in Next.js, `router.get(...)` in Express or Fastify, `urls.py` in Django, `config/routes.rb` in Rails. Follow each route to the service function it calls.
-- **An OpenAPI description.** `node <skill>/scripts/openapi-inventory.mjs openapi.json` prints one row per operation. Convert YAML first with `npx js-yaml openapi.yaml > openapi.json`.
+- **An OpenAPI description.** `node <skill>/scripts/openapi-inventory.mjs openapi.json` prints one row per operation. Convert YAML first with `npx js-yaml openapi.yaml > openapi.json`. A parameter shown as `$ref …` is a reference the script could not read as a parameter, and stderr names it: read it in the description by hand.
 
 Sort every capability into one of four groups:
 
@@ -47,7 +47,8 @@ Call the service layer directly when the server lives in the same codebase: the 
 ## 3. Serve the server
 
 1. Serve it on the site's own origin, at a path such as `/api/mcp`, so the browser needs no CORS setup. If the server runs elsewhere, relay that path to it from the site.
-2. Make it stateless: for each POST, build a new `McpServer` and a `WebStandardStreamableHTTPServerTransport` (or `StreamableHTTPServerTransport` in Node frameworks) with `sessionIdGenerator: undefined` and `enableJsonResponse: true`. Answer GET and DELETE with 405.
+2. Make it stateless: for each POST, build a new `McpServer` and a `WebStandardStreamableHTTPServerTransport` (or `StreamableHTTPServerTransport` in Node frameworks) with `sessionIdGenerator: undefined`, and leave `enableJsonResponse` out. The transport then answers each POST with an event stream that carries the call's progress notifications before its result and closes once the result is sent. With `enableJsonResponse: true` the transport drops every notification of a call, so a tool that runs past 60 seconds is cut, as the section on how the SDK reads tools explains. Answer GET and DELETE with 405.
+   Next.js route handlers, Cloudflare Workers, Vercel functions and Node servers all stream such an answer as it is written. A tool that runs for minutes also needs its host to keep the request open that long: on Vercel the function's `maxDuration` ends it. A proxy that buffers whole answers holds the progress back, so the transport sends `X-Accel-Buffering: no` for nginx, and another buffering proxy needs streaming turned on for the route.
 3. Tools that read published data need no authentication. Rate limit each visitor address (60 requests a minute is a good start) and cap the request body.
 4. Register each tool with `server.registerTool(name, { title, description, inputSchema, annotations }, handler)`, input schemas in zod, and `annotations: { readOnlyHint: true, openWorldHint: false }` on read only tools.
 5. Serve the visitor's own data and the back office from the same server, by level. For each request, read the site's session as its other routes do and register only the tools of the caller's level (public, signed in, staff), so `tools/list` shows a visitor what they may call. The page's requests carry the site's cookies; a site whose login is a bearer token gives `McpToolSource` a `fetch` option that adds it. On a cookie session, also check that the `Origin` header is the site's own and that the cookie is `SameSite=Lax` or `Strict`, since another site can post to the route with the cookie. A tool that acts returns a proposal the page shows as a card, and the visitor's click sends it through the site's own route. Before the server serves anything beyond public tools, harden the site's login with the `aiconnect-auth` skill.
@@ -101,6 +102,30 @@ server.registerTool('issue_refund', { description: 'Refund an order', inputSchem
 
 `verifyApprovalToken` throws an `ApprovalTokenError` for a missing, forged, expired or spent token, or one for other arguments or another visitor, so the write never runs without the check the rule asked for. The kinds of action the SDK advises confirming are in `CONFIRMED_ACTIONS` of `@tensorpass/aiconnect/approval`: spending money or creating a charge, a message or an email to someone other than the visitor, a deletion, a change of permissions, team, account or settings, a public post, and anything that cannot be undone. Annotations are the server's own word and the page reads them as given, so the server still checks the visitor's rights on every call.
 
+The chat keeps every completed step and tells the model when an action's outcome is unknown: it saves the model's answer that asks for tools before any of them runs and each result as it returns, and a call whose result never came reads to the model as interrupted with an unknown outcome, so the model checks before doing it again. This stops most repeats. It cannot guarantee that an action runs once, since the page can close after the server acted and before its answer arrived. A tool that spends money, or changes something that must not happen twice, therefore takes an `ask` rule, which shows a card for each call, or a `verify` rule whose handler checks the one time approval token as above. The token is bound to the tool, the hash of its arguments, the visitor and an expiry, and `verifyApprovalToken` refuses it when it is used again, so a second identical action needs a second approval. The handler may also refuse the same action from the same visitor within a short window, such as a second identical order within a minute.
+
+The browser may also send one call twice by itself. When a connection drops before the answer, it sends the request again on another connection, and the page never knows: on 24 December 2026, in Chrome 159, one approved order reached a test shop three times within 12 milliseconds. `McpToolSource` therefore gives each call an idempotency key, 16 random bytes in the call's `_meta` under `app.tensorpass/idempotencyKey` (`IDEMPOTENCY_KEY_META`), and every copy of the call carries the same key. The handler keeps the key with what it wrote, writes nothing for a key it already holds, and answers with the first result:
+
+```ts
+import { randomUUID } from 'node:crypto';
+import { IDEMPOTENCY_KEY_META } from '@tensorpass/aiconnect/approval-token';
+
+server.registerTool('place_order', { description: 'Place an order', inputSchema }, async ({ title }, extra) => {
+  const key = String(extra._meta?.[IDEMPOTENCY_KEY_META] ?? randomUUID());
+  // `idempotency_key` is a unique column, so the database refuses a second order for a copy of the call.
+  await db.query(
+    'INSERT INTO orders (idempotency_key, visitor_id, title) VALUES ($1, $2, $3) ON CONFLICT (idempotency_key) DO NOTHING',
+    [key, visitorId, title],
+  );
+  const { rows } = await db.query(
+    'SELECT number FROM orders WHERE idempotency_key = $1 AND visitor_id = $2', [key, visitorId],
+  );
+  return { content: [{ type: 'text', text: `Order ${rows[0].number} is placed` }] };
+});
+```
+
+A tool that charges a card passes the same key to its payment provider, such as Stripe's [`idempotencyKey`](https://docs.stripe.com/api/idempotent_requests) option. A tool under a `verify` or `cosign` rule reads the key before the approval token, since the first copy spent the token and the next one would read as refused. A server that ignores the key works as before, with no protection against a copy. A new request from the visitor, or from the model, is a new call with a new key, so the approval rule above still guards it. A `ToolSource` of the site that calls its own API draws a key per `callTool` and sends it with each request.
+
 ## How the SDK reads tools
 
 - `listTools()` keeps each tool's `title` and its four annotation hints. The model receives only the name, the description and the input schema.
@@ -110,6 +135,7 @@ server.registerTool('issue_refund', { description: 'Refund an order', inputSchem
 - `callTool` returns a result of text blocks as their text, joined with line breaks. A result with any other block (an image, a sound, a resource link, an embedded resource) or with `structuredContent` that no text block holds reaches the model as one JSON document: `{"content": [...], "structuredContent": ...}`, where a text block in JSON gives its value, a resource link gives its `name`, `title`, `uri`, `description` and `mimeType`, an embedded resource gives its `uri`, `mimeType` and `text`, and an image, a sound or a binary resource gives its `mimeType` and `size` in bytes without its data, which the model does not receive. `structuredContent` alone reaches the model as its JSON. Return data as text, usually JSON, or as `structuredContent`.
 - The answer guard allows a link to an address a result gives as a whole JSON field, so the `uri` of a resource link or of an embedded resource is a link the answer may give.
 - A result with `isError: true` reaches the model as `Tool error: ` followed by its text.
+- A call waits 60 seconds for an answer, and each progress notification the server sends restarts those 60 seconds, with no total limit. Every call carries a `progressToken` in its `_meta`, so a tool that runs longer than a few seconds sends `notifications/progress` with that token every 20 seconds or so until it returns. The progress is shown nowhere. A call that hears nothing for 60 seconds is cancelled on the server: a server of the 2025 revisions receives `notifications/cancelled`, and one of the 2026-07-28 revision sees the request's stream close. The model reads such a call as interrupted with an unknown outcome, and so a call whose answer was lost to the network, to a visitor who left the page or to a gateway's 5xx status. A tool may run as a task instead. On the 2026-07-28 revision, declare the extension `io.modelcontextprotocol/tasks` in the server's capabilities, answer `tools/call` with a task (`resultType: "task"`), serve `tasks/get` and `tasks/cancel`, and on the `subscriptions/listen` stream that names the task's id, acknowledge with that id among `notifications.taskIds` and push each state of the task as `notifications/tasks`, the completed state with its result. Keep that stream open while the task works: the client reads the task once at each acknowledgement and reopens a dropped stream six times at most, and an acknowledgement that leaves the task out reads as interrupted. On 2025-11-25, give the tool `execution: { taskSupport: 'optional' }` and answer `tasks/result` once the task ends; keep tasks across sessions, since a page that loads again opens a new one. `McpToolSource` resumes the call after a reload from the task it recorded, so a page that loads again waits for the same task.
 - The loop calls tools in the order the model asks, then sends the conversation back, up to 6 steps by default (`maxSteps` of `runConversation`); the last step offers no tools.
 
 ## Write the system prompt with the tools

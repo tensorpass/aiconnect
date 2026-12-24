@@ -1,9 +1,14 @@
+// The chat session of a web account against a played provider: the request it sends, the answer it streams, the
+// tool calls it reads, the refusals and their codes, the renewal after a 401, a stream that breaks, and the end of
+// a call whose provider sends no byte for 5 minutes.
+
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runConversation } from '../toolLoop.ts';
 import type { ChatStart, ToolSource } from '../types.ts';
 import { webSession } from './openAiCompatibleSession.ts';
 import type { HttpFetch, WebSessionConfig } from './openAiCompatibleSession.ts';
+import { PROVIDER_SILENCE_MS } from './providerSilence.ts';
 import type { WebCredential } from './webAccountStore.ts';
 
 interface Call {
@@ -163,25 +168,50 @@ test('a tool result\'s text stays in its tool message, and its images follow the
   ]);
 });
 
-test('a tool call cut at the token limit is not run, and the answer stops as interrupted', async () => {
-  // The model is writing the arguments of a call when the provider stops at the token limit.
-  const unfinished = { index: 0, id: 'call_1', function: { name: 'search', arguments: '{"q":"ca' } };
-  const cut = [
-    { choices: [{ delta: { tool_calls: [unfinished] } }] },
-    { choices: [{ delta: {}, finish_reason: 'length' }] },
-  ];
-  await assert.rejects(webSession(config(played([stream(cut)]).fetch)).chat({
-    messages: [{ role: 'user', content: 'A calm book' }],
-  }), { ...INTERRUPTED, message: 'OpenRouter: the answer reached its token limit in the middle of a tool call' });
+test('a tool call cut at the token limit is left out of the answer, which ends on its text with the limit as reason',
+  async () => {
+    // The model is writing the arguments of a call when the provider stops at the token limit.
+    const unfinished = { index: 0, id: 'call_1', function: { name: 'search', arguments: '{"q":"ca' } };
+    const cut = [
+      { choices: [{ delta: { tool_calls: [unfinished] } }] },
+      { choices: [{ delta: {}, finish_reason: 'length' }] },
+    ];
+    const ask = async (events: unknown[]) => (await webSession(config(played([stream(events)]).fetch)).chat({
+      messages: [{ role: 'user', content: 'A calm book' }],
+    }));
+    const silent = await ask(cut);
+    assert.deepEqual([silent.message, silent.finishReason], [{ role: 'assistant', content: '' }, 'length']);
+    const said = await ask([{ choices: [{ delta: { content: 'Let me look.' } }] }, ...cut]);
+    assert.deepEqual([said.message, said.finishReason], [{ role: 'assistant', content: 'Let me look.' }, 'length']);
 
-  const tools = searchTools();
-  const { fetch, calls } = played([stream(cut)]);
-  await assert.rejects(runConversation({
-    session: webSession(config(fetch)), tools, messages: [{ role: 'user', content: 'A calm book' }],
-  }), INTERRUPTED);
-  assert.deepEqual(tools.ran, []);
-  assert.equal(calls.length, 1);
-});
+    // The conversation loop runs no tool, and a cut answer with no text leaves the visitor a blank turn.
+    const tools = searchTools();
+    const { fetch, calls } = played([stream(cut)]);
+    await assert.rejects(runConversation({
+      session: webSession(config(fetch)), tools, messages: [{ role: 'user', content: 'A calm book' }],
+    }), { ...INTERRUPTED, message: 'The answer ended without any text, with the finish reason length' });
+    assert.deepEqual(tools.ran, []);
+    assert.equal(calls.length, 1);
+  });
+
+test('an answer the provider\'s filter stopped runs none of its tool calls and ends with the filter as reason',
+  async () => {
+    // The first call is whole. The filter stopped the second one before its arguments, which would read as {}.
+    const search = (index: number, args: string) => {
+      const call = { index, id: `call_${index}`, function: { name: 'search', arguments: args } };
+      return { choices: [{ delta: { tool_calls: [call] } }] };
+    };
+    const filtered = [
+      search(0, '{"q":"calm"}'), search(1, ''), { choices: [{ delta: {}, finish_reason: 'content_filter' }] },
+    ];
+    const tools = searchTools();
+    const { fetch, calls } = played([stream(filtered), stream(TEXT_ANSWER)]);
+    await assert.rejects(runConversation({
+      session: webSession(config(fetch)), tools, messages: [{ role: 'user', content: 'A calm book' }],
+    }), { ...INTERRUPTED, message: 'The answer ended without any text, with the finish reason contentFilter' });
+    assert.deepEqual(tools.ran, []);
+    assert.equal(calls.length, 1);
+  });
 
 test('a tool call whose arguments are not a JSON object is not run, and the answer stops as interrupted', async () => {
   for (const args of ['{"q":"ca', '["calm"]']) {
@@ -237,6 +267,23 @@ test('a call streamed in pieces with no index is joined by its id, and a piece w
     { id: 'call_7', name: 'search', arguments: { q: 'calm' } },
     { id: 'call_1', name: 'search', arguments: { q: 'quiet' } },
   ]);
+});
+
+test('an answer OpenAI refused streams the words of its refusal and returns them as its text', async () => {
+  const { fetch } = played([stream([
+    { model: 'openai/gpt-4o', choices: [{ delta: { role: 'assistant', content: '', refusal: null } }] },
+    { choices: [{ delta: { refusal: 'I\'m sorry, ' } }] },
+    { choices: [{ delta: { content: null, refusal: 'I can\'t help with that.' } }] },
+    { choices: [{ delta: {}, finish_reason: 'stop' }] },
+  ])]);
+  const streamed: string[] = [];
+  const response = await webSession(config(fetch)).chat({
+    messages: [{ role: 'user', content: 'Something the model refuses' }],
+    options: { responseFormat: { type: 'json', schema: { type: 'object' } } },
+    onText: (delta) => streamed.push(delta),
+  });
+  assert.equal(response.message.content, 'I\'m sorry, I can\'t help with that.');
+  assert.deepEqual(streamed, ['I\'m sorry, ', 'I can\'t help with that.']);
 });
 
 test('a model the provider does not offer is refused with the code the site words for it', async () => {
@@ -300,6 +347,25 @@ test('a 403 keeps the credential: a flagged question is refused, and a spent bud
     });
   }
   assert.deepEqual(refused, []);
+});
+
+test('a refusal longer than 4096 characters keeps its message and code', async () => {
+  // OpenRouter's content policy 403 carries the provider's whole payload in `metadata.raw`, however long it is.
+  const raw = JSON.stringify({ error: { type: 'invalid_request_error', message: 'Blocked. '.repeat(600) } });
+  const blocked = {
+    code: 403, message: 'The provider blocked this content', metadata: { provider_name: 'OpenAI', raw },
+  };
+  const budget = { ...BUDGET_SPENT, metadata: { ...BUDGET_SPENT.metadata, raw } };
+  const answers: [typeof blocked | typeof budget, string][] = [
+    [blocked, 'provider_refused'], [budget, 'account_limit'],
+  ];
+  for (const [error, code] of answers) {
+    assert.ok(JSON.stringify({ error }).length > 4096);
+    const { fetch } = played([Response.json({ error }, { status: 403 })]);
+    await assert.rejects(webSession(config(fetch)).chat({ messages: [] }), {
+      status: 403, message: `OpenRouter: ${error.message}`, code,
+    });
+  }
 });
 
 test('a 403 the provider sends inside the stream before any text refuses the question', async () => {
@@ -403,4 +469,79 @@ test('a provider the page cannot reach, and a stream cut after text, fail with t
   });
   const { fetch } = played([new Response(cut, { headers: { 'content-type': 'text/event-stream' } })]);
   await assert.rejects(webSession(config(fetch)).chat({ messages: [] }), { code: 'answer_interrupted' });
+});
+
+// A provider the test feeds by hand: the call resolves with a stream it writes to, and the fetch rejects with the
+// signal's reason once aborted, as a browser's fetch does while it waits for the headers.
+function heldProvider(answers: boolean) {
+  const encoder = new TextEncoder();
+  let write: (text: string) => void = () => undefined;
+  let called: () => void = () => undefined;
+  const reached = new Promise<void>((resolve) => {
+    called = resolve;
+  });
+  const fetch: HttpFetch = (_, init) => new Promise((resolve, reject) => {
+    called();
+    init.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+    if (answers) {
+      resolve(new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          write = (text) => controller.enqueue(encoder.encode(text));
+        },
+      }), { headers: { 'content-type': 'text/event-stream' } }));
+    }
+  });
+  return { fetch, reached, write: (text: string) => write(text) };
+}
+
+// Whether a promise settled once the work queued so far ran.
+async function settledYet(answer: Promise<unknown>): Promise<boolean> {
+  let settled = false;
+  answer.then(() => undefined, () => undefined).finally(() => {
+    settled = true;
+  });
+  await new Promise(setImmediate);
+  return settled;
+}
+
+test('a provider that sends no byte for 5 minutes fails as down before any text, and as interrupted after it',
+  async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const headless = heldProvider(false);
+    const waiting = webSession(config(headless.fetch)).chat({ messages: [] });
+    await headless.reached;
+    t.mock.timers.tick(PROVIDER_SILENCE_MS - 1);
+    assert.equal(await settledYet(waiting), false);
+    t.mock.timers.tick(1);
+    await assert.rejects(waiting, { status: 504, code: 'provider_down' });
+
+    const silent = heldProvider(true);
+    let streamed = () => undefined as void;
+    const texted = new Promise<void>((resolve) => {
+      streamed = resolve;
+    });
+    const cut = webSession(config(silent.fetch)).chat({ messages: [], onText: () => streamed() });
+    await silent.reached;
+    silent.write(`data: ${JSON.stringify(TEXT_ANSWER[0])}\n\n`);
+    await texted;
+    t.mock.timers.tick(PROVIDER_SILENCE_MS - 1);
+    assert.equal(await settledYet(cut), false);
+    t.mock.timers.tick(1);
+    await assert.rejects(cut, { status: 504, code: 'answer_interrupted' });
+  });
+
+test('a provider that sends keepalive comments while its model thinks keeps the call past 5 minutes', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const thinking = heldProvider(true);
+  const answer = webSession(config(thinking.fetch)).chat({ messages: [] });
+  await thinking.reached;
+  await new Promise(setImmediate);
+  for (let minute = 0; minute < 20; minute += 4) {
+    t.mock.timers.tick(PROVIDER_SILENCE_MS - 1_000);
+    thinking.write(': OPENROUTER PROCESSING\n\n');
+    await new Promise(setImmediate);
+  }
+  assert.equal(await settledYet(answer), false);
+  thinking.write(TEXT_ANSWER.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n');
+  assert.equal((await answer).message.content, 'Read Piranesi.');
 });

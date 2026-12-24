@@ -190,7 +190,18 @@ export interface ToolCallOptions {
   // before it writes (@tensorpass/aiconnect/approval-token). An MCP server receives it in the call's `_meta`, under
   // APPROVAL_TOKEN_META.
   approvalToken?: string;
+  // The id of the model's call, which the conversation loop passes on every call. A source that runs the call as a task
+  // its server keeps (MCP Tasks) records the task under it, so `resume` finds the task again once the page loaded.
+  callId?: string;
+  // The id of the conversation the call belongs to, which the loop passes when the conversation has one
+  // (`ConversationOptions.conversationId`). A call id is unique within one conversation alone, so a source records a
+  // task under both, and the task of one conversation never answers a call of another.
+  conversationId?: string;
 }
+
+// What resuming a call receives: as for a call, `signal` aborts when the visitor stops the answer, `images` says
+// the model reads images in a tool result, and `conversationId` names the conversation of the call.
+export type ToolResumeOptions = Pick<ToolCallOptions, 'signal' | 'images' | 'conversationId'>;
 
 // What a reading of the tool catalog receives. `signal` aborts when the visitor stops the answer while the
 // catalog loads: a source that passes it to its request cancels the reading, and the conversation stops waiting
@@ -202,4 +213,11 @@ export interface ToolListOptions {
 export interface ToolSource {
   listTools(options?: ToolListOptions): Promise<ToolDefinition[]>;
   callTool(name: string, args: Record<string, unknown>, options?: ToolCallOptions): Promise<string | ToolResultPart[]>;
+  // Resumes the call `callId` of the tool `name` that this source started, on this page or an earlier one, and whose
+  // result never reached the conversation. It returns null at once, with no request, when the source holds nothing for
+  // that call: the loop then gives the call the interrupted result and shows no card. Otherwise it returns the promise
+  // of the call's result, which runs no tool: `McpToolSource` waits for the task its server runs the call as. Aborting
+  // `signal` with the visitor's Stop, an `AbortError`, cancels that task, and any other reason stops the wait. A source
+  // without `resume` leaves such a call to the interrupted result.
+  resume?(name: string, callId: string, options?: ToolResumeOptions): Promise<string | ToolResultPart[]> | null;
 }

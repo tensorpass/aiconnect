@@ -7,7 +7,7 @@
 // which the model answers without. Any other field gets a 400 that names it, a field OpenAI adds later too, until
 // someone adds it to one of the lists.
 
-import { textOf } from '../chatContent.ts';
+import { instructionsText, textOf } from '../chatContent.ts';
 import type {
   ChatMessage, ChatResponse, ContentPart, FinishReason, JsonSchema, ResponseFormat, ToolCall, ToolChoice,
   ToolDefinition, Usage,
@@ -17,8 +17,9 @@ import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  EMPTY_PARAMETERS, LOGPROBS, allowedToolUse, errorType, filePart, invalidField, objectList, refuseUnlistedFields,
-  requestToolArguments, toolNameOf, unsupported, userContent,
+  EMPTY_PARAMETERS, LOGPROBS, allowedToolUse, declaredToolChoice, errorType, filePart, invalidField, objectField,
+  objectList, optionalNumber, optionalText, refuseUnlistedFields, requestToolArguments, requiredObject, toolMode,
+  toolNameOf, unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, RequestFields, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -45,7 +46,7 @@ interface WireMessage {
 
 interface WireTool {
   type: string;
-  function?: { name: string; description?: string; parameters?: JsonSchema };
+  function?: { name: string; description?: string | null; parameters?: JsonSchema | null };
 }
 
 // One entry of `allowed_tools`, which names a function as `tool_choice` does.
@@ -161,10 +162,11 @@ function assistantMessage(message: WireMessage, names: Map<string, string>): Cha
 function readMessages(messages: WireMessage[]): ChatMessage[] {
   const names = new Map<string, string>();
   return messages.map((message): ChatMessage => {
-    switch (message.role) {
+    const role = optionalText(message.role, 'messages.role');
+    switch (role) {
       case 'system':
       case 'developer':
-        return { role: 'system', content: textOf(partsOf(message.content)) };
+        return { role: 'system', content: instructionsText(partsOf(message.content)) };
       case 'user':
         return { role: 'user', content: userContent(partsOf(message.content)) };
       case 'assistant':
@@ -175,7 +177,7 @@ function readMessages(messages: WireMessage[]): ChatMessage[] {
         return { role: 'tool', toolCallId, name: toolNameOf(names, toolCallId), content };
       }
       default:
-        throw unsupported(`${message.role} messages`);
+        throw unsupported(`${role} messages`);
     }
   });
 }
@@ -185,11 +187,12 @@ function readTools(tools?: WireTool[] | null): ToolDefinition[] | undefined {
     return undefined;
   }
   return objectList(tools, 'tools').map((tool) => {
-    if (tool.type !== 'function' || !tool.function) {
-      throw unsupported(`${tool.type} tools`);
+    const type = optionalText(tool.type, 'tools.type');
+    if (type !== 'function' || !tool.function) {
+      throw unsupported(`${type} tools`);
     }
-    const { name, description = '', parameters = EMPTY_PARAMETERS } = tool.function;
-    return { name, description, inputSchema: parameters };
+    const { name, description, parameters } = tool.function;
+    return { name, description: description ?? '', inputSchema: parameters ?? EMPTY_PARAMETERS };
   });
 }
 
@@ -198,28 +201,32 @@ function readToolChoice(choice: ChatBody['tool_choice']): ToolChoice | undefined
     return undefined;
   }
   if (typeof choice !== 'object') {
-    return choice as ToolChoice;
+    return toolMode(choice);
   }
   if ((choice.type && choice.type !== 'function') || !choice.function?.name) {
     throw unsupported(`a ${choice.type ?? 'nameless'} tool choice`);
+  }
+  if (typeof choice.function.name !== 'string') {
+    throw invalidField('tool_choice.function.name', 'a text');
   }
   return { name: choice.function.name };
 }
 
 // `allowed_tools` names the functions the model may call, in the mode `auto` or `required`.
 function readAllowedTools(allowed: AllowedTools | undefined, tools: ToolDefinition[] | undefined): ToolUse {
-  const mode = allowed?.mode;
+  const mode = optionalText(allowed?.mode, 'allowed_tools.mode');
   if (mode !== 'auto' && mode !== 'required') {
     throw unsupported(`the ${mode ?? 'missing'} mode of allowed_tools`);
   }
   const names = objectList(allowed?.tools, 'allowed_tools.tools').map((entry) => {
-    if (entry.type !== 'function') {
+    if (optionalText(entry.type, 'allowed_tools.tools.type') !== 'function') {
       throw unsupported(`${entry.type} tools in allowed_tools`);
     }
-    if (!entry.function?.name) {
+    const name = optionalText(entry.function?.name, 'allowed_tools.tools.function.name');
+    if (!name) {
       throw unsupported('a function without a name in allowed_tools');
     }
-    return entry.function.name;
+    return name;
   });
   if (!names.length) {
     throw unsupported('allowed_tools without a function');
@@ -230,17 +237,34 @@ function readAllowedTools(allowed: AllowedTools | undefined, tools: ToolDefiniti
 function readToolUse(chat: ChatBody): ToolUse {
   const tools = readTools(chat.tools);
   const choice = chat.tool_choice;
-  if (choice && typeof choice === 'object' && choice.type === 'allowed_tools') {
+  if (choice && typeof choice === 'object' && optionalText(choice.type, 'tool_choice.type') === 'allowed_tools') {
     return readAllowedTools(choice.allowed_tools, tools);
   }
-  return { tools, toolChoice: readToolChoice(choice) };
+  return { tools, toolChoice: declaredToolChoice(tools, readToolChoice(choice)) };
 }
 
+// OpenAI takes three response formats: text, a JSON object and JSON held to a schema. Any other type
+// decides a shape of answer the wallet cannot give, so it is refused rather than read as JSON.
 function readFormat(format?: WireFormat): ResponseFormat | undefined {
-  if (!format || format.type === 'text') {
+  if (!format) {
     return undefined;
   }
-  return { type: 'json', ...format.json_schema };
+  if (typeof format.type !== 'string') {
+    throw invalidField('response_format.type', 'a text');
+  }
+  if (format.type === 'text') {
+    return undefined;
+  }
+  if (format.type === 'json_object') {
+    return { type: 'json' };
+  }
+  if (format.type === 'json_schema') {
+    const jsonSchema = requiredObject(format.json_schema, 'response_format.json_schema');
+    // OpenAI leaves the schema inside it optional, so one left out stays accepted.
+    objectField(jsonSchema.schema, 'response_format.json_schema.schema');
+    return { type: 'json', ...jsonSchema };
+  }
+  throw unsupported(`the ${format.type} response format`);
 }
 
 // The single check of a request's fields. The checks of a value come first, since their message says what to ask
@@ -250,7 +274,7 @@ function refuseUntakenFields(body: Record<string, unknown>): void {
   if (chat.logprobs) {
     throw unsupported(LOGPROBS);
   }
-  if ((chat.n ?? 1) > 1) {
+  if ((optionalNumber(chat.n, 'n') ?? 1) > 1) {
     throw unsupported('several choices per request');
   }
   // The wallet answers in text: an answer asked for in audio would come back without its audio.

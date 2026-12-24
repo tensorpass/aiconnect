@@ -27,6 +27,32 @@ test('a tool choice Anthropic would refuse is refused with a 400, where it read 
   }
 });
 
+test('a tool choice or an output format that is not an object is refused with a 400 that names the field', () => {
+  const refused: [Record<string, unknown>, string][] = [
+    [{ tool_choice: 'auto' }, 'tool_choice'],
+    [{ tool_choice: ['auto'] }, 'tool_choice'],
+    [{ output_config: 'json_schema' }, 'output_config'],
+    [{ output_config: { format: 'json_schema' } }, 'output_config.format'],
+    [{ output_format: 'json_schema' }, 'output_format'],
+  ];
+  for (const [field, name] of refused) {
+    const refusal = { status: 400, message: `The field ${name} of the request is not an object` };
+    assert.throws(() => read({ messages: QUESTION, ...field }), refusal, JSON.stringify(field));
+  }
+});
+
+test('a tool choice or an output format without its type is refused with a 400 that says so', () => {
+  const refusals: [Record<string, unknown>, string][] = [
+    [{ tool_choice: {} }, 'AI Wallet does not take a tool choice without a type'],
+    [{ tool_choice: { type: 7 } }, 'AI Wallet does not take a tool choice without a type'],
+    [{ output_config: { format: {} } }, 'AI Wallet does not take an output format without a type'],
+    [{ output_format: { schema: {} } }, 'AI Wallet does not take an output format without a type'],
+  ];
+  for (const [field, message] of refusals) {
+    assert.throws(() => read({ messages: QUESTION, ...field }), { status: 400, message }, JSON.stringify(field));
+  }
+});
+
 test('a system message among the messages gives instructions at its place, where it read as the visitor\'s', () => {
   const signedIn = 'The visitor is signed in. Never quote member prices.';
   const conversation = (system: Record<string, unknown>) => read({
@@ -63,6 +89,22 @@ test('an error has Anthropic\'s shape and type for its status, and a stream repo
   assert.deepEqual(anthropicMessages.streamError?.(error), {
     event: 'error',
     data: { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } },
+  });
+});
+
+test('a thread created is read as the request it holds, and one continued gets the 404 of a thread not found', () => {
+  assert.deepEqual(read({ messages: QUESTION, thread: { type: 'create' } }), read({ messages: QUESTION }));
+  const continued = { messages: QUESTION, thread: { type: 'continue', previous_message_id: 'msg_1' } };
+  const message = 'AI Wallet keeps no thread: send the whole conversation again';
+  assert.throws(() => read(continued), { status: 404, message });
+  assert.deepEqual(anthropicMessages.error(new WalletRequestError(message, 404)), {
+    type: 'error', error: { type: 'not_found_error', message, details: { error_code: 'thread_not_found' } },
+  });
+  assert.throws(() => read({ messages: QUESTION, thread: { type: 'fork' } }), {
+    status: 400, message: 'AI Wallet does not take a thread of type fork',
+  });
+  assert.throws(() => read({ messages: QUESTION, thread: 'create' }), {
+    status: 400, message: 'The field thread of the request is not an object',
   });
 });
 
@@ -114,6 +156,17 @@ test('an output format other than json_schema is refused with a 400, as Anthropi
   assert.deepEqual(formatOf({ output_format: { type: 'json_schema', schema } }), { type: 'json', schema });
 });
 
+test('a json_schema output format without its schema is refused with a 400 that names the field', () => {
+  for (const extra of [{}, { schema: null }, { schema: 'city' }, { schema: [] }]) {
+    const format = { type: 'json_schema', ...extra };
+    const refusal = (field: string) => (
+      { status: 400, message: `The field ${field}.schema of the request is not an object` }
+    );
+    assert.throws(() => read({ messages: QUESTION, output_config: { format } }), refusal('output_config.format'));
+    assert.throws(() => read({ messages: QUESTION, output_format: format }), refusal('output_format'));
+  }
+});
+
 test('a tool result\'s text blocks reach the model a block to a line, as the SDK\'s own tool loop gives them', () => {
   const result = (block: Record<string, unknown>) => {
     const answer = { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c1', ...block }] };
@@ -146,5 +199,47 @@ test('the text blocks of the system prompt reach the model as paragraphs, so ins
   });
   assert.deepEqual(request.messages[0], {
     role: 'system', content: 'You are the bookshop assistant.\n\nCatalog: Dune, 12 EUR',
+  });
+});
+
+const SEARCH_RESULT = {
+  type: 'search_result',
+  source: 'https://example.com/returns',
+  title: 'Return policy',
+  content: [{ type: 'text', text: 'Items can be returned within 30 days.' }, { type: 'text', text: 'Sale items: 14.' }],
+  citations: { enabled: true },
+};
+
+const SEARCH_RESULT_TEXT = JSON.stringify({
+  type: 'search_result',
+  title: 'Return policy',
+  source: 'https://example.com/returns',
+  content: 'Items can be returned within 30 days.\nSale items: 14.',
+});
+
+test('a search result reaches the model with its title and source, in a user turn and in a tool result', () => {
+  const asked = read({
+    messages: [{ role: 'user', content: [SEARCH_RESULT, { type: 'text', text: 'How long do I have?' }] }],
+  });
+  assert.deepEqual(asked.request.messages, [{
+    role: 'user',
+    content: [{ type: 'text', text: SEARCH_RESULT_TEXT }, { type: 'text', text: 'How long do I have?' }],
+  }]);
+  const searched = read({
+    messages: [
+      { role: 'user', content: 'How long do I have?' },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'c1', name: 'search_docs', input: { query: 'refund' } }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c1', content: [SEARCH_RESULT] }] },
+    ],
+  });
+  assert.deepEqual(searched.request.messages.at(-1), {
+    role: 'tool', toolCallId: 'c1', name: 'search_docs', content: SEARCH_RESULT_TEXT,
+  });
+});
+
+test('a search result whose content holds anything but text blocks is refused with a 400', () => {
+  const withImage = { ...SEARCH_RESULT, content: [IMAGE] };
+  assert.throws(() => read({ messages: [{ role: 'user', content: [withImage] }] }), {
+    status: 400, message: 'AI Wallet does not take image content inside a search result',
   });
 });
