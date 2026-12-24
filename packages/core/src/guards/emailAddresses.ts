@@ -39,6 +39,11 @@ export const NO_EMAIL_READ: EmailReading = { from: 0, floor: 0 };
 // two `@` is read from its two ends only and the cost grows with the answer's length. The addresses found
 // and where they end are those of the search, which the tests run beside this scan.
 // While the answer streams, the reading resumes at the first `@` whose domain may still grow or end otherwise.
+// A name ends at a quote, so `"help@shop.example"` reads as `help@shop.example`. linkify-it 5, which markdown-it
+// links addresses with, also reads a quote inside a name after its first character, and `,`, `;` and `:` anywhere
+// in it, so markdown-it links `www."s"@attacker.example`, `x"@attacker.example` and `a,"@attacker.example`. A name
+// read back stopped at the character right before their `@` and found none, so the scan read no address there. When
+// no name comes before an `@`, it is read back across these characters too, from the first one that is no quote.
 export function readEmails(text: string, read: EmailReading): { found: FoundEmail[]; read: EmailReading } {
   const found: FoundEmail[] = [];
   let end = read.floor;
@@ -47,6 +52,9 @@ export function readEmails(text: string, read: EmailReading): { found: FoundEmai
     let start = at;
     while (start > end && EMAIL_NAME_CHARACTER.test(text[start - 1])) {
       start -= 1;
+    }
+    if (start === at) {
+      start = quotedNameStart(text, at, end);
     }
     if (start < at && resume === null && openAt(DOMAIN_SEARCH, text, at)) {
       resume = { from: at, floor: end };
@@ -59,6 +67,18 @@ export function readEmails(text: string, read: EmailReading): { found: FoundEmai
     }
   }
   return { found, read: resume ?? { from: text.length, floor: end } };
+}
+
+// The start of a name read back from `at` across quotes, `,`, `;` and `:`, after the quotes that open it.
+function quotedNameStart(text: string, at: number, floor: number): number {
+  let start = at;
+  while (start > floor && ('",;:'.includes(text[start - 1]) || EMAIL_NAME_CHARACTER.test(text[start - 1]))) {
+    start -= 1;
+  }
+  while (start < at && text[start] === '"') {
+    start += 1;
+  }
+  return start;
 }
 
 export function emails(text: string): FoundEmail[] {

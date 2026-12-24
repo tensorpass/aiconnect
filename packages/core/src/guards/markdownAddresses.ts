@@ -43,6 +43,20 @@ const AUTOLINK = /<([a-z][a-z\d+.-]{1,31}:[^\s<>]*)>/gi;
 // from a single pass, while a renderer of the site's own still draws that address as a link. An address is read
 // wherever it starts, right after a letter too, since a renderer such as marked links `www.` there.
 const WEB_ADDRESS = new RegExp(String.raw`(https?:\/\/${BARE_ADDRESS})|(www\.${BARE_ADDRESS})`, 'gi');
+// A web address may name a user before its host, as in `https://user@host/`. markdown-it with `linkify: true` reads
+// that name as linkify-it 5 does, across every character but a space, a control, `/`, `[`, `]`, `(` and `)`, and
+// the browser takes the host after its last `@`. So markdown-it links `https://"secret"@attacker.example/x` and
+// `https://shop.example"@attacker.example/x` to attacker.example, and marked links the second one and
+// `www.shop.example"@attacker.example/x` there too. WEB_ADDRESS ends an address at a quote, a backtick, `*`, `>` or a
+// U+FEFF, as the modules' Markdown does, so it read the first one as no address and the others as the shop's own.
+// This search reads the name whole when it holds one of these characters, and each address it finds is judged
+// beside the one WEB_ADDRESS reads at the same place. It covers `ftp://` too, which markdown-it links. The name is
+// read in stretches that each end at one of these characters, and a stretch never runs over a `www.`, which is read
+// from there, so a run of them is read once.
+const USER_INFO_STOP = String.raw`"'\x60*>\uFEFF`;
+const USER_INFO_CHARACTER = String.raw`(?!www\.)[^\p{Z}\p{Cc}\/[\]()${USER_INFO_STOP}]`;
+const USER_INFO_ADDRESS = new RegExp(String.raw`(?:https?:\/\/|ftp:\/\/|(www\.))`
+  + String.raw`(?:${USER_INFO_CHARACTER}*[${USER_INFO_STOP}])+${USER_INFO_CHARACTER}*@${BARE_ADDRESS}`, 'giu');
 // A backslash before ASCII punctuation, which CommonMark reads as that character alone.
 const MARKDOWN_ESCAPE = /\\([!-/:-@[-\x60{-~])/g;
 // A backslash before a parenthesis or at a destination's end: CommonMark reads the parenthesis as part of the
@@ -56,6 +70,7 @@ const SEARCHES = {
   references: openSearch(REFERENCE_DEFINITION),
   autolinks: openSearch(AUTOLINK),
   webAddresses: openSearch(WEB_ADDRESS),
+  userInfoAddresses: openSearch(USER_INFO_ADDRESS),
 };
 
 type Search = keyof typeof SEARCHES;
@@ -77,7 +92,7 @@ export interface MarkdownReading {
 }
 
 export const NO_MARKDOWN_READ: MarkdownReading = {
-  resume: { images: 0, links: 0, references: 0, autolinks: 0, webAddresses: 0 },
+  resume: { images: 0, links: 0, references: 0, autolinks: 0, webAddresses: 0, userInfoAddresses: 0 },
   images: { open: false, labelled: -1, inline: -1 },
   referenced: false,
 };
@@ -151,12 +166,21 @@ function webAddressFindings(text: string, match: RegExpExecArray): Finding[] {
   return [{ kind: 'address', value, end: match.index + whole.length }];
 }
 
+// A web address whose user's name holds a character WEB_ADDRESS ends an address at, judged whole, with `https://`
+// before a `www.` one, as the modules open it.
+function userInfoAddressFindings(text: string, match: RegExpExecArray): Finding[] {
+  const [whole, www] = match;
+  const value = `${www ? 'https://' : ''}${withoutSentencePunctuation(whole)}`;
+  return [{ kind: 'address', value, end: match.index + whole.length }];
+}
+
 // What each search's matches give, in the order a check of the whole answer judges them.
 const FINDINGS = {
   links: linkFindings, references: referenceFindings, autolinks: autolinkFindings, webAddresses: webAddressFindings,
+  userInfoAddresses: userInfoAddressFindings,
 };
 
-const SEARCH_NAMES = ['images', 'links', 'references', 'autolinks', 'webAddresses'] as const;
+const SEARCH_NAMES = ['images', 'links', 'references', 'autolinks', 'webAddresses', 'userInfoAddresses'] as const;
 
 // The image of the answer, from the marks read after the images' resume and the references found: those before
 // the resume are final and kept for the next check, those after it are read again then.
@@ -181,7 +205,7 @@ export function readMarkdown(text: string, read: MarkdownReading): { findings: F
   const { images, references } = found;
   const kept = readImages(images.found.filter((mark) => mark.index < images.resume), read.images);
   const image = imageFindings(images, read.referenced || references.found.length > 0, kept);
-  const findings = (['links', 'references', 'autolinks', 'webAddresses'] as const)
+  const findings = (['links', 'references', 'autolinks', 'webAddresses', 'userInfoAddresses'] as const)
     .flatMap((name) => found[name].found.flatMap((match) => FINDINGS[name](text, match)));
   const referenced = read.referenced || references.found.some((match) => match.index < references.resume);
   return { findings: [...image, ...findings], read: { resume, images: kept, referenced } };
