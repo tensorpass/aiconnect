@@ -349,6 +349,25 @@ test('a 403 keeps the credential: a flagged question is refused, and a spent bud
   assert.deepEqual(refused, []);
 });
 
+test('a refusal longer than 4096 characters keeps its message and code', async () => {
+  // OpenRouter's content policy 403 carries the provider's whole payload in `metadata.raw`, however long it is.
+  const raw = JSON.stringify({ error: { type: 'invalid_request_error', message: 'Blocked. '.repeat(600) } });
+  const blocked = {
+    code: 403, message: 'The provider blocked this content', metadata: { provider_name: 'OpenAI', raw },
+  };
+  const budget = { ...BUDGET_SPENT, metadata: { ...BUDGET_SPENT.metadata, raw } };
+  const answers: [typeof blocked | typeof budget, string][] = [
+    [blocked, 'provider_refused'], [budget, 'account_limit'],
+  ];
+  for (const [error, code] of answers) {
+    assert.ok(JSON.stringify({ error }).length > 4096);
+    const { fetch } = played([Response.json({ error }, { status: 403 })]);
+    await assert.rejects(webSession(config(fetch)).chat({ messages: [] }), {
+      status: 403, message: `OpenRouter: ${error.message}`, code,
+    });
+  }
+});
+
 test('a 403 the provider sends inside the stream before any text refuses the question', async () => {
   const blocked = {
     id: 'gen-1', object: 'chat.completion.chunk',
