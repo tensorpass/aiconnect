@@ -127,3 +127,39 @@ test('the Vercel AI SDK sends each provider\'s reasoning and safety settings, an
   });
   assert.deepEqual(wallet.requests.map((request) => request.options?.maxTokens), [3000, 3000, 4024, 3000]);
 });
+
+test('the Vercel AI SDK\'s reasoningEffortUpdate on a GPT-6 model gets its answer, and the wallet hears no effort',
+  async () => {
+    const wallet = scriptedWallet(textReply('Hello'));
+    const openai = createOpenAI({ apiKey: 'aiwallet', fetch: wallet.fetch });
+    const result = await generateText({
+      model: openai('gpt-6-luna'), prompt: 'Hi', providerOptions: { openai: { reasoningEffortUpdate: 'high' } },
+    });
+    assert.equal(result.text, 'Hello');
+    assert.deepEqual(wallet.requests[0].messages, [{ role: 'user', content: 'Hi' }]);
+  });
+
+test('the OpenAI SDK sends a configuration_update that sets the reasoning effort, and gets its answer', async () => {
+  const wallet = scriptedWallet(textReply('Hello'));
+  const client = new OpenAI({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
+  const response = await client.responses.create({
+    model: 'gpt-6-luna',
+    input: [{ type: 'configuration_update', reasoning: { effort: 'high' } }, { role: 'user', content: 'Hi' }],
+  });
+  assert.equal(response.output_text, 'Hello');
+});
+
+test('the OpenAI SDK sets a JSON schema by a configuration_update, and the wallet is asked for it', async () => {
+  const wallet = scriptedWallet(textReply('{"city":"Paris"}'));
+  const client = new OpenAI({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
+  const schema = { type: 'object', properties: { city: { type: 'string' } } };
+  const response = await client.responses.create({
+    model: 'gpt-6-luna',
+    input: [
+      { type: 'configuration_update', text: { format: { type: 'json_schema', name: 'city', schema } } },
+      { role: 'user', content: 'The capital of France' },
+    ],
+  });
+  assert.equal(response.output_text, '{"city":"Paris"}');
+  assert.deepEqual(optionsOf(wallet, 0), { responseFormat: { type: 'json', name: 'city', schema } });
+});

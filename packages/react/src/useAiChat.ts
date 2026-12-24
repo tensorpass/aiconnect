@@ -17,9 +17,9 @@
 // after each answer and each of those writes, so the next page of the site takes it back (savedConversation.ts). The
 // kinds of call the visitor approved and the classifier's blocks are kept until `reset` or the next page. A chat a web
 // account's sign in answered starts again once that sign in ends on this page or in another tab, and once another sign
-// in replaces it (`useSignInEnd`). It drops its turns and stops its running answer. The session of the sign in that
-// ended sends no request after it (webAccountSource.ts of the core), so the next account receives no request of the
-// conversation.
+// in replaces it (`useSignInEnd`). It drops its turns and stops its running answer. A second sign in that the visitor
+// opens and cancels leaves the chat as it was. The session of the sign in that ended sends no request after it
+// (webAccountSource.ts of the core), so the next account receives no request of the conversation.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { RefObject, SetStateAction } from 'react';
@@ -259,14 +259,18 @@ function useTakeBacks(chat: ChatState, system: string, forget: () => void) {
 // Runs `end` once the sign in of the web account that answered the chat ends, by the visitor, because its credential
 // stopped opening the account, or because another sign in replaced it (`signInEnded`). React unmounts the effects of a
 // chat it keeps hidden, as in an Activity, which Next.js uses for the pages a visitor left, so the chat reads the state
-// again as it is shown, before the page paints, and compares it with the last one it saw.
+// again as it is shown, before the page paints, and compares it with the last one it saw. A second sign in tells
+// nothing while it runs, so the chat compares the state after it with the one before it: a visitor who cancels it
+// goes on with the sign in that answered. A sign out that leaves the wallet's check on the page starts it at once.
 export function useSignInEnd(end: () => void): void {
   const { client } = useAiConnect();
   const previous = useRef<ConnectionState>(client.state);
   useLayoutEffect(() => {
     const follow = (next: ConnectionState) => {
       const before = previous.current;
-      previous.current = next;
+      if (next.status !== 'signingIn') {
+        previous.current = next;
+      }
       if (signInEnded(before, next)) {
         end();
       }
