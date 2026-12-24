@@ -43,7 +43,7 @@ export function withActivity(turn: ChatTurn, call: ToolCall, change: (activity: 
   const known = turn.tools.some((activity) => activity.call.id === call.id);
   const tools = known
     ? turn.tools.map((activity) => (activity.call.id === call.id ? change(activity) : activity))
-    : [...turn.tools, change({ call, result: null, visible })];
+    : [...turn.tools, change({ call, result: null, visible, answerBefore: turn.answer.length })];
   return { ...turn, tools };
 }
 

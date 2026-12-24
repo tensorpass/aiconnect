@@ -26,6 +26,7 @@ import {
 } from '@modelcontextprotocol/client';
 import { DefaultJsonSchemaValidator } from '@modelcontextprotocol/client/_shims';
 import { APPROVAL_TOKEN_META } from './approvalTokenMeta.ts';
+import { IDEMPOTENCY_KEY_META } from './idempotencyKeyMeta.ts';
 import { mcpServerConnected } from './mcpAnnouncement.ts';
 import { legacyResult, runsAsTask, startTask } from './mcpTasks/legacyTasks.ts';
 import { awaitTask, callOnChannel } from './mcpTasks/modernTasks.ts';
@@ -41,6 +42,7 @@ import { INTERRUPTED, toolError } from './toolError.ts';
 import type {
   ToolAnnotations, ToolCallOptions, ToolDefinition, ToolListOptions, ToolResultPart, ToolResumeOptions, ToolSource,
 } from './types.ts';
+import { randomToken } from './webAccounts/pkce.ts';
 
 // The fetch the client sends its requests with, called with the server's address and the request.
 export type McpFetch = (url: string | URL, init?: RequestInit) => Promise<Response>;
@@ -53,6 +55,9 @@ export interface McpToolSourceOptions {
   // token.
   announce?: boolean;
 }
+
+// The random bytes of a call's idempotency key, as many as a random UUID holds.
+const IDEMPOTENCY_KEY_BYTES = 16;
 
 // The version the client gives of itself.
 const CLIENT_VERSION = '0.1.0';
@@ -340,12 +345,16 @@ export class McpToolSource implements ToolSource {
   // model (see mcpToolResult.ts): its images as images when `images` says the model reads them, and as text otherwise.
   // A result marked as an error stays a tool error, in text, and so do a task's failure and its cancellation. A call
   // the visitor's second factor confirmed carries its approval token in `_meta`, for the server to verify before it
-  // writes.
+  // writes. Every call carries an idempotency key there, drawn once per call. Each copy of the request holds the same
+  // one, whether the browser or this source sends it again, so the server can run the action once.
   async callTool(name: string, args: Record<string, unknown>,
     { signal, images = false, approvalToken, callId, conversationId }: ToolCallOptions = {},
   ): Promise<string | ToolResultPart[]> {
-    const meta = approvalToken ? { _meta: { [APPROVAL_TOKEN_META]: approvalToken } } : {};
-    const params: ToolCallParams = { name, arguments: args, ...meta };
+    const _meta = {
+      [IDEMPOTENCY_KEY_META]: randomToken(IDEMPOTENCY_KEY_BYTES),
+      ...(approvalToken && { [APPROVAL_TOKEN_META]: approvalToken }),
+    };
+    const params: ToolCallParams = { name, arguments: args, _meta };
     // A call of no conversation gets no record, since another conversation without one may share this source and
     // the call's id.
     const call = callId !== undefined && conversationId !== undefined ? { callId, conversationId } : null;

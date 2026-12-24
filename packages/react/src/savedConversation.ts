@@ -307,9 +307,11 @@ export function webSignInOf(state: ConnectionState): string | null | undefined {
 }
 
 // Whether the sign in of the web account that answered in `before` ended by `next`: the page lost its connection, or
-// connected with another account or another sign in, or with the wallet alone, which no web account answers beside.
+// connected with another account or another sign in, or with the wallet alone, which no web account answers beside. A
+// second sign in that runs ends nothing yet: the visitor may cancel it, and the sign in held before it then answers
+// again. The caller compares the state that follows it with `before`.
 export function signInEnded(before: ConnectionState, next: ConnectionState): boolean {
-  if (before.status !== 'connected' || !before.account) {
+  if (before.status !== 'connected' || !before.account || next.status === 'signingIn') {
     return false;
   }
   if (next.status !== 'connected') {
