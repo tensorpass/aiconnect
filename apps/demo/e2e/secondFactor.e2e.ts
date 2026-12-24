@@ -85,6 +85,16 @@ test('a refund runs once the visitor types the authenticator code, and a wrong c
   expect(model.toolResult('r2')).toMatch(/the visitor declined this action, so it did not run/);
 });
 
+test('the authenticator secret copies with one click, and the button says so', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openShop(page, context, {}, 'factor=code');
+  await expect(page.locator('.playground-secret code')).toHaveText(DEMO_TOTP_SECRET);
+  await page.getByRole('button', { name: 'Copy' }).click();
+  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(DEMO_TOTP_SECRET);
+  await expect(page.getByRole('button', { name: 'Copy' })).toBeVisible({ timeout: 4_000 });
+});
+
 test('a passkey from Chrome\'s virtual authenticator registers, then confirms a refund', async ({ page, context }) => {
   const cdp = await context.newCDPSession(page);
   await cdp.send('WebAuthn.enable');
