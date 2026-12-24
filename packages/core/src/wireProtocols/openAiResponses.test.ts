@@ -360,3 +360,28 @@ test('a text format other than text, json_object or json_schema is refused with 
     status: 400, message: 'The field text.format.type of the request is not a text',
   });
 });
+
+test('the last configuration_update that sets a text format decides the format of the answer', () => {
+  const url = new URL('https://api.openai.com/v1/responses');
+  const formatOf = (updates: Record<string, unknown>[], format?: unknown) => {
+    const items = updates.map((update) => ({ type: 'configuration_update', ...update }));
+    const input = [...items, { role: 'user', content: 'Hi' }];
+    const { request } = createOpenAiResponses().read({ input, text: { format } }, url);
+    assert.deepEqual(request.messages, [{ role: 'user', content: 'Hi' }]);
+    return request.options?.responseFormat;
+  };
+  const schema = { type: 'object', properties: { city: { type: 'string' } } };
+  const city = { type: 'json_schema', name: 'city', schema };
+  const asked = { type: 'json', name: 'city', schema, strict: undefined };
+  const effort = { reasoning: { effort: 'high' } };
+  assert.deepEqual(formatOf([{ text: { format: city } }]), asked);
+  assert.deepEqual(formatOf([{ id: 'cu_1', ...effort, text: { format: city } }]), asked);
+  assert.deepEqual(formatOf([{ text: { format: city } }, effort]), asked);
+  assert.deepEqual(formatOf([{ text: null }], city), asked);
+  assert.deepEqual(formatOf([{ text: { format: city } }], { type: 'text' }), asked);
+  assert.equal(formatOf([{ text: { format: city } }, { text: { format: { type: 'text' } } }]), undefined);
+  assert.equal(formatOf([{ text: { format: { type: 'text' } } }], city), undefined);
+  assert.throws(() => formatOf([{ text: { format: { type: 'xml' } } }]), {
+    status: 400, message: 'AI Wallet does not take the xml response format',
+  });
+});

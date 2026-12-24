@@ -14,6 +14,8 @@
 // field gets a 400 that names it, a field OpenAI adds later too, until someone adds it to one of the lists. Among
 // them are `previous_response_id`, `conversation` and `prompt`, which name what OpenAI stores and the wallet keeps
 // none of, and `background`, which asks OpenAI to keep the answer for a later call.
+// A `configuration_update` item of the input changes the settings of the answers after it. Its text format is honoured
+// as the request's own, and its reasoning effort is left out as `reasoning` is.
 
 import { textOf } from '../chatContent.ts';
 import type {
@@ -39,6 +41,10 @@ interface InputPart {
   filename?: string;
 }
 
+interface TextSettings {
+  format?: { type: string; name?: string; schema?: JsonSchema; strict?: boolean };
+}
+
 interface InputItem {
   type?: string;
   id?: string;
@@ -48,6 +54,7 @@ interface InputItem {
   name?: string;
   arguments?: string;
   output?: string | InputPart[];
+  text?: TextSettings | null;
 }
 
 interface WireTool {
@@ -68,7 +75,7 @@ interface ResponsesBody {
   instructions?: string;
   tools?: WireTool[];
   tool_choice?: string | { type: string; name?: string; mode?: string; tools?: AllowedTool[] } | null;
-  text?: { format?: { type: string; name?: string; schema?: JsonSchema; strict?: boolean } };
+  text?: TextSettings;
   max_output_tokens?: number;
   temperature?: number;
   top_p?: number;
@@ -94,6 +101,11 @@ const IGNORED = new Set([
 ]);
 
 const FIELDS: RequestFields = { honoured: HONOURED, ignored: IGNORED };
+
+// The fields of a `configuration_update` item (https://developers.openai.com/api/docs/guides/reasoning).
+const UPDATE_FIELDS: RequestFields = {
+  honoured: new Set(['type', 'text']), ignored: new Set(['id', 'reasoning']),
+};
 
 const ANSWERED_MESSAGES = 256;
 
@@ -123,11 +135,13 @@ class AnsweredMessages {
   }
 }
 
-// The conversation being read, with the name of each tool call for the results that answer it.
+// The conversation being read, with the name of each tool call for the results that answer it and the text format the
+// answer is asked in.
 interface Reading {
   messages: ChatMessage[];
   names: Map<string, string>;
   answered: AnsweredMessages;
+  format: TextSettings['format'];
 }
 
 function partOf(part: InputPart): ContentPart {
@@ -199,6 +213,13 @@ function readReference({ messages, answered }: Reading, item: InputItem): void {
   messages.push({ role: 'assistant', content: answered.read(item.id) });
 }
 
+// Each setting of an update holds until a later update replaces it, so the last text format read is the one the answer
+// takes. An update of the reasoning effort alone leaves the format as it was.
+function readUpdate(reading: Reading, item: InputItem): void {
+  refuseUnlistedFields({ ...item }, UPDATE_FIELDS, 'configuration_update');
+  reading.format = item.text?.format ?? reading.format;
+}
+
 // Reasoning items hold the provider's own thinking, which another account cannot read.
 function readItem(reading: Reading, item: InputItem): void {
   if (item.type === 'item_reference') {
@@ -212,18 +233,14 @@ function readItem(reading: Reading, item: InputItem): void {
   } else if (item.type === undefined || item.type === 'message') {
     reading.messages.push(readMessage(item));
   } else if (item.type === 'configuration_update') {
-    // An update of the reasoning effort is left out, as `reasoning` is. One that sets a text format changes the
-    // answer's shape, which the wallet would answer without.
-    if ((item as { text?: unknown }).text !== undefined) {
-      throw unsupported('a configuration_update that sets a text format');
-    }
+    readUpdate(reading, item);
   } else if (item.type !== 'reasoning') {
     throw unsupported(`${item.type} input items`);
   }
 }
 
-function readInput(body: ResponsesBody, answered: AnsweredMessages): ChatMessage[] {
-  const reading: Reading = { messages: [], names: new Map(), answered };
+function readInput(body: ResponsesBody, answered: AnsweredMessages): Reading {
+  const reading: Reading = { messages: [], names: new Map(), answered, format: body.text?.format };
   if (body.instructions) {
     reading.messages.push({ role: 'system', content: body.instructions });
   }
@@ -231,7 +248,7 @@ function readInput(body: ResponsesBody, answered: AnsweredMessages): ChatMessage
     ? [{ role: 'user', content: body.input }]
     : objectList(body.input, 'input');
   items.forEach((item) => readItem(reading, item));
-  return reading.messages;
+  return reading;
 }
 
 function readTools(tools?: WireTool[] | null): ToolDefinition[] | undefined {
@@ -326,9 +343,10 @@ function read(raw: Record<string, unknown>, answered: AnsweredMessages): WireReq
   refuseUntakenFields(raw);
   const body = raw as ResponsesBody;
   const { tools, toolChoice } = readToolUse(body);
+  const { messages, format } = readInput(body, answered);
   return {
     request: {
-      messages: readInput(body, answered),
+      messages,
       tools,
       options: {
         maxTokens: body.max_output_tokens,
@@ -336,7 +354,7 @@ function read(raw: Record<string, unknown>, answered: AnsweredMessages): WireReq
         topP: body.top_p,
         toolChoice,
         parallelToolCalls: body.parallel_tool_calls,
-        responseFormat: readFormat(body.text?.format),
+        responseFormat: readFormat(format),
       },
     },
     stream: body.stream === true,

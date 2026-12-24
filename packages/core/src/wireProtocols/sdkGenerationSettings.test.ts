@@ -131,3 +131,18 @@ test('the OpenAI SDK sends a configuration_update that sets the reasoning effort
   });
   assert.equal(response.output_text, 'Hello');
 });
+
+test('the OpenAI SDK sets a JSON schema by a configuration_update, and the wallet is asked for it', async () => {
+  const wallet = scriptedWallet(textReply('{"city":"Paris"}'));
+  const client = new OpenAI({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
+  const schema = { type: 'object', properties: { city: { type: 'string' } } };
+  const response = await client.responses.create({
+    model: 'gpt-6-luna',
+    input: [
+      { type: 'configuration_update', text: { format: { type: 'json_schema', name: 'city', schema } } },
+      { role: 'user', content: 'The capital of France' },
+    ],
+  });
+  assert.equal(response.output_text, '{"city":"Paris"}');
+  assert.deepEqual(optionsOf(wallet, 0), { responseFormat: { type: 'json', name: 'city', schema } });
+});
