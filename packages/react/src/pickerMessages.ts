@@ -173,7 +173,7 @@ const fr: PickerMessages = {
     appTitle: 'Utilisez votre IA sur cet appareil',
     appText: 'L\'app TensorPass garde vos comptes d\'IA sur cet appareil et répond aux sites que vous approuvez. '
       + 'Installez-la, puis autorisez AI Wallet dans Safari pour utiliser votre IA ici.',
-    alreadyAdded: 'Déjà ajouté ? Touchez le bouton Menu de la page dans la barre d\'adresse de Safari, touchez '
+    alreadyAdded: 'Déjà ajouté\u00a0? Touchez le bouton Menu de la page dans la barre d\'adresse de Safari, touchez '
       + 'AI Wallet et choisissez Toujours autoriser sur tous les sites web.',
     appButton: 'Obtenir l\'app TensorPass',
     switchTitle: 'Continuez dans Safari ou dans AI Wallet',
