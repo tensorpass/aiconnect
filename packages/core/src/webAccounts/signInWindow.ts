@@ -261,8 +261,16 @@ export function cleanAddress(): void {
       taken.set(name, value);
     }
   }
+  // Only the parameters this call took, at the values it took them, come out: a parameter the site
+  // sets afterwards keeps its address, even under a callback name such as state.
   const drop = () => {
-    history.replaceState(history.state, '', withoutCallback(location.href).toString());
+    const url = new URL(location.href);
+    for (const [name, value] of taken) {
+      if (url.searchParams.get(name) === value) {
+        url.searchParams.delete(name);
+      }
+    }
+    history.replaceState(history.state, '', url.toString());
   };
   drop();
   if (taken.size === 0) {
