@@ -81,10 +81,13 @@ test('the rule: the web account answers until the wallet connects the site, then
   const asking: ConnectionState[] = [
     { status: 'disconnected' }, { status: 'connecting' }, { status: 'error', message: 'x' },
   ];
+  const signingIn: ConnectionState = { status: 'signingIn', account: 'openrouter' };
   for (const wallet of asking) {
     assert.equal(sourceState(wallet, WEB, false), WEB);
+    assert.equal(sourceState(wallet, signingIn, false), signingIn);
     assert.equal(sourceState(wallet, { status: 'noWallet' }, false), wallet);
   }
+  assert.equal(sourceState(WALLET, signingIn, false), WALLET);
   assert.equal(answering(sourceState(WALLET, WEB, false)), 'Claude (or openrouter)');
   assert.equal(answering(sourceState(WALLET, WEB, true)), 'openrouter (or wallet)');
   assert.equal(sourceState(WALLET, { status: 'noWallet' }, true), WALLET);
