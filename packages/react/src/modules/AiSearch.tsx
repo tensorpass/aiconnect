@@ -78,7 +78,7 @@ function useSearchBar(chat: ModuleChat) {
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     // An input method's Escape drops the word being written, and the bar keeps the rest.
-    if (event.key === 'Escape' && text && !isImeKey(event.nativeEvent)) {
+    if (event.key === 'Escape' && !isImeKey(event.nativeEvent)) {
       event.preventDefault();
       clear();
     }
