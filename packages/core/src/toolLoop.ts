@@ -394,12 +394,20 @@ async function answerWaitingCalls(run: ConversationRun,
   catalog: (source: ToolSource) => Promise<ToolDefinition[]>): Promise<void> {
   const { tools, messages } = run.options;
   const waiting = waitingCalls(messages);
-  const resumed = tools ? resumeWaiting(tools, waiting, run) : new Map<string, null>();
-  const held = waiting.filter((call) => resumed.get(call.id));
-  run.added.push(...unheldResults(waiting.filter((call) => !resumed.get(call.id))));
-  if (tools && held.length > 0) {
-    const definitions = await untilStopped(catalog(tools), run.signal);
-    run.added.push(...await answerToolCalls(run, held, { source: tools, definitions }, resumed));
+  const failed = new AbortController();
+  try {
+    const resumed = tools ? resumeWaiting(tools, waiting, run, failed.signal) : new Map<string, null>();
+    const held = waiting.filter((call) => resumed.get(call.id));
+    run.added.push(...unheldResults(waiting.filter((call) => !resumed.get(call.id))));
+    if (tools && held.length > 0) {
+      const definitions = await untilStopped(catalog(tools), run.signal);
+      run.added.push(...await answerToolCalls(run, held, { source: tools, definitions }, resumed));
+    }
+  } catch (error) {
+    // The waits already started would otherwise go on after the turn has rejected. A reason that is no `AbortError`
+    // stops them and leaves their tasks on the server, for a later run to resume (types.ts).
+    failed.abort(new Error('the turn failed before this call had its result'));
+    throw error;
   }
 }
 

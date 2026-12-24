@@ -86,7 +86,7 @@ function prepareOverlay(element: HTMLElement, src: string, variant: string): voi
 function prepare(element: HTMLElement): void {
   const src = element.dataset.elementsSrc;
   if (!src) {
-    console.error(`<${element.localName}> needs data-elements-src, the address of the Web Components script.`);
+    console.error(`<${element.localName}> needs data-elements-src.`);
     return;
   }
   const variant = element.getAttribute('variant') ?? 'inline';
