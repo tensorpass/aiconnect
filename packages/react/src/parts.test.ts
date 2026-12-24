@@ -16,7 +16,7 @@ import { INTERRUPTED_RESULT } from './interruptedCalls.ts';
 import { builtInModuleMessages } from './moduleMessages.ts';
 import type { PartsProviderProps } from './parts.ts';
 import type { Locale } from './pickerMessages.ts';
-import type { ChatTurn } from './useAiChat.ts';
+import type { ChatTurn, ToolActivity } from './useAiChat.ts';
 
 const loaded: string[] = [];
 
@@ -176,6 +176,26 @@ test('a call whose outcome is unknown shows as stopped, and only a call that fai
   assert.ok(!unknown.includes(toolFailed), unknown);
   const failed = draw('Tool error: Give a title');
   assert.ok(failed.includes('data-status="failed"') && failed.includes(toolFailed), failed);
+});
+
+test('an approved action whose outcome is unknown says so in sight, in each language', () => {
+  const call = { id: 'o1', name: 'place_order', arguments: { title: 'Piranesi' } };
+  const approval = { status: 'approved' } as const;
+  for (const [locale, { toolStopped, approvalApproved }] of Object.entries(builtInModuleMessages)) {
+    const draw = (activity: Partial<ToolActivity>, live = false) => renderToStaticMarkup(
+      createElement(parts.PartsProvider, {
+        locale: locale as Locale,
+        children: createElement(parts.ToolActivityList, { tools: [{ call, result: null, ...activity }], live }),
+      }),
+    );
+    const inSight = `<span class="aic-tool-approved">${toolStopped}</span>`;
+    const lost = draw({ approval, result: INTERRUPTED_RESULT });
+    assert.ok(lost.includes(inSight) && !lost.includes(approvalApproved), locale);
+    assert.ok(draw({ approval }).includes(inSight), locale);
+    assert.ok(!draw({ approval }, true).includes(toolStopped), locale);
+    assert.ok(!draw({ approval, result: 'Order 1042 placed' }).includes(toolStopped), locale);
+    assert.ok(!draw({ result: INTERRUPTED_RESULT }).includes(inSight), locale);
+  }
 });
 
 test('a divider in the answer is drawn as a line, with the caret after it while the answer streams', () => {

@@ -236,7 +236,7 @@ export function Chat() {
 }
 ```
 
-The answer is Markdown. Each turn also lists the tool calls in `turn.tools`, for the site's own cards.
+The answer is Markdown. Each turn also lists the tool calls in `turn.tools`, for the site's own cards. Each entry's `answerBefore` is the length of `turn.answer` when the model asked for that call, so `turn.answer.slice(turn.tools.at(-1)?.answerBefore).trim()` is what the model wrote after the last one.
 
 The chat keeps every completed step as it happens. The model's answer that asks for tools joins the conversation as it arrives, before any of the tools runs, and each tool's result joins it as the tool returns. An answer that fails before the model asked for any tool leaves its turn with `failed: true`: `dropFailedTurn()` takes the turn back and `send` asks its question again. An answer that fails after the model asked for tools leaves a turn that is not failed, and the next question reads what the tools did, such as an order placed. The modules' Try again continues such a turn from those results with the tools still offered. The same holds for an answer the guards stopped, which shows your safe answer after those calls, for an answer the visitor stopped with `stop()`, whose turn carries `stopped: true`, and for an answer still running when the visitor leaves the page, which the next page takes back the same way. The turn loses the words written since the model's last saved answer, so it shows what the model reads. A call whose result never came, because the page closed or the visitor pressed Stop while the tool ran, reaches the model with a tool error that says the action was interrupted and its outcome is unknown, so the model checks before doing it again. [Actions that must run once](#actions-that-must-run-once) explains what this stops and what it cannot.
 
@@ -564,9 +564,31 @@ await verifyApprovalToken(token, { toolName, arguments: args, visitorId }, { key
 
 #### Actions that must run once
 
-The chat keeps every completed step and tells the model when an action's outcome is unknown. It saves the model's answer that asks for tools before any of them runs and each result as it returns, in the tab's `sessionStorage`, whose writes are synchronous. A call whose result never came stays in the conversation, and the chat does not run it again. The model reads it with the tool error "This action was interrupted. Its outcome is unknown; check before doing it again." An MCP tool that sent neither a result nor progress for 60 seconds, or whose answer was lost on its way, gets the same result. The modules show such a call as stopped, and only a tool that failed as failed. This stops most repeats. It cannot guarantee that an action runs once, since the page can close after your server acted and before its answer arrived, and the visitor may then ask for the same action again.
+The chat keeps every completed step and tells the model when an action's outcome is unknown. It saves the model's answer that asks for tools before any of them runs and each result as it returns, in the tab's `sessionStorage`, whose writes are synchronous. A call whose result never came stays in the conversation, and the chat does not run it again. The model reads it with the tool error "This action was interrupted. Its outcome is unknown; check before doing it again." An MCP tool that sent neither a result nor progress for 60 seconds, or whose answer was lost on its way, gets the same result. The modules show such a call as stopped, with "Outcome unknown" in place of "Approved" on the line of a call the visitor approved, and only a tool that failed as failed. This stops most repeats. It cannot guarantee that an action runs once, since the page can close after your server acted and before its answer arrived, and the visitor may then ask for the same action again.
 
 A tool that spends money, or changes something that must not happen twice, therefore needs an approval rule. `{ tool, effect: 'ask' }` shows the visitor a card for each call, since a site's rule settles a call before the kinds the visitor approved for the conversation. `{ tool, effect: 'verify' }` also has your server check the one time approval token before the write. The token is bound to the tool, the hash of its arguments, the visitor and an expiry, and the verifier refuses a token used again, so a second identical action needs a second approval. Your server may also refuse the same action from the same visitor within a short window, such as a second identical order within a minute.
+
+The browser may also send one call twice by itself. When a connection drops before the answer, it sends the request again on another connection, and the page never knows: on 24 December 2026, in Chrome 159, one approved order reached a test shop three times within 12 milliseconds. `McpToolSource` therefore gives each call an idempotency key, 16 random bytes in the call's `_meta` under `app.tensorpass/idempotencyKey` (`IDEMPOTENCY_KEY_META`), and every copy of the call carries the same key. Your server keeps the key with what it wrote, writes nothing for a key it already holds, and answers with the first result:
+
+```ts
+import { randomUUID } from 'node:crypto';
+import { IDEMPOTENCY_KEY_META } from '@tensorpass/aiconnect/approval-token';
+
+server.registerTool('place_order', { description: 'Place an order', inputSchema }, async ({ title }, extra) => {
+  const key = String(extra._meta?.[IDEMPOTENCY_KEY_META] ?? randomUUID());
+  // `idempotency_key` is a unique column, so the database refuses a second order for a copy of the call.
+  await db.query(
+    'INSERT INTO orders (idempotency_key, visitor_id, title) VALUES ($1, $2, $3) ON CONFLICT (idempotency_key) DO NOTHING',
+    [key, visitorId, title],
+  );
+  const { rows } = await db.query(
+    'SELECT number FROM orders WHERE idempotency_key = $1 AND visitor_id = $2', [key, visitorId],
+  );
+  return { content: [{ type: 'text', text: `Order ${rows[0].number} is placed` }] };
+});
+```
+
+A tool that charges a card passes the same key to its payment provider, such as Stripe's [`idempotencyKey`](https://docs.stripe.com/api/idempotent_requests) option. A tool under a `verify` or `cosign` rule reads the key before the approval token, since the first copy spent the token and the next one would read as refused. A server that ignores the key works as before, with no protection against a copy. A new request from the visitor, or from the model, is a new call with a new key, so the approval rule above still guards it. A `ToolSource` of your own that calls your API draws a key per `callTool` and sends it with each request.
 
 ## Interface modules
 

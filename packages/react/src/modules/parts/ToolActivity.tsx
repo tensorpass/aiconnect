@@ -5,8 +5,9 @@
 // order that may have gone through never says it failed. The tools the site keeps out of `visibleTools` run without a
 // line.
 // In a chat with `approval`, a call that waits for the visitor, was declined, expired or was blocked shows its
-// approval card in place of its line (ApprovalCard.tsx), whatever `visibleTools` says, and a call the visitor
-// approved says so on its line.
+// approval card in place of its line (ApprovalCard.tsx), whatever `visibleTools` says. A call the visitor approved says
+// so on its line, and says in its place that its outcome is unknown once its result can no longer come, so the visitor
+// checks before asking for the same action again.
 
 import { isToolError } from '@tensorpass/aiconnect';
 import type { ToolActivity as Activity } from '../../useAiChat.ts';
@@ -49,6 +50,8 @@ function ToolRow({ activity, label, live }: { activity: Activity; label?: string
   const { moduleMessages } = useModuleCopy();
   const status = statusOf(activity, live);
   const summary = argumentSummary(activity.call.arguments);
+  const approved = activity.approval?.status === 'approved';
+  const unknown = approved && status === 'stopped';
   return (
     <li className="aic-tool" data-status={status}>
       <span className="aic-tool-light" aria-hidden="true">{status === 'done' ? <CheckIcon /> : null}</span>
@@ -56,10 +59,13 @@ function ToolRow({ activity, label, live }: { activity: Activity; label?: string
         <code className="aic-tool-name">{activity.call.name}</code>
       )}
       {summary ? <span className="aic-tool-args">{summary}</span> : null}
-      {activity.approval?.status === 'approved' ? (
-        <span className="aic-tool-approved">{moduleMessages.approvalApproved}</span>
+      {approved ? (
+        <span className="aic-tool-approved">
+          {unknown ? moduleMessages.toolStopped : moduleMessages.approvalApproved}
+        </span>
       ) : null}
-      {status === 'failed' ? <span className="aic-tool-failed">{moduleMessages.toolFailed}</span> : (
+      {status === 'failed' ? <span className="aic-tool-failed">{moduleMessages.toolFailed}</span> : null}
+      {status === 'failed' || unknown ? null : (
         <span className="aic-visually-hidden">{moduleMessages[STATUS_WORD[status]]}</span>
       )}
     </li>

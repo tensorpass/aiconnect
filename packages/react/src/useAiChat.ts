@@ -47,6 +47,10 @@ export interface ToolActivity {
   // False for a tool the site keeps out of the `visibleTools` of its guards, whose activity the
   // interface does not show.
   visible?: boolean;
+  // The length of the turn's `answer` when the model asked for the call, or when the visitor allowed a blocked call
+  // anyway: the text from there on is what the model wrote after it, so an interface can leave out an announcement the
+  // visitor's decision made out of date.
+  answerBefore?: number;
   // How the call was approved, for a chat with `approval`: a card that waits, a call approved, declined, left to
   // expire or blocked by the Auto classifier with its reason. A call that ran with no card has none.
   approval?: ToolApproval;
