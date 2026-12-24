@@ -4,11 +4,16 @@
 // model reads it, with its images drawn again when the model reads them and their stand in otherwise.
 
 import { noteApproval } from './approval/approvalMemory.ts';
+import { eitherSignal } from './eitherSignal.ts';
+import { isArgumentObject } from './toolArguments.ts';
 import { INTERRUPTED, toolError } from './toolError.ts';
 import type { ConversationRun } from './toolLoop.ts';
 import { drawnToolResult, hasImages, toolResultStandIn } from './toolResults.ts';
 import type { ChatMessage, ToolCall, ToolMessage, ToolResultPart, ToolSource } from './types.ts';
 import { untilStopped } from './untilStopped.ts';
+
+// The result the model reads for a call whose arguments are not an object, which runs no tool (toolArguments.ts).
+export const NOT_AN_OBJECT = toolError('the arguments of this call are not a JSON object, so it did not run');
 
 // Added to the id of a blocked call the visitor allowed anyway, for the second time it reaches the model.
 const ALLOWED_SUFFIX = '_allowed';
@@ -35,18 +40,26 @@ export interface ResumedWait {
   decline: AbortController;
 }
 
-// Asks the source for each call an earlier run left without a result. A call the source holds nothing for gets null,
-// at once, and no request was sent.
-export function resumeWaiting(tools: ToolSource, calls: ToolCall[], run: ConversationRun):
+// Asks the source for each call an earlier run left without a result, once per id, since a later call with the same
+// id of that answer does not run (toolLoop.ts). A call the source holds nothing for gets null, at once, and no request
+// was sent. `failed` ends every wait when the turn fails, with a reason that is no Stop, so no task is cancelled.
+export function resumeWaiting(tools: ToolSource, calls: ToolCall[], run: ConversationRun, failed: AbortSignal):
   Map<string, ResumedWait | null> {
   const images = run.options.toolImages === true;
-  return new Map(calls.map((call) => {
+  const waits = new Map<string, ResumedWait | null>();
+  for (const call of calls) {
+    if (waits.has(call.id)) {
+      continue;
+    }
     const decline = new AbortController();
-    const signal = run.signal ? AbortSignal.any([run.signal, decline.signal]) : decline.signal;
-    const waited = tools.resume?.(call.name, call.id, { signal, images }) ?? null;
+    const signal = eitherSignal(eitherSignal(run.signal, decline.signal), failed);
+    const { conversationId } = run.options;
+    const waited = tools.resume?.(call.name, call.id, { signal, images, ...(conversationId && { conversationId }) })
+      ?? null;
     waited?.catch(() => {});
-    return [call.id, waited && { waited, decline }];
-  }));
+    waits.set(call.id, waited && { waited, decline });
+  }
+  return waits;
 }
 
 // The interrupted result of a call, which the model reads as an action whose outcome is unknown.
@@ -69,15 +82,21 @@ export function waitingCalls(messages: ChatMessage[]): ToolCall[] {
 
 // Runs one call with the run's signal and the call's id, under which a source that runs it as a task records the task.
 // A failing tool answers the model with a tool error, while a stopped run ends the conversation, so Stop does not wait
-// for a tool that hangs.
+// for a tool that hangs. A tool may act before its promise settles, so the signal is read before `onToolCall` and
+// again before the tool starts, since the hook may stop the run: a call stopped before `onToolCall` never started, as
+// the chat's record reads it, and one stopped by the hook reads as started with no result.
 export async function runToolCall(tools: ToolSource, call: ToolCall, run: ConversationRun,
   { approvalToken, resumed }: CallRun = {}): Promise<ToolMessage> {
   const { options: hooks, signal } = run;
   const images = hooks.toolImages === true;
+  signal?.throwIfAborted();
   hooks.onToolCall?.(call);
+  signal?.throwIfAborted();
   let content: string | ToolResultPart[];
   try {
-    const callOptions = { signal, images, callId: call.id, ...(approvalToken ? { approvalToken } : {}) };
+    const { conversationId } = hooks;
+    const callOptions = { signal, images, callId: call.id, ...(approvalToken ? { approvalToken } : {}),
+      ...(conversationId && { conversationId }) };
     const result = await untilStopped(resumed ?? tools.callTool(call.name, call.arguments, callOptions), signal);
     content = await untilStopped(keptResult(result, images), signal);
   } catch (error) {
@@ -90,10 +109,15 @@ export async function runToolCall(tools: ToolSource, call: ToolCall, run: Conver
 
 // The call a safety check blocked and the visitor allowed anyway, run once with the arguments the visitor saw. The
 // conversation already holds the block under the call's id, so the run adds the call again under an id of its own,
-// which providers require to be unique, while the interface's hooks see the call it showed.
+// which providers require to be unique, while the interface's hooks see the call it showed. A call whose arguments are
+// not an object runs nothing and reads the refusal, as it does in an answer (toolLoop.ts).
 export async function runAllowedCall(run: ConversationRun, tools: ToolSource, call: ToolCall): Promise<void> {
   const sent = { ...call, id: `${call.id}${ALLOWED_SUFFIX}` };
   run.added.push({ role: 'assistant', content: '', toolCalls: [sent] });
+  if (!isArgumentObject(call.arguments)) {
+    run.added.push({ role: 'tool', toolCallId: sent.id, name: call.name, content: NOT_AN_OBJECT });
+    return;
+  }
   run.watch?.toolCalled();
   const result = await runToolCall(tools, call, run);
   run.options.guard?.remember([result]);
