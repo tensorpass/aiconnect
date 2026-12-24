@@ -90,3 +90,16 @@ test('failure words written before the free answers keep the site\'s lines and g
   assert.equal(failureText(new Error('no code'), context), 'Oops.');
   assert.deepEqual(messages.web, en.web);
 });
+
+test('the Arabic failure lines call the TensorPass plan a subscription, as the rest of the Arabic copy does', () => {
+  const ar = builtInFailureMessages.ar;
+  const planLines = [ar.codes.plan_inactive, ar.codes.plan_budget_spent, ar.codes.plan_level_not_included,
+    ar.codes.free_week_used, ar.web.plan_inactive, ar.web.plan_budget_spent, ar.web.plan_level_not_included];
+  for (const line of planLines) {
+    assert.match(line!, /اشتراك/, line);
+    assert.doesNotMatch(line!, /خطة/, line);
+  }
+  assert.match(ar.codes.account_signed_out!, /^تم تسجيل خروجك من \{account\}\./);
+  assert.match(ar.web.account_signed_out!, /^تم تسجيل خروجك من \{account\}\./);
+  assert.match(ar.codes.account_key_invalid!, /مفتاح API/);
+});
