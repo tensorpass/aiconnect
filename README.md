@@ -20,8 +20,7 @@
 
 ## Add it to your site
 
-Start with the site's TensorPass site key, which [The site key](#the-site-key) covers. One command creates it, after you sign in to TensorPass in the browser it opens:
-
+Start by creating a TensorPass site key. The site key section explains what it does and how to get one.
 ```bash
 npx @tensorpass/aiconnect site-key shop.example
 ```
