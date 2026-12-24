@@ -28,7 +28,7 @@ export const BOOK_TOOLS = [
         mood: { type: 'string', enum: MOODS, description: 'The mood the visitor asks for. Leave it out for any mood.' },
         maxPages: {
           type: 'number',
-          minimum: 0,
+          minimum: 1,
           maximum: LONGEST_BOOK,
           description: 'The most pages a book may have. Leave it out for any length.',
         },
@@ -42,15 +42,14 @@ export const BOOK_TOOLS = [
 
 // The page limit the model sent. A model may write it as text, such as "300", so a numeric string counts as the
 // number it names, and null or no value means any length. Any other value is an error the model reads and corrects,
-// since a search without the limit would offer books longer than the visitor asked for. A negative limit is an error
-// as well: it filters every book out, and an empty search hides the mistake from the model instead of letting it fix
-// the value it sent.
+// since a search without the limit would offer books longer than the visitor asked for. A limit below 1 is an error
+// too: no book is that short, and an empty search would hide the mistake from the model.
 export function readMaxPages(value) {
   if (value === undefined || value === null) {
     return { maxPages: Infinity };
   }
   const number = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
-  if (typeof number === 'number' && Number.isFinite(number) && number >= 0) {
+  if (typeof number === 'number' && Number.isFinite(number) && number >= 1) {
     return { maxPages: number };
   }
   return { error: `maxPages must be a number of pages, such as 300, or left out. It was ${JSON.stringify(value)}.` };

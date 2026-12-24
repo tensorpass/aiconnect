@@ -31,14 +31,13 @@ test('a limit that is no number is an error naming the expected type and the val
     + 'It was "300 pages".');
 });
 
-test('a negative limit is an error instead of a search that finds no books', () => {
-  for (const maxPages of [-1, -300, '-5', ' -5 ']) {
+test('a limit below one page is an error instead of a search that finds no books', () => {
+  for (const maxPages of [0, '0', 0.5, -1, -300, '-5', ' -5 ']) {
     const found = searchBooks({ maxPages });
     assert.ok('error' in found, JSON.stringify(maxPages));
     assert.match(found.error, /^maxPages must be a number of pages/);
   }
-  assert.match(readMaxPages(-1).error, /maxPages must be a number of pages/);
-  assert.equal(BOOK_TOOLS[0].inputSchema.properties.maxPages.minimum, 0);
+  assert.equal(BOOK_TOOLS[0].inputSchema.properties.maxPages.minimum, 1);
 });
 
 test('the description says that a search with no arguments lists every book', () => {
