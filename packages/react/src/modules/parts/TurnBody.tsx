@@ -8,7 +8,7 @@ import type { ChatTurn } from '../../useAiChat.ts';
 import type { AiModuleProps } from '../types.ts';
 import { AnswerText } from './AnswerText.tsx';
 import { WaveIcon } from './icons.tsx';
-import { ToolActivityList } from './ToolActivity.tsx';
+import { showsActivity, ToolActivityList } from './ToolActivity.tsx';
 
 // How a turn's tools are named, what a call that waits for the visitor will do, and how their results are drawn.
 export type TurnView = Pick<AiModuleProps, 'toolLabels' | 'renderToolResults' | 'approvalDetails'>;
@@ -31,7 +31,8 @@ export interface TurnBodyProps {
 
 export function TurnBody({ turn, live, stopped, view, linkAllowed, attachments }: TurnBodyProps) {
   const { moduleMessages } = useModuleCopy();
-  const toolRunning = turn.tools.some((activity) => activity.result === null
+  // A tool the site hides has no line that says it runs, so the thinking line stays while it does.
+  const toolRunning = turn.tools.some((activity) => activity.result === null && showsActivity(activity)
     && !SETTLED_UNRUN.has(activity.approval?.status));
   const results = view.renderToolResults?.(turn, { attachments });
   return (
