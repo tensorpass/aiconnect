@@ -43,7 +43,29 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build
-      - run: npm test
+      - name: Unit tests with coverage
+        shell: bash
+        run: npm run test:coverage 2>&1 | tee coverage.txt
+      - name: Check that a real coverage report came out
+        shell: bash
+        run: |
+          set -eu
+          grep -q 'start of coverage report' coverage.txt
+          grep -q 'end of coverage report' coverage.txt
+          grep -Eq 'tests [1-9][0-9]*$' coverage.txt
+          grep -Eq 'fail 0$' coverage.txt
+          grep -Eq 'all files +\| +[0-9]+\.[0-9]+ +\| +[0-9]+\.[0-9]+ +\| +[0-9]+\.[0-9]+' coverage.txt
+      - name: Show the coverage numbers
+        shell: bash
+        run: |
+          {
+            echo '### Unit test coverage of included source files'
+            echo 'Built output, test files and test helpers are excluded, and source files that the tests reach only through built output are not listed. This is not the coverage of the whole source tree.'
+            echo '```'
+            grep -E '(tests|pass|fail|skipped) [0-9]+$' coverage.txt
+            sed -n '/start of coverage report/,/end of coverage report/p' coverage.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - run: npm run release:check
       - run: npm run release:smoke
 
