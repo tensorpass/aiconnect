@@ -2,7 +2,7 @@
 // its three buttons, one a site's rule asks for with two, the site's own details, a card the answer's Stop left open,
 // a blocked call with its reason and "Allow anyway" once the answer ended, a declined call and an expired one, a call
 // approved on its line, the factor's step with a passkey or a code, a call that waits for a second person and its
-// outcome, the words of the card in the five languages, and the thinking line while a tool the site hides runs.
+// outcome, the words of the card in the five languages, and when the thinking line shows.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -58,12 +58,16 @@ test('a card that waits names the action, shows the arguments as fields and offe
   assert.ok(!html.includes('aic-thinking'), 'a card that waits holds no thinking line');
 });
 
-test('the thinking line stays while a tool the site hides runs, unless its card shows', () => {
+test('the thinking line shows unless a card that waits or the line of a running tool takes its place', () => {
   const thinks = (activity: Partial<ToolActivity>) => drawn(activity).includes('aic-thinking');
-  assert.ok(thinks({ visible: false }));
+  const ticket = { id: 'c1', approver: 'Dana', expiresAt: 0 };
+  assert.ok(thinks({ visible: false }), 'a tool the site hides runs without a line');
   assert.ok(thinks({ visible: false, approval: { status: 'approved' } }));
+  assert.ok(thinks({ approval: { status: 'cosigning', ticket } }), 'the answer goes on while a second person decides');
+  assert.ok(thinks({ approval: { status: 'pending' } }), 'a card Stop left unanswered waits for nothing');
   assert.ok(!thinks({ visible: false, approval: { status: 'pending' }, decide }));
-  assert.ok(!thinks({}), 'a tool with a line of its own takes the place of the thinking line');
+  assert.ok(!thinks({ approval: { status: 'pending', checking: true } }), 'the second factor is being checked');
+  assert.ok(!thinks({}));
 });
 
 test('a card a site\'s rule asks for offers no "always approve", and a site draws its own details', () => {

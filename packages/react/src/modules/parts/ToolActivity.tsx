@@ -68,9 +68,6 @@ export interface ToolActivityListProps {
 // Whether the call shows its approval card in place of its line.
 const showsCard = ({ approval }: Activity): boolean => Boolean(approval && approval.status !== 'approved');
 
-// Whether the list draws the call: its line, unless the site hides the tool, or its approval card in every case.
-export const showsActivity = (activity: Activity): boolean => activity.visible !== false || showsCard(activity);
-
 function ApprovalItem({ activity, labels, live, approvalDetails }: Omit<ToolActivityListProps, 'tools'> & {
   activity: Activity;
 }) {
@@ -87,7 +84,7 @@ function ApprovalItem({ activity, labels, live, approvalDetails }: Omit<ToolActi
 }
 
 export function ToolActivityList({ tools, labels, live = true, approvalDetails }: ToolActivityListProps) {
-  const shown = tools.filter(showsActivity);
+  const shown = tools.filter((activity) => activity.visible !== false || showsCard(activity));
   if (shown.length === 0) {
     return null;
   }
