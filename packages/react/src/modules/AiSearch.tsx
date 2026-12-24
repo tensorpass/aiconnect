@@ -11,6 +11,7 @@ import { isImeKey } from './inputMethod.ts';
 import { ModuleField } from './useFocusHandoff.ts';
 import { AccountBadge } from './parts/AccountBadge.tsx';
 import { AccountMenu } from './parts/AccountMenu.tsx';
+import { ApprovalAlert } from './parts/ApprovalAlert.tsx';
 import { StopButton } from './parts/Composer.tsx';
 import { DictationBar } from './parts/dictation/DictationBar.tsx';
 import { MicButton, useVoiceAvailable } from './parts/dictation/MicButton.tsx';
@@ -162,6 +163,7 @@ export function AiSearch({ ref, ...props }: AiSearchProps) {
             <SearchResult chat={chat} toolLabels={props.toolLabels} renderToolResults={props.renderToolResults}
               approvalDetails={props.approvalDetails} />
           ) : <Suggestions items={props.suggestions} onPick={bar.search} />}
+          {props.approval ? <ApprovalAlert chat={chat} labels={props.toolLabels} /> : null}
           <ModuleFoot credit={props.credit}>{props.footer}</ModuleFoot>
         </div>
       </ModuleField.Provider>

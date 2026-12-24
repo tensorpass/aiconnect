@@ -352,6 +352,8 @@ function functionCallItem(call: ToolCall) {
   };
 }
 
+// OpenAI's usage always counts the tokens written to its cache and those spent reasoning. The wallet reports neither,
+// so both count zero, and an app that reads them finds a number.
 function wireUsage(usage: Usage | undefined) {
   if (!usage) {
     return null;
@@ -359,8 +361,9 @@ function wireUsage(usage: Usage | undefined) {
   const { inputTokens, outputTokens, cachedInputTokens } = usage;
   return {
     input_tokens: inputTokens,
-    input_tokens_details: { cached_tokens: cachedInputTokens },
+    input_tokens_details: { cached_tokens: cachedInputTokens, cache_write_tokens: 0 },
     output_tokens: outputTokens,
+    output_tokens_details: { reasoning_tokens: 0 },
     total_tokens: inputTokens + outputTokens,
   };
 }
