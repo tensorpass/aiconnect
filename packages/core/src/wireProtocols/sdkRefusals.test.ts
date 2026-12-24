@@ -256,3 +256,19 @@ test('a field no reader lists gets a 400 naming it in each SDK, and a field a re
   assert.equal(store.text, 'Gemini');
   assert.equal(wallet.requests.length, 4);
 });
+
+test('a configuration_update that sets a text format gets a 400, and the wallet is asked nothing', async () => {
+  const wallet = scriptedWallet(textReply('Hello'));
+  const client = new OpenAI({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
+  await assert.rejects(
+    client.responses.create({
+      model: 'gpt-6-luna',
+      input: [
+        { type: 'configuration_update', text: { format: { type: 'json_object' } } },
+        { role: 'user', content: 'Hi' },
+      ],
+    }),
+    (error: { status?: number }) => error.status === 400,
+  );
+  assert.equal(wallet.requests.length, 0);
+});

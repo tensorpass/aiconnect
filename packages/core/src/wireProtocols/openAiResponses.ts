@@ -211,6 +211,12 @@ function readItem(reading: Reading, item: InputItem): void {
     reading.messages.push({ role: 'tool', toolCallId, name: toolNameOf(reading.names, toolCallId), content });
   } else if (item.type === undefined || item.type === 'message') {
     reading.messages.push(readMessage(item));
+  } else if (item.type === 'configuration_update') {
+    // An update of the reasoning effort is left out, as `reasoning` is. One that sets a text format changes the
+    // answer's shape, which the wallet would answer without.
+    if ((item as { text?: unknown }).text !== undefined) {
+      throw unsupported('a configuration_update that sets a text format');
+    }
   } else if (item.type !== 'reasoning') {
     throw unsupported(`${item.type} input items`);
   }
