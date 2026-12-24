@@ -30,8 +30,6 @@
 
 .aic-answer p {
   margin: 0;
-  /* Firefox resolves the turn's list-item alignment to a fixed side. Follow this paragraph's own text instead. */
-  text-align: start;
   white-space: pre-wrap;
 }
 
