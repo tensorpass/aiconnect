@@ -735,6 +735,14 @@ A site that sends a Content-Security-Policy lets its pages reach, in `connect-sr
 2. `https://openrouter.ai` and `https://plan.tensorpass.app`, when the site offers the web accounts (Sign in with OpenRouter and Sign in with TensorPass);
 3. the TensorPass app on an Android phone, which Use TensorPass reaches over a WebSocket on the phone's loopback, on one of the ports 47760 to 47769.
 
+A page that loads the Web Components script, or the loader, from jsDelivr also allows that origin for scripts, since a policy such as `default-src 'self'` or `script-src 'self'` blocks the script before any of the `connect-src` entries above matters, and the chat never appears:
+
+```text
+script-src 'self' https://cdn.jsdelivr.net
+```
+
+The files the Web Components script loads later from beside itself, such as its copy of pdf.js for an attached PDF, come from the same origin. A site that hosts these files with its own needs no script origin beyond `'self'`.
+
 Since 0.1.21, `@tensorpass/aiconnect/local-connection` exports those ports as `LOCAL_PORTS` and the matching sources as `LOCAL_CONNECT_SOURCES`. The module holds no browser code, so `next.config.ts`, a `.mjs` config or a server middleware imports it:
 
 ```ts
