@@ -40,6 +40,7 @@ input {
   flex: 1;
   padding: 10px;
   font: inherit;
+  line-height: 20px;
 }
 
 .segmented {
@@ -60,6 +61,7 @@ input {
   color: inherit;
   font: inherit;
   cursor: pointer;
+  line-height: 20px;
 }
 
 .segmented button[aria-checked='true'] {
