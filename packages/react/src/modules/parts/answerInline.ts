@@ -198,8 +198,19 @@ const AUTOLINK = /<((?:https?|mailto):[^\s<>]+)>/iy;
 // words hold it, and a line of any length is read once. Any other tag stays text.
 const LINE_BREAK = /<br\s*\/?>/iy;
 
+// Whether `address` parses as a URL. `URL.canParse` does this in one call, but Safari gained it only in 17.0
+// and Chromium in 120, and a visitor on an older browser still has to read the answer, so the constructor is
+// asked instead and its refusal read as no, as the core's address reader asks it for `URL.parse`.
+function parses(address: string): boolean {
+  try {
+    return Boolean(new URL(address));
+  } catch {
+    return false;
+  }
+}
+
 function autolinkRun(address: string): InlineRun | null {
-  if (!URL.canParse(address)) {
+  if (!parses(address)) {
     return null;
   }
   if (SCHEME.test(address)) {
@@ -211,7 +222,7 @@ function autolinkRun(address: string): InlineRun | null {
 
 function addressRun(address: string): InlineRun {
   const href = SCHEME.test(address) ? address : `https://${address}`;
-  return URL.canParse(href)
+  return parses(href)
     ? { kind: 'link', runs: addressLabel(href), href, address: true }
     : { kind: 'text', text: address };
 }

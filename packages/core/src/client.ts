@@ -68,11 +68,13 @@ const NOT_CONNECTED: Record<string, string> = {
 // Which source answers once the page found the wallet (#248). A web account the site keeps answers while the wallet
 // does not connect the site, so answers never stop when a visitor installs the wallet. Once both can answer, the web
 // account answers when the visitor picked it, and the wallet otherwise; the state names the other source either way.
-// A sign in that runs shows as it does without the wallet while the wallet does not connect the site. A module that
-// saw it start then sends the question that waited for it (signInStarts.ts of the React package), and the wallet's
-// state alone would hide that sign in from the module.
+// A sign in that runs shows as it does without the wallet when the visitor picked the web account, or while the
+// wallet does not connect the site. When a visitor who picked the web account cancels the sign in, that account answers
+// again, and showing the wallet alone meanwhile would read as a sign out of that account to a chat, which would start
+// again. While the wallet does not connect the site, a module that saw the sign in start sends the question that
+// waited for it (signInStarts.ts of the React package), and the wallet's state alone would hide that sign in from it.
 export function sourceState(wallet: ConnectionState, web: ConnectionState, webPicked: boolean): ConnectionState {
-  if (web.status === 'signingIn' && wallet.status !== 'connected') {
+  if (web.status === 'signingIn' && (webPicked || wallet.status !== 'connected')) {
     return web;
   }
   if (web.status !== 'connected') {
@@ -218,8 +220,11 @@ export class AiConnect {
 
   // Signs the visitor in to a web account in a popup, or in the page where the browser blocks popups. Call
   // it from the visitor's click. The state goes through `signingIn` to `connected`, or back to `noWallet`
-  // with the reason the sign in failed. With AI Wallet installed and the site not connected in it, the state goes
-  // through `signingIn` too, and back to the wallet's state when the sign in fails or the visitor cancels it.
+  // with the reason the sign in failed. A visitor signed in already keeps that account until the new sign in
+  // stores its credential, and goes back to it when they cancel. On a page with the wallet, the wallet's state
+  // shows during the sign in once the wallet connects the site and the visitor did not pick the web account
+  // (`sourceState`). While the wallet does not connect the site, the state goes through `signingIn` too, and back to
+  // the state it left when the sign in fails or the visitor cancels it.
   signIn(account: WebAccountId): Promise<void> {
     return this.web.signIn(account);
   }

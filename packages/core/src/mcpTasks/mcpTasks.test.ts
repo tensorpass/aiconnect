@@ -217,10 +217,14 @@ test('a dropped subscription opens again and reads the task once more, so a stat
     assert.equal(server.gets(), 2);
   });
 
-// The failures of a request that never reached the server: a network that is down, and a gateway whose server is.
+// The failures of a request the server gave no answer to: a network that is down, a gateway whose server is, and an
+// answer cut on its way.
+const CUT_ANSWER = { status: 200, headers: { 'content-type': 'application/json' } };
+
 const OUTAGES = [
   ['the network is down', () => Promise.reject(new TypeError('fetch failed'))],
   ['a gateway answers 503', () => Promise.resolve(new Response('Service Unavailable', { status: 503 }))],
+  ['the answer is cut', () => Promise.resolve(new Response('{"jsonrpc":"2.0",', CUT_ANSWER))],
 ] as const;
 
 for (const [outage, fail] of OUTAGES) {
