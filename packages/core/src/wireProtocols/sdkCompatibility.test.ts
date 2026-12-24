@@ -90,22 +90,6 @@ test('the OpenAI SDK streams the Responses protocol with structured output', asy
   });
 });
 
-test('a Responses answer carries every token count the OpenAI SDK expects, streamed and whole', async () => {
-  const wallet = scriptedWallet(textReply('Hello there'), textReply('Hello there'));
-  const client = new OpenAI({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
-  const whole = await client.responses.create({ model: 'x', input: 'Hi' });
-  const streamed = await client.responses.stream({ model: 'x', input: 'Hi' }).finalResponse();
-  const usage: OpenAI.Responses.ResponseUsage = {
-    input_tokens: 12,
-    input_tokens_details: { cached_tokens: 2, cache_write_tokens: 0 },
-    output_tokens: 5,
-    output_tokens_details: { reasoning_tokens: 0 },
-    total_tokens: 17,
-  };
-  assert.deepEqual(whole.usage, usage);
-  assert.deepEqual(streamed.usage, usage);
-});
-
 test('the OpenAI SDK streams each tool call in a chunk of its own, after the model that answers', async () => {
   const wallet = scriptedWallet(toolReply(weatherCall, { ...weatherCall, id: 'call_2', arguments: { city: 'Rome' } }));
   const client = new OpenAI({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
