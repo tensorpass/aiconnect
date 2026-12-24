@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import {
   alreadyAddedLine, builtInMessages, builtInModuleMessages, installLabel, installText, walletWords,
 } from './messages.ts';
+import { builtInApprovalMessages } from './approvalMessages.ts';
+import { builtInWebMessages } from './webAccountMessages.ts';
 
 test('in Safari the install step tells a visitor who added the wallet how to allow it on every website', () => {
   for (const messages of Object.values(builtInMessages)) {
@@ -65,5 +67,24 @@ test('the refusal of a file over the count reads right for any count, one includ
   for (const [locale, messages] of Object.entries(builtInModuleMessages)) {
     const pattern = locale === 'zh' ? /最多添加 \{count\} 个文件/ : /:\s?\{count\}\.$/u;
     assert.match(messages.attachRefusedCount.replace('\u00a0', ' '), pattern, locale);
+  }
+});
+
+test('a French text keeps its question mark, colon, exclamation mark and semicolon on the line before', () => {
+  const texts = (value: unknown): string[] => {
+    if (typeof value === 'string') {
+      return [value];
+    }
+    if (typeof value === 'function') {
+      return texts(value('Chrome'));
+    }
+    if (value && typeof value === 'object') {
+      return Object.values(value).flatMap(texts);
+    }
+    return [];
+  };
+  const french = [builtInMessages.fr, builtInModuleMessages.fr, builtInApprovalMessages.fr, builtInWebMessages.fr];
+  for (const text of french.flatMap(texts)) {
+    assert.doesNotMatch(text, / [?:!;]/, text);
   }
 });
