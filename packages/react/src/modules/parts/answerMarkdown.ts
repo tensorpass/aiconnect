@@ -18,7 +18,7 @@
 
 import { inlineRuns, joinLine } from './answerInline.ts';
 import type { InlineRun } from './answerInline.ts';
-import { addItemLine, addListItem, listItem } from './answerList.ts';
+import { addItemLine, addListItem, itemAt, listItem } from './answerList.ts';
 import type { OpenItem } from './answerList.ts';
 import { readTable, waitsForTable } from './tableMarkdown.ts';
 import type { TableAlign, TableSource } from './tableMarkdown.ts';
@@ -164,8 +164,10 @@ interface OpenCode {
   lines: string[];
 }
 
-// Opens a code block on a fence line, after the blocks read so far.
-function openCode(line: string, blocks: AnswerBlock[]): OpenCode | null {
+// Opens a code block on a fence line: inside the open list item whose words the fence is indented to, as CommonMark
+// reads a block written under an item (itemAt in answerList.ts), or else after the blocks read so far, which ends the
+// lists above it. In the item, the step that shows a command keeps it, and its list goes on after it.
+function openCode(line: string, state: LinesState): OpenCode | null {
   const fence = FENCE.exec(line);
   if (!fence) {
     return null;
@@ -175,7 +177,13 @@ function openCode(line: string, blocks: AnswerBlock[]): OpenCode | null {
     return null;
   }
   const block: CodeBlock = { kind: 'code', language: info.trim().split(/\s+/)[0], text: '' };
-  blocks.push(block);
+  const home = itemAt(state.blocks, state.open, indent);
+  if (home) {
+    (home.item.blocks ??= []).push(block);
+    state.open = home.open;
+  } else {
+    state.blocks.push(block);
+  }
   return { block, marks, indent: indent.length, lines: [] };
 }
 
@@ -277,9 +285,14 @@ function readLine(state: LinesState, at: number): number {
   const line = lines[at];
   if (state.code) {
     state.code = addCodeLine(state.code, line);
+    // The line after a closing fence continues no paragraph, so a line at the margin after a code block written under
+    // a list item ends that list, while a line indented to the item's words stays in the item.
+    if (!state.code) {
+      state.afterBlank = true;
+    }
     return 1;
   }
-  state.code = openCode(line, state.blocks);
+  state.code = openCode(line, state);
   if (state.code) {
     return 1;
   }
