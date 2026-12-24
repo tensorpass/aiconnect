@@ -128,8 +128,13 @@ test('the key goes where the project reads it: Vite, WordPress or a script tag',
   const plain = project(null);
   const wordpress = project(null);
   writeFileSync(path.join(wordpress, 'wp-config.php'), '<?php');
-  t.after(() => [vite, plain, wordpress].forEach((directory) => rmSync(directory, { recursive: true })));
-  assert.deepEqual([detectStack(vite), detectStack(wordpress), detectStack(plain)], ['vite', 'wordpress', 'script']);
+  const themeBuild = project({ devDependencies: { vite: '^7.0.0' } });
+  writeFileSync(path.join(themeBuild, 'wp-config.php'), '<?php');
+  t.after(() => [vite, plain, wordpress, themeBuild].forEach((directory) => rmSync(directory, { recursive: true })));
+  assert.deepEqual(
+    [detectStack(vite), detectStack(wordpress), detectStack(themeBuild), detectStack(plain)],
+    ['vite', 'wordpress', 'wordpress', 'script'],
+  );
   assert.ok(placementOf('vite', 'tpk_x').includes('  VITE_TENSORPASS_SITE_KEY=tpk_x'));
   assert.match(placementOf('script', 'tpk_x').join('\n'), /data-site-key="tpk_x"/);
   assert.match(placementOf('wordpress', 'tpk_x').join('\n'), /Settings, AI Connect/);
