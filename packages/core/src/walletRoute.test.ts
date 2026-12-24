@@ -74,7 +74,7 @@ test('Brave on an iPhone hands the page over, with its default user agent and wi
 });
 
 test('a web view inside an iPhone app, such as Instagram\'s in-app browser, gets the wallet\'s page (#802)', () => {
-  const install = { kind: 'install', browser: 'other', url: 'https://tensorpass.app/wallet' };
+  const install = { kind: 'install', browser: 'other', url: 'https://tensorpass.app/wallet?browser=safari' };
   // Instagram 459's in-app browser on an iPhone 12 Pro with iOS 27.0, recorded in #802: Safari/604.1 at the end
   // and no Version/ token.
   const instagram = 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like '

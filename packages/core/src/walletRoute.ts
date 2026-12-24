@@ -150,8 +150,9 @@ export function walletRouteOf(signals: BrowserSignals, pageUrl: string): WalletR
       ...(MAC.test(signals.userAgent) ? { appBrowserUrl: walletAppLink(pageUrl) } : {}),
     };
   }
+  // `browser=safari` makes the wallet's page show the app of the iPhone, whatever the web view's user agent.
   if (isIosWebView(signals.userAgent, signals.brave)) {
-    return { kind: 'install', browser: 'other', url: walletInstallUrl('other') };
+    return { kind: 'install', browser: 'other', url: walletInstallUrl('safari') };
   }
   const safariUrl = ios.version >= SAFARI_SCHEME_SINCE ? safariLink(pageUrl) : null;
   return { kind: 'iphoneBrowser', safariUrl, appUrl: walletAppLink(pageUrl) };
