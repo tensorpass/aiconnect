@@ -97,15 +97,22 @@ export function findWallet(): Promise<WalletProvider | null> {
     return Promise.resolve(present);
   }
   return new Promise((resolve) => {
-    const onAnnounce = (event: Event) => {
+    const settle = (wallet: WalletProvider | null) => {
+      clearTimeout(timer);
       window.removeEventListener('aiwallet:announce', onAnnounce);
-      resolve((event as CustomEvent<WalletProvider>).detail);
+      resolve(wallet);
     };
+    // Any script on the page can send this event, so an announce whose detail is not a wallet is passed over and
+    // the page keeps listening for the wallet's own, as presentWallet and the client's late announce do.
+    const onAnnounce = (event: Event) => {
+      const detail = (event as CustomEvent<WalletProvider | null | undefined>).detail;
+      if (detail?.isAIWallet) {
+        settle(detail);
+      }
+    };
+    // The timer starts before the request, since a wallet may announce itself while the request is dispatched.
+    const timer = setTimeout(() => settle(null), ANNOUNCE_WAIT_MS);
     window.addEventListener('aiwallet:announce', onAnnounce);
     window.dispatchEvent(new Event('aiwallet:request'));
-    setTimeout(() => {
-      window.removeEventListener('aiwallet:announce', onAnnounce);
-      resolve(null);
-    }, ANNOUNCE_WAIT_MS);
   });
 }
