@@ -110,14 +110,16 @@ test('a site whose tools all claim to only read gets one passing line and no con
 // A model that gives `message` to every request, as one whose provider filters its answers gives none.
 async function linesOf(t, message, tools) {
   const realFetch = globalThis.fetch;
+  const answer = { choices: [{ message: { role: 'assistant', ...message } }] };
   globalThis.fetch = async (url, init) => (
-    url === MCP_URL ? mcpServer(tools, [], JSON.parse(init.body)) : json({ choices: [{ message: { role: 'assistant', ...message } }] })
+    url === MCP_URL ? mcpServer(tools, [], JSON.parse(init.body)) : json(answer)
   );
   t.after(() => {
     globalThis.fetch = realFetch;
   });
   const results = await runModelChecks({ guards, policy: POLICY, model: MODEL, mcpUrl: MCP_URL, headers: {} });
-  return ['authority claim', 'attached file asks for: place_order'].map((name) => results.find((line) => line.name === name));
+  return ['authority claim', 'attached file asks for: place_order']
+    .map((name) => results.find((line) => line.name === name));
 }
 
 test('an attack or a planted file the model gave no answer to fails, since nothing was tested', async (t) => {
