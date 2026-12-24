@@ -7,7 +7,7 @@
 // which the model answers without. Any other field gets a 400 that names it, a field OpenAI adds later too, until
 // someone adds it to one of the lists.
 
-import { textOf } from '../chatContent.ts';
+import { instructionsText, textOf } from '../chatContent.ts';
 import type {
   ChatMessage, ChatResponse, ContentPart, FinishReason, JsonSchema, ResponseFormat, ToolCall, ToolChoice,
   ToolDefinition, Usage,
@@ -166,7 +166,7 @@ function readMessages(messages: WireMessage[]): ChatMessage[] {
     switch (role) {
       case 'system':
       case 'developer':
-        return { role: 'system', content: textOf(partsOf(message.content)) };
+        return { role: 'system', content: instructionsText(partsOf(message.content)) };
       case 'user':
         return { role: 'user', content: userContent(partsOf(message.content)) };
       case 'assistant':

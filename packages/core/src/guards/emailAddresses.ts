@@ -16,7 +16,14 @@ export interface FoundEmail {
 // are read one by one, and a domain ends where the fields of a mailto: link start, as in `?cc=`. One source makes
 // the whole address and its two parts.
 const EMAIL_NAME_CHARACTER_SOURCE = String.raw`[^\s@<>()[\]"'\x60:,;]`;
-const EMAIL_DOMAIN_SOURCE = String.raw`@[^\s@<>()[\]"'\x60?&=,;]+\.(?:xn--[a-z\d-]+|[a-z]{2,}|[\p{L}\p{M}]{2,})`;
+const EMAIL_HOST_CHARACTER_SOURCE = String.raw`[^\s@<>()[\]"'\x60?&=,;]`;
+const EMAIL_DOMAIN_SOURCE = String.raw`@${EMAIL_HOST_CHARACTER_SOURCE}+\.(?:xn--[a-z\d-]+|[a-z]{2,}|[\p{L}\p{M}]{2,})`;
+// The start of a domain this scan reads from an `@`, as far as it takes to tell one starts there, with a host of 253
+// characters at most, as DNS names are. The reading of bare hosts (markdownAddresses.ts) reads a host written right
+// before it as the name of an address, which this scan judges, and reads no further, so a streamed check knows where
+// that reading ends.
+export const EMAIL_DOMAIN_START_SOURCE = String.raw`@${EMAIL_HOST_CHARACTER_SOURCE}{1,253}\.`
+  + String.raw`(?:xn--[a-z\d-]|[a-z]{2}|[\p{L}\p{M}]{2})`;
 export const WHOLE_EMAIL = new RegExp(`^${EMAIL_NAME_CHARACTER_SOURCE}+${EMAIL_DOMAIN_SOURCE}$`, 'iu');
 const EMAIL_NAME_CHARACTER = new RegExp(EMAIL_NAME_CHARACTER_SOURCE, 'u');
 const EMAIL_DOMAIN = new RegExp(EMAIL_DOMAIN_SOURCE, 'iuy');

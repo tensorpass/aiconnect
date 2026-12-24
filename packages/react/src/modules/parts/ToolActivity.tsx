@@ -5,13 +5,15 @@
 // order that may have gone through never says it failed. The tools the site keeps out of `visibleTools` run without a
 // line.
 // In a chat with `approval`, a call that waits for the visitor, was declined, expired or was blocked shows its
-// approval card in place of its line (ApprovalCard.tsx), whatever `visibleTools` says, and a call the visitor
-// approved says so on its line.
+// approval card in place of its line (ApprovalCard.tsx), whatever `visibleTools` says. A call the visitor approved says
+// so on its line, and says in its place that its outcome is unknown once its result can no longer come, so the visitor
+// checks before asking for the same action again.
 
 import { isToolError } from '@tensorpass/aiconnect';
 import type { ToolActivity as Activity } from '../../useAiChat.ts';
 import { INTERRUPTED_RESULT } from '../../interruptedCalls.ts';
 import { useModuleCopy } from '../../ModuleCopyContext.ts';
+import type { ModuleMessages } from '../../moduleMessages.ts';
 import { ApprovalCard } from './ApprovalCard.tsx';
 import type { ApprovalDetails } from './ApprovalCard.tsx';
 import { CheckIcon } from './icons.tsx';
@@ -35,7 +37,11 @@ function argumentSummary(args: Record<string, unknown>): string {
     .filter(([, value]) => value !== undefined && value !== null && value !== '')
     .map(([name, value]) => `${name} ${typeof value === 'string' ? value : JSON.stringify(value)}`)
     .join(', ');
-  return summary.length > SUMMARY_LENGTH ? `${summary.slice(0, SUMMARY_LENGTH - 1)}…` : summary;
+  // Cut by characters, as the address labels of the answer are, so an emoji or a rare CJK character at the cut is
+  // not split into half of a surrogate pair, which the row would draw as a replacement character. A character takes
+  // one or two UTF-16 units, so this start of a long argument always holds enough of them to find the cut.
+  const characters = [...summary.slice(0, 2 * SUMMARY_LENGTH + 1)];
+  return characters.length > SUMMARY_LENGTH ? `${characters.slice(0, SUMMARY_LENGTH - 1).join('')}…` : summary;
 }
 
 const STATUS_WORD = { running: 'toolRunning', stopped: 'toolStopped', done: 'toolDone' } as const;
@@ -44,6 +50,8 @@ function ToolRow({ activity, label, live }: { activity: Activity; label?: string
   const { moduleMessages } = useModuleCopy();
   const status = statusOf(activity, live);
   const summary = argumentSummary(activity.call.arguments);
+  const approved = activity.approval?.status === 'approved';
+  const unknown = approved && status === 'stopped';
   return (
     <li className="aic-tool" data-status={status}>
       <span className="aic-tool-light" aria-hidden="true">{status === 'done' ? <CheckIcon /> : null}</span>
@@ -51,10 +59,13 @@ function ToolRow({ activity, label, live }: { activity: Activity; label?: string
         <code className="aic-tool-name">{activity.call.name}</code>
       )}
       {summary ? <span className="aic-tool-args">{summary}</span> : null}
-      {activity.approval?.status === 'approved' ? (
-        <span className="aic-tool-approved">{moduleMessages.approvalApproved}</span>
+      {approved ? (
+        <span className="aic-tool-approved">
+          {unknown ? moduleMessages.toolStopped : moduleMessages.approvalApproved}
+        </span>
       ) : null}
-      {status === 'failed' ? <span className="aic-tool-failed">{moduleMessages.toolFailed}</span> : (
+      {status === 'failed' ? <span className="aic-tool-failed">{moduleMessages.toolFailed}</span> : null}
+      {status === 'failed' || unknown ? null : (
         <span className="aic-visually-hidden">{moduleMessages[STATUS_WORD[status]]}</span>
       )}
     </li>
@@ -74,16 +85,19 @@ export interface ToolActivityListProps {
 // Whether the call shows its approval card in place of its line.
 const showsCard = ({ approval }: Activity): boolean => Boolean(approval && approval.status !== 'approved');
 
+// The action's name on its card: the site's label, the tool's title, or its name when the site shows the tool.
+export function approvalLabel(activity: Activity, copy: ModuleMessages, labels?: Record<string, string>): string {
+  const { name } = activity.call;
+  return labels?.[name] ?? activity.approval?.title ?? (activity.visible === false ? copy.approvalAction : name);
+}
+
 function ApprovalItem({ activity, labels, live, approvalDetails }: Omit<ToolActivityListProps, 'tools'> & {
   activity: Activity;
 }) {
   const { moduleMessages } = useModuleCopy();
-  const name = activity.call.name;
-  const label = labels?.[name] ?? activity.approval?.title
-    ?? (activity.visible === false ? moduleMessages.approvalAction : name);
   return (
     <li className="aic-approval-item">
-      <ApprovalCard activity={activity} label={label} live={live ?? true}
+      <ApprovalCard activity={activity} label={approvalLabel(activity, moduleMessages, labels)} live={live ?? true}
         details={approvalDetails?.(activity.call)} />
     </li>
   );
