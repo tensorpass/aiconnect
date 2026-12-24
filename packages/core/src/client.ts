@@ -67,7 +67,13 @@ const NOT_CONNECTED: Record<string, string> = {
 // Which source answers once the page found the wallet (#248). A web account the site keeps answers while the wallet
 // does not connect the site, so answers never stop when a visitor installs the wallet. Once both can answer, the web
 // account answers when the visitor picked it, and the wallet otherwise; the state names the other source either way.
+// A sign in that runs shows as it does without the wallet when the visitor picked the web account: they may cancel
+// it, and that account then answers again. Showing the wallet alone meanwhile would read as a sign out of that account
+// to a chat, which would start again.
 export function sourceState(wallet: ConnectionState, web: ConnectionState, webPicked: boolean): ConnectionState {
+  if (web.status === 'signingIn' && webPicked) {
+    return web;
+  }
   if (web.status !== 'connected') {
     return wallet;
   }
@@ -211,7 +217,9 @@ export class AiConnect {
 
   // Signs the visitor in to a web account in a popup, or in the page where the browser blocks popups. Call
   // it from the visitor's click. The state goes through `signingIn` to `connected`, or back to `noWallet`
-  // with the reason the sign in failed.
+  // with the reason the sign in failed. A visitor signed in already keeps that account until the new sign in
+  // stores its credential, and goes back to it when they cancel. On a page with the wallet, the wallet's state
+  // shows during the sign in unless the visitor picked the web account (`sourceState`).
   signIn(account: WebAccountId): Promise<void> {
     return this.web.signIn(account);
   }

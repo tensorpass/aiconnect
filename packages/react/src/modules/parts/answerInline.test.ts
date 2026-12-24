@@ -129,6 +129,20 @@ test('an address in angle brackets is a link without its brackets, and another s
   }
 });
 
+test('a bare address and an autolink draw in a browser without URL.canParse, such as Safari before 17.0', (t) => {
+  const lines = [
+    'Start here: https://www.example.com/menu.',
+    'Or www.example.com/menu, or <https://example.com/menu>, or <mailto:help@example.com>.',
+    'A plain line with no address.',
+    '<https:> stays text.',
+  ];
+  const drawn = lines.map((line) => inlineRuns(line));
+  const native = Object.getOwnPropertyDescriptor(URL, 'canParse')!;
+  Reflect.deleteProperty(URL, 'canParse');
+  t.after(() => Object.defineProperty(URL, 'canParse', native));
+  assert.deepEqual(lines.map((line) => inlineRuns(line)), drawn);
+});
+
 test('the address of an autolink the module draws is the one the answer guard read', () => {
   const answer = 'See <https://cafe.example/menu> and <https://cafe.example/a_(b>.';
   const hrefs = inlineRuns(answer).flatMap((run) => (run.kind === 'link' ? [run.href] : []));

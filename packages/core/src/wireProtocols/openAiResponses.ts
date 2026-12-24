@@ -17,7 +17,7 @@
 // A `configuration_update` item of the input changes the settings of the answers after it. Its text format is honoured
 // as the request's own, and its reasoning effort is left out as `reasoning` is.
 
-import { textOf } from '../chatContent.ts';
+import { instructionsText, textOf } from '../chatContent.ts';
 import type {
   AssistantMessage, ChatMessage, ChatResponse, ContentPart, JsonSchema, ResponseFormat, ToolCall, ToolChoice,
   ToolDefinition, Usage,
@@ -195,7 +195,7 @@ function readMessage(item: InputItem): ChatMessage {
   switch (item.role) {
     case 'system':
     case 'developer':
-      return { role: 'system', content: textOf(parts) };
+      return { role: 'system', content: instructionsText(parts) };
     case 'user':
       return { role: 'user', content: userContent(parts) };
     case 'assistant':

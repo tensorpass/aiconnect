@@ -14,6 +14,9 @@
 // taking it back, whatever account it is (savedConversation.ts). A chat that still shows the turns of a sign in that
 // ended keeps them for no one, since written with the next sign in they would reach that sign in's next page. Such a
 // chat starts again as it sees the end of the sign in (`useSignInEnd`, useAiChat.ts), and this rule holds until then.
+// The wallet that starts answering beside the account goes on with the conversation without the chat starting again,
+// so the chat keeps it for the wallet at once: once the visitor signs out of the account, the wallet answers alone and
+// the tab keeps the conversation for it.
 //
 // TensorPass's free answers, which `answeringState` names as the TensorPass account, keep their own conversation,
 // marked `free`. A page they answer takes back only theirs and leaves another account's for that account to take back
@@ -253,6 +256,24 @@ function useSaving(key: string | null, { turns, busy }: KeptRun, latest: RefObje
   return { keep, keptForRef };
 }
 
+// Keeps the conversation at once (`keep`) for the source that goes on with it as the wallet starts answering beside
+// the account, or as the visitor picks the account back. `keptForRef` holds the sign in it was kept for last. A
+// conversation still kept for the sign in that answered before would be kept no more once the visitor signs out of
+// that account beside the wallet (`signInLeft`).
+function useKeptForSource(key: string | null, client: AiConnect, keep: () => void,
+  keptForRef: RefObject<string | null | undefined>): void {
+  useEffect(() => {
+    if (!key) {
+      return undefined;
+    }
+    return client.subscribe((state) => {
+      if (state.status === 'connected' && state.otherSource && (state.signInId ?? null) !== keptForRef.current) {
+        keep();
+      }
+    });
+  }, [key, client, keep, keptForRef]);
+}
+
 // Keeps the conversation under the chat's key. Returns whether the page took a kept conversation back, for a module
 // to open again where the visitor left it, `forget`, which New chat calls, `keep`, which keeps it at once, and
 // `conversationId`, which gives the id the chat's runs pass to the tool source, or undefined for a chat that keeps no
@@ -271,6 +292,7 @@ export function useKeptConversation(kept: KeptChat): {
   const progress = { answeredRef, ownsRef, conversationRef };
   const restored = useTakeBack(key, kept.client, latest, progress);
   const { keep, keptForRef } = useSaving(key, kept.running, latest, progress);
+  useKeptForSource(key, kept.client, keep, keptForRef);
   const conversationId = useCallback(
     () => (key && ownsRef.current ? conversationRef.current ??= newConversationId() : undefined), [key]);
   const forget = useCallback(() => {
