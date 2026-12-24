@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Copies the scripts built by packages/elements into the plugin, the Web Components script, the MCP client it loads
-# from beside it on the first question and the script of the sign in return page, then zips the plugin into dist/aiconnect.zip, ready to upload in WordPress under Plugins,
-# Add New. Build the SDK first with npm run build at the repository root.
+# from beside it on the first question and the script of the sign in return page, then zips the plugin into
+# dist/aiconnect.zip, ready to upload in WordPress under Plugins, Add New. Build the SDK first with npm run build at the repository root.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")/.." && pwd)"

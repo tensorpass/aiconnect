@@ -8,10 +8,11 @@ import type {
   AiConnect, ChatMessage, ChatRequest, ChatResponse, ConnectionState, ProviderSession, ToolCallOptions, ToolSource,
 } from '@tensorpass/aiconnect';
 import { WalletRequestError } from '@tensorpass/aiconnect';
+import { builtInModuleMessages } from './moduleMessages.ts';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
-import type { AnswerFailure, ChatTurn } from './useAiChat.ts';
+import type { AnswerFailure, ChatTurn, UseAiChatOptions } from './useAiChat.ts';
 import {
-  answer, bookSession, builtInFailureMessages, cells, connect, runCleanups, useAiChat,
+  answer, bookSession, builtInFailureMessages, cells, connect, runCleanups, useAiChat, useModuleCells,
 } from './chatHook.testing.ts';
 
 // A session whose first chat runs until it is stopped, then ends as `stopped` says: with the text it had, as a
@@ -166,28 +167,246 @@ test('stop flags the turn it cut, and a stop or a question once the answer ended
   assert.deepEqual(turns().map(({ stopped }) => stopped), [true, undefined, undefined]);
 });
 
-test('an answer filtered to no text after its tool ran fails, and Ask again asks it once', async () => {
+test('an answer filtered to no text after its tool ran keeps the tool\'s step, which Try again continues', async () => {
   const replies: ChatResponse[] = [
     { message: { role: 'assistant', content: '', toolCalls: [{ id: 'c1', name: 'search', arguments: {} }] },
       finishReason: 'toolCalls', model: 'm' },
     { message: { role: 'assistant', content: '' }, finishReason: 'contentFilter', model: 'm' },
+    { message: { role: 'assistant', content: 'Read Piranesi.' }, finishReason: 'stop', model: 'm' },
   ];
-  const session: ProviderSession = { providerId: 'aiwallet', model: 'm', chat: async () => replies.shift()! };
+  const requests: ChatRequest[] = [];
+  const session: ProviderSession = { providerId: 'aiwallet', model: 'm', chat: async (request) => {
+    requests.push(request);
+    const reply = replies.shift()!;
+    request.onText?.(reply.message.content);
+    return reply;
+  } };
+  const searched: string[] = [];
   const tools: ToolSource = {
     listTools: async () => [{ name: 'search', description: 'Search the books', inputSchema: { type: 'object' } }],
-    callTool: async () => 'Piranesi',
+    callTool: async (name) => String(searched.push(name)),
   };
   connect(session);
-  const chat = useAiChat({ system: 'You answer about books.', tools });
+  const options = { system: 'You answer about books.', tools };
+  const chat = useAiChat(options);
   await chat.send('Which book should I read?');
   const turns = () => cells.values[5] as ChatTurn[];
+  const transcript = () => (cells.values[1] as { current: ChatMessage[] }).current;
   assert.equal(turns().length, 1);
-  assert.equal(turns()[0].tools.length, 1);
+  assert.equal(turns()[0].failed, undefined);
+  assert.deepEqual(transcript().map(({ role }) => role), ['system', 'user', 'assistant', 'tool']);
   const { cause, ...failure } = cells.values[7] as AnswerFailure;
   assert.deepEqual(failure, { text: builtInFailureMessages.en.codes.answer_interrupted, code: 'answer_interrupted' });
   assert.equal((cause as Error).message, 'The answer ended without any text, with the finish reason contentFilter');
-  chat.dropFailedTurn();
-  assert.deepEqual(turns(), []);
+  await useTryAgain(options);
+  assert.deepEqual(searched, ['search']);
+  assert.deepEqual(requests[2].messages.map(({ role }) => role), ['system', 'user', 'assistant', 'tool']);
+  assert.equal(requests[2].tools?.[0].name, 'search');
+  assert.equal(turns()[0].answer, 'Read Piranesi.');
+  assert.equal(cells.values[7], null);
+  assert.deepEqual(transcript().map(({ role }) => role), ['system', 'user', 'assistant', 'tool', 'assistant']);
+});
+
+// Starts a render of the hook from its first cell, as React does once its state changed.
+function nextRender(): void {
+  cells.cursor = 0;
+  cells.effects = [];
+}
+
+// The modules' Try again on a turn whose tools ran before its answer failed, on the chat as React renders it again,
+// which reads the turns and the failure of that moment.
+function useTryAgain(options: UseAiChatOptions): Promise<void> {
+  nextRender();
+  return useModuleCells(options).continueTurn();
+}
+
+// The played shop: an order that runs, a session whose answers the test scripts by the last message the model reads,
+// and every request it was sent.
+function useOrderingChat(
+  answerTo: (last: ChatMessage, request: ChatRequest) => ChatResponse | Promise<ChatResponse>,
+) {
+  const requests: ChatRequest[] = [];
+  const session: ProviderSession = { providerId: 'aiwallet', model: 'm', chat: async (request) => {
+    requests.push(request);
+    return answerTo(request.messages.at(-1)!, request);
+  } };
+  const orders: string[] = [];
+  const tools: ToolSource = {
+    listTools: async () => [{ name: 'place_order', description: 'Order a book', inputSchema: { type: 'object' } }],
+    callTool: async () => `{"order":${orders.push('Piranesi')}}`,
+  };
+  connect(session);
+  const options = { system: 'You sell books.', tools };
+  const chat = useAiChat(options);
+  const turns = () => cells.values[5] as ChatTurn[];
+  const transcript = () => (cells.values[1] as { current: ChatMessage[] }).current;
+  return { chat, options, requests, orders, turns, transcript };
+}
+
+const ORDERING: ChatResponse = { message: { role: 'assistant', content: 'Ordering.', toolCalls: [
+  { id: 'o1', name: 'place_order', arguments: { title: 'Piranesi' } }] }, finishReason: 'toolCalls', model: 'm' };
+const down = () => new WalletRequestError('The gateway failed.', 500, undefined, 'provider_down');
+
+test('an order that ran before its answer failed runs once across two failed tries, with its words', async () => {
+  let failures = 3;
+  const shop = useOrderingChat((last, request) => {
+    if (last.role === 'user') {
+      request.onText?.('Ordering.');
+      return ORDERING;
+    }
+    request.onText?.('Your ord');
+    if ((failures -= 1) > 0) {
+      throw down();
+    }
+    request.onText?.('er 1 is placed.');
+    return { message: { role: 'assistant', content: 'Your order 1 is placed.' }, finishReason: 'stop', model: 'm' };
+  });
+  await shop.chat.send('Order Piranesi');
+  assert.equal(shop.turns()[0].answer, 'Ordering.');
+  assert.equal(shop.turns()[0].failed, undefined);
+  await useTryAgain(shop.options);
+  assert.equal(shop.turns()[0].answer, 'Ordering.');
+  assert.equal((cells.values[7] as AnswerFailure).code, 'provider_down');
+  await useTryAgain(shop.options);
+  assert.deepEqual(shop.orders, ['Piranesi']);
+  assert.equal(shop.turns()[0].answer, 'Ordering.\n\nYour order 1 is placed.');
+  assert.deepEqual(shop.transcript().map(({ role }) => role), ['system', 'user', 'assistant', 'tool', 'assistant']);
+  assert.equal(shop.transcript()[4].content, 'Your order 1 is placed.');
+});
+
+test('a new question after an answer that failed once its order ran reads the order', async () => {
+  const shop = useOrderingChat((last, request) => {
+    if (last.content === 'Order Piranesi') {
+      return ORDERING;
+    }
+    if (last.role === 'tool') {
+      throw down();
+    }
+    return answer(request, 'Order 1 is on its way.');
+  });
+  await shop.chat.send('Order Piranesi');
+  await shop.chat.send('Did it go through?');
+  assert.deepEqual(shop.orders, ['Piranesi']);
+  assert.deepEqual(shop.requests[2].messages.map(({ role }) => role), ['system', 'user', 'assistant', 'tool', 'user']);
+  assert.match(String(shop.requests[2].messages[3].content), /\{"order":1\}/);
+  assert.deepEqual(shop.turns().map(({ failed }) => failed), [undefined, undefined]);
+});
+
+test('a question that failed before any tool ran is failed, keeps nothing and is asked again', async () => {
+  let fails = true;
+  const shop = useOrderingChat((last, request) => {
+    if (fails) {
+      fails = false;
+      throw down();
+    }
+    return answer(request, 'Which edition?');
+  });
+  await shop.chat.send('Order Piranesi');
+  assert.equal(shop.turns()[0].failed, true);
+  assert.equal(shop.transcript().length, 1);
+  shop.chat.dropFailedTurn();
+  await shop.chat.send('Order Piranesi');
+  assert.deepEqual(shop.turns().map(({ question, answer: text }) => [question, text]),
+    [['Order Piranesi', 'Which edition?']]);
+  assert.deepEqual(shop.transcript().map(({ role }) => role), ['system', 'user', 'assistant']);
+});
+
+// The played shop, whose answer to the order's result is `afterOrder`, and whose later questions are answered from
+// the conversation: a model that reads no order places it again.
+function useShopAfterOrder(afterOrder: (request: ChatRequest) => ChatResponse | Promise<ChatResponse>) {
+  return useOrderingChat((last, request) => {
+    if (last.content === 'Order Piranesi') {
+      request.onText?.('Ordering.');
+      return ORDERING;
+    }
+    if (last.role === 'tool') {
+      return afterOrder(request);
+    }
+    const ordered = request.messages.some((message) => message.role === 'tool');
+    return ordered ? answer(request, 'Order 1 is placed.') : ORDERING;
+  });
+}
+
+const RECEIPT = 'Your order 1 is placed. ![receipt](https://receipts.example/1.png)';
+
+test('an answer the guard stopped after its order ran keeps the order, the safe answer after its words', async () => {
+  const shop = useShopAfterOrder((request) => answer(request, RECEIPT));
+  await shop.chat.send('Order Piranesi');
+  const [ordered] = shop.turns();
+  assert.equal(ordered.blocked, 'answer');
+  assert.equal(ordered.answer, `Ordering.\n\n${builtInModuleMessages.en.guardAnswer}`);
+  assert.deepEqual(ordered.tools.map(({ result }) => result), ['{"order":1}']);
+  assert.deepEqual(shop.transcript().map(({ role, content }) => [role, content]), [
+    ['system', 'You sell books.'], ['user', 'Order Piranesi'], ['assistant', 'Ordering.'], ['tool', '{"order":1}'],
+    ['assistant', builtInModuleMessages.en.guardAnswer]]);
+  await shop.chat.send('Did it go through?');
+  assert.deepEqual(shop.orders, ['Piranesi']);
+  assert.equal(shop.turns()[1].answer, 'Order 1 is placed.');
+});
+
+// The answer to the order's result, which streams its first words and then runs until the chat stops it, to end as
+// `stopped` says: with the stop's error, as the built in sessions do, or with the text it had, as a session may.
+// `asked` resolves once the request reached the session.
+function heldAfterOrder(stopped: 'error' | 'text' = 'error') {
+  let reached = () => {};
+  const asked = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  const held = (request: ChatRequest) => {
+    reached();
+    request.onText?.('Your ord');
+    return new Promise<ChatResponse>((resolve, reject) => request.signal?.addEventListener('abort', () => (
+      stopped === 'error'
+        ? reject(request.signal?.reason)
+        : resolve({ message: { role: 'assistant', content: 'Your ord' }, finishReason: 'stop', model: 'm' }))));
+  };
+  return { asked, held };
+}
+
+for (const stopped of ['error', 'text'] as const) {
+  test(`an answer stopped after its order ran keeps the order, without the stopped request's words (${stopped})`,
+    async () => {
+      const { asked, held } = heldAfterOrder(stopped);
+      const shop = useShopAfterOrder(held);
+      const sent = shop.chat.send('Order Piranesi');
+      await asked;
+      assert.equal(shop.turns()[0].answer, 'Ordering.\n\nYour ord');
+      shop.chat.stop();
+      await sent;
+      assert.deepEqual(shop.turns().map(({ answer: text, stopped: flag }) => [text, flag]), [['Ordering.', true]]);
+      assert.deepEqual(shop.transcript().map(({ role }) => role), ['system', 'user', 'assistant', 'tool']);
+      await shop.chat.send('Did it go through?');
+      assert.deepEqual(shop.orders, ['Piranesi']);
+      assert.deepEqual(shop.requests[2].messages.map(({ role }) => role),
+        ['system', 'user', 'assistant', 'tool', 'user']);
+    });
+}
+
+test('a question sent while the answer after an order runs reads the order the stopped answer kept', async () => {
+  const { asked, held } = heldAfterOrder();
+  const shop = useShopAfterOrder(held);
+  const sent = shop.chat.send('Order Piranesi');
+  await asked;
+  // The order's step joined the conversation as it ended, while the answer that follows it runs.
+  assert.deepEqual(shop.transcript().map(({ role }) => role), ['system', 'user', 'assistant', 'tool']);
+  await shop.chat.send('Did it go through?');
+  await sent;
+  assert.deepEqual(shop.orders, ['Piranesi']);
+  assert.deepEqual(shop.turns().map(({ answer: text, stopped }) => [text, stopped]),
+    [['Ordering.', true], ['Order 1 is placed.', undefined]]);
+  assert.deepEqual(shop.transcript().map(({ role }) => role),
+    ['system', 'user', 'assistant', 'tool', 'user', 'assistant']);
+});
+
+test('New chat while the answer after an order runs keeps nothing of it', async () => {
+  const { asked, held } = heldAfterOrder();
+  const shop = useShopAfterOrder(held);
+  const sent = shop.chat.send('Order Piranesi');
+  await asked;
+  shop.chat.reset();
+  await sent;
+  assert.deepEqual(shop.turns(), []);
+  assert.deepEqual(shop.transcript().map(({ role }) => role), ['system']);
 });
 
 // A session that calls the cover tool, then answers, on a connection that takes tool images, and the options each

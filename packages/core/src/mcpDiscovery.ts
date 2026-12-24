@@ -14,6 +14,7 @@
 // is. A card's fields are the site's own word, read only to offer the server and to reach it: the tools and
 // what they do come from the server itself once connected.
 
+import { parsedAddress } from './address.ts';
 import type { McpFetch } from './mcpToolSource.ts';
 
 export const MCP_LINK_REL = 'mcp';
@@ -21,11 +22,18 @@ export const AI_CATALOG_PATH = '/.well-known/ai-catalog.json';
 export const SERVER_CARD_TYPE = 'application/mcp-server-card+json';
 export const AI_CATALOG_TYPE = 'application/ai-catalog+json';
 
-// The most characters a card or a catalog may hold. A larger document is not read.
+// The most characters a card or a catalog may hold. A larger document is not read: its body is read as it comes
+// and dropped once it passes the limit, so a large or endless answer costs no more than the limit.
 const MAX_DOCUMENT_CHARACTERS = 256_000;
+
+// The most bytes a document of that many characters can take in UTF-8, where a character takes up to 4.
+const MAX_DOCUMENT_BYTES = MAX_DOCUMENT_CHARACTERS * 4;
 
 // The most cards one catalog has read, so a catalog with many entries costs a bounded number of requests.
 const MAX_CATALOG_CARDS = 8;
+
+// The schemes a card or a catalog is read over.
+const WEB_SCHEMES = ['https:', 'http:'];
 
 // An MCP server a site publishes, as its card describes it.
 export interface DiscoveredMcpServer {
@@ -62,9 +70,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> => (
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
 
-// Whether a remote's header must be given by someone before the server answers.
+// Whether the card requires a remote's header. The client opens an endpoint by its address alone and sends no
+// header from the card, so an endpoint with a required header is passed over, whatever value the card gives it.
 function requiresHeader(header: unknown): boolean {
-  return isRecord(header) && header.isRequired === true && !isText(header.value);
+  return isRecord(header) && header.isRequired === true;
 }
 
 // The address of a remote the client opens as it is: Streamable HTTP, a full address on a scheme the page may
@@ -77,7 +86,7 @@ function usableEndpoint(remote: unknown, pageScheme: string): string | null {
   if (headers.some(requiresHeader)) {
     return null;
   }
-  const url = URL.parse(remote.url);
+  const url = parsedAddress(remote.url);
   const schemes = pageScheme === 'http:' ? ['https:', 'http:'] : ['https:'];
   return url && schemes.includes(url.protocol) ? url.href : null;
 }
@@ -90,7 +99,7 @@ export function serverOfCard(card: unknown, pageOrigin: string): ServerOfCard | 
   if (!isRecord(card) || !isText(card.name) || !isText(card.description) || !Array.isArray(card.remotes)) {
     return null;
   }
-  const pageScheme = URL.parse(pageOrigin)?.protocol ?? 'https:';
+  const pageScheme = parsedAddress(pageOrigin)?.protocol ?? 'https:';
   const endpoint = card.remotes.map((remote) => usableEndpoint(remote, pageScheme)).find(Boolean);
   if (!endpoint) {
     return null;
@@ -115,6 +124,34 @@ export function cardEntriesOf(catalog: unknown): CatalogCardEntry[] {
   });
 }
 
+// The text of an answer, or null when it holds more than MAX_DOCUMENT_CHARACTERS. An answer whose declared length
+// is already too large is not read at all, and one that grows past the limit is cancelled there. An answer with no
+// body has an empty text.
+async function textWithin(response: Response): Promise<string | null> {
+  if (Number(response.headers.get('content-length')) > MAX_DOCUMENT_BYTES) {
+    await response.body?.cancel().catch(() => {});
+    return null;
+  }
+  if (!response.body) {
+    return '';
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      text += decoder.decode();
+      return text.length > MAX_DOCUMENT_CHARACTERS ? null : text;
+    }
+    text += decoder.decode(value, { stream: true });
+    if (text.length > MAX_DOCUMENT_CHARACTERS) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+  }
+}
+
 // The JSON document at `url`, or null when it cannot be read: a failed request, a status other than 200, a
 // document too large or not JSON. A stopped discovery rejects.
 async function readDocument(url: string, accept: string, { fetch, signal }: McpDiscoveryOptions): Promise<unknown> {
@@ -125,14 +162,15 @@ async function readDocument(url: string, accept: string, { fetch, signal }: McpD
     if (response.status !== 200) {
       return null;
     }
-    text = await response.text();
+    const body = await textWithin(response);
+    if (body === null) {
+      return null;
+    }
+    text = body;
   } catch (error) {
     if (signal?.aborted) {
       throw error;
     }
-    return null;
-  }
-  if (text.length > MAX_DOCUMENT_CHARACTERS) {
     return null;
   }
   try {
@@ -146,8 +184,9 @@ async function readDocument(url: string, accept: string, { fetch, signal }: McpD
 async function serverAt(
   url: string, base: string, found: DiscoveredMcpServer['found'], options: McpDiscoveryOptions,
 ): Promise<DiscoveredMcpServer | null> {
-  const address = URL.parse(url, base);
-  if (!address || !['https:', 'http:'].includes(address.protocol)) {
+  // A full address stands without a base, which the origin `null` of a sandboxed frame cannot be.
+  const address = parsedAddress(url, base) ?? parsedAddress(url);
+  if (!address || !WEB_SCHEMES.includes(address.protocol)) {
     return null;
   }
   const server = serverOfCard(await readDocument(address.href, SERVER_CARD_TYPE, options), options.origin);
@@ -155,7 +194,13 @@ async function serverAt(
 }
 
 async function fromCatalog(options: McpDiscoveryOptions): Promise<DiscoveredMcpServer | null> {
-  const catalogUrl = new URL(AI_CATALOG_PATH, options.origin).href;
+  // An origin that is no web address has no catalog to ask: a sandboxed frame and a `data:` page report the
+  // origin `null`, which names no host, and a file has none either.
+  const catalogAddress = parsedAddress(AI_CATALOG_PATH, options.origin);
+  if (!catalogAddress || !WEB_SCHEMES.includes(catalogAddress.protocol)) {
+    return null;
+  }
+  const catalogUrl = catalogAddress.href;
   const catalog = await readDocument(catalogUrl, `${AI_CATALOG_TYPE}, application/json`, options);
   for (const entry of cardEntriesOf(catalog).slice(0, MAX_CATALOG_CARDS)) {
     const server = 'url' in entry

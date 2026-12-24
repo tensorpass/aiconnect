@@ -87,6 +87,51 @@ test('a <br> breaks the line of a paragraph, a heading and a list item', () => {
   ]);
 });
 
+test('a backslash that ends a line before more words is a line break and is not drawn', () => {
+  const lineBreak = { kind: 'text', text: '\n' };
+  assert.deepEqual(answerBlocks('12 Marina Road\\\nLagos'), [
+    { kind: 'paragraph', runs: [{ kind: 'text', text: '12 Marina Road' }, lineBreak, { kind: 'text', text: 'Lagos' }] },
+  ]);
+  assert.deepEqual(answerBlocks('12 Marina Road\\\n  \tLagos'), [
+    { kind: 'paragraph', runs: [{ kind: 'text', text: '12 Marina Road' }, lineBreak, { kind: 'text', text: 'Lagos' }] },
+  ]);
+  // The backslash after bold words leaves no empty text, and a line under an item joins it without its indentation.
+  assert.deepEqual(answerBlocks('**Road**\\\nLagos'), [
+    {
+      kind: 'paragraph',
+      runs: [{ kind: 'strong', runs: [{ kind: 'text', text: 'Road' }] }, lineBreak, { kind: 'text', text: 'Lagos' }],
+    },
+  ]);
+  assert.deepEqual(answerBlocks('- Ship to:\\\n  14 Allen Avenue\\\nIkeja'), [
+    {
+      kind: 'list', ordered: false, dir: 'ltr',
+      items: [{
+        runs: [
+          { kind: 'text', text: 'Ship to:' }, lineBreak, { kind: 'text', text: '14 Allen Avenue' }, lineBreak,
+          { kind: 'text', text: 'Ikeja' },
+        ],
+      }],
+    },
+  ]);
+  assert.deepEqual(answerBlocks('- Road\\\nLagos'), [
+    {
+      kind: 'list', ordered: false, dir: 'ltr',
+      items: [{ runs: [{ kind: 'text', text: 'Road' }, lineBreak, { kind: 'text', text: 'Lagos' }] }],
+    },
+  ]);
+});
+
+test('a backslash stays where CommonMark draws it: escaped, closing a block, in a heading or in code', () => {
+  const paragraph = (text: string) => answerBlocks(text).map((block) => block.kind === 'paragraph' && block.runs);
+  const escaped = paragraph('Road\\\\\nLagos')[0] || [];
+  assert.deepEqual(escaped.map((run) => run.kind === 'text' && run.text), ['Road', '\\', '\n', 'Lagos']);
+  assert.deepEqual(paragraph('Road\\\n\nLagos')[0], [{ kind: 'text', text: 'Road\\' }]);
+  assert.deepEqual(paragraph('Road\\\n| a | b |\n| - | - |')[0], [{ kind: 'text', text: 'Road\\' }]);
+  assert.deepEqual(paragraph('Road\\'), [[{ kind: 'text', text: 'Road\\' }]]);
+  assert.deepEqual(answerBlocks('## Road\\\nLagos')[0], { kind: 'heading', runs: [{ kind: 'text', text: 'Road\\' }] });
+  assert.deepEqual(answerBlocks('```\na\\\nb\n```'), [{ kind: 'code', language: '', text: 'a\\\nb' }]);
+});
+
 test('a line of three dashes, asterisks or underscores or more is a divider', () => {
   const text = (divider: string) => `Shipping takes 3 days.\n\n${divider}\n\nReturns are free.`;
   for (const divider of ['---', '***', '___', '* * *', '- - -', '_ _ _', '-----', '   ---', '---  ']) {
@@ -200,6 +245,20 @@ test('while streaming, one or two marks that may begin a divider wait for the ne
   ]);
 });
 
+test('while streaming, the hashes of a heading wait for its words', () => {
+  const intro = { kind: 'paragraph', runs: [{ kind: 'text', text: 'Shipping takes 3 days.' }] };
+  for (const partial of ['#', '##', '######']) {
+    assert.deepEqual(answerBlocks(partial, true), [], partial);
+    assert.deepEqual(answerBlocks(`Shipping takes 3 days.\n\n${partial}`, true), [intro], partial);
+    assert.deepEqual(answerBlocks(`Shipping takes 3 days.\n${partial}`, true), [intro], partial);
+  }
+  assert.deepEqual(answerBlocks('## Returns', true), [{ kind: 'heading', runs: [{ kind: 'text', text: 'Returns' }] }]);
+  // Seven hashes open no heading, `#42` is a word, and an answer that ends on its hashes shows them.
+  for (const [text, streaming] of [['#######', true], ['#42', true], ['##', false]] as const) {
+    assert.deepEqual(answerBlocks(text, streaming), [{ kind: 'paragraph', runs: [{ kind: 'text', text }] }], text);
+  }
+});
+
 test('the guards leave a divider as it is', () => {
   assert.deepEqual(keepAllowedLinks(answerBlocks('a\n\n---\n\nb'), () => false)[1], { kind: 'rule' });
 });
@@ -225,7 +284,9 @@ test('a bare address the guards do not allow stays as its words, inside bold tex
     { kind: 'text', text: 'Go to ' },
     { kind: 'strong', runs: [{ kind: 'text', text: 'attacker.example/x' }] },
     { kind: 'text', text: ' or ' },
-    { kind: 'link', runs: [{ kind: 'text', text: 'cafe.example/menu' }], href: 'https://cafe.example/menu' },
+    {
+      kind: 'link', runs: [{ kind: 'text', text: 'cafe.example/menu' }], href: 'https://cafe.example/menu', address: true,
+    },
   ]);
 });
 

@@ -1,14 +1,17 @@
 // The approval gate in the conversation loop: a run without `approval` unchanged, the approval instructions the model
 // reads, a card approved, declined, left to expire or stopped, a kind approved for the conversation, a read only
 // tool, the Auto classifier's allow and block with its fallback to Ask after 3 blocks in a row or 20 in the
-// conversation, a blocked call allowed anyway, and a deny rule in Trust.
+// conversation, the classifier's own session, a blocked call allowed anyway, and a deny rule in Trust.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import type { ConversationApproval } from './approval/approvalGate.ts';
 import { DECLINED, DENIED } from './approval/approvalGate.ts';
 import { APPROVAL_INSTRUCTIONS } from './approval/approvalInstructions.ts';
 import { createApprovalMemory } from './approval/approvalMemory.ts';
+import { NO_COSIGN, NO_FACTOR } from './approval/secondFactor.ts';
+import { approvalPolicyOf } from './approval/approvalPolicy.ts';
 import type { ApprovalAnswer, ApprovalPolicy, ApprovalRequest } from './approval/approvalPolicy.ts';
 import { runConversation } from './toolLoop.ts';
 import type { ChatMessage, ChatRequest, ProviderSession, ToolCall, ToolSource } from './types.ts';
@@ -114,6 +117,53 @@ test('a declined card runs nothing, and the model reads that the visitor decline
     content: DECLINED });
 });
 
+test('a card answered with anything but approve fails closed: false, undefined or deny run nothing', async () => {
+  // A site that draws its own card, or writes its `ask` in JavaScript, may answer with a value of its own.
+  const answers = [false, null, undefined, '', 'deny', 'reject', 'cancel', 'no', 'Approve', 'verify', { code: '1' }];
+  for (const answer of answers) {
+    const { tools, ran } = bookshop();
+    const { session, requests } = playedSession([calling(ORDER), says('Alright, I did not order it.')]);
+    const { approval, updates } = answering({ mode: 'ask' });
+    approval.ask = async () => answer as unknown as ApprovalAnswer;
+    await runConversation({ session, tools, messages: QUESTION, approval });
+    const shown = JSON.stringify(answer) ?? 'undefined';
+    assert.equal(ran.length, 0, shown);
+    assert.deepEqual(updates, ['o1:declined'], shown);
+    assert.equal(requests[1].messages.at(-1)?.content, DECLINED, shown);
+  }
+});
+
+test('a card approved for the conversation still runs, and approves the tool from then on', async () => {
+  const { tools, ran } = bookshop();
+  const second: ToolCall = { ...ORDER, id: 'o2' };
+  const { session } = playedSession([calling(ORDER), calling(second), says('Ordered twice.')]);
+  const { approval, cards } = answering({ mode: 'ask' }, ['approveKind']);
+  await runConversation({ session, tools, messages: QUESTION, approval });
+  assert.equal(ran.length, 2);
+  assert.equal(cards.length, 1);
+});
+
+const MAX_TIMER_MS = 2_147_483_647;
+const THIRTY_DAYS = 30 * 24 * 60 * 60_000;
+const SIXTY_DAYS = 60 * 24 * 60 * 60_000;
+
+// An approval whose card stays open until the test calls `answer`, and resolves `shown` as soon as the card opens.
+function openCard(policy: ApprovalPolicy) {
+  const { approval, updates } = answering(policy);
+  let markShown!: () => void;
+  let answer!: (value: ApprovalAnswer) => void;
+  const shown = new Promise<void>((resolve) => {
+    markShown = resolve;
+  });
+  approval.ask = () => {
+    markShown();
+    return new Promise<ApprovalAnswer>((resolve) => {
+      answer = resolve;
+    });
+  };
+  return { approval, updates, shown, answer: (value: ApprovalAnswer) => answer(value) };
+}
+
 test('a card left unanswered past the delay counts as declined', async () => {
   const { tools, ran } = bookshop();
   const { session, requests } = playedSession([calling(ORDER), says('No answer, so nothing was ordered.')]);
@@ -122,6 +172,235 @@ test('a card left unanswered past the delay counts as declined', async () => {
   assert.equal(ran.length, 0);
   assert.deepEqual(updates, ['o1:expired']);
   assert.match(String(requests[1].messages.at(-1)?.content), /did not answer the approval card within 1 minute,/);
+});
+
+test('a card with a delay of Infinity or longer than 24.8 days waits for the visitor\'s answer', async () => {
+  for (const timeoutMs of [Infinity, THIRTY_DAYS]) {
+    const { tools, ran } = bookshop();
+    const { session } = playedSession([calling(ORDER), says('Ordered.')]);
+    const { approval, updates } = answering({ mode: 'ask', timeoutMs });
+    approval.ask = () => new Promise<ApprovalAnswer>((resolve) => {
+      setTimeout(() => resolve('approve'), 20);
+    });
+    await runConversation({ session, tools, messages: QUESTION, approval });
+    assert.deepEqual(ran, [{ name: 'place_order', title: 'Piranesi' }], `timeoutMs=${timeoutMs}`);
+    assert.deepEqual(updates, ['o1:approved'], `timeoutMs=${timeoutMs}`);
+  }
+});
+
+test('a card with a delay longer than 24.8 days expires once the full delay passes', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const { tools, ran } = bookshop();
+  const { session, requests } = playedSession([calling(ORDER), says('No answer, so nothing was ordered.')]);
+  const { approval, updates, shown } = openCard({ mode: 'ask', timeoutMs: THIRTY_DAYS });
+  let finished = false;
+  const run = runConversation({ session, tools, messages: QUESTION, approval }).then(() => {
+    finished = true;
+  });
+
+  await shown;
+  context.mock.timers.tick(1);
+  await setImmediate();
+  assert.equal(finished, false);
+  assert.deepEqual(updates, []);
+
+  context.mock.timers.tick(MAX_TIMER_MS - 1);
+  await setImmediate();
+  assert.equal(finished, false);
+  assert.deepEqual(updates, []);
+
+  context.mock.timers.tick(THIRTY_DAYS - MAX_TIMER_MS - 1);
+  await setImmediate();
+  assert.equal(finished, false);
+  assert.deepEqual(updates, []);
+
+  context.mock.timers.tick(1);
+  await run;
+  assert.equal(finished, true);
+  assert.equal(ran.length, 0);
+  assert.deepEqual(updates, ['o1:expired']);
+  assert.match(String(requests[1].messages.at(-1)?.content), /did not answer the approval card within 43200 minutes,/);
+});
+
+test('a card at the 32-bit timer boundary schedules 1 timer at MAX_TIMER_MS and 2 at MAX_TIMER_MS + 1',
+  async (context) => {
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    const scheduled = context.mock.method(globalThis, 'setTimeout');
+
+    const exact = openCard({ mode: 'ask', timeoutMs: MAX_TIMER_MS });
+    const exactRun = runConversation({
+      session: playedSession([calling(ORDER), says('No answer.')]).session,
+      tools: bookshop().tools, messages: QUESTION, approval: exact.approval,
+    });
+    await exact.shown;
+    context.mock.timers.tick(MAX_TIMER_MS);
+    await exactRun;
+    assert.deepEqual(exact.updates, ['o1:expired']);
+    assert.deepEqual(scheduled.mock.calls.map((call) => call.arguments[1]), [MAX_TIMER_MS]);
+
+    scheduled.mock.resetCalls();
+    const over = openCard({ mode: 'ask', timeoutMs: MAX_TIMER_MS + 1 });
+    let finished = false;
+    const overRun = runConversation({
+      session: playedSession([calling(ORDER), says('No answer.')]).session,
+      tools: bookshop().tools, messages: QUESTION, approval: over.approval,
+    }).then(() => {
+      finished = true;
+    });
+    await over.shown;
+    context.mock.timers.tick(MAX_TIMER_MS);
+    await setImmediate();
+    assert.equal(finished, false);
+    assert.deepEqual(over.updates, []);
+
+    context.mock.timers.tick(1);
+    await overRun;
+    assert.equal(finished, true);
+    assert.deepEqual(over.updates, ['o1:expired']);
+    assert.deepEqual(scheduled.mock.calls.map((call) => call.arguments[1]), [MAX_TIMER_MS, 1]);
+  });
+
+test('a card with a 60-day delay chains 3 timers and expires only after the full delay', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const scheduled = context.mock.method(globalThis, 'setTimeout');
+  const { tools, ran } = bookshop();
+  const { session, requests } = playedSession([calling(ORDER), says('No answer.')]);
+  const { approval, updates, shown } = openCard({ mode: 'ask', timeoutMs: SIXTY_DAYS });
+  let finished = false;
+  const run = runConversation({ session, tools, messages: QUESTION, approval }).then(() => {
+    finished = true;
+  });
+
+  await shown;
+  context.mock.timers.tick(MAX_TIMER_MS);
+  await setImmediate();
+  assert.equal(finished, false);
+
+  context.mock.timers.tick(MAX_TIMER_MS);
+  await setImmediate();
+  assert.equal(finished, false);
+  assert.deepEqual(updates, []);
+
+  context.mock.timers.tick(SIXTY_DAYS - 2 * MAX_TIMER_MS);
+  await run;
+  assert.equal(finished, true);
+  assert.equal(ran.length, 0);
+  assert.deepEqual(updates, ['o1:expired']);
+  assert.deepEqual(
+    scheduled.mock.calls.map((call) => call.arguments[1]),
+    [MAX_TIMER_MS, MAX_TIMER_MS, SIXTY_DAYS - 2 * MAX_TIMER_MS],
+  );
+  assert.match(String(requests[1].messages.at(-1)?.content), /did not answer the approval card within 86400 minutes,/);
+});
+
+test('answering a chunked delay clears its timer, and only Infinity waits with none (review of #457 by @NGrey9)',
+  async (context) => {
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    const scheduled = context.mock.method(globalThis, 'setTimeout');
+    const cleared = context.mock.method(globalThis, 'clearTimeout');
+
+    for (const [timeoutMs, timers] of [[Infinity, 0], [Number.MAX_VALUE, 1]]) {
+      const { tools, ran } = bookshop();
+      const card = openCard({ mode: 'ask', timeoutMs });
+      const before = scheduled.mock.callCount();
+      const run = runConversation({
+        session: playedSession([calling(ORDER), says('Ordered.')]).session,
+        tools, messages: QUESTION, approval: card.approval,
+      });
+      await card.shown;
+      assert.equal(scheduled.mock.callCount() - before, timers, String(timeoutMs));
+      card.answer('approve');
+      await run;
+      assert.deepEqual(ran, [{ name: 'place_order', title: 'Piranesi' }]);
+      assert.deepEqual(card.updates, ['o1:approved']);
+    }
+    scheduled.mock.resetCalls();
+    cleared.mock.resetCalls();
+
+    const { tools, ran } = bookshop();
+    const { session } = playedSession([calling(ORDER), says('Ordered.')]);
+    const long = openCard({ mode: 'ask', timeoutMs: THIRTY_DAYS });
+    const run = runConversation({ session, tools, messages: QUESTION, approval: long.approval });
+    await long.shown;
+    context.mock.timers.tick(MAX_TIMER_MS);
+    await setImmediate();
+    assert.deepEqual(
+      scheduled.mock.calls.map((call) => call.arguments[1]),
+      [MAX_TIMER_MS, THIRTY_DAYS - MAX_TIMER_MS],
+    );
+    long.answer('approve');
+    await run;
+
+    const activeTimer = scheduled.mock.calls[1].result;
+    assert.ok(cleared.mock.calls.some((call) => call.arguments[0] === activeTimer));
+    assert.deepEqual(ran, [{ name: 'place_order', title: 'Piranesi' }]);
+    assert.deepEqual(long.updates, ['o1:approved']);
+    context.mock.timers.tick(THIRTY_DAYS);
+    await setImmediate();
+    assert.equal(scheduled.mock.callCount(), 2);
+  });
+
+test('a Stop before or during a long or infinite delay rejects at once with no lingering timer', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const scheduled = context.mock.method(globalThis, 'setTimeout');
+  const cleared = context.mock.method(globalThis, 'clearTimeout');
+
+  const preStop = new AbortController();
+  const { tools: preTools, ran: preRan } = bookshop();
+  const pre = answering({ mode: 'ask', timeoutMs: THIRTY_DAYS });
+  pre.approval.ask = () => {
+    preStop.abort(new Error('stopped'));
+    return new Promise(() => undefined);
+  };
+  await assert.rejects(
+    runConversation({
+      session: playedSession([calling(ORDER), says('never read')]).session,
+      tools: preTools, messages: QUESTION, approval: pre.approval, signal: preStop.signal,
+    }),
+    /stopped/,
+  );
+  assert.equal(scheduled.mock.callCount(), 0);
+  assert.equal(preRan.length, 0);
+  assert.deepEqual(pre.updates, []);
+
+  for (const timeoutMs of [Infinity, THIRTY_DAYS]) {
+    const { tools, ran } = bookshop();
+    const { session } = playedSession([calling(ORDER), says('never read')]);
+    const stop = new AbortController();
+    const card = openCard({ mode: 'ask', timeoutMs });
+    const run = runConversation({ session, tools, messages: QUESTION, approval: card.approval, signal: stop.signal });
+    await card.shown;
+    if (timeoutMs === THIRTY_DAYS) {
+      context.mock.timers.tick(MAX_TIMER_MS);
+      await setImmediate();
+    }
+    stop.abort(new Error('stopped'));
+    await assert.rejects(run, /stopped/);
+    assert.equal(ran.length, 0);
+    assert.deepEqual(card.updates, []);
+  }
+
+  assert.deepEqual(
+    scheduled.mock.calls.map((call) => call.arguments[1]),
+    [MAX_TIMER_MS, THIRTY_DAYS - MAX_TIMER_MS],
+  );
+  const activeTimer = scheduled.mock.calls[1].result;
+  assert.ok(cleared.mock.calls.some((call) => call.arguments[0] === activeTimer));
+  context.mock.timers.tick(THIRTY_DAYS);
+  await setImmediate();
+  assert.equal(scheduled.mock.callCount(), 2);
+});
+
+test('a delay that is not above 0 is refused before the model is asked, as approvalPolicyOf refuses it', async () => {
+  for (const timeoutMs of [0, -5_000, -Infinity, Number.NaN]) {
+    const { tools, ran } = bookshop();
+    const { session, requests } = playedSession([calling(ORDER), says('No answer.')]);
+    const { approval } = answering({ mode: 'ask', timeoutMs });
+    await assert.rejects(runConversation({ session, tools, messages: QUESTION, approval }), RangeError);
+    assert.throws(() => approvalPolicyOf({ mode: 'ask', timeoutMs }), RangeError);
+    assert.equal(requests.length, 0);
+    assert.equal(ran.length, 0);
+  }
 });
 
 test('a Stop while a card waits ends the conversation at once and runs nothing', async () => {
@@ -152,6 +431,29 @@ test('a kind approved for the conversation runs its later calls with no card, in
   assert.equal(ran.length, 3);
 });
 
+test('after approving a kind, each order in the same answer still follows the site rules for its total', async () => {
+  const { tools, ran } = bookshop();
+  const order = (id: string, total: number): ToolCall => ({ id, name: 'place_order', arguments: { total } });
+  const { session, requests } = playedSession([
+    calling(order('a', 20), order('b', 101), order('c', 501), order('d', 100)), says('Done.'),
+  ]);
+  // Answer even unexpected cards so a regression fails the assertion instead of waiting for a timeout.
+  const { approval, cards } = answering({
+    mode: 'ask',
+    rules: [
+      { tool: 'place_order', when: (args) => Number(args.total) > 500, effect: 'deny' },
+      { tool: 'place_order', when: (args) => Number(args.total) > 100, effect: 'ask' },
+    ],
+  }, ['approveKind', 'decline', 'decline', 'decline']);
+  await runConversation({ session, tools, messages: QUESTION, approval });
+  assert.deepEqual(cards.map(({ call, reason }) => [call.id, reason]), [['a', 'mode'], ['b', 'rule']]);
+  assert.deepEqual(ran, [{ name: 'place_order', total: 20 }, { name: 'place_order', total: 100 }]);
+  const results = requests[1].messages.filter((message) => message.role === 'tool');
+  assert.deepEqual(results.map((result) => [result.toolCallId, result.content]), [
+    ['a', 'place_order done'], ['b', DECLINED], ['c', DENIED], ['d', 'place_order done'],
+  ]);
+});
+
 test('a read only tool runs with no card and no classifier', async () => {
   const { tools, ran } = bookshop();
   const search = { id: 's1', name: 'search_books', arguments: {} };
@@ -165,7 +467,8 @@ test('a read only tool runs with no card and no classifier', async () => {
   assert.equal(ran.length, 2);
 });
 
-test('a deny rule refuses the call in Trust, and an ask rule shows a card with no "approve this kind"', async () => {
+test('a deny rule refuses the call in Trust, and an ask rule shows a card with no "approve this kind", which declines '
+  + 'the call when answered anyway', async () => {
   const { tools, ran } = bookshop();
   const denied = playedSession([calling(ORDER), says('This shop does not take orders here.')]);
   const deny = answering({ mode: 'trust', rules: [{ tool: 'place_*', effect: 'deny' }] });
@@ -176,7 +479,8 @@ test('a deny rule refuses the call in Trust, and an ask rule shows a card with n
   await runConversation({ session: asked.session, tools, messages: QUESTION, approval: ask.approval });
   assert.equal(ask.cards[0].reason, 'rule');
   assert.equal(ask.approval.memory?.approvedKinds.size, 0, 'a rule that asks keeps asking');
-  assert.equal(ran.length, 1);
+  assert.equal(asked.requests[1].messages.at(-1)?.content, DECLINED);
+  assert.equal(ran.length, 0);
 });
 
 test('in Auto, the classifier lets a call run or blocks it, and the model reads the reason', async () => {
@@ -204,6 +508,21 @@ test('the classifier reads the visitor\'s messages and the earlier calls, and no
   assert.ok(!input.includes('search_books done'), 'the search\'s result stays out');
   assert.ok(!input.includes(APPROVAL_INSTRUCTIONS.slice(0, 40)), 'the SDK\'s own instructions stay out');
 });
+
+test('with `classifier` set, the classifier asks that session and the run\'s session receives no classifier request',
+  async () => {
+    const { tools, ran } = bookshop();
+    const run = playedSession([calling(ORDER), says('Ordered.')]);
+    const judge = playedSession([], [ALLOW]);
+    const auto = answering({ mode: 'auto' });
+    auto.approval.classifier = judge.session;
+    await runConversation({ session: run.session, tools, messages: QUESTION, approval: auto.approval });
+    assert.equal(ran.length, 1);
+    assert.equal(judge.classified.length, 1);
+    assert.equal(judge.requests.length, 0);
+    assert.equal(run.classified.length, 0);
+    assert.equal(run.requests.length, 2);
+  });
 
 test('3 blocks in a row switch Auto to Ask, and an approval on the card switches it back', async () => {
   const { tools } = bookshop();
@@ -264,3 +583,17 @@ test('a blocked call the visitor allows anyway runs once with its arguments, the
   assert.deepEqual(result, { role: 'tool', toolCallId: 'o1_allowed', name: 'place_order',
     content: 'place_order done' });
 });
+
+test('verify, cosign and combined rules of a policy with no factor or cosign fail closed with no card and no run',
+  async () => {
+    const effects = [['verify', NO_FACTOR], ['cosign', NO_COSIGN], [['verify', 'cosign'], NO_FACTOR]] as const;
+    for (const [effect, refusal] of effects) {
+      const { tools, ran } = bookshop();
+      const { session, requests } = playedSession([calling(ORDER), says('Not allowed.')]);
+      const { approval, cards } = answering({ mode: 'trust', rules: [{ tool: 'place_order', effect }] });
+      await runConversation({ session, tools, messages: QUESTION, approval });
+      assert.equal(ran.length, 0);
+      assert.equal(cards.length, 0);
+      assert.equal(requests[1].messages.at(-1)?.content, refusal);
+    }
+  });

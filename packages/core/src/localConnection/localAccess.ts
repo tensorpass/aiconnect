@@ -44,6 +44,27 @@ export class LocalAccessWatch {
     };
   }
 
+  /**
+   * Calls `listener` once, as soon as the browser says the site may reach the loopback, so no prompt holds the
+   * page's sockets. Returns the function that stops waiting.
+   */
+  whenGranted(listener: () => void): () => void {
+    let waiting = true;
+    const check = () => {
+      if (waiting && this.current === 'granted') {
+        stop();
+        listener();
+      }
+    };
+    const unsubscribe = this.subscribe(check);
+    const stop = () => {
+      waiting = false;
+      unsubscribe();
+    };
+    void this.read().then(check);
+    return stop;
+  }
+
   /** The state, once the browser answered the first query. */
   async read(): Promise<LocalAccess> {
     this.reading ??= this.query();

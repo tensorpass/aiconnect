@@ -249,6 +249,58 @@ test('a TensorPass account without a plan reads the plans and the billing page w
   assert.ok(gateway.calls.every((call) => call.headers.get('authorization') === 'Bearer tpp-1'));
 });
 
+test('a plan call or a code exchange the page cannot send says the gateway could not be reached', async () => {
+  const fetch: HttpFetch = async () => {
+    throw new TypeError('Failed to fetch');
+  };
+  const store = new WebAccountStore(null);
+  store.save({ account: 'tensorpass', accessToken: 'tpp-1', refreshToken: 'tpr-1', expiresAt: Date.now() + 600_000 });
+  const account = tensorPassAccount({ ...PLAN, fetch });
+  const access = account.plan!(store, () => assert.fail('signed out'));
+  const unreachable = { status: 502, code: 'provider_unreachable', message: 'TensorPass: Failed to fetch' };
+  await assert.rejects(access.subscription(), unreachable);
+  await assert.rejects(access.billingPage('pro'), unreachable);
+  await assert.rejects(account.exchange({ code: 'x', verifier: 'v', redirectUri: 'r' }), unreachable);
+});
+
+test('a code exchange the page stopped keeps its abort', async () => {
+  const stop = new AbortController();
+  const fetch: HttpFetch = async () => {
+    stop.abort();
+    throw new DOMException('The operation was aborted.', 'AbortError');
+  };
+  await assert.rejects(tensorPassAccount({ ...PLAN, fetch }).exchange({
+    code: 'x', verifier: 'v', redirectUri: 'r', signal: stop.signal,
+  }), { name: 'AbortError' });
+});
+
+test('a plan reply with no status or no list of plans fails with provider_down', async () => {
+  const store = new WebAccountStore(null);
+  store.save({ account: 'tensorpass', accessToken: 'tpp-1', refreshToken: 'tpr-1', expiresAt: Date.now() + 600_000 });
+  for (const body of ['null', '{}', '{"status":"none","plans":null}', '{"plans":[]}']) {
+    const fetch = played(() => new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    const access = tensorPassAccount({ ...PLAN, fetch: fetch.fetch }).plan!(store, () => undefined);
+    await assert.rejects(access.subscription(), {
+      name: 'WalletRequestError', status: 502, code: 'provider_down', message: 'TensorPass: the plan sent no plans',
+    });
+  }
+});
+
+test('a plan reply whose body is not a JSON object fails with a wallet error', async () => {
+  const store = new WebAccountStore(null);
+  store.save({ account: 'tensorpass', accessToken: 'tpp-1', refreshToken: 'tpr-1', expiresAt: Date.now() + 600_000 });
+  const planOf = (answer: () => Response) =>
+    tensorPassAccount({ ...PLAN, fetch: played(answer).fetch }).plan!(store, () => undefined);
+  for (const body of ['null', '42', '"down"', '[]']) {
+    const failed = planOf(() => new Response(body, { status: 500, headers: { 'Content-Type': 'application/json' } }));
+    await assert.rejects(failed.subscription(),
+      { name: 'WalletRequestError', status: 500, code: 'provider_down', message: 'TensorPass: the plan answered 500' });
+    const empty = planOf(() => new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    await assert.rejects(empty.billingPage('pro'),
+      { status: 502, code: 'provider_down', message: 'TensorPass: the plan sent no billing page' });
+  }
+});
+
 test('a developer\'s devId goes with the sign in and in a header on every call to the gateway', async () => {
   const devId = 'CkGjwUJL7S9F2FYyvFnh1ShgznwmoafdqD2BXZMzNnca';
   const gateway = played((call) => (call.url.endsWith('/_plan/web/subscription')
@@ -263,4 +315,53 @@ test('a developer\'s devId goes with the sign in and in a header on every call t
   assert.deepEqual(gateway.calls.map((call) => call.headers.get('x-tensorpass-dev-id')), [devId, devId]);
   const without = tensorPassAccount({ ...PLAN, fetch: gateway.fetch });
   assert.equal(new URL(without.authorizeUrl(AUTHORIZE)).searchParams.has('dev_id'), false);
+});
+
+test('a second chat whose 401 came from an earlier token reuses the renewed token', async () => {
+  let releaseSecond!: () => void;
+  const secondHeld = new Promise<void>((resolve) => {
+    releaseSecond = resolve;
+  });
+  let firstRenewed!: () => void;
+  const firstDone = new Promise<void>((resolve) => {
+    firstRenewed = resolve;
+  });
+  let chatCalls = 0;
+  const renewals: string[] = [];
+  const authHeaders: string[] = [];
+  const fetch: HttpFetch = async (url, init) => {
+    const headers = new Headers(init.headers);
+    if (url.endsWith('/oauth/token')) {
+      const refresh = new URLSearchParams(String(init.body)).get('refresh_token') ?? '';
+      renewals.push(refresh);
+      const next = renewals.length + 1;
+      return Response.json({ access_token: `tpp-${next}`, refresh_token: `tpr-${next}`, expires_in: 900 });
+    }
+    chatCalls += 1;
+    const auth = headers.get('authorization') ?? '';
+    authHeaders.push(auth);
+    if (auth === 'Bearer tpp-1') {
+      if (chatCalls === 2) {
+        await secondHeld;
+      }
+      return Response.json({ error: { message: 'expired' } }, { status: 401 });
+    }
+    return chatStream();
+  };
+  const store = new WebAccountStore(null);
+  store.save({ account: 'tensorpass', accessToken: 'tpp-1', refreshToken: 'tpr-1', expiresAt: Date.now() + 600_000 });
+  const session = tensorPassAccount({ ...PLAN, fetch }).session(store, () => assert.fail('signed out'));
+  const first = session.chat({ messages: [{ role: 'user', content: 'First' }] }).then((response) => {
+    firstRenewed();
+    return response;
+  });
+  const second = session.chat({ messages: [{ role: 'user', content: 'Second' }] });
+  await firstDone;
+  releaseSecond();
+  const [firstResponse, secondResponse] = await Promise.all([first, second]);
+  assert.equal(firstResponse.message.content, 'Hi');
+  assert.equal(secondResponse.message.content, 'Hi');
+  assert.deepEqual(renewals, ['tpr-1']);
+  assert.equal(authHeaders.filter((header) => header === 'Bearer tpp-2').length, 2);
+  assert.equal(store.read()?.account === 'tensorpass' && store.read()?.refreshToken, 'tpr-2');
 });

@@ -10,23 +10,45 @@
 // in the site's own interface) keeps a popup and an inline chat of one page apart. The instructions keep two chats of
 // one variant apart, such as a shop's assistant and its returns desk, and a site whose chat on the next page has the
 // same instructions finds the same conversation there. The record names the AI account that answered it, and a page
-// connected through another account forgets it (`belongsTo`). Two chats of one page under one key would each write
-// over the other's conversation, so the second one keeps none and is reported in the console (`claimConversation`).
+// connected through another account forgets it (`belongsTo`). A conversation TensorPass's free answers answered is
+// marked `free`, since `answeringState` names them as the TensorPass account. Two chats of one page under one key
+// would each write over the other's conversation, so the second one keeps none and is reported in the console
+// (`claimConversation`).
+//
+// A conversation a web account answered is kept with the id of its sign in (`signInId` of the connected state), a
+// random token the store drew at the sign in, which holds nothing of the key or the token. A page takes back only the
+// conversations of the sign in that answers it, so a tab that missed a sign out, as one the browser froze or a page it
+// gives back later, never hands one visitor's conversation to the next visitor's account, even one of the same kind.
+// Every page with `AiConnectProvider` forgets the tab's conversations of a sign in that ended as soon as it sees the
+// state without it (`forgetEndedSignIns`), whichever chat it shows, or none.
+//
+// The record holds the conversation's own id too (`conversationId`), 12 random bytes the chat draws as the
+// conversation starts, which each tool call and each resume passes to the tool source. `McpToolSource` keeps the task
+// of a call in the tab under that id and the call's id, so the task of one conversation answers no call of another
+// that reuses the call's id. Forgetting a conversation drops the tasks the tab kept for it (`forgetSaved`).
 //
 // It keeps what the conversation needs to go on, in a size that leaves the tab's storage to the rest of the page,
-// whose web account sign in waits in the same storage. The files the visitor attached and the images the tools
-// returned give way to notes, since one photo would fill the storage; their chips keep their name and size. A turn
-// that failed stays out, and an answer still streaming when the page left is kept as stopped. Past
-// `SAVED_CONVERSATION_LIMIT` characters the oldest exchanges give way. A conversation that does not read back, or
-// that another version of this format wrote, is dropped.
+// whose web account sign in waits in the same storage. Each turn is kept with its exchange, the messages it added to
+// the transcript, which the chat knows from where each turn's messages begin (`RunningConversation.starts`): a turn
+// that added none, as a question the guard stopped or an answer stopped before the model asked for a tool, keeps an
+// empty one. The files the visitor attached and the images the tools returned give way to notes, since one photo
+// would fill the storage; their chips keep their name and size. A turn that failed stays out, and an answer still
+// streaming when the page left is kept as stopped. A call the page left before its result came reads back with the
+// interrupted result (interruptedCalls.ts), unless the chat's tool source can resume it: the calls of the last answer
+// then read back waiting for their result. A call that repeats the id of an earlier answer's call, as 0.1.26 could
+// keep one, reads back under an id of its own (keptCallIds.ts). Past `SAVED_CONVERSATION_LIMIT` characters the oldest
+// turns give way with their exchanges. A conversation that does not read back, or that another version of this format
+// wrote, is dropped.
 
-import { toolResultsForModel } from '@tensorpass/aiconnect';
-import type { ChatMessage, WebAccountId } from '@tensorpass/aiconnect';
+import { forgetConversationTasks, toolResultsForModel } from '@tensorpass/aiconnect';
+import type { ChatMessage, ConnectionState, WebAccountId } from '@tensorpass/aiconnect';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
+import { withInterruptedResults } from './interruptedCalls.ts';
+import { withKeptCallIdsUnique } from './keptCallIds.ts';
 import { withoutAttachments } from './transcriptBudget.ts';
 import type { ChatTurn } from './useAiChat.ts';
 
-export const CONVERSATION_FORMAT = 1;
+export const CONVERSATION_FORMAT = 2;
 
 // About 2 MB in the UTF-16 the browser stores, under half of the 5 MB a browser gives a site's sessionStorage.
 export const SAVED_CONVERSATION_LIMIT = 1_000_000;
@@ -35,23 +57,31 @@ const KEY_PREFIX = 'aiconnect:chat:';
 
 export interface SavedConversation {
   turns: ChatTurn[];
-  // The messages after the instructions: the page that takes the conversation back gives its own.
-  transcript: ChatMessage[];
+  // The messages each turn added to the transcript, turn by turn, after the instructions: the page that takes the
+  // conversation back gives its own.
+  exchanges: ChatMessage[][];
   open: boolean;
   // The web account that answered the conversation, or null for the wallet. A page connected to another one
   // forgets the conversation in place of sending it to that account.
   account: WebAccountId | null;
+  // The sign in of that web account, absent for the wallet and the free answers.
+  signInId?: string;
+  // True when TensorPass's free answers answered it, which `account` names as the TensorPass account.
+  free?: boolean;
+  // The id the chat drew as the conversation started, absent in a record an earlier version kept.
+  conversationId?: string;
 }
 
 interface StoredConversation extends SavedConversation {
   format: number;
 }
 
-// What a conversation holds as it runs: its turns, its transcript from the instructions on, and whether an answer
-// is still streaming.
+// What a conversation holds as it runs: its turns, its transcript from the instructions on, where each turn's
+// messages begin in that transcript, turn by turn, and whether an answer is still streaming.
 export interface RunningConversation {
   turns: ChatTurn[];
   transcript: ChatMessage[];
+  starts: number[];
   busy: boolean;
 }
 
@@ -108,33 +138,16 @@ function turnWithoutFiles(turn: ChatTurn): ChatTurn {
   return turn.attachments ? { ...turn, attachments: turn.attachments.map(fileWithoutData) } : turn;
 }
 
-// The conversation as it is kept: the turns without the failed ones, an answer still streaming flagged as stopped,
-// the files and the tools' images as notes, and the transcript without its instructions.
-export function keptConversation({ turns, transcript, busy }: RunningConversation):
-  Pick<SavedConversation, 'turns' | 'transcript'> {
+// The conversation as it is kept: each turn with its exchange, the failed ones left out with theirs, which hold no
+// message, an answer still streaming flagged as stopped, and the files and the tools' images as notes.
+export function keptConversation({ turns, transcript, starts, busy }: RunningConversation):
+  Pick<SavedConversation, 'turns' | 'exchanges'> {
   const ended = busy && turns.length > 0 ? turns.with(-1, { ...turns.at(-1)!, stopped: true }) : turns;
-  const messages = toolResultsForModel(transcript.slice(1), false)
+  const messages = toolResultsForModel(transcript, false)
     .map((message) => (message.role === 'user' ? withoutAttachments(message) : message));
-  return { turns: ended.filter((turn) => !turn.failed).map(turnWithoutFiles), transcript: messages };
-}
-
-// Whether a turn's exchange reached the transcript: a turn that was stopped or failed, or whose question the guard
-// stopped, added nothing to it.
-function reachedTranscript(turn: ChatTurn): boolean {
-  return !turn.stopped && !turn.failed && turn.blocked !== 'question';
-}
-
-// The transcript in exchanges, each a visitor's message with what answered it.
-function exchangesOf(transcript: ChatMessage[]): ChatMessage[][] {
-  const exchanges: ChatMessage[][] = [];
-  for (const message of transcript) {
-    if (message.role === 'user' || exchanges.length === 0) {
-      exchanges.push([message]);
-    } else {
-      exchanges.at(-1)!.push(message);
-    }
-  }
-  return exchanges;
+  const kept = ended.map((turn, index) => ({ turn, exchange: messages.slice(starts[index], starts[index + 1]) }))
+    .filter(({ turn }) => !turn.failed);
+  return { turns: kept.map(({ turn }) => turnWithoutFiles(turn)), exchanges: kept.map(({ exchange }) => exchange) };
 }
 
 // The serialized pieces of one list of the stored record, and the characters they take once joined by commas.
@@ -154,38 +167,49 @@ class JoinedList {
   }
 }
 
-// The record as JSON, written from its serialized turns and messages, newest first, as JSON.stringify writes it.
-function joined(head: Omit<StoredConversation, 'turns' | 'transcript'>, turns: string[], messages: string[]) {
+// The record as JSON, written from its serialized turns and exchanges, newest first, as JSON.stringify writes it.
+function joined(head: Omit<StoredConversation, 'turns' | 'exchanges'>, turns: string[], exchanges: string[]) {
   const fields = JSON.stringify(head).slice(0, -1);
-  return `${fields},"turns":[${turns.toReversed().join(',')}],"transcript":[${messages.toReversed().join(',')}]}`;
+  return `${fields},"turns":[${turns.toReversed().join(',')}],"exchanges":[${exchanges.toReversed().join(',')}]}`;
 }
 
-// The conversation as stored, with as many of its newest turns as fit `limit`, each with the exchange it added to
-// the transcript, paired by position from the newest. Each turn and message is serialized once, and none past the
-// first that does not fit, so a long conversation costs the size it keeps. Null when the record does not fit even
-// empty of them.
+// The conversation as stored, with as many of its newest turns as fit `limit`, each with its exchange. Each turn and
+// message is serialized once, and none past the first turn that does not fit, so a long conversation costs the size
+// it keeps. Null when the record does not fit even empty of them.
 export function storedText(conversation: SavedConversation, limit = SAVED_CONVERSATION_LIMIT): string | null {
-  const { turns, transcript, open, account } = conversation;
-  const head = { format: CONVERSATION_FORMAT, account, open };
+  const { turns, exchanges, open, account, signInId, free, conversationId } = conversation;
+  const head = {
+    format: CONVERSATION_FORMAT, account, ...(signInId && { signInId }), open, ...(free === true && { free }),
+    ...(conversationId && { conversationId }),
+  };
   const base = joined(head, [], []).length;
-  const exchanges = exchangesOf(transcript);
   const keptTurns = new JoinedList();
-  const keptMessages = new JoinedList();
-  for (const turn of turns.toReversed()) {
-    const exchange = reachedTranscript(turn) ? exchanges.pop() ?? [] : [];
-    const turnText = [JSON.stringify(turn)];
-    const messageTexts = exchange.toReversed().map((message) => JSON.stringify(message));
-    if (base + keptTurns.lengthWith(turnText) + keptMessages.lengthWith(messageTexts) > limit) {
+  const keptExchanges = new JoinedList();
+  for (let index = turns.length - 1; index >= 0; index -= 1) {
+    const turnText = [JSON.stringify(turns[index])];
+    const exchangeText = [`[${exchanges[index].map((message) => JSON.stringify(message)).join(',')}]`];
+    if (base + keptTurns.lengthWith(turnText) + keptExchanges.lengthWith(exchangeText) > limit) {
       break;
     }
     keptTurns.add(turnText);
-    keptMessages.add(messageTexts);
+    keptExchanges.add(exchangeText);
   }
-  return base > limit ? null : joined(head, keptTurns.pieces, keptMessages.pieces);
+  return base > limit ? null : joined(head, keptTurns.pieces, keptExchanges.pieces);
 }
 
+// Forgets the conversation kept under `key`, with the tasks the tab kept for its calls.
 export function forgetSaved(key: string, storage: Storage | null = tabStorage()): void {
+  const kept: unknown = attempt(() => JSON.parse(storage?.getItem(key) ?? 'null'));
+  const conversationId = isRecord(kept) ? kept.conversationId : undefined;
+  if (typeof conversationId === 'string') {
+    forgetConversationTasks(conversationId, storage);
+  }
   attempt(() => storage?.removeItem(key));
+}
+
+// A new conversation's id: 12 random bytes in hexadecimal.
+export function newConversationId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 // The keys the chats of the page keep their conversation under.
@@ -213,15 +237,23 @@ const isTurn = (value: unknown): boolean => isRecord(value) && typeof value.ques
 
 const isMessage = (value: unknown): boolean => isRecord(value) && ROLES.has(value.role);
 
+const isExchange = (value: unknown): boolean => Array.isArray(value) && value.every(isMessage);
+
 function isStored(value: unknown): value is StoredConversation {
   return isRecord(value) && value.format === CONVERSATION_FORMAT && typeof value.open === 'boolean'
     && (value.account === null || typeof value.account === 'string')
+    && (value.signInId === undefined || typeof value.signInId === 'string')
+    && (value.conversationId === undefined || typeof value.conversationId === 'string')
     && Array.isArray(value.turns) && value.turns.every(isTurn)
-    && Array.isArray(value.transcript) && value.transcript.every(isMessage);
+    && Array.isArray(value.exchanges) && value.exchanges.length === value.turns.length
+    && value.exchanges.every(isExchange);
 }
 
-// The conversation kept under `key`, or null. One that does not read back is forgotten.
-export function readConversation(key: string, storage: Storage | null = tabStorage()): SavedConversation | null {
+// The conversation kept under `key`, or null. One that does not read back is forgotten. A call kept without its result
+// reads back with the interrupted result, so the model checks before doing it again, except the calls of the last
+// answer when `leavesWaiting` says the chat's tool source can resume them.
+export function readConversation(key: string, storage: Storage | null = tabStorage(),
+  leavesWaiting = false): SavedConversation | null {
   const text = attempt(() => storage?.getItem(key) ?? null);
   if (!text) {
     return null;
@@ -231,14 +263,86 @@ export function readConversation(key: string, storage: Storage | null = tabStora
     forgetSaved(key, storage);
     return null;
   }
-  const { turns, transcript, open, account } = stored;
-  return { turns, transcript, open, account };
+  const { open, account, signInId, free, conversationId } = stored;
+  const { turns, exchanges } = withKeptCallIdsUnique(stored);
+  const last = exchanges.length - 1;
+  const completed = exchanges.map(
+    (exchange, index) => withInterruptedResults(exchange, leavesWaiting && index === last),
+  );
+  return { turns, exchanges: completed, open, account, ...(signInId && { signInId }), ...(free === true && { free }),
+    ...(conversationId && { conversationId }) };
 }
 
-// Whether the conversation may go on with `account` answering: the account that answered it, or any account for a
-// conversation with no exchange yet.
-export function belongsTo(saved: SavedConversation, account: WebAccountId | null): boolean {
-  return saved.account === account || (saved.turns.length === 0 && saved.transcript.length === 0);
+// Who answers a page: the web account, or null for the wallet, the id of its sign in, null for the wallet and the free
+// answers, and whether it is TensorPass's free answers, which `answeringState` names as the TensorPass account.
+export interface Answerer {
+  account: WebAccountId | null;
+  signInId: string | null;
+  free: boolean;
+}
+
+// Whether a later page may go on with the conversation when `answerer` answers it: the account and the sign in that
+// answered it, or any for a conversation with no turn yet. A conversation kept before records named their sign in has
+// none, so no sign in goes on with it. No account's conversation goes on with the free answers, whose providers may
+// train on what they read.
+export function belongsTo(saved: SavedConversation, { account, signInId, free }: Answerer): boolean {
+  return saved.turns.length === 0 || (saved.account === account && (saved.signInId ?? null) === signInId
+    && (saved.free === true) === free);
+}
+
+// The states in which the connection is still settling, which tell nothing of the sign in.
+const SETTLING = new Set<ConnectionState['status']>(['checking', 'connecting', 'signingIn']);
+
+// The web sign in `state` shows: its id while its account answers, null when no web account is signed in on the page,
+// and undefined while the state does not tell, as during a check, or while the wallet answers beside a signed in
+// account, whose state names the account alone (`otherSource`).
+export function webSignInOf(state: ConnectionState): string | null | undefined {
+  if (state.status === 'connected') {
+    if (state.account) {
+      return state.signInId;
+    }
+    return state.otherSource ? undefined : null;
+  }
+  return SETTLING.has(state.status) ? undefined : null;
+}
+
+// Whether the sign in of the web account that answered in `before` ended by `next`: the page lost its connection, or
+// connected with another account or another sign in, or with the wallet alone, which no web account answers beside. A
+// second sign in that runs ends nothing yet: the visitor may cancel it, and the sign in held before it then answers
+// again. The caller compares the state that follows it with `before`.
+export function signInEnded(before: ConnectionState, next: ConnectionState): boolean {
+  if (before.status !== 'connected' || !before.account || next.status === 'signingIn') {
+    return false;
+  }
+  if (next.status !== 'connected') {
+    return true;
+  }
+  if (!next.account) {
+    return next.otherSource === undefined;
+  }
+  return next.account !== before.account || next.signInId !== before.signInId;
+}
+
+// Forgets every conversation the tab kept for a sign in of the accounts the page offers, `offered`, other than the
+// one `state` shows, and all of them once no web account is signed in: the visitor signed out on this page or in
+// another tab, its provider ended the sign in, or another sign in replaced it. The wallet's and the free answers'
+// stay. A state that does not tell the sign in forgets nothing, and neither does a page that does not offer an
+// account, as a page without the site key for TensorPass's, since it never sees that account's sign in.
+export function forgetEndedSignIns(state: ConnectionState, offered: readonly WebAccountId[],
+  storage: Storage | null = tabStorage()): void {
+  const current = webSignInOf(state);
+  if (current === undefined || !storage) {
+    return;
+  }
+  const keys = attempt(() => Array.from({ length: storage.length }, (_, index) => storage.key(index))) ?? [];
+  for (const key of keys) {
+    const kept = key?.startsWith(KEY_PREFIX) ? attempt(() => JSON.parse(storage.getItem(key) ?? 'null')) : null;
+    const { account, signInId, free } = (isRecord(kept) ? kept : {}) as Partial<SavedConversation>;
+    const ended = current === null || signInId !== current;
+    if (key && offered.includes(account as WebAccountId) && free !== true && ended) {
+      forgetSaved(key, storage);
+    }
+  }
 }
 
 // Keeps the conversation under `key`. An empty conversation of a closed module leaves nothing behind. A storage that
@@ -246,20 +350,20 @@ export function belongsTo(saved: SavedConversation, account: WebAccountId | null
 // would take back without its last exchanges.
 export function writeConversation(key: string, conversation: SavedConversation,
   storage: Storage | null = tabStorage()): void {
-  const empty = conversation.turns.length === 0 && conversation.transcript.length === 0;
+  const empty = conversation.turns.length === 0;
   const text = empty && !conversation.open ? null : storedText(conversation);
   const written = text !== null && attempt(() => {
     storage?.setItem(key, text);
     return true;
   }) === true;
   if (!written) {
-    attempt(() => storage?.removeItem(key));
+    forgetSaved(key, storage);
   }
 }
 
 // Keeps whether the module is open beside the conversation kept under `key`.
 export function keepOpen(key: string, open: boolean, storage: Storage | null = tabStorage()): void {
-  const saved = readConversation(key, storage) ?? { turns: [], transcript: [], open: false, account: null };
+  const saved = readConversation(key, storage) ?? { turns: [], exchanges: [], open: false, account: null };
   writeConversation(key, { ...saved, open }, storage);
 }
 

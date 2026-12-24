@@ -1,11 +1,17 @@
 // The cryptography of the local connection between a page in an Android browser and the TensorPass app on the
-// same phone, as LOCAL_CONNECTION.md of the app specifies it: the page's ECDH P-256 key pair, the AES-GCM key
-// of 256 bits both sides derive from their shared secret with HKDF-SHA256 (the session id's bytes as salt,
-// `tensorpass local connection v1` as info), and the frames sealed with that key. A frame is base64url of a
-// 12 byte random IV followed by the AES-GCM ciphertext of the JSON object `{ seq, message }`.
+// same phone, as LOCAL_CONNECTION.md of the app specifies it: the page's ECDH P-256 key pair, and two keys both
+// sides derive from their shared secret with HKDF-SHA256 and the session id's bytes as salt. The AES-GCM key of
+// 256 bits, with `tensorpass local connection v1` as info, seals the frames. The HMAC-SHA256 key, with
+// `tensorpass local connection v2 hello` as info, signs the app's hello over the page's challenge and the port
+// the app listens on. A frame is base64url of a 12 byte random IV followed by the AES-GCM ciphertext of the
+// JSON object `{ seq, message }`. The page's ready frame proves the site's origin with HMAC-SHA256, under a secret
+// that only a page loaded at that origin in the browser holds (originBinding.ts), of
+// `tensorpass local connection v2 origin`, the session id's bytes and the app's public key for the socket.
 
 const CURVE = { name: 'ECDH', namedCurve: 'P-256' } as const;
-const INFO = new TextEncoder().encode('tensorpass local connection v1');
+const FRAME_INFO = new TextEncoder().encode('tensorpass local connection v1');
+const HELLO_INFO = new TextEncoder().encode('tensorpass local connection v2 hello');
+const ORIGIN_INFO = new TextEncoder().encode('tensorpass local connection v2 origin');
 const IV_BYTES = 12;
 // AES-GCM's tag of 16 bytes ends every ciphertext.
 const TAG_BYTES = 16;
@@ -14,6 +20,16 @@ const POINT_BYTES = 65;
 const BASE64URL = /^[A-Za-z0-9_-]*={0,2}$/;
 
 export const SESSION_BYTES = 16;
+// The page draws a challenge of 16 random bytes for each socket.
+export const CHALLENGE_BYTES = 16;
+// The app's one time code of a landing, and the secret of an origin binding, are 32 random bytes.
+export const SECRET_BYTES = 32;
+
+// The keys of one socket: `frame` seals the frames, `hello` signs the app's hello.
+export interface ConnectionKeys {
+  frame: CryptoKey;
+  hello: CryptoKey;
+}
 
 // What one side sends in a frame: its number, from 1, and a message of the wallet's window protocol.
 export interface Frame {
@@ -82,20 +98,62 @@ export function publicPointOf(text: unknown): Uint8Array<ArrayBuffer> | null {
   }
 }
 
-/** The AES-GCM key both sides derive from the page's private key, the app's public key and the session id. */
-export async function deriveFrameKey(
+/** The keys both sides derive from the page's private key, the app's public key and the session id. */
+export async function deriveConnectionKeys(
   privateKey: CryptoKey, appPoint: Uint8Array<ArrayBuffer>, sessionId: Uint8Array<ArrayBuffer>,
-): Promise<CryptoKey> {
+): Promise<ConnectionKeys> {
   const appKey = await crypto.subtle.importKey('raw', appPoint, CURVE, false, []);
   const secret = await crypto.subtle.deriveBits({ name: 'ECDH', public: appKey }, privateKey, 256);
   const hkdf = await crypto.subtle.importKey('raw', secret, 'HKDF', false, ['deriveKey']);
-  return crypto.subtle.deriveKey(
-    { name: 'HKDF', hash: 'SHA-256', salt: sessionId, info: INFO },
-    hkdf,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['encrypt', 'decrypt'],
-  );
+  const params = (info: Uint8Array<ArrayBuffer>) => ({ name: 'HKDF', hash: 'SHA-256', salt: sessionId, info });
+  const [frame, hello] = await Promise.all([
+    crypto.subtle.deriveKey(params(FRAME_INFO), hkdf, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']),
+    crypto.subtle.deriveKey(params(HELLO_INFO), hkdf, { name: 'HMAC', hash: 'SHA-256', length: 256 }, false,
+      ['sign', 'verify']),
+  ]);
+  return { frame, hello };
+}
+
+// What the hello's proof signs: the socket's challenge, then the app's port on two bytes, most significant first.
+function helloSigned(challenge: Uint8Array<ArrayBuffer>, port: number): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(CHALLENGE_BYTES + 2);
+  bytes.set(challenge);
+  new DataView(bytes.buffer).setUint16(CHALLENGE_BYTES, port);
+  return bytes;
+}
+
+/** The proof the app's hello carries for a socket's challenge on its port, as the tests play the app. */
+export async function signHello(key: CryptoKey, challenge: Uint8Array<ArrayBuffer>, port: number): Promise<string> {
+  return toBase64url(new Uint8Array(await crypto.subtle.sign('HMAC', key, helloSigned(challenge, port))));
+}
+
+/**
+ * Whether a hello's proof signs the socket's challenge and the port the page reached. Only a holder of the
+ * session's keys can make it, and a proof made on another port, or for another socket, fails.
+ */
+export async function helloProven(
+  key: CryptoKey, challenge: Uint8Array<ArrayBuffer>, port: number, proof: string,
+): Promise<boolean> {
+  try {
+    return await crypto.subtle.verify('HMAC', key, fromBase64url(proof), helloSigned(challenge, port));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The ready frame's proof that the page holds `secret`, a landing's code or its origin binding's secret, for this
+ * session and the app's key of this socket, which the app draws for each socket, so a proof serves one socket.
+ */
+export async function originProof(
+  secret: Uint8Array<ArrayBuffer>, sessionId: Uint8Array<ArrayBuffer>, appPoint: Uint8Array<ArrayBuffer>,
+): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', secret, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const signed = new Uint8Array(ORIGIN_INFO.length + sessionId.length + appPoint.length);
+  signed.set(ORIGIN_INFO);
+  signed.set(sessionId, ORIGIN_INFO.length);
+  signed.set(appPoint, ORIGIN_INFO.length + sessionId.length);
+  return toBase64url(new Uint8Array(await crypto.subtle.sign('HMAC', key, signed)));
 }
 
 /** A frame's text: a fresh IV unless one is given, as the tests give theirs. */

@@ -4,16 +4,13 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { processorTime } from '../../../../core/src/processorTime.testing.ts';
 import { answerBlocks } from './answerMarkdown.ts';
 
 // The median time of reading `text`, after one reading that compiles the code.
 function readTime(text: string): number {
   answerBlocks(text, true);
-  const times = Array.from({ length: 21 }, () => {
-    const started = performance.now();
-    answerBlocks(text, true);
-    return performance.now() - started;
-  });
+  const times = Array.from({ length: 21 }, () => processorTime(() => answerBlocks(text, true)));
   return times.sort((a, b) => a - b)[10];
 }
 
@@ -24,11 +21,24 @@ test('a line of 16,000 characters of marks that never close is read once', () =>
   const units = [
     '[', '![', '[a](', '![a](', '[a](x', '![a](x', '[a](<', '[a](x((', '[a](x "', '**a', '*a', '**a *b* ', '**a*b',
     '*a **b** ', '*a **b', '**a * ', '*a * ', '**a\\*', '*a\\*', '**a \\* *b\\* ', '<', '<https://a', '<mailto:a',
-    '<https://a.com/x> ', '[<https://a.com>', '<br>', '<br ', '**a<br>', '[a<br>', '\x60<br> ',
+    '<https://a.com/x> ', '[<https://a.com>', '<br>', '<br ', '**a<br>', '[a<br>', '\x60<br> ', '**a \x60*\x60 ',
+    '*a \x60**\x60 ', '**\x60*', '**\x60a\x60\x60',
   ];
   for (const unit of units) {
     const time = readTime(unit.repeat(Math.ceil(16_000 / unit.length)));
     assert.ok(time < 20, `${unit}: ${time.toFixed(2)} ms per reading`);
+  }
+});
+
+// A code span closes on the next run of backticks of its own length. Searched again from each run that opens one,
+// a line of \`` repeated, where each run follows an escaped backtick, was read to its end from every run: 95 ms
+// for 16,000 characters on a quiet machine and 885 ms under load. Each stretch of a line is now searched once.
+test('a line of 16,000 characters of backtick runs that close nothing is read once', () => {
+  const units = ['\\\x60\x60', '\\\x60\x60a', 'x\\\x60\x60', '\\\x60\x60\x60', '\x60a\x60\x60', '\x60\x60a\x60'];
+  const growing = Array.from({ length: 180 }, (_, length) => `\\${'\x60'.repeat(length + 1)}a`).join('');
+  for (const line of [...units.map((unit) => unit.repeat(Math.ceil(16_000 / unit.length))), growing]) {
+    const time = readTime(line);
+    assert.ok(time < 20, `${JSON.stringify(line.slice(0, 8))}: ${time.toFixed(2)} ms per reading`);
   }
 });
 

@@ -10,6 +10,8 @@
 // the same origin and no other. Where the browser blocks the popup, the page itself goes to the sign in
 // and comes back to finish it, its pending sign in kept in the tab's sessionStorage.
 
+import { androidBrowserOf } from '../walletRoute.ts';
+import { visitorSignals } from '../visitorBrowser.ts';
 import type { WebAccountId } from './webAccountStore.ts';
 
 const WINDOW_NAME = 'aiconnect-sign-in';
@@ -88,9 +90,27 @@ export function withAnswer(address: string, answer: SignInResult): string {
   return url.toString();
 }
 
-// Opened empty during the click, so the browser lets it open; null where the browser blocks it.
+// Opened empty during the click, so the browser lets it open; null where the browser blocks it. Android's
+// WebView opens no window unless its app supports several (`WebSettings.setSupportMultipleWindows`, off by
+// default): `window.open` returns the page's own window there and starts taking the page to
+// `about:blank#blocked`. `stop` cancels that navigation, and the page itself goes to the sign in, as it does
+// where the popup is blocked.
+// An app that turns multiple windows on, as Flutter's webview_flutter does for every WebView it creates,
+// answers `window.open` with a new window whose first address its `onCreateWindow` loads in the page's own
+// WebView. The sign in then replaces the page, whose `pagehide` cancels it, and the code that comes back is
+// dropped. No app's WebView keeps a popup beside the page, so an Android WebView signs in through the page
+// itself and opens no window.
 export function openSignInWindow(): Window | null {
-  return window.open('', WINDOW_NAME, WINDOW_FEATURES);
+  const signals = visitorSignals();
+  if (signals && androidBrowserOf(signals.userAgent, signals.platform) === 'webview') {
+    return null;
+  }
+  const opened = window.open('', WINDOW_NAME, WINDOW_FEATURES);
+  if (opened !== window) {
+    return opened;
+  }
+  window.stop();
+  return null;
 }
 
 export interface WindowMark {

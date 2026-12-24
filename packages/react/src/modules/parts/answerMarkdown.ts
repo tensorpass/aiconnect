@@ -16,7 +16,7 @@
 // it, and a last line that starts with a pipe waits for the delimiter row that would make it a table's header),
 // so the visitor never sees the marks themselves.
 
-import { inlineRuns } from './answerInline.ts';
+import { inlineRuns, joinLine } from './answerInline.ts';
 import type { InlineRun } from './answerInline.ts';
 import { addItemLine, addListItem, listItem } from './answerList.ts';
 import type { OpenItem } from './answerList.ts';
@@ -62,6 +62,8 @@ const UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/;
 const FENCE = /^([ \t]*)(\x60{3,}|~{3,})(.*)$/s;
 const PARTIAL_FENCE = /^[ \t]*(\x60{1,2}|~{1,2})$/;
 const PARTIAL_RULE = /^ {0,3}([-*_])(?:[ \t]*\1)?[ \t]*$/;
+// The hashes of a heading whose space and words have not arrived.
+const PARTIAL_HEADING = /^\s*#{1,6}$/;
 const QUOTE = /^ {0,3}>/;
 // A line that starts with a pipe, which may be the header row of a table whose delimiter row has not arrived.
 const TABLE_ROW = /^ {0,3}\|/;
@@ -85,8 +87,9 @@ function withoutClosingHashes(text: string): string {
 // Adds a line to the blocks read so far: an underline turns the paragraph right above it into a heading,
 // a list item joins the list above it or a list inside one of its items (answerList.ts), a heading and a divider
 // stand alone, a line that belongs to a list item above it joins that item, and other lines join the paragraph
-// above them until a blank line ends it.
-function addLine(state: LinesState, line: string): void {
+// above them until a blank line ends it. `above` is the line right above, whose closing backslash is a hard line
+// break when this line joins its paragraph or item (joinLine in answerInline.ts).
+function addLine(state: LinesState, line: string, above: string): void {
   const { blocks, afterBlank } = state;
   const last = blocks.at(-1);
   const inParagraph = last?.kind === 'paragraph' && !afterBlank;
@@ -108,13 +111,13 @@ function addLine(state: LinesState, line: string): void {
     blocks.push({ kind: 'heading', runs: inlineRuns(withoutClosingHashes(heading[1])) });
     return;
   }
-  const open = addItemLine(blocks, state.open, line, afterBlank);
+  const open = addItemLine(blocks, state.open, { text: line, above, afterBlank });
   if (open) {
     state.open = open;
     return;
   }
   if (inParagraph) {
-    last.runs.push({ kind: 'text', text: '\n' }, ...inlineRuns(line));
+    joinLine(last.runs, above, line);
     return;
   }
   blocks.push({ kind: 'paragraph', runs: inlineRuns(line) });
@@ -245,10 +248,11 @@ function addQuote(blocks: AnswerBlock[], { lines, streaming, depth }: Reading, a
 }
 
 // Whether the last line may be the start of a fence (one or two backticks or tildes), of a divider or a
-// heading's underline (one or two dashes, asterisks or underscores), or of a table's marks.
+// heading's underline (one or two dashes, asterisks or underscores), of a heading (one to six hashes), or of a
+// table's marks.
 function endsInPartialMark(lines: string[]): boolean {
   const last = lines.at(-1) ?? '';
-  return PARTIAL_FENCE.test(last) || PARTIAL_RULE.test(last) || waitsForTable(lines);
+  return PARTIAL_FENCE.test(last) || PARTIAL_RULE.test(last) || PARTIAL_HEADING.test(last) || waitsForTable(lines);
 }
 
 /** Where a block starts: its line, and whether a blank line or the start of the text came right before it. */
@@ -288,7 +292,7 @@ function readLine(state: LinesState, at: number): number {
     return 1;
   }
   if (taken === 0) {
-    addLine(state, line);
+    addLine(state, line, lines[at - 1] ?? '');
   }
   state.afterBlank = false;
   return Math.max(taken, 1);

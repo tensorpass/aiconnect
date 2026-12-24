@@ -1,10 +1,12 @@
 // The decision order of tool approval, step by step: a tool not offered, the site's rules with the first match
-// winning, a kind approved for the conversation, a read only tool, then each mode.
+// winning and their predicates read fail closed, a kind approved for the conversation, a read only tool, then each
+// mode.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ToolCall, ToolDefinition } from '../types.ts';
-import type { ApprovalPolicy } from './approvalPolicy.ts';
+import { approvalPolicyOf } from './approvalPolicy.ts';
+import type { ApprovalMode, ApprovalPolicy, ApprovalRule } from './approvalPolicy.ts';
 import { decideApproval, namesTool } from './decideApproval.ts';
 
 const ORDER: ToolDefinition = { name: 'place_order', description: 'Order a book', inputSchema: { type: 'object' } };
@@ -68,6 +70,83 @@ test('a `when` that throws holds the call back and never lets it through', () =>
   assert.equal(decide({ mode: 'ask', rules: [{ tool: 'place_order', when: broken, effect: 'allow' }] }).verdict, 'ask');
 });
 
+test('verify and cosign rules settle a call before the mode, and Auto and Trust never bypass them', () => {
+  for (const effect of ['verify', 'cosign'] as const) {
+    for (const mode of ['ask', 'auto', 'trust'] as const) {
+      const rules = [{ tool: 'place_order', effect }];
+      assert.deepEqual(decide({ mode, rules }), { verdict: effect, reason: 'rule' }, `${effect} in ${mode}`);
+      assert.deepEqual(
+        decide({ mode, rules }, ORDER, ['place_order']),
+        { verdict: effect, reason: 'rule' },
+        `${effect} is not skipped by an approved kind`,
+      );
+      assert.deepEqual(
+        decide({ mode, rules: [{ tool: 'search_books', effect }] }, SEARCH),
+        { verdict: effect, reason: 'rule' },
+        `${effect} is not skipped by readOnlyHint`,
+      );
+    }
+  }
+});
+
+test('a rule may ask for both verify and cosign on one call, and Auto and Trust never bypass it', () => {
+  for (const effect of [['verify', 'cosign'], ['cosign', 'verify']] as const) {
+    for (const mode of ['ask', 'auto', 'trust'] as const) {
+      assert.deepEqual(
+        decide({ mode, rules: [{ tool: 'place_order', effect }] }),
+        { verdict: 'verifyAndCosign', reason: 'rule' },
+        `${effect.join('+')} in ${mode}`,
+      );
+    }
+  }
+});
+
+test('a `when` that throws holds back verify, cosign and combined rules', () => {
+  const broken = () => {
+    throw new Error('amount is missing');
+  };
+  assert.equal(
+    decide({ mode: 'trust', rules: [{ tool: 'place_order', when: broken, effect: 'verify' }] }).verdict,
+    'verify',
+  );
+  assert.equal(
+    decide({ mode: 'trust', rules: [{ tool: 'place_order', when: broken, effect: 'cosign' }] }).verdict,
+    'cosign',
+  );
+  assert.equal(
+    decide({ mode: 'trust', rules: [{ tool: 'place_order', when: broken, effect: ['verify', 'cosign'] }] }).verdict,
+    'verifyAndCosign',
+  );
+});
+
+// From the audit of 15 December 2026: a predicate that returns anything but a boolean, as a site's JavaScript can.
+const NOT_BOOLEAN: unknown[] = [1, 'yes', 'false', 0, '', {}, [], undefined, null, Number.NaN];
+const HOLDING: ApprovalRule['effect'][] = ['ask', 'deny', 'verify', 'cosign', ['verify', 'cosign']];
+
+test('a rule that holds a call back matches unless its `when` returns exactly false, in every mode', () => {
+  for (const effect of HOLDING) {
+    const verdict = decide({ mode: 'trust', rules: [{ tool: 'place_order', effect }] }).verdict;
+    for (const value of NOT_BOOLEAN) {
+      for (const mode of ['ask', 'auto', 'trust'] as const) {
+        const rules = [{ tool: 'place_order', when: () => value as boolean, effect }];
+        assert.deepEqual(decide({ mode, rules }), { verdict, reason: 'rule' },
+          `${JSON.stringify(effect)} with when() returning ${String(value)} in ${mode}`);
+      }
+    }
+    const missed = [{ tool: 'place_order', when: () => false, effect }];
+    assert.deepEqual(decide({ mode: 'trust', rules: missed }), { verdict: 'run', reason: 'mode' });
+  }
+});
+
+test('an allow rule matches only when its `when` returns exactly true, so a mistake asks more', () => {
+  for (const value of NOT_BOOLEAN) {
+    const rules = [{ tool: 'place_order', when: () => value as boolean, effect: 'allow' as const }];
+    assert.deepEqual(decide({ mode: 'ask', rules }), { verdict: 'ask', reason: 'mode' }, String(value));
+  }
+  const rules = [{ tool: 'place_order', when: () => true, effect: 'allow' as const }];
+  assert.deepEqual(decide({ mode: 'ask', rules }), { verdict: 'run', reason: 'rule' });
+});
+
 test('a kind the visitor approved for the conversation runs, after the rules and before the mode', () => {
   assert.deepEqual(decide({ mode: 'ask' }, ORDER, ['place_order']), { verdict: 'run', reason: 'kind' });
   assert.deepEqual(decide({ mode: 'auto' }, ORDER, ['place_order']), { verdict: 'run', reason: 'kind' });
@@ -93,3 +172,17 @@ test('a rule names a tool by its name, a name with * or a regular expression', (
   const global = /^send_/g;
   assert.ok(namesTool(global, 'send_email') && namesTool(global, 'send_email'), 'a global pattern keeps no position');
 });
+
+test('a policy with an unknown mode or effect is refused where the site sets it (review of #456 by @sattwikbhakta26)',
+  () => {
+    const typo = { tool: 'delete_order', effect: 'cosing' } as unknown as ApprovalRule;
+    assert.throws(() => approvalPolicyOf({ rules: [typo] }), /cosing/);
+    const twice = { tool: 'x', effect: ['verify', 'verify'] } as unknown as ApprovalRule;
+    assert.throws(() => approvalPolicyOf({ rules: [twice] }), TypeError);
+    assert.throws(() => approvalPolicyOf('Auto mode' as ApprovalMode), /approval mode/);
+    assert.throws(() => approvalPolicyOf({ mode: 'manual' as ApprovalMode }), /approval mode/);
+    const known: ApprovalRule[] = ['allow', 'ask', 'deny', 'verify', 'cosign'].map((effect) => (
+      { tool: 'x', effect: effect as ApprovalRule['effect'] }));
+    assert.doesNotThrow(() => approvalPolicyOf({ mode: 'trust', rules: [...known,
+      { tool: 'y', effect: ['cosign', 'verify'] }] }));
+  });
