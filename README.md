@@ -662,7 +662,7 @@ The connect window and the modules are available in English, French, Hebrew, Ara
 
 ### A language the SDK does not ship
 
-`locale` takes only the five codes above; any other code falls back to English with a console error. To serve another language, leave `locale` at `en` and pass your own words to `AiConnectProvider`. Each prop takes a full set of words, so spread the English ones and translate the keys you need:
+`locale` takes the five languages above, and any other one falls back to English with a console error. To serve another language, leave `locale` at `en` and pass your own words to `AiConnectProvider`. Each prop takes a full set of words, so spread the English ones and translate the keys you need:
 
 - `messages`: the connect window, with `dir` for its reading direction.
 - `moduleMessages`: the interface modules, with their own `dir`.
@@ -685,12 +685,15 @@ export function Site({ client }: { client: AiConnect }) {
       client={client}
       locale="en"
       // For a right to left script, such as Urdu or Persian, set dir: 'rtl' here and in moduleMessages.
-      messages={{ ...builtInMessages.en, dir: 'ltr', title: 'Conecta tu IA', connectButton: 'Conectar' }}
+      messages={{ ...builtInMessages.en, dir: 'ltr', title: 'Conecta tu IA', connectButton: 'Conectar {wallet}' }}
       moduleMessages={{ ...builtInModuleMessages.en, dir: 'ltr', placeholder: 'Escribe tu pregunta', send: 'Enviar' }}
       webMessages={{ ...builtInWebMessages.en, signInWith: 'Iniciar sesión con {account}', cancel: 'Cancelar' }}
       failureMessages={{
         ...failures,
-        codes: { ...failures.codes, free_used: 'Ya usaste las respuestas gratuitas de este sitio. Inicia sesión para seguir preguntando.' },
+        codes: {
+          ...failures.codes,
+          free_used: 'Ya usaste las respuestas gratuitas de este sitio. Inicia sesión para seguir preguntando.',
+        },
         generic: 'Algo salió mal. Inténtalo de nuevo en un momento.',
       }}
     >
