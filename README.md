@@ -586,7 +586,7 @@ While a module takes the whole screen, Back on an Android phone closes it and le
 | `renderToolResults` | Your own cards for a turn's tool results. Its second argument holds every file the visitor added so far. |
 | `credit` | The TensorPass mark and the line "AI features powered by TensorPass" under the question box, in the page's language, linked to TensorPass with your host as the source. `{ href }` points the link at your own page. Inside the TensorPass app, where the visitor already is, it is left out. |
 | `footer` | Your own line under the question box, such as a privacy note, drawn before the credit. Nothing is drawn without it. |
-| `attachments` | Images, PDFs and text files the visitor drops, pastes or attaches, and dictation. `{}` takes every kind. |
+| `attachments` | Images, PDFs and text files the visitor drops, pastes or attaches, and dictation. `{}` takes every kind. A file the visitor attaches, such as a list someone else wrote, can ask the model for a tool call, as a tool's result can, so a site that turns attachments on and has a tool that writes data or spends money needs an approval rule for that tool (see [Tool approval](#tool-approval)). |
 | `analytics` | A name for the module's actions in your click analytics. |
 
 The [modules guide](https://tensorpass.app/docs/modules) documents each form and its opening options.
