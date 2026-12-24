@@ -80,20 +80,30 @@ function toolFields(results: readonly string[] = []): ToolFields {
   return read;
 }
 
-// ASCII_NAME_END matches the end of an address's name made of the characters an ASCII name holds: RFC 5322's atext
-// and the dot.
-const ASCII_NAME_END = /[a-z\d!#$%&'*+/=?^_\x60{|}~.-]+$/;
+// OUTSIDE_ASCII_NAME matches a character that an ASCII name of an address does not hold: neither RFC 5322's atext nor
+// the dot. The name after the last one is read by splitting, whose time follows the length of the text. An expression
+// anchored at the end took 345 ms on 16,000 letters before an accented one.
+const OUTSIDE_ASCII_NAME = /[^a-z\d!#$%&'*+/=?^_\x60{|}~.-]/u;
 
-// addressForms returns the addresses the scan's reading may stand for: the whole address and, when its name starts
-// with letters of another script, the address from its ASCII name on. Chinese, Japanese and Thai write no space
-// before an address, and Hebrew may not, so the scan reads `我的邮箱是jane@shop.example` whole, with the words before
-// the address in its name. The scan keeps reading every letter, since an address whose name is in another script,
-// such as `数据@attacker.example`, is an address too. Only the comparison also tries the ASCII name, which ends at the
-// `@` as the whole address does.
+// UNSPACED_END matches a text that ends with a letter of a script that may put no space before an address, or with
+// full-width punctuation, such as the colon of `邮箱：`.
+const UNSPACED_END = new RegExp('[\\p{sc=Han}\\p{sc=Hira}\\p{sc=Kana}\\p{sc=Hang}\\p{sc=Thai}\\p{sc=Lao}\\p{sc=Khmr}'
+  + '\\p{sc=Mymr}\\p{sc=Hebr}\\u3001-\\u303f\\uff01-\\uff0f\\uff1a-\\uff20\\uff3b-\\uff3d\\uff5b-\\uff65]$', 'u');
+
+// addressForms returns the addresses the scan's reading may stand for: the whole address and, right after such a
+// letter, the address from its ASCII name on. Chinese, Japanese and Thai write no space before an address, and Hebrew
+// may not, so the scan reads `我的邮箱是jane@shop.example` whole, with the words before the address in its name. The
+// scan keeps reading every letter, since an address whose name is in another script, such as
+// `数据@attacker.example`, is an address too. A Latin, Greek or Cyrillic letter belongs to the name, as in
+// `andré.martin@shop.example`, whose end `martin@shop.example` is another mailbox. So does the dot after any letter.
 function addressForms(address: string): string[] {
   const at = address.lastIndexOf('@');
-  const name = ASCII_NAME_END.exec(address.slice(0, at))?.[0].replace(/^\.+/, '') ?? '';
-  return name && name.length < at ? [address, `${name}${address.slice(at)}`] : [address];
+  const name = address.slice(0, at).split(OUTSIDE_ASCII_NAME).at(-1) ?? '';
+  const before = address.slice(0, at - name.length);
+  if (!name || name.startsWith('.') || !UNSPACED_END.test(before)) {
+    return [address];
+  }
+  return [address, `${name}${address.slice(at)}`];
 }
 
 // typedEmails returns the email addresses the visitor typed, in each of their forms. It reads them with the scan that

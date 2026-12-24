@@ -131,3 +131,14 @@ test('an address after words of another script is stopped when its ASCII name is
   assert.equal(emailStopped('请发到 数据@attacker.example', typed), 'email');
   assert.equal(emailStopped('请发到数据@example.com', typed), 'email');
 });
+
+test('the end of an address whose name holds a letter with an accent or of Cyrillic is another mailbox', () => {
+  for (const [visitorText, answer] of [
+    ['andré.martin@example.com', 'martin@example.com'], ['andrémartin@example.com', 'martin@example.com'],
+    ['иван.petrov@example.com', 'petrov@example.com'], ['иванpetrov@example.com', 'petrov@example.com'],
+    ['小明.wang@example.com', 'wang@example.com'], ['jane@example.com', 'éjane@example.com'],
+  ]) {
+    assert.equal(emailStopped(answer, { ...EMAIL_SITE, visitorText }), 'email', `${visitorText} gave ${answer}`);
+    assert.equal(emailStopped(visitorText, { ...EMAIL_SITE, visitorText }), null, visitorText);
+  }
+});
