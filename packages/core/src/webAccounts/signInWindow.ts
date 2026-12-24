@@ -262,14 +262,13 @@ export function cleanAddress(): void {
     }
   }
   // Only the parameters this call took, at the values it took them, come out: a parameter the site
-  // sets afterwards keeps its address, even under a callback name such as state.
+  // sets afterwards keeps its address, even under a callback name such as state, and when the name
+  // appears twice only the occurrence at the taken value comes out, never every one with its name.
   const drop = () => {
     const url = new URL(location.href);
-    for (const [name, value] of taken) {
-      if (url.searchParams.get(name) === value) {
-        url.searchParams.delete(name);
-      }
-    }
+    const kept = [...url.searchParams.entries()]
+      .filter(([name, value]) => taken.get(name) !== value);
+    url.search = new URLSearchParams(kept).toString();
     history.replaceState(history.state, '', url.toString());
   };
   drop();
@@ -283,10 +282,10 @@ export function cleanAddress(): void {
     if (href === undefined) {
       return;
     }
-    // One taken parameter back at its taken value is the router's write-back: drop the ones still
-    // matching, and keep a site's own value under another taken name, such as its new state.
+    // One taken parameter back at its taken value, at any occurrence of its name, is the router's
+    // write-back: drop the ones still matching, and keep a site's own value under a taken name.
     const params = new URL(href).searchParams;
-    if ([...taken].some(([name, value]) => params.get(name) === value)) {
+    if ([...taken].some(([name, value]) => params.getAll(name).includes(value))) {
       drop();
     }
     if (Date.now() < until) {

@@ -95,6 +95,17 @@ test('cleanAddress drops a restored code whose taken state the site has since ch
     assert.equal(address.href, 'https://shop.example/chat?state=site-state');
   });
 
+test('cleanAddress removes only the matching occurrence when a parameter name appears twice', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const address = installAddress(LOADED);
+  cleanAddress();
+  assert.equal(address.href, CLEAN);
+  // The site added a state of its own, and the router restored the original address whole.
+  address.href = 'https://shop.example/chat?state=s1&state=site-state&code=one-time-code';
+  t.mock.timers.tick(200);
+  assert.equal(address.href, 'https://shop.example/chat?state=site-state');
+});
+
 test('cleanAddress on an address without a sign in answer writes it once and watches nothing', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const address = installAddress('https://shop.example/chat?mood=calm');
