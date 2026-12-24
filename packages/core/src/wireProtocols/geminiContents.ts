@@ -23,8 +23,8 @@ import { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  allowedToolUse, EMPTY_PARAMETERS, filePart, invalidField, LOGPROBS, objectList, optionalText, refuseUnlistedFields,
-  toolResultContent, unsupported, userContent,
+  allowedToolUse, EMPTY_PARAMETERS, filePart, invalidField, LOGPROBS, objectList, optionalNumber, optionalText,
+  refuseUnlistedFields, toolResultContent, unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, RequestFields, ToolMode, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -369,7 +369,7 @@ function refuseUntakenConfig(raw: Record<string, unknown>): void {
   if (generation.responseLogprobs) {
     throw unsupported(LOGPROBS);
   }
-  if ((generation.candidateCount ?? 1) > 1) {
+  if ((optionalNumber(generation.candidateCount, 'generationConfig.candidateCount') ?? 1) > 1) {
     throw unsupported('several candidates per request');
   }
   // The wallet answers in text: an image or audio answer would come back as text, without its data.
