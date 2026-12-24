@@ -270,7 +270,7 @@ test('a tasks/get stream that ends without an answer lets the client follow the 
   assert.deepEqual(server.cancels(), []);
 });
 
-test('a page leaving on tasks/get EOF stops recovery with its original reason', async (t) => {
+test('a page leaving as a failed tasks/get closes the subscription stops recovery with its reason', async (t) => {
   const page = new AbortController();
   const reason = leftPage();
   const server = modernTaskServer({ ttlMs: 1_200 });
@@ -283,7 +283,7 @@ test('a page leaving on tasks/get EOF stops recovery with its original reason', 
         // The page leaves as the client closes the subscription, before the next delay starts.
         init?.signal?.addEventListener('abort', () => page.abort(reason), { once: true });
       } else if (method === 'tasks/get') {
-        return Promise.resolve(new Response(': closed\n\n', { headers: { 'content-type': 'text/event-stream' } }));
+        return Promise.resolve(new Response('down', { status: 503 }));
       }
       return fetch(url, init);
     },
@@ -292,6 +292,59 @@ test('a page leaving on tasks/get EOF stops recovery with its original reason', 
   assert.equal(listens, 1);
   assert.equal(server.runs(), 1);
   assert.deepEqual(server.cancels(), []);
+});
+
+test('a task that ended before its lost read is read again, with no dropped subscription', async (t) => {
+  const server = modernTaskServer();
+  const url = await listening(server.http, t);
+  let listens = 0;
+  let reads = 0;
+  const source = new McpToolSource(url, 'reports', {
+    fetch: async (target, init) => {
+      const { method } = JSON.parse(String(init?.body ?? '{}'));
+      if (method === 'subscriptions/listen') {
+        listens += 1;
+        // The task ends before the server knows the subscription, so no notification carries its end.
+        server.finish('Report ready');
+      } else if (method === 'tasks/get' && (reads += 1) === 1) {
+        return new Response(': closed\n\n', { headers: { 'content-type': 'text/event-stream' } });
+      }
+      return fetch(target, init);
+    },
+  });
+  const signal = AbortSignal.timeout(5_000);
+  assert.equal(await source.callTool('report', {}, { signal }), 'Report ready');
+  assert.equal(listens, 1);
+  assert.equal(reads, 2);
+  assert.equal(server.runs(), 1);
+});
+
+test('a subscription that works outlives the reads whose streams end without an answer', async (t) => {
+  const server = modernTaskServer();
+  const url = await listening(server.http, t);
+  let listens = 0;
+  let reads = 0;
+  const source = new McpToolSource(url, 'reports', {
+    fetch: async (target, init) => {
+      const { method } = JSON.parse(String(init?.body ?? '{}'));
+      if (method === 'subscriptions/listen') {
+        listens += 1;
+      } else if (method === 'tasks/get') {
+        reads += 1;
+        // The task ends once the last read is lost, so only its notification can carry the end.
+        if (reads === 4) {
+          setTimeout(() => server.finish('Report ready'), 50);
+        }
+        return new Response(': closed\n\n', { headers: { 'content-type': 'text/event-stream' } });
+      }
+      return fetch(target, init);
+    },
+  });
+  const signal = AbortSignal.timeout(5_000);
+  assert.equal(await source.callTool('report', {}, { signal }), 'Report ready');
+  assert.equal(listens, 1);
+  assert.equal(reads, 4);
+  assert.equal(server.runs(), 1);
 });
 
 // The failures of a request that never reached the server: a network that is down, and a gateway whose server is.

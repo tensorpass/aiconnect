@@ -2,7 +2,7 @@
 // channel (taskChannel.ts). The call names the extension among its capabilities, so the server may answer with the
 // result or with a task. The client follows a task through a `subscriptions/listen` stream for its id, on which the
 // server pushes each state of the task as a `notifications/tasks` carrying the whole task, its result once it
-// completed (taskSubscription.ts). The client sends one `tasks/get` each time the server acknowledges a subscription,
+// completed (taskSubscription.ts). The client sends `tasks/get` each time the server acknowledges a subscription,
 // since a state sent before that acknowledgement reached no stream. A stream that ends while the task works opens
 // again after a delay that doubles, a few times at most, and a stream that stayed open a while counts as a healthy
 // one. A request that does not reach the server, as while the network is down or the server restarts, is tried again

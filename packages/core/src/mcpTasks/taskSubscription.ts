@@ -1,8 +1,8 @@
 // One `subscriptions/listen` stream that follows a task of the 2026-07-28 extension (modernTasks.ts), and the time the
 // client gives the task to live. The server acknowledges the subscription with the task ids it agreed to follow, then
 // pushes each state of those tasks as `notifications/tasks`. Once it acknowledged the task, the client reads the task
-// once with `tasks/get`, since a state sent before the acknowledgement reached no stream, and that read is let to end
-// even when the stream ends first.
+// with `tasks/get`, since a state sent before the acknowledgement reached no stream. A dropped subscription waits for
+// a read already in flight, never for a scheduled retry.
 
 import { DEFAULT_REQUEST_TIMEOUT_MSEC, SdkHttpError, SUBSCRIPTION_ID_META_KEY } from '@modelcontextprotocol/client';
 import type { JSONRPCNotification } from '@modelcontextprotocol/client';
@@ -14,6 +14,9 @@ import type { TaskEnd, TaskState } from './taskShapes.ts';
 // How long the server has to acknowledge a subscription, the time the MCP client gives a `subscriptions/listen`
 // acknowledgement. A fetch that reads each answer whole, as AI Wallet's page bridge does, never shows it in time.
 const ACKNOWLEDGEMENT_WAIT_MS = DEFAULT_REQUEST_TIMEOUT_MSEC;
+
+// The delays before a read whose stream ended with no answer is sent again on the same subscription.
+const REREAD_DELAYS_MS = [250, 500, 1_000];
 
 const ACKNOWLEDGED = 'notifications/subscriptions/acknowledged';
 
@@ -75,6 +78,7 @@ export class TaskSubscription {
   private acknowledged = false;
   private open = true;
   private reading: Promise<void> = Promise.resolve();
+  private reread: ReturnType<typeof setTimeout> | undefined;
   private acknowledgement: ReturnType<typeof setTimeout> | undefined;
   private settle: (watched: Watched) => void = () => {};
 
@@ -107,9 +111,11 @@ export class TaskSubscription {
       return await watched;
     } finally {
       clearTimeout(this.acknowledgement);
+      clearTimeout(this.reread);
       signal.removeEventListener('abort', stopped);
       closing.abort();
       if (this.open) {
+        this.open = false;
         this.channel.notify('notifications/cancelled', { requestId: this.id }).catch(() => {});
       }
     }
@@ -133,8 +139,9 @@ export class TaskSubscription {
     }
   }
 
-  // A read whose stream ends before its answer leaves the task to the next subscription.
-  private async read(signal: AbortSignal): Promise<void> {
+  // Losing the read says nothing about the subscription. Once the retries run out, its notifications can still
+  // carry the task's end.
+  private async read(signal: AbortSignal, attempt = 0): Promise<void> {
     const ended = new AbortController();
     try {
       const result = await this.channel.request('tasks/get', { taskId: this.taskId }, {
@@ -142,8 +149,15 @@ export class TaskSubscription {
       });
       this.received(readTask(result));
     } catch (error) {
-      if (!signal.aborted) {
-        this.settle(ended.signal.aborted || neverAnswered(error) ? 'unreached' : 'unknown');
+      if (signal.aborted) {
+        return;
+      }
+      if (!ended.signal.aborted) {
+        this.settle(neverAnswered(error) ? 'unreached' : 'unknown');
+      } else if (this.open && attempt < REREAD_DELAYS_MS.length) {
+        this.reread = setTimeout(() => {
+          this.reading = this.read(signal, attempt + 1);
+        }, REREAD_DELAYS_MS[attempt]);
       }
     } finally {
       // Release the listeners of eitherSignal on browsers without AbortSignal.any.
@@ -175,6 +189,7 @@ export class TaskSubscription {
   // The stream ended. Before an acknowledgement it was refused; after one, the read it started ends first.
   private ended(): void {
     this.open = false;
+    clearTimeout(this.reread);
     if (!this.acknowledged) {
       this.settle('refused');
       return;
