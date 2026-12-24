@@ -1,7 +1,8 @@
 // The conversation loop and the calls an earlier run left without a result (toolLoop.ts, toolLoopCalls.ts): the loop
 // passes the model's call id on every call; a conversation whose last answer holds calls with no result asks the
 // source's `resume` for each; a call the source holds passes the approval gate, as any call does, and gets its result
-// from the source, running no tool, and a declined one has its task cancelled; a resumed call follows the visitor's
+// from the source, running no tool; a declined one has its task cancelled and never reads as one that did not run, and
+// one the site refuses keeps its result out of the conversation; a resumed call follows the visitor's
 // Stop in a browser without `AbortSignal.any`, such as Safari 17.0 to 17.3; a call the source holds nothing for, and
 // every call of a source without `resume`, gets the interrupted result with no card and no run; a run stopped before
 // it began asks the source for nothing.
@@ -94,7 +95,7 @@ test('a call left without a result passes the gate, and the source resumes it wi
   assert.deepEqual(added.map(({ role }) => role), ['tool', 'assistant']);
 });
 
-test('a resumed call the visitor declines has its task cancelled with a Stop and reads the refusal', async () => {
+test('a resumed call the visitor declines has its task cancelled with a Stop and keeps the result it has', async () => {
   const { tools, calls, resumed } = shop(['c1']);
   const { approval } = cards('decline');
   const { session, requests } = sessionAnswering({ role: 'assistant', content: 'I left the order.' });
@@ -102,7 +103,36 @@ test('a resumed call the visitor declines has its task cancelled with a Stop and
   assert.deepEqual(calls, []);
   const reason: unknown = resumed[0][2].signal?.reason;
   assert.equal(reason instanceof DOMException && reason.name, 'AbortError');
-  assert.doesNotMatch(toolResults(requests[0])[0], /Order 7 placed/);
+  const [read] = toolResults(requests[0]);
+  assert.match(read, /Order 7 placed.*was not approved/s);
+  assert.doesNotMatch(read, /did not run/);
+});
+
+test('a resumed call the site refuses reads as interrupted, and its result stays out', async () => {
+  const held = shop(['c1']);
+  const refusals: [ToolSource, ConversationApproval['policy']][] = [
+    [held.tools, { mode: 'ask', rules: [{ tool: 'place_order', effect: 'deny' }] }],
+    [{ ...held.tools, listTools: async () => [] }, { mode: 'ask' }],
+  ];
+  for (const [tools, policy] of refusals) {
+    const { session, requests } = sessionAnswering({ role: 'assistant', content: 'I will check order A1.' });
+    await runConversation({ session, tools, approval: { ...cards('approve').approval, policy }, messages: left });
+    assert.deepEqual(toolResults(requests[0]), [INTERRUPTED]);
+  }
+  assert.ok(held.resumed.every(([, , { signal }]) => signal?.aborted), 'each task is cancelled');
+});
+
+test('a declined resumed call whose source ignores the Stop, or failed, holds up no answer', async () => {
+  const sources: [() => Promise<string>, RegExp][] = [
+    [() => new Promise(() => {}), /^Tool error: .*outcome is unknown.*was not approved/s],
+    [() => Promise.reject(new Error('The server is away')), /^Tool error: The server is away.*was not approved/s],
+  ];
+  for (const [resume, expected] of sources) {
+    const { session, requests } = sessionAnswering({ role: 'assistant', content: 'I will check order A1.' });
+    await runConversation({ session, tools: { ...shop().tools, resume }, approval: cards('decline').approval,
+      messages: left });
+    assert.match(toolResults(requests[0])[0], expected);
+  }
 });
 
 // The chat always passes the visitor's signal (react chatRun.ts), so a page reloaded while a call still waits joins

@@ -67,6 +67,37 @@ export function interruptedResultOf(call: ToolCall): ToolMessage {
   return { role: 'tool', toolCallId: call.id, name: call.name, content: INTERRUPTED };
 }
 
+// Added to what the model reads for a resumed call the approval gate refused, since the call started before its card
+// came back.
+const NOT_APPROVED_AGAIN = 'This action had started before the page loaded again, and it was not approved when the '
+  + 'visitor was asked again. Call it again only if the visitor asks you to.';
+
+const WORKING = Symbol('working');
+
+// The words after a result, which stays first so that a failed tool's result keeps its prefix (toolError.ts).
+function withNote(content: string | ToolResultPart[], note: string): string | ToolResultPart[] {
+  return typeof content === 'string' ? `${content}\n\n${note}` : [...content, { type: 'text', text: note }];
+}
+
+// The result of a resumed call the approval gate refused. The call started on an earlier page, so the gate's refusal,
+// which says that the action did not run, would have the model do it twice. The model reads the result the source
+// already has, with the refusal beside it. A call that still works has its task cancelled and reads as interrupted,
+// since the tool may have acted before the server cancelled it.
+export async function refusedResumeOf(call: ToolCall, { waited, decline }: ResumedWait,
+  { options, signal }: ConversationRun): Promise<ToolMessage> {
+  let content: string | ToolResultPart[];
+  try {
+    const result = await Promise.race([waited, Promise.resolve(WORKING)]);
+    content = typeof result === 'symbol' ? INTERRUPTED
+      : await untilStopped(keptResult(result, options.toolImages === true), signal);
+  } catch (error) {
+    signal?.throwIfAborted();
+    content = toolError(error instanceof Error ? error.message : String(error));
+  }
+  decline.abort();
+  return { role: 'tool', toolCallId: call.id, name: call.name, content: withNote(content, NOT_APPROVED_AGAIN) };
+}
+
 // The calls of the conversation's last answer that have no result: the messages end with that answer and the results
 // it has.
 export function waitingCalls(messages: ChatMessage[]): ToolCall[] {
