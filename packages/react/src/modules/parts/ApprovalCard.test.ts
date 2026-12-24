@@ -2,7 +2,7 @@
 // its three buttons, one a site's rule asks for with two, the site's own details, a card the answer's Stop left open,
 // a blocked call with its reason and "Allow anyway" once the answer ended, a declined call and an expired one, a call
 // approved on its line, the factor's step with a passkey or a code, a call that waits for a second person and its
-// outcome, and the words of the card in the five languages.
+// outcome, the words of the card in the five languages, and the thinking line while a tool the site hides runs.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -56,6 +56,14 @@ test('a card that waits names the action, shows the arguments as fields and offe
   assert.match(html, /<dt>title<\/dt><dd>Piranesi<\/dd><\/div><div><dt>copies<\/dt><dd>2<\/dd>/);
   assert.deepEqual(buttons(html), ['Approve', 'Decline', 'Always approve in this chat']);
   assert.ok(!html.includes('aic-thinking'), 'a card that waits holds no thinking line');
+});
+
+test('the thinking line stays while a tool the site hides runs, unless its card shows', () => {
+  const thinks = (activity: Partial<ToolActivity>) => drawn(activity).includes('aic-thinking');
+  assert.ok(thinks({ visible: false }));
+  assert.ok(thinks({ visible: false, approval: { status: 'approved' } }));
+  assert.ok(!thinks({ visible: false, approval: { status: 'pending' }, decide }));
+  assert.ok(!thinks({}), 'a tool with a line of its own takes the place of the thinking line');
 });
 
 test('a card a site\'s rule asks for offers no "always approve", and a site draws its own details', () => {
