@@ -83,6 +83,18 @@ test('cleanAddress drops only the taken code again when the restored address als
     assert.equal(address.href, 'https://shop.example/chat?state=site-state');
   });
 
+test('cleanAddress drops a restored code whose taken state the site has since changed, and keeps the new state',
+  (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    const address = installAddress(LOADED);
+    cleanAddress();
+    assert.equal(address.href, CLEAN);
+    // The site sets its own state, then the router restores the original code beside it.
+    address.href = 'https://shop.example/chat?state=site-state&code=one-time-code';
+    t.mock.timers.tick(200);
+    assert.equal(address.href, 'https://shop.example/chat?state=site-state');
+  });
+
 test('cleanAddress on an address without a sign in answer writes it once and watches nothing', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const address = installAddress('https://shop.example/chat?mood=calm');

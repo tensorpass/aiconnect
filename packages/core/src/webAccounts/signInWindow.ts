@@ -283,8 +283,10 @@ export function cleanAddress(): void {
     if (href === undefined) {
       return;
     }
+    // One taken parameter back at its taken value is the router's write-back: drop the ones still
+    // matching, and keep a site's own value under another taken name, such as its new state.
     const params = new URL(href).searchParams;
-    if ([...taken].every(([name, value]) => params.get(name) === value)) {
+    if ([...taken].some(([name, value]) => params.get(name) === value)) {
       drop();
     }
     if (Date.now() < until) {
