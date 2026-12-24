@@ -408,6 +408,7 @@ function continueLast(context: SendContext, change: (turn: ChatTurn) => ChatTurn
 export function allowCall(call: ToolCall, context: SendContext): Promise<void> {
   const allowed = (turn: ChatTurn) => withActivity({ ...turn, stopped: false, failed: false }, call, (activity) => ({
     ...activity, approval: { ...activity.approval, status: 'approved' }, allowAnyway: undefined,
+    answerBefore: turn.answer.length,
   }), context.guard.toolVisible(call.name));
   return continueLast(context, allowed, call);
 }

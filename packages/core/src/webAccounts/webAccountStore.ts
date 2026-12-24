@@ -1,7 +1,10 @@
 // Where a web account's credential lives: the site's own localStorage, for this origin only, under one
 // key. Every script of the site's pages can read it, which the AI Wallet's accounts are kept from: the
 // wallet holds those in the extension. Signing out removes it. A browser that refuses storage, such as a
-// private window with storage blocked, keeps the credential for the page's life only. Beside it, under its own
+// private window with storage blocked, keeps the credential for the page's life only. A storage that reads but
+// refuses a write, as a full one does, keeps what it held: the page reads the credential it could not write while the
+// storage still holds the text that credential was to replace, and reads the storage again once another tab changed
+// it, so a sign out in another tab still ends the sign in on this page. Beside the credential, under its own
 // key, the store keeps whether the visitor picked the web account to answer the site while the wallet can answer
 // it too (client.ts), and signing out forgets that choice with the credential.
 //
@@ -9,7 +12,8 @@
 // next one to the same account, which the conversations a tab keeps are written with (savedConversation.ts of the
 // React package). It derives from no key or token, so it reveals nothing of the credential. A TensorPass renewal keeps
 // it, and each new sign in draws another. A credential stored before sign ins had an id gets one the first time a page
-// reads it, written back so every tab reads the same one.
+// reads it, written back so every tab reads the same one. Where the storage refuses that write, the page keeps the id
+// for itself.
 
 import { randomToken } from './pkce.ts';
 
@@ -100,9 +104,11 @@ function pageStorage(): KeyValueStorage | null {
 export class WebAccountStore {
   private memory: Held | null = null;
   private memoryChosen = false;
-  // Set once the browser refuses storage: the credential then lives in this page alone.
+  // memoryOnly turns on once the browser refuses to read the storage, and the credential then lives in this page alone.
   private memoryOnly: boolean;
   private readonly storage: KeyValueStorage | null;
+  // unsaved holds the credential the storage refused to write, with the text the storage held then under its key.
+  private unsaved: { held: Held; over: string | null } | null = null;
 
   constructor(storage: KeyValueStorage | null = pageStorage()) {
     this.storage = storage;
@@ -139,32 +145,50 @@ export class WebAccountStore {
   }
 
   private held(): Held | null {
-    if (this.memoryOnly || !this.storage) {
+    const text = this.storedText();
+    if (text === undefined) {
       return this.memory;
     }
+    if (this.unsaved?.over === text) {
+      return this.unsaved.held;
+    }
+    this.unsaved = null;
+    return text ? parsed(text) : null;
+  }
+
+  // storedText returns the text the storage holds under the credential's key. It returns undefined while the credential
+  // lives in this page alone, which happens with no storage and once the browser refused to read it.
+  private storedText(): string | null | undefined {
+    if (this.memoryOnly || !this.storage) {
+      return undefined;
+    }
     try {
-      const raw = this.storage.getItem(WEB_ACCOUNT_KEY);
-      return raw ? parsed(raw) : null;
+      return this.storage.getItem(WEB_ACCOUNT_KEY);
     } catch {
       this.memoryOnly = true;
-      return this.memory;
+      return undefined;
     }
   }
 
+  // A write the storage refuses, as a full storage does, leaves the storage as it was, and the page goes on reading it
+  // (`held`).
   private write(held: Held): void {
     this.memory = held;
+    this.unsaved = null;
     if (this.memoryOnly || !this.storage) {
       return;
     }
     try {
       this.storage.setItem(WEB_ACCOUNT_KEY, JSON.stringify({ ...held.credential, signInId: held.signInId }));
     } catch {
-      this.memoryOnly = true;
+      const over = this.storedText();
+      this.unsaved = over === undefined ? null : { held, over };
     }
   }
 
   forget(): void {
     this.memory = null;
+    this.unsaved = null;
     this.choose(false);
     try {
       this.storage?.removeItem(WEB_ACCOUNT_KEY);
