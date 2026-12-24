@@ -17,7 +17,9 @@
 // of the model's call (`conversationId` and `callId`, mcpTasks/taskRecord.ts) until it ends, and `resume` waits for the
 // task of a call of the same conversation whose result never reached it, as after a page that loaded again, with no
 // `tools/call`. The visitor's Stop cancels a task, and a signal aborted for another reason, as a chat that leaves the
-// page, stops the waiting and leaves the task to run and in the record.
+// page, stops the waiting and leaves the task to run and in the record. A call whose answer was lost on its way
+// (neverAnswered.ts), as when the visitor leaves the page while the server places an order, reads as interrupted too:
+// told that the tool failed, the model may place the order again.
 
 import {
   Client, SdkError, SdkErrorCode, SdkHttpError, StreamableHTTPClientTransport,
@@ -34,6 +36,7 @@ import type { CallAddress } from './mcpTasks/taskRecord.ts';
 import { stoppedByVisitor, TASKS_EXTENSION } from './mcpTasks/taskShapes.ts';
 import type { CallOutcome, TaskState, ToolCallParams } from './mcpTasks/taskShapes.ts';
 import { toolResultContent, toolResultText } from './mcpToolResult.ts';
+import { answerLost } from './neverAnswered.ts';
 import { INTERRUPTED, toolError } from './toolError.ts';
 import type {
   ToolAnnotations, ToolCallOptions, ToolDefinition, ToolListOptions, ToolResultPart, ToolResumeOptions, ToolSource,
@@ -107,13 +110,15 @@ function callOptions(signal: AbortSignal | undefined) {
 }
 
 // The result of the `tools/call` request alone, or null when the server sent no result and no progress for 60
-// seconds. The client rejects a call the page's signal aborted with the same code, so a stopped answer is told apart
-// by its signal. A handshake that times out before the call is sent stays an error, since the tool never ran.
+// seconds, or when its answer was lost. The client rejects a call the page's signal aborted with the same errors, so a
+// stopped answer is told apart by its signal. A handshake that fails before the call is sent stays an error, since the
+// tool never ran.
 async function unlessSilent<T>(call: Promise<T>, signal?: AbortSignal): Promise<T | null> {
   try {
     return await call;
   } catch (error) {
-    if (!signal?.aborted && error instanceof SdkError && error.code === SdkErrorCode.RequestTimeout) {
+    const timedOut = error instanceof SdkError && error.code === SdkErrorCode.RequestTimeout;
+    if (!signal?.aborted && (timedOut || answerLost(error))) {
       return null;
     }
     throw error;
@@ -266,8 +271,9 @@ export class McpToolSource implements ToolSource {
     }
     return tools.map((tool) => {
       // MCP 2025-06-18 gave tools a title of their own. Servers of earlier revisions have it among the annotations,
-      // so that revision has a client read `annotations.title` before it falls back to the name.
-      const title = tool.title ?? tool.annotations?.title;
+      // so that revision has a client read `annotations.title` before it falls back to the name. A title that is
+      // empty or holds only spaces names nothing, so the next one names the tool.
+      const title = [tool.title, tool.annotations?.title].find((text) => text?.trim());
       const annotations = hintsOf(tool.annotations);
       return {
         name: tool.name,
@@ -328,13 +334,13 @@ export class McpToolSource implements ToolSource {
   }
 
   // A stopped answer aborts the call's request, which rejects at once in place of the client's timeout. A server that
-  // sends progress keeps the call open for as long as it works, and one silent for 60 seconds ends it with the
-  // interrupted result, since the tool may have acted before the client gave up. A task the server runs the call as is
-  // recorded under `conversationId` and `callId` and awaited until it ends. Every block of the result reaches the
-  // model (see mcpToolResult.ts): its images as images when `images` says the model reads them, and as text
-  // otherwise. A result marked as an error stays a tool error, in text, and so do a task's failure and its
-  // cancellation. A call the visitor's second factor confirmed carries its approval token in `_meta`, for the server to
-  // verify before it writes.
+  // sends progress keeps the call open for as long as it works, and one silent for 60 seconds, or whose answer is lost,
+  // ends it with the interrupted result, since the tool may have acted all the same. A task the server runs the call as
+  // is recorded under `conversationId` and `callId` and awaited until it ends. Every block of the result reaches the
+  // model (see mcpToolResult.ts): its images as images when `images` says the model reads them, and as text otherwise.
+  // A result marked as an error stays a tool error, in text, and so do a task's failure and its cancellation. A call
+  // the visitor's second factor confirmed carries its approval token in `_meta`, for the server to verify before it
+  // writes.
   async callTool(name: string, args: Record<string, unknown>,
     { signal, images = false, approvalToken, callId, conversationId }: ToolCallOptions = {},
   ): Promise<string | ToolResultPart[]> {
