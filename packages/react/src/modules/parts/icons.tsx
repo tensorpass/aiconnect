@@ -59,6 +59,9 @@ export const CheckIcon = () => <Stroke size={12} width={3}><path d="m5 12 5 5 9-
 // Points along the reading direction; the stylesheet mirrors it in right to left.
 export const ArrowIcon = () => <Stroke size={16} className="aic-arrow"><path d="M5 12h14M13 6l6 6-6 6" /></Stroke>;
 
+// Points down, on a line that opens a list under it.
+export const DownIcon = () => <Stroke size={14}><path d="m6 9 6 6 6-6" /></Stroke>;
+
 export const PaperclipIcon = () => (
   <Stroke size={18}>
     <path d="m20 11.5-7.8 7.8a5 5 0 0 1-7-7l8.4-8.4a3.3 3.3 0 0 1 4.7 4.7l-8.4 8.4a1.7 1.7 0 0 1-2.4-2.4l7.7-7.7" />

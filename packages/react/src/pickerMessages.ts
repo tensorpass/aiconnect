@@ -93,7 +93,8 @@ const en: PickerMessages = {
   connectText: '{wallet} answers this site with the AI plan you already pay for.',
   connectButton: 'Connect {wallet}',
   waitingTitle: 'Continue in {wallet}',
-  waitingText: 'Its window is open. Approve there, then come back here: the answer appears on this page.',
+  waitingText: 'Its window is open. Add an AI account there if it has none yet, approve this site, then come back '
+    + 'here: the answer appears on this page.',
   installTitle: 'Use your ChatGPT, Claude or Gemini plan here',
   installText: (browser) => `Add AI Wallet to ${browser ?? 'your browser'} and this site answers with the AI plan `
     + 'you already pay for: ChatGPT, Claude, Gemini, Grok and more.',
@@ -162,8 +163,8 @@ const fr: PickerMessages = {
   connectText: '{wallet} répond à ce site avec l\'abonnement d\'IA que vous payez déjà.',
   connectButton: 'Connecter {wallet}',
   waitingTitle: 'Continuez dans {wallet}',
-  waitingText: 'Sa fenêtre est ouverte. Approuvez-y la connexion, puis revenez ici. La réponse s\'affichera sur cette '
-    + 'page.',
+  waitingText: 'Sa fenêtre est ouverte. Ajoutez-y un compte d\'IA s\'il n\'y en a pas encore, approuvez ce site, puis '
+    + 'revenez ici. La réponse s\'affichera sur cette page.',
   installTitle: 'Utilisez ici votre abonnement ChatGPT, Claude ou Gemini',
   installText: (browser) => `Ajoutez AI Wallet à ${browser ?? 'votre navigateur'} et ce site répond avec `
     + 'l\'abonnement d\'IA que vous payez déjà : ChatGPT, Claude, Gemini, Grok et d\'autres.',
@@ -234,7 +235,8 @@ const he: PickerMessages = {
   connectText: '{wallet} עונה לאתר הזה עם המנוי שאתם כבר משלמים עליו.',
   connectButton: 'חיבור {wallet}',
   waitingTitle: 'המשיכו ב {wallet}',
-  waitingText: 'החלון שלו פתוח. אשרו שם את החיבור, ואז חזרו לכאן: התשובה תופיע בדף הזה.',
+  waitingText: 'החלון שלו פתוח. הוסיפו שם חשבון בינה מלאכותית אם עדיין אין בו חשבון, אשרו את האתר הזה, '
+    + 'ואז חזרו לכאן: התשובה תופיע בדף הזה.',
   installTitle: 'השתמשו כאן במנוי ChatGPT, Claude או Gemini שלכם',
   installText: (browser) => `הוסיפו את AI Wallet לדפדפן ${browser ?? 'שלכם'} והאתר יענה עם מנוי הבינה המלאכותית `
     + 'שאתם כבר משלמים עליו: ChatGPT, Claude, Gemini, Grok ועוד.',
@@ -303,7 +305,8 @@ const ar: PickerMessages = {
   connectText: 'يجيب {wallet} على هذا الموقع باشتراك الذكاء الاصطناعي الذي تدفع ثمنه بالفعل.',
   connectButton: 'ربط {wallet}',
   waitingTitle: 'تابع في {wallet}',
-  waitingText: 'نافذته مفتوحة. وافق هناك على الاتصال، ثم عد إلى هنا: ستظهر الإجابة في هذه الصفحة.',
+  waitingText: 'نافذته مفتوحة. أضف هناك حساب ذكاء اصطناعي إذا لم يكن فيه أي حساب بعد، ووافق على هذا الموقع، '
+    + 'ثم عد إلى هنا: ستظهر الإجابة في هذه الصفحة.',
   installTitle: 'استخدم هنا اشتراكك في ChatGPT أو Claude أو Gemini',
   installText: (browser) => `أضف AI Wallet إلى ${browser ?? 'متصفحك'} وسيجيب هذا الموقع باشتراك الذكاء الاصطناعي `
     + 'الذي تدفع ثمنه بالفعل: ChatGPT وClaude وGemini وGrok وغيرها.',
@@ -374,7 +377,7 @@ const zh: PickerMessages = {
   connectText: '{wallet} 用你已经付费的 AI 订阅来回答这个网站。',
   connectButton: '连接 {wallet}',
   waitingTitle: '在 {wallet} 中继续',
-  waitingText: '它的窗口已打开。请在那里批准连接，然后返回此页面：答案会显示在这里。',
+  waitingText: '它的窗口已打开。请在那里添加一个 AI 账户（如果还没有），批准这个网站，然后返回此页面：答案会显示在这里。',
   installTitle: '在这里使用你的 ChatGPT、Claude 或 Gemini 订阅',
   installText: (browser) => `把 AI Wallet 添加到${browser ? ` ${browser} ` : '你的浏览器'}后，`
     + '这个网站就会用你已经付费的 AI 订阅来回答：ChatGPT、Claude、Gemini、Grok 等。',
