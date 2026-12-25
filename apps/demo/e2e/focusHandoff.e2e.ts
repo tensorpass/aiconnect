@@ -5,13 +5,13 @@
 // recognition that writes "A calm book".
 //
 // Send stays on the page but turns disabled once a question waits for the connection. A Send that held the focus
-// hands it to the first control of the connection step under that question, or to the step itself while it has none,
-// as during the wallet check or while the wallet's window is open. A wallet in those states is played too, and on an
-// iPhone Send is tapped.
+// hands it to the connection step under that question, and to none of its controls, so a second Enter on Send follows
+// no link. A wallet whose check or window waits is played too, and on an iPhone Send is tapped. Continue with
+// TensorPass leaves the step as its sign in starts, and hands the focus back to the step, then to the question box.
 
 import { devices, expect, test } from '@playwright/test';
 import type { BrowserContext, Locator, Page } from '@playwright/test';
-import { playGateway, signedIn, SITE_KEY } from './playedGateway.ts';
+import { asVisitorBrowser, GATEWAY, playFreeAnswers, playGateway, signedIn, SITE_KEY } from './playedGateway.ts';
 
 const IPHONE = devices['iPhone 15'];
 
@@ -172,16 +172,48 @@ async function onlyTheDemo(context: BrowserContext) {
   await context.route((url) => url.hostname !== 'localhost', (route) => route.abort());
 }
 
+const PAGES = [
+  { name: 'the React inline chat', address: '/?module=inline', chat: '.aic-inline' },
+  { name: '<aiconnect-chat>', address: '/elements.html', chat: 'aiconnect-chat[variant="inline"]' },
+];
+
+test.describe('a second Enter after Send', () => {
+  test.beforeEach(({ context }) => onlyTheDemo(context));
+
+  for (const { name, address, chat: selector } of PAGES) {
+    for (const [press, wait] of [['Enter', 150], ['Enter', 400], ['a click', 150]] as const) {
+      test(`Enter ${wait} ms after ${press} on Send opens no page from ${name}`, async ({ page, context }) => {
+        let opened = 0;
+        context.on('page', () => {
+          opened += 1;
+        });
+        await page.goto(address);
+        const chat = page.locator(selector);
+        const send = chat.getByRole('button', { name: 'Send' });
+        await expect(chat.locator('.aic-connect-card')).toBeVisible();
+        await chat.locator('.aic-field-input').fill('A calm book');
+        await (press === 'Enter' ? send.press('Enter') : send.click());
+        await page.waitForTimeout(wait);
+        await page.keyboard.press('Enter');
+        // The time a page takes to open.
+        await page.waitForTimeout(500);
+        expect(opened).toBe(0);
+
+        // The store link still opens for a visitor who goes to it.
+        await page.keyboard.press('Tab');
+        await expect(chat.locator('.aic-turn').getByRole('link', { name: 'Add to Chrome' })).toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect.poll(() => opened).toBe(1);
+      });
+    }
+  }
+});
+
 test.describe('Send, once its question waits for the connection', () => {
   test.beforeEach(({ context }) => onlyTheDemo(context));
 
-  const PAGES = [
-    { name: 'the React inline chat', address: '/?module=inline', chat: '.aic-inline' },
-    { name: '<aiconnect-chat>', address: '/elements.html', chat: 'aiconnect-chat[variant="inline"]' },
-  ];
-
   for (const { name, address, chat: selector } of PAGES) {
-    test(`Send hands the focus to the first connection control of ${name}`, async ({ page }) => {
+    test(`Send hands the focus to the connection step of ${name}`, async ({ page }) => {
       await page.goto(address);
       const chat = page.locator(selector);
       const field = chat.locator('.aic-field-input');
@@ -192,15 +224,20 @@ test.describe('Send, once its question waits for the connection', () => {
       await send.focus();
       await page.keyboard.press('Enter');
 
-      const step = chat.locator('.aic-turn .aic-connect-card');
+      const step = chat.getByRole('group', { name: 'Connect your AI' });
       const install = step.getByRole('link').first();
       await expect(send).toBeDisabled();
+      await expect(step).toBeFocused();
+      await page.keyboard.press('Tab');
       await expect(install).toBeFocused();
       expect(await deepestFocus(page)).toBe('A Add to Chrome');
       await page.keyboard.press('Tab');
       await expect(step.getByRole('button', { name: 'Sign in with OpenRouter' })).toBeFocused();
       await page.keyboard.press('Shift+Tab');
       await expect(install).toBeFocused();
+      // The step is no stop of its own: Shift and Tab leave it for the control before it.
+      await page.keyboard.press('Shift+Tab');
+      await expect(chat.getByRole('button', { name: 'New chat' })).toBeFocused();
 
       // The chat holds no Tab: it goes on through the chat to the page's next control.
       await chat.evaluate((element) => element.closest('.aic-module, aiconnect-chat')!
@@ -210,7 +247,7 @@ test.describe('Send, once its question waits for the connection', () => {
         await page.keyboard.press('Tab');
         stops.push(await deepestFocus(page));
       }
-      expect(stops.at(0)).toBe('BUTTON Sign in with OpenRouter');
+      expect(stops.at(0)).toBe('A Add to Chrome');
       expect(stops.at(-1)).toBe('BUTTON After the chat');
 
       // A second question stays in the box, and the one that waits keeps its place.
@@ -307,6 +344,23 @@ test.describe('Send before the wallet check ends', () => {
     await expect(chat.locator('.aic-answer')).toHaveText('Try Piranesi.');
     await expect(field).toBeFocused();
   });
+
+  for (const left of ['for another control', 'for the page\'s own text']) {
+    test(`a visitor who left the step ${left} is not brought back as the wallet answers`, async ({ page }) => {
+      await walletThatAnswersLater(page);
+      await page.goto('/?module=inline');
+      const chat = page.locator('.aic-inline');
+      await chat.locator('.aic-field-input').fill('A calm book');
+      await chat.getByRole('button', { name: 'Send' }).press('Enter');
+      const step = chat.getByRole('group', { name: 'Connect your AI' });
+      await expect(step).toBeFocused();
+      const newChat = chat.getByRole('button', { name: 'New chat' });
+      await (left === 'for another control' ? newChat.focus() : step.blur());
+      await page.evaluate(() => (window as unknown as { answerCheck: () => void }).answerCheck());
+      await expect(chat.locator('.aic-answer')).toHaveText('Try Piranesi.');
+      await expect(left === 'for another control' ? newChat : page.locator('body')).toBeFocused();
+    });
+  }
 });
 
 test.describe('the focus around a waiting question', () => {
@@ -336,7 +390,7 @@ test.describe('the focus around a waiting question', () => {
     await expect(field).toBeFocused();
   });
 
-  test('Send passes over the image of the question to the connection control', async ({ page }) => {
+  test('Send passes over the image of the question to the connection step', async ({ page }) => {
     await page.goto('/elements.html');
     const chat = page.locator('aiconnect-chat[variant="inline"]');
     await expect(chat.locator('.aic-connect-card')).toBeVisible();
@@ -351,49 +405,73 @@ test.describe('the focus around a waiting question', () => {
     await send.focus();
     await page.keyboard.press('Enter');
     await expect(chat.locator('.aic-turn .aic-chip-open')).toBeVisible();
-    await expect(chat.locator('.aic-turn .aic-connect-card').getByRole('link').first()).toBeFocused();
+    await expect(chat.getByRole('group', { name: 'Connect your AI' })).toBeFocused();
   });
 });
 
-test.describe('a connection control the focus has left', () => {
-  test.beforeEach(({ context }) => onlyTheDemo(context));
-
-  test('a visitor who left the connection control is not brought back when it leaves', async ({ page }) => {
-    await page.goto('/?module=inline');
-    const chat = page.locator('.aic-inline');
-    await expect(chat.locator('.aic-connect-card')).toBeVisible();
-    await chat.locator('.aic-field-input').fill('A calm book');
-    await chat.getByRole('button', { name: 'Send' }).press('Enter');
-    const install = chat.locator('.aic-turn .aic-connect-card').getByRole('link').first();
-    await expect(install).toBeFocused();
-    // As a click on the page's own text does, then a sign in that replaces the step's controls.
-    await install.blur();
-    const signIn = chat.getByRole('button', { name: 'Sign in with OpenRouter' });
-    await signIn.evaluate((button: HTMLElement) => button.click());
-    await expect(install).toHaveCount(0);
-    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BODY');
+// Signs in from the keyboard under a question that waits, on a page whose free answers ended. The sign in waits on
+// TensorPass's page until the test approves it.
+async function continueWithTensorPass(page: Page, { address, chat: selector }: typeof PAGES[number]) {
+  const context = page.context();
+  await playGateway(context, { active: true, signIn: true });
+  await playFreeAnswers(context, { left: 0 });
+  let approve = () => {};
+  const approved = new Promise<void>((resolve) => {
+    approve = resolve;
   });
-
-  test('a focus the page moves off the connection control stays where the page put it', async ({ page }) => {
-    await page.goto('/?module=inline');
-    const chat = page.locator('.aic-inline');
-    await expect(chat.locator('.aic-connect-card')).toBeVisible();
-    const field = chat.locator('.aic-field-input');
-    await field.fill('A calm book');
-    // The page's own listener sends the focus on as soon as the control takes it.
-    await page.evaluate(() => document.addEventListener('focusin', ({ target }) => {
-      if ((target as Element).matches('.aic-pending-step a')) {
-        document.querySelector<HTMLElement>('.aic-field-input')!.focus();
-      }
-    }));
-    await chat.getByRole('button', { name: 'Send' }).press('Enter');
-    await expect(field).toBeFocused();
-    await field.blur();
-    const signIn = chat.getByRole('button', { name: 'Sign in with OpenRouter' });
-    await signIn.evaluate((button: HTMLElement) => button.click());
-    await expect(chat.locator('.aic-pending-step a')).toHaveCount(0);
-    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BODY');
+  await context.route(`${GATEWAY}/signin?*`, async (route) => {
+    await approved;
+    await route.fallback();
   });
+  // The plain HTML page takes the site key on its script tag, as stopFocus.e2e.ts gives it.
+  await context.route((url) => url.pathname === '/elements.html', async (route) => {
+    const html = await (await route.fetch()).text();
+    await route.fulfill({ contentType: 'text/html',
+      body: html.replace('<script src=', `<script data-site-key="${SITE_KEY}" src=`) });
+  });
+  await asVisitorBrowser(page);
+  await page.goto(`${address}${address.includes('?') ? '&' : '?'}siteKey=${SITE_KEY}`);
+  const chat = page.locator(selector);
+  const field = chat.locator('.aic-field-input');
+  await field.fill('A calm book');
+  await field.press('Enter');
+  await expect(chat.locator('.aic-pending-step .aic-invite')).toBeVisible();
+  // The page loaded again knows its free answers ended, so Send leaves the question waiting at once.
+  await page.reload();
+  await expect(chat.locator('.aic-invite')).toBeVisible();
+  await field.fill('A calm book');
+  await chat.getByRole('button', { name: 'Send' }).press('Enter');
+  const step = chat.getByRole('group', { name: 'Connect your AI' });
+  await expect(step).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(step.getByRole('button', { name: 'Continue with TensorPass' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(step).toContainText('Continue in the TensorPass window');
+  return { chat, field, step, approve };
+}
+
+test.describe('Continue with TensorPass under a waiting question', () => {
+  // A desktop Chrome's user agent, since a browser a program drives gets no free answer.
+  test.use({ userAgent: devices['Desktop Chrome'].userAgent });
+
+  for (const form of PAGES) {
+    test(`the step, then the question box, takes the focus in ${form.name}`, async ({ page }) => {
+      const { chat, field, step, approve } = await continueWithTensorPass(page, form);
+      await expect(step).toBeFocused();
+      approve();
+      await expect(chat.locator('.aic-answer')).toHaveText('Try Piranesi.');
+      await expect(field).toBeFocused();
+    });
+
+    test(`a visitor who moves on during the sign in keeps their place in ${form.name}`, async ({ page }) => {
+      const { chat, approve } = await continueWithTensorPass(page, form);
+      const newChat = chat.getByRole('button', { name: 'New chat' });
+      await newChat.focus();
+      approve();
+      await expect(chat.locator('.aic-answer')).toHaveText('Try Piranesi.');
+      await expect(newChat).toBeFocused();
+    });
+  }
 });
 
 // Makes Send lose the focus the moment it is written disabled, as a browser may, and then `taken` runs. Chromium
@@ -416,7 +494,7 @@ async function blurAsSendIsDisabled(send: Locator, taken?: 'the search bar takes
 test.describe('a browser that takes the focus off a disabled button at once', () => {
   test.beforeEach(({ context }) => onlyTheDemo(context));
 
-  test('Send still hands the focus it held to the first connection control', async ({ page }) => {
+  test('Send still hands the focus it held to the connection step', async ({ page }) => {
     await page.goto('/elements.html');
     const chat = page.locator('aiconnect-chat[variant="inline"]');
     await expect(chat.locator('.aic-connect-card')).toBeVisible();
@@ -424,7 +502,7 @@ test.describe('a browser that takes the focus off a disabled button at once', ()
     const send = chat.getByRole('button', { name: 'Send' });
     await blurAsSendIsDisabled(send);
     await send.press('Enter');
-    await expect(chat.locator('.aic-turn .aic-connect-card').getByRole('link').first()).toBeFocused();
+    await expect(chat.getByRole('group', { name: 'Connect your AI' })).toBeFocused();
   });
 
   test('a control that takes the focus meanwhile keeps it', async ({ page }) => {
@@ -449,13 +527,13 @@ test.describe('a waiting question on an iPhone', () => {
 
   test.beforeEach(({ context }) => onlyTheDemo(context));
 
-  test('a tap on Send hands the focus to a connection control, which opens no keyboard', async ({ page }) => {
+  test('a tap on Send hands the focus to the connection step, which opens no keyboard', async ({ page }) => {
     await page.goto('/?module=inline');
     const chat = page.locator('.aic-inline');
     await expect(chat.locator('.aic-connect-card')).toBeVisible();
     await chat.locator('.aic-field-input').fill('A calm book');
     await chat.getByRole('button', { name: 'Send' }).tap();
-    await expect(chat.locator('.aic-turn .aic-connect-card').getByRole('link').first()).toBeFocused();
+    await expect(chat.getByRole('group', { name: 'Connect your AI' })).toBeFocused();
   });
 
   test('a tap on Send leaves the question box unfocused while the wallet\'s window is open', async ({ page }) => {

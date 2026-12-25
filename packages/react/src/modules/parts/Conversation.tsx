@@ -202,7 +202,7 @@ export function Conversation({ chat, intro, suggestions, ...view }: Conversation
         {chat.pendingQuestion ? (
           <li className="aic-turn">
             <Question text={chat.pendingQuestion.text} attachments={chat.pendingQuestion.attachments} />
-            {/* Send hands its focus to this step's controls, or to the step, and not to the question's images. */}
+            {/* Send hands its focus to this step, and to no control in it. */}
             <div ref={pendingStep} className="aic-pending-step" role="group" aria-label={moduleMessages.connect}
               tabIndex={-1}>
               <ConnectStep pending />

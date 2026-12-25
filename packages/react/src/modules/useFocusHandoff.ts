@@ -8,7 +8,7 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useRef } from 'react';
 import type { RefCallback, RefObject } from 'react';
 import { pointsByTouch } from './mediaQuery.ts';
-import { activeElement, FOCUSABLE } from './useFocusTrap.ts';
+import { activeElement } from './useFocusTrap.ts';
 
 // The field the module's controls hand the focus to.
 export const ModuleField = createContext<RefObject<HTMLElement | null> | null>(null);
@@ -47,42 +47,35 @@ export function useFocusHandoff<T extends HTMLElement>(): RefCallback<T> {
   }, [field]);
 }
 
-// Focuses the step's first control, or the step while none takes the focus from Send, which opens no keyboard. A
-// control the page's code moves the focus on from leaves it there. A control that took the focus and then leaves the
-// step, as Connect does once the wallet's window opens, hands it to the step, unless the visitor moved off it first:
-// a blur that leaves the control in place, without the focus, is the visitor's.
-function focusStep(step: HTMLElement, send: HTMLElement) {
-  const control = step.querySelector<HTMLElement>(FOCUSABLE);
-  control?.focus();
-  if (!control || activeElement(control) !== control) {
-    if (activeElement(send) === send || focusIsLost(step.ownerDocument)) {
-      step.focus();
-    }
-    return;
+/**
+ * A ref for a control of the waiting step that leaves as the visitor presses it, while the question still waits. The
+ * step takes the focus the control held, and hands it to the field once the question goes out. Elsewhere it moves
+ * nothing. It is one function for every render, so its cleanup runs as the control leaves and at no other commit.
+ */
+export function handToWaitingStep(control: HTMLElement | null) {
+  const step = control?.closest<HTMLElement>('.aic-pending-step');
+  if (!control || !step) {
+    return undefined;
   }
-  const observer = new MutationObserver(() => {
-    if (step.isConnected && control.isConnected) {
+  return () => {
+    if (activeElement(control) !== control) {
       return;
     }
-    observer.disconnect();
-    if (step.isConnected && focusIsLost(step.ownerDocument)) {
-      step.focus();
-    }
-  });
-  observer.observe(step, { childList: true, subtree: true });
-  control.addEventListener('blur', () => queueMicrotask(() => {
-    if (control.isConnected && activeElement(control) !== control) {
-      observer.disconnect();
-    }
-  }));
+    queueMicrotask(() => {
+      if (!control.isConnected && step.isConnected && focusIsLost(step.ownerDocument)) {
+        step.focus();
+      }
+    });
+  };
 }
 
 /**
  * A ref for Send, which turns disabled while a question waits for the connection (`held`). A Send that held the focus
- * hands it to the waiting step's first control, or to the step while it has none. Whether Send held it is read before
- * it turns disabled, since a browser may take the focus off a disabled button at once: React runs a ref's cleanup
- * before it writes the element's new attributes. Nothing moves once another element has the focus. A blur listener
- * would not tell a browser's blur of a disabled button from the visitor's.
+ * hands it to the waiting step, and to none of its controls: a second Enter, as of a double press on Send, would
+ * follow a store link or start a sign in the visitor did not choose. Whether Send held the focus is read before it
+ * turns disabled, since a browser may take the focus off a disabled button at once: React runs a ref's cleanup before
+ * it writes the element's new attributes. Nothing moves once another element has the focus. A blur listener would not
+ * tell a browser's blur of a disabled button from the visitor's.
  */
 export function useHeldFocusHandoff(held: boolean) {
   const button = useRef<HTMLButtonElement | null>(null);
@@ -102,10 +95,7 @@ export function useHeldFocusHandoff(held: boolean) {
     if (!owned || !held || !send || (activeElement(send) !== send && !focusIsLost(send.ownerDocument))) {
       return;
     }
-    const step = send.closest('.aic-module')?.querySelector<HTMLElement>('.aic-pending-step');
-    if (step) {
-      focusStep(step, send);
-    }
+    send.closest('.aic-module')?.querySelector<HTMLElement>('.aic-pending-step')?.focus();
   });
   return ref;
 }

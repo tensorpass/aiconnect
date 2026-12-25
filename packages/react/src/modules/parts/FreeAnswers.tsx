@@ -14,6 +14,7 @@ import { ProviderMarks } from '../../ProviderMarks.tsx';
 import { AccountMark } from '../../WebAccountStep.tsx';
 import { withAccount } from '../../webAccountMessages.ts';
 import { linkTarget, useLocalAccess, walletStep } from '../../walletStep.ts';
+import { handToWaitingStep } from '../useFocusHandoff.ts';
 import { useActionAttribute } from './moduleAnalytics.ts';
 
 /** The free answers of the state, while no wallet or account answers the page. */
@@ -95,7 +96,8 @@ export function FreeInvitation() {
         <p className="aic-invite-title" id={titleId}>{copy.title}</p>
         <p className="aic-invite-text">{reason}</p>
       </div>
-      <button type="button" className="aic-button aic-invite-primary" onClick={() => void client.signIn('tensorpass')}>
+      <button ref={handToWaitingStep} type="button" className="aic-button aic-invite-primary"
+        onClick={() => void client.signIn('tensorpass')}>
         <BrandMark className="aic-web-mark" />
         {copy.continueWith}
       </button>
