@@ -24,7 +24,7 @@
 import {
   Client, SdkError, SdkErrorCode, SdkHttpError, StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
-import { DefaultJsonSchemaValidator } from '@modelcontextprotocol/client/_shims';
+import { ResultValidator } from './mcpResultValidator.ts';
 import { APPROVAL_TOKEN_META } from './approvalTokenMeta.ts';
 import { IDEMPOTENCY_KEY_META } from './idempotencyKeyMeta.ts';
 import { mcpServerConnected } from './mcpAnnouncement.ts';
@@ -179,7 +179,7 @@ export class McpToolSource implements ToolSource {
   private readonly taskSupport = new Map<string, string | undefined>();
   private readonly tasks: TaskRecord;
   // The validator the MCP client checks an ordinary call's result with, which checks a task's result the same way.
-  private readonly validator = new DefaultJsonSchemaValidator();
+  private readonly validator = new ResultValidator();
   private readonly output = new OutputCheck(this.validator);
   // The count of the visitor's sign ins and sign outs the site reported, and the one the last list was read in.
   private authorization = 0;
