@@ -1,10 +1,12 @@
 // A PDF for a model that does not read PDFs: pdf.js reads it in the page, its text goes as a text file
 // under the PDF's name, and each page without text, such as a scan, goes as an image when the model reads
-// images, as does a scan with a line of text over it. pdf.js loads only when such a PDF is sent (pdfModule.ts).
+// images, as does a scan with a line of text over it. The saved values of a form go with the text (pdfFields.ts).
+// pdf.js loads only when such a PDF is sent (pdfModule.ts).
 
 import { encodeBase64Text } from '../chatContent.ts';
 import type { ContentPart, ImagePart } from '../types.ts';
 import { blobDataUrl, encodedImage, IMAGE_LONG_SIDE } from './imagePrep.ts';
+import { filledPage, type FilledPage, type PdfPage } from './pdfFields.ts';
 import { loadPdfJs } from './pdfModule.ts';
 
 // The pages read from one PDF, and the scanned pages sent as images.
@@ -22,19 +24,20 @@ const IMAGE_OPERATIONS = ['paintImageXObject', 'paintInlineImageXObject', 'paint
 
 type PdfLoading = ReturnType<typeof import('pdfjs-dist').getDocument>;
 type PdfDocument = Awaited<PdfLoading['promise']>;
-type PdfPage = Awaited<ReturnType<PdfDocument['getPage']>>;
 
 async function loadPdf(bytes: ArrayBuffer): Promise<PdfLoading> {
   const pdfjs = await loadPdfJs();
   return pdfjs.getDocument({ data: new Uint8Array(bytes) });
 }
 
-async function pageText(page: PdfPage): Promise<string> {
-  const content = await page.getTextContent();
-  return content.items
+// The text of the page itself, which tells a scan, and the text with the saved values of its form when it has any.
+async function pageText(page: PdfPage): Promise<FilledPage & { text: string }> {
+  const { items } = await page.getTextContent();
+  const text = items
     .map((item) => ('str' in item ? `${item.str}${item.hasEOL ? '\n' : ''}` : ''))
     .join('')
     .trim();
+  return { text, ...await filledPage(page, items) };
 }
 
 // Whether images cover half of the page or more. An image fills the unit square of the space it is painted in, so the
@@ -107,7 +110,8 @@ async function scanImages(pdf: PdfDocument, numbers: number[], scansLength: numb
 
 export interface ReadPdf {
   parts: ContentPart[];
-  // Pages the model will not see: scans for a model without images, and pages past the limits.
+  // Pages the model will not see in full: scans for a model without images, pages past the limits, and pages whose edge
+  // cuts a filled field, which only their image shows as they are.
   unread: number;
 }
 
@@ -125,15 +129,17 @@ export async function readPdf(
   try {
     for (let number = 1; number <= Math.min(pdf.numPages, MAX_PAGES); number += 1) {
       const page = await pdf.getPage(number);
-      const text = await pageText(page);
+      const { text, filled, isCut } = await pageText(page);
       const hasText = text.length >= SCAN_TEXT_LENGTH;
-      if (hasText) {
-        texts.push(`[Page ${number}]\n${text}`);
+      if (hasText || filled) {
+        texts.push(`[Page ${number}]\n${filled ?? text}`);
       }
       if (!hasText) {
         scans.push(number);
       } else if (text.length < STAMP_TEXT_LENGTH && (await isMostlyImage(page))) {
         stampedScans.push(number);
+      } else if (isCut) {
+        unread += 1;
       }
       page.cleanup();
     }
