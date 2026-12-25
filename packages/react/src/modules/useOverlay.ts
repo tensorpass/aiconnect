@@ -1,10 +1,9 @@
 // How a module that floats over the page opens and closes: the open state, kept by the site or by the module; the
 // open layer in the browser's top layer (topLayer.ts); Escape to close, which the connect window takes first while it
 // is open; the page held behind the module while it covers the screen (pageLock.ts), where the browser's close
-// watcher takes Back on a phone and Escape (closeRequest.ts); focus moved into the module on open and back to the
-// module's button on close. useFocusTrap.ts keeps the focus inside the full page mode while it is open. A module
-// keeps whether it is open beside its conversation, and opens again on the next page where it leaves that page
-// usable.
+// watcher takes Back on a phone and Escape (closeRequest.ts); focus moved into the module on open, kept inside while
+// the module covers the screen (useFocusTrap.ts) and moved back to the module's button on close. A module keeps
+// whether it is open beside its conversation, and opens again on the next page where it leaves that page usable.
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
@@ -14,6 +13,7 @@ import { escapeOwnedElsewhere } from './escapeOwner.ts';
 import { COVERS_SCREEN, pointsByTouch, useMediaQuery } from './mediaQuery.ts';
 import { isImeKey } from './inputMethod.ts';
 import { useCoveringLayer } from './pageLock.ts';
+import { useFocusTrap } from './useFocusTrap.ts';
 import { useTopLayer } from './topLayer.ts';
 import { keepOpen, reopens } from '../savedConversation.ts';
 import type { AiOverlayProps } from './types.ts';
@@ -94,9 +94,14 @@ function useEscape(open: boolean, close: () => void, watched: boolean, layerRef:
   }, [open, isPickerOpen, close, watched, layerRef]);
 }
 
-// On open the focus moves to the question box, or to the module itself on a touch screen, where the
-// box would open the keyboard before the visitor asks for it. On close it goes back to the module's
-// button, or, for a module the site opened from its own control, to the element that held it before.
+// The question box takes the focus, or the module itself on a touch screen, where the box would open the keyboard
+// before the visitor asks for it.
+function focusModule({ layerRef, fieldRef }: Omit<OverlayRefs, 'launcherRef'>) {
+  (pointsByTouch() ? layerRef.current : fieldRef.current ?? layerRef.current)?.focus();
+}
+
+// On open the focus moves into the module. On close it goes back to the module's button, or, for a module the site
+// opened from its own control, to the element that held it before.
 function useFocusOnOpen(open: boolean, { layerRef, fieldRef, launcherRef }: OverlayRefs) {
   const wasOpen = useRef(open);
   const opener = useRef<HTMLElement | null>(null);
@@ -107,11 +112,26 @@ function useFocusOnOpen(open: boolean, { layerRef, fieldRef, launcherRef }: Over
     wasOpen.current = open;
     if (open) {
       opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      (pointsByTouch() ? layerRef.current : fieldRef.current ?? layerRef.current)?.focus();
+      focusModule({ layerRef, fieldRef });
     } else {
       (launcherRef.current ?? opener.current)?.focus();
     }
   }, [open, layerRef, fieldRef, launcherRef]);
+}
+
+// Keeps the focus inside the module while it covers the screen, since the page behind it is hidden. A module that
+// comes to cover the page with the focus still out there takes it: one open from the start, or one beside the page
+// when the visitor narrows the window or turns the phone. The connect window opens over the module and keeps the
+// focus while it is open.
+function useFocusInside(covering: boolean, { layerRef, fieldRef }: Omit<OverlayRefs, 'launcherRef'>) {
+  const { isPickerOpen } = useAiConnect();
+  const holds = covering && !isPickerOpen;
+  useFocusTrap(layerRef, holds);
+  useEffect(() => {
+    if (holds && layerRef.current?.matches(':focus-within') === false) {
+      focusModule({ layerRef, fieldRef });
+    }
+  }, [holds, layerRef, fieldRef]);
 }
 
 export function useOverlay(props: AiOverlayProps, cover: OverlayCover, kept: KeptOpen) {
@@ -134,6 +154,7 @@ export function useOverlay(props: AiOverlayProps, cover: OverlayCover, kept: Kep
   useTopLayer(layerRef, open);
   useReopen(kept, covers, setOpen);
   useFocusOnOpen(open, { layerRef, fieldRef, launcherRef });
+  useFocusInside(open && covers, { layerRef, fieldRef });
   const layer = useMemo(() => ({ shown: open, watched }), [open, watched]);
-  return { open, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId, layer };
+  return { open, covers, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId, layer };
 }

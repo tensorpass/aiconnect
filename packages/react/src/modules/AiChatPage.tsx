@@ -9,20 +9,17 @@ import { moduleClass } from './parts/moduleClass.ts';
 import { useModuleChat } from './parts/useModuleChat.ts';
 import { useModuleHandle } from './parts/useModuleHandle.ts';
 import type { AiModuleProps, AiOverlayProps } from './types.ts';
-import { useFocusTrap } from './useFocusTrap.ts';
 import { useOverlay } from './useOverlay.ts';
 
 export interface AiChatPageProps extends AiModuleProps, AiOverlayProps {}
 
 export function AiChatPage({ ref, ...props }: AiChatPageProps) {
-  const { moduleMessages, isPickerOpen } = useAiConnect();
+  const { moduleMessages } = useAiConnect();
   const chat = useModuleChat({ ...props, variant: 'page' });
   const {
     open, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId, layer,
   } = useOverlay(props, 'always', { key: chat.keptAs, restored: chat.restored });
   useModuleHandle(ref, chat.ask, show);
-  // The connect window opens over the page mode and keeps the focus while it is open.
-  useFocusTrap(layerRef, open && !isPickerOpen);
   const title = props.title ?? moduleMessages.pageTitle;
   return (
     <>

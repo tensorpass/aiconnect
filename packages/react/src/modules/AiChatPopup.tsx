@@ -1,7 +1,8 @@
 // A floating button at the page's corner that opens a chat popup above it. The button shows the
 // wallet's wave mark and turns into a close mark while the popup is open. The popup sits in the
 // bottom right corner in left to right languages and in the bottom left in right to left ones. On a
-// phone it takes the whole screen, and the page behind it holds its scroll while it is open.
+// phone it takes the whole screen, the page behind it holds its scroll and the focus stays inside while it
+// is open.
 
 import { useAiConnect } from '../AiConnectProvider.tsx';
 import { ChatFrame } from './parts/ChatFrame.tsx';
@@ -18,14 +19,15 @@ export function AiChatPopup({ ref, ...props }: AiChatPopupProps) {
   const { moduleMessages } = useAiConnect();
   const chat = useModuleChat({ ...props, variant: 'popup' });
   const {
-    open, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId, layer,
+    open, covers, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId, layer,
   } = useOverlay(props, 'phone', { key: chat.keptAs, restored: chat.restored });
   useModuleHandle(ref, chat.ask, show);
   const label = props.launcherLabel ?? (open ? moduleMessages.closeChat : moduleMessages.openChat);
   return (
     <>
       <section ref={layerRef} id={layerId} className={moduleClass('popup', props.className)}
-        dir={moduleMessages.dir} role="dialog" aria-labelledby={titleId} tabIndex={-1} hidden={!open}>
+        dir={moduleMessages.dir} role="dialog" aria-modal={covers || undefined} aria-labelledby={titleId} tabIndex={-1}
+        hidden={!open}>
         <ChatFrame module={props} chat={chat} title={props.title ?? moduleMessages.title} titleId={titleId}
           fieldRef={fieldRef} onClose={close} layer={layer} />
       </section>

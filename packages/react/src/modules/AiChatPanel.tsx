@@ -2,7 +2,7 @@
 // site renders the module, or from the site's own button through `open`. The page stays usable
 // beside it, and the conversation stays while the panel is closed. The panel docks on the right in
 // left to right languages and on the left in right to left ones. On a phone it takes the whole
-// screen, and the page behind it holds its scroll while it is open.
+// screen, the page behind it holds its scroll and the focus stays inside while it is open.
 
 import { useAiConnect } from '../AiConnectProvider.tsx';
 import { Launcher } from './Launcher.tsx';
@@ -19,7 +19,7 @@ export function AiChatPanel({ ref, ...props }: AiChatPanelProps) {
   const { moduleMessages } = useAiConnect();
   const chat = useModuleChat({ ...props, variant: 'panel' });
   const {
-    open, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId, layer,
+    open, covers, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId, layer,
   } = useOverlay(props, 'phone', { key: chat.keptAs, restored: chat.restored });
   useModuleHandle(ref, chat.ask, show);
   const title = props.title ?? moduleMessages.title;
@@ -30,7 +30,8 @@ export function AiChatPanel({ ref, ...props }: AiChatPanelProps) {
           launcherRef={launcherRef} />
       )}
       <section ref={layerRef} id={layerId} className={moduleClass('panel', props.className)}
-        dir={moduleMessages.dir} role="dialog" aria-labelledby={titleId} tabIndex={-1} hidden={!open}>
+        dir={moduleMessages.dir} role="dialog" aria-modal={covers || undefined} aria-labelledby={titleId} tabIndex={-1}
+        hidden={!open}>
         <ChatFrame module={props} chat={chat} title={title} titleId={titleId} fieldRef={fieldRef}
           onClose={close} layer={layer} />
       </section>

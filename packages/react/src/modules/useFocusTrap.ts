@@ -1,7 +1,7 @@
-// Keeps the Tab key inside a layer while it is open, such as the full page mode, the lightbox of a question's
-// images or the connect window: Tab on the last control goes to the first, and Shift and Tab on the first goes
-// to the last. A layer that took the focus itself on open, as the connect window's card does, sends Shift and
-// Tab to its last control too, where the browser would leave the layer.
+// Keeps the Tab key inside a layer while it is open, such as a chat that covers the screen, the lightbox of a
+// question's images or the connect window: Tab on the last control goes to the first, and Shift and Tab on the
+// first goes to the last. A layer that took the focus itself on open, as the connect window's card does, sends
+// Shift and Tab to its last control too, where the browser would leave the layer.
 
 import { useEffect } from 'react';
 import type { RefObject } from 'react';
