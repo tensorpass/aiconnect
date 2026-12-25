@@ -57,6 +57,32 @@ test('an address in a value the Python SDK sends twice stays a link the answer m
   }
 });
 
+// The Python SDK gives each item of a list a block of its own, and a tool with no return type, or typed as a bare
+// `list`, sends no structured content beside them.
+test('a list of objects sent as one text block per item keeps each address a link the answer may give', () => {
+  const rows = ['oak', 'brass'].map((name) => ({ name, url: `https://www.shop.example/lamps/${name}` }));
+  const content = rows.map((row) => ({ type: 'text' as const, text: JSON.stringify(row, null, 2) }));
+  const text = toolResultText({ content });
+  assert.deepEqual(JSON.parse(text), { content: rows });
+  const introduced = toolResultText({ content: [{ type: 'text', text: 'Two lamps match.' }, ...content] });
+  assert.deepEqual(JSON.parse(introduced), { content: ['Two lamps match.', ...rows] });
+  for (const { url } of rows) {
+    assert.ok(linkAllowed(url, { toolResults: [text] }), url);
+    assert.ok(linkAllowed(url, { toolResults: [introduced] }), url);
+  }
+  assert.ok(!linkAllowed('https://elsewhere.example/', { toolResults: [text, introduced] }));
+  assert.equal(toolResultText({ content: [content[0]] }), content[0].text);
+});
+
+// `JSON.parse` rounds a number above 9007199254740991, and an order number is often longer.
+test('a list sent as one text block per item keeps each number as the tool wrote it', () => {
+  const rows = ['{"order": 1234567890123456789, "price": 10.00}', '{"order": 2, "price": 5.50}'];
+  const content = ['Two "open" orders.', ...rows].map((text) => ({ type: 'text' as const, text }));
+  const text = toolResultText({ content });
+  assert.equal(text, `{"content":["Two \\"open\\" orders.",${rows.join(',')}]}`);
+  assert.equal(JSON.parse(text).content.length, 3);
+});
+
 test('structured content that holds more than the text blocks is kept beside them', () => {
   const content = [{ type: 'text' as const, text: 'Open' }];
   for (const structuredContent of [{ result: ['Open', null] }, { result: [['Open']] }, { result: 'Open', until: 18 }]) {
