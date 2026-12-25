@@ -18,12 +18,27 @@ test('a computer gets one install link for its browser, opened beside the site',
   assert.equal(step.aside, undefined);
 });
 
-test('Safari, on a Mac as on an iPhone, tells a visitor who already added the wallet how to allow it', () => {
+test('Safari on a Mac tells a visitor who already added the wallet to allow it from the toolbar', () => {
   const mac = walletStep({ kind: 'install', browser: 'safari', url: 'https://tensorpass.app/wallet?browser=safari' },
     en);
-  const iphone = walletStep({ kind: 'iphoneSafari', appUrl: 'https://tensorpass.app/wallet?browser=safari' }, en);
   assert.equal(mac.aside, en.safariAlreadyAdded);
-  assert.equal(iphone.aside, en.safariAlreadyAdded);
+});
+
+test('Safari on an iPhone, whose toolbar shows no extension, sends that visitor to the Page Menu button', () => {
+  const route = { kind: 'iphoneSafari', appUrl: 'https://tensorpass.app/wallet?browser=safari' } as const;
+  assert.equal(walletStep(route, en).aside, 'Already added? Tap the Page Menu button in Safari\'s address bar, '
+    + 'tap AI Wallet and choose Always Allow on Every Website.');
+  for (const [locale, messages] of Object.entries(builtInMessages)) {
+    const { aside } = walletStep(route, messages);
+    assert.match(aside ?? '', /Safari.*AI Wallet/, locale);
+    assert.notEqual(aside, messages.safariAlreadyAdded, locale);
+  }
+});
+
+test('a site whose own messages have no line for the iPhone keeps its Safari line there', () => {
+  const own = { ...en, phone: { ...en.phone, alreadyAdded: undefined }, safariAlreadyAdded: 'Allow the wallet.' };
+  const step = walletStep({ kind: 'iphoneSafari', appUrl: 'https://tensorpass.app/wallet?browser=safari' }, own);
+  assert.equal(step.aside, 'Allow the wallet.');
 });
 
 test('Safari on an iPhone gets the app, and another browser hands the page to Safari then to the app', () => {
@@ -31,16 +46,16 @@ test('Safari on an iPhone gets the app, and another browser hands the page to Sa
   assert.deepEqual(safari.links.map(({ label, marks }) => [label, marks]), [['Get the TensorPass app', false]]);
   const other = walletStep({ kind: 'iphoneBrowser', safariUrl: 'x-safari-https://shop.example/', appUrl: APP_URL },
     en);
-  assert.equal(other.title, 'Continue in Safari or in AI Wallet');
+  assert.equal(other.title, 'Continue in Safari or in TensorPass');
   assert.equal(other.aside, undefined);
   assert.deepEqual(other.links.map(({ label, href, newTab, secondary }) => [label, href, newTab, secondary]), [
     ['Open in Safari', 'x-safari-https://shop.example/', false, false],
-    ['Open in AI Wallet', APP_URL, false, true],
+    ['Open in TensorPass', APP_URL, false, true],
   ]);
   assert.deepEqual(linkTarget(other.links[1]), {});
 });
 
-test('Safari\'s step on an iPad presenting as a Mac adds Open in AI Wallet, for Firefox, which looks the same', () => {
+test('Safari\'s step on an iPad presenting as a Mac adds Open in TensorPass, for Firefox, which looks the same', () => {
   const step = walletStep({
     kind: 'iphoneSafari', appUrl: 'https://tensorpass.app/wallet?browser=safari', appBrowserUrl: APP_URL,
   }, en);
@@ -48,15 +63,15 @@ test('Safari\'s step on an iPad presenting as a Mac adds Open in AI Wallet, for 
   assert.equal(step.aside, en.safariAlreadyAdded);
   assert.deepEqual(step.links.map(({ label, href, newTab, secondary }) => [label, href, newTab, secondary]), [
     ['Get the TensorPass app', 'https://tensorpass.app/wallet?browser=safari', true, false],
-    ['Open in AI Wallet', APP_URL, false, true],
+    ['Open in TensorPass', APP_URL, false, true],
   ]);
   assert.deepEqual(linkTarget(step.links[1]), {});
 });
 
 test('before iOS 17 another browser hands the page to the app alone', () => {
   const step = walletStep({ kind: 'iphoneBrowser', safariUrl: null, appUrl: APP_URL }, en);
-  assert.equal(step.title, 'Continue in AI Wallet');
-  assert.deepEqual(step.links.map(({ label }) => label), ['Open in AI Wallet']);
+  assert.equal(step.title, 'Continue in TensorPass');
+  assert.deepEqual(step.links.map(({ label }) => label), ['Open in TensorPass']);
 });
 
 test('Chrome on Android gets Use TensorPass, a button that hands the page to the app, and no link', () => {

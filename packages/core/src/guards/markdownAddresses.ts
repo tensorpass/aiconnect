@@ -8,7 +8,7 @@
 import { decodeCharacterReferences } from './characterReferences.ts';
 import { EMAIL_DOMAIN_START_SOURCE } from './emailAddresses.ts';
 import type { Finding } from './htmlAddresses.ts';
-import { matchesFrom, openSearch } from './openPattern.ts';
+import { matchesFrom, openAt, openSearch } from './openPattern.ts';
 import type { Matches } from './openPattern.ts';
 
 // A Markdown image: `![`, its text, which may run over several lines and hold brackets, as in `![a [b] c](`, and
@@ -136,13 +136,15 @@ const SLASHED_HOST = String.raw`\/\/(?=(?:[^\s\/?#@]*@)?localhost|[^\s\/?#.]+\.[
 // `//` written right after it, as in `[a](b)attacker.io/x` and `[a](b)//attacker.io/x`, which markdown-it links.
 const MARKDOWN_LINK = String.raw`(?<![\\\]])\[[^[\]\\\x60<>\n]{0,999}\]`
   + String.raw`\([^\s\p{Cc}()<>"'\x60\\:]{1,2048}(?:\s+(?:"[^"\n]{0,999}"|'[^'\n]{0,999}'))?\s*(?=\))`;
+// A host and its path, read from the host's first letter.
+const HOST = String.raw`(${HOST_LABELS}(?:${LINKIFY_TLD})(?::\d+)?)${HOST_END}(${HOST_PATH})?`;
 // An address WEB_ADDRESS reads is read whole and gives nothing here, since WEB_ADDRESS judges it, so a host written
 // in its query, as in `https://shop.io/a?u=docs.io/b`, which renderers link as part of it, is not read again. The
 // `ftp://`, link and `//` alternatives look back at the character before them, so each is tried only where its own
 // first character stands.
 const BARE_HOST = new RegExp(String.raw`https?:\/\/${BARE_ADDRESS}|(?<![a-z\d])ftp:\/\/${BARE_ADDRESS}`
   + String.raw`|${MARKDOWN_LINK}|(?<![^\p{Z}\p{P}\p{Cc}<>\uff5c\x60|~]|[:\/])(${SLASHED_HOST})`
-  + String.raw`|${HOST_START}(${HOST_LABELS}(?:${LINKIFY_TLD})(?::\d+)?)${HOST_END}(${HOST_PATH})?`, 'giu');
+  + String.raw`|${HOST_START}${HOST}`, 'giu');
 // A backslash before ASCII punctuation, which CommonMark reads as that character alone.
 const MARKDOWN_ESCAPE = /\\([!-/:-@[-\x60{-~])/g;
 // A backslash before a parenthesis or at a destination's end: CommonMark reads the parenthesis as part of the
@@ -159,6 +161,9 @@ const SEARCHES = {
   userInfoAddresses: openSearch(USER_INFO_ADDRESS),
   bareHosts: openSearch(BARE_HOST),
 };
+// A host alone, to tell whether the one just read may still grow. BARE_HOST cannot tell it from the character before
+// the host, since a `[` there may also open a link that stays unclosed for 999 characters.
+const HOST_SEARCH = openSearch(new RegExp(HOST, 'giu'));
 
 type Search = keyof typeof SEARCHES;
 
@@ -273,7 +278,8 @@ const FILE_EXTENSION = /^(?:md|py|rs|sh|pl|pm|so|mo|tf|mk|ac|am|cc|mm|ml|in)$/i;
 
 // The hosts written with no scheme that count as web addresses. Each is judged with `https://` before it, as the
 // modules open a `www.` address, so a host of the site or one the policy allows passes, where linkAllowed would read
-// `attacker.io/x` alone as a path of the site.
+// `attacker.io/x` alone as a path of the site. A host the next characters may still change is being written, as
+// `www.shop.co.` is before the `uk` of `www.shop.co.uk`, so it ends where the text does and a streamed check waits.
 function bareHostFindings(text: string, match: RegExpExecArray): Finding[] {
   const [whole, slashed, host, path] = match;
   const end = match.index + whole.length;
@@ -288,7 +294,10 @@ function bareHostFindings(text: string, match: RegExpExecArray): Finding[] {
   if (fileName ? path === undefined || path.startsWith('#') : path === undefined && name.split('.').length < 3) {
     return [];
   }
-  return [{ kind: 'address', value: `https://${withoutSentencePunctuation(host + (path ?? ''))}`, end }];
+  const written = host + (path ?? '');
+  const beingWritten = openAt(HOST_SEARCH, text, end - written.length);
+  return [{ kind: 'address', value: `https://${withoutSentencePunctuation(written)}`,
+    end: beingWritten ? text.length : end }];
 }
 
 // What each search's matches give, in the order a check of the whole answer judges them.

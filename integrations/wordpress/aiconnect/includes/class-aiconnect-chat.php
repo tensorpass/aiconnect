@@ -72,7 +72,7 @@ final class AIConnect_Chat {
 		AIConnect_Script::enqueue();
 		$element = array(
 			'variant'          => in_array( $settings['variant'], self::VARIANTS, true ) ? $settings['variant'] : 'popup',
-			'mcp'              => rest_url( AIConnect_Mcp::NAMESPACE . AIConnect_Mcp::ROUTE ),
+			'mcp'              => rest_url( AIConnect_Mcp::REST_NAMESPACE . AIConnect_Mcp::ROUTE ),
 			'system'           => '' !== $settings['system'] ? $settings['system'] : self::default_instructions(),
 			'heading'          => $settings['heading'],
 			'launcher-label'   => $settings['launcher_label'],

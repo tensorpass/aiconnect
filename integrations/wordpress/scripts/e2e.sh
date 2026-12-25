@@ -34,12 +34,24 @@ wp post create --post_type=post --post_status=publish --post_title='Cold proofin
   --post_content='<!-- wp:paragraph --><p>Proof the dough at 4 degrees for 14 hours.</p><!-- /wp:paragraph -->'
 wp post create --post_type=post --post_status=draft --post_title='Draft about rye bread' \
   --post_content='This draft stays out of the tools.'
+# A straight apostrophe in the title, which WordPress turns into the entity &#8217;.
+wp post create --post_type=post --post_status=publish --post_title="Don't rush the proof" \
+  --post_content='<!-- wp:paragraph --><p>Autolyse the flour and water for an hour before you add salt.</p><!-- /wp:paragraph -->'
+# A short page in Chinese, whose words mostly hold two characters.
+wp post create --post_type=page --post_status=publish --post_title='退课须知' \
+  --post_content='<!-- wp:paragraph --><p>课程开始前四十八小时取消，可全额退款。</p><!-- /wp:paragraph -->'
+# A page in Japanese that shares only です, "is", with a query about returns.
+wp post create --post_type=page --post_status=publish --post_title='お問い合わせ' \
+  --post_content='<!-- wp:paragraph --><p>電話の受付は平日の九時から五時までです。</p><!-- /wp:paragraph -->'
 # A page longer than one part of get_post, whose answer comes after the first part.
 questions="$(for n in $(seq 1 200); do
   printf '<!-- wp:paragraph --><p>Question %d: every class starts at nine and ends at noon.</p><!-- /wp:paragraph -->' "$n"
 done)"
 wp post create --post_type=page --post_status=publish --post_title='Class questions' \
   --post_content="$questions<!-- wp:paragraph --><p>Can I get a refund? Cancel up to 48 hours before a class for a full refund.</p><!-- /wp:paragraph -->"
+# A page in Burmese, whose vowels are combining marks, that holds two of the three words of a query.
+wp post create --post_type=page --post_status=publish --post_title='အတန်း မေးခွန်းများ' \
+  --post_content='<!-- wp:paragraph --><p>အတန်း မစမီ ၄၈ နာရီအလို ပယ်ဖျက်ပါက ငွေအပြည့် ပြန်အမ်းပါမည်။</p><!-- /wp:paragraph -->'
 wp post create --post_type=page --post_status=publish --post_name=ask --post_title='Ask the club' \
   --post_content='[aiconnect_chat variant="inline" heading="Ask the club"]'
 wp post create --post_type=page --post_status=publish --post_name=ask-block --post_title='Ask with the block' \
@@ -63,8 +75,10 @@ product --name='Trail Runner Shoes' --regular_price=120 --sale_price=89 --manage
   --description='Lightweight trail running shoes with a grippy outsole for wet paths.'
 socks="$(product --name='Trail Runner Socks' --regular_price=15 --in_stock=false)"
 shirt="$(product --name='Trail Runner Shirt' --type=variable \
-  --attributes='[{"name":"Size","options":["S","L"],"variation":true}]')"
+  --attributes='[{"name":"Size","options":["S","M","L"],"variation":true}]')"
 wp wc product_variation create "$shirt" --user=admin --regular_price=30 --attributes='[{"name":"Size","option":"S"}]'
+wp wc product_variation create "$shirt" --user=admin --regular_price=32 --in_stock=false \
+  --attributes='[{"name":"Size","option":"M"}]'
 wp wc product_variation create "$shirt" --user=admin --regular_price=35 --attributes='[{"name":"Size","option":"L"}]'
 product --name='Trail Runner Kit' --type=grouped --grouped_products="[$cap,$socks]"
 product --name='Trail Runner Laces' --regular_price=5 --manage_stock=true --stock_quantity=2
@@ -78,3 +92,14 @@ for format in always low_amount no_amount; do
   WP_WOOCOMMERCE="$format" npx playwright test -c "$here/playwright.config.ts" \
     --output "$here/test-results/woocommerce-$format" woocommerce.e2e "$@"
 done
+
+# Then with taxes on and each visitor located by country, where a page adds the tax of the visitor's country.
+# A new shop shows its visitors a coming soon page in place of its products until it is launched.
+wp option update woocommerce_coming_soon no
+wp option update woocommerce_calc_taxes yes
+wp option update woocommerce_tax_display_shop incl
+wp option update woocommerce_default_customer_address geolocation
+wp wc tax create --user=admin --country=DE --rate=19 --name=VAT
+wp wc tax create --user=admin --country=FR --rate=20 --name=VAT
+WP_WOOCOMMERCE=taxes npx playwright test -c "$here/playwright.config.ts" \
+  --output "$here/test-results/woocommerce-taxes" woocommerce.e2e "$@"

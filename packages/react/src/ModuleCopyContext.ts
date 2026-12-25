@@ -4,13 +4,13 @@
 
 import { createContext, useContext } from 'react';
 import { builtInModuleMessages } from './moduleMessages.ts';
-import type { ModuleMessages } from './moduleMessages.ts';
+import type { ModuleMessages, ModuleWords } from './moduleMessages.ts';
 import type { Locale } from './pickerMessages.ts';
 
 export interface ModuleCopy {
   // The page's language, which also formats sizes and numbers.
   locale: Locale;
-  moduleMessages: ModuleMessages;
+  moduleMessages: ModuleWords;
 }
 
 export const ModuleCopyContext = createContext<ModuleCopy | null>(null);

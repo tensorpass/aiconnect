@@ -15,13 +15,18 @@
 }
 
 /* Each paragraph takes the direction of its own first words, so an English answer reads left to
-   right inside a Hebrew module and the reverse. A list takes the direction of the text above it
+   right inside a Hebrew module and the reverse. A paragraph that names its direction, such as an Arabic
+   one that opens with a Latin name (textDirection.ts), keeps it. A list takes the direction of the text above it
    (textDirection.ts), so its numbers stay in one column. A browser gives a list item the alignment of
    its parent as a fixed side (text-align: match-parent), which Safari and Chrome up to 133 at least
    resolve to "right" in a right to left module, so an item aligns to its own start. */
 .aic-answer p,
 .aic-question {
   unicode-bidi: plaintext;
+}
+
+.aic-answer p[dir] {
+  unicode-bidi: isolate;
 }
 
 .aic-answer li {
@@ -42,6 +47,20 @@
 .aic-answer :is(strong, b) {
   color: var(--aic-ink);
   font-weight: 700;
+}
+
+/* Arabic has no italic, so its emphasised words stand upright and heavier than the words around them, `bolder`
+   rather than a fixed weight so they are never lighter than bold words around them. Inside bold words and headings
+   the difference shows only as far as the font has a heavier face. :where() keeps the weight of the selector
+   without the mark, so a site's own rule on `.aic-answer em` loaded after this stylesheet still wins. */
+.aic-answer em:where([data-arabic]) {
+  font-style: normal;
+  font-weight: bolder;
+}
+
+/* Bold words inside them are heavier in turn, where the 700 of bold words is the weight they already have. */
+.aic-answer :where(em[data-arabic]) strong {
+  font-weight: bolder;
 }
 
 /* The indent for the numbers and bullets is the item's margin, on the start side of the list. */
@@ -318,4 +337,9 @@
 .aic-answer[data-blocked] {
   color: var(--aic-muted);
   font-style: italic;
+}
+
+/* Arabic letters stay upright here too, and the muted colour alone sets the answer apart. */
+.aic-answer[data-blocked]:where([data-arabic]) {
+  font-style: normal;
 }

@@ -236,6 +236,35 @@ test('while streaming, a bare host waits for the character after it, and stops o
   assert.deepEqual(verdicts, [true, true, true, true, true, false]);
 });
 
+// The text so far may read as another host than the one being written: `www.shop.co.` before `uk`, `my.shop.com:`
+// before the port, `docs.partner.com/` before the path of a link a tool gave, or a name before the `@` of an email.
+test('an answer passes wherever a piece ends inside a host, a link or an email address it may give', () => {
+  const answers: [origin: string, answer: string][] = [
+    ['https://www.shop.co.uk', 'Go to www.shop.co.uk to see the range.'],
+    ['https://my.shop.com.au', 'Our returns page is at my.shop.com.au/returns, for every order.'],
+    ['https://my.shop.com:8443', 'Open my.shop.com:8443/cart now.'],
+    ['https://shop.example', 'Read docs.partner.com/guide first.'],
+    ['https://shop.example', 'Write to jane.doe.me@partner.com for help.'],
+  ];
+  const toolResults = ['{"url":"https://docs.partner.com/guide","email":"jane.doe.me@partner.com"}'];
+  for (const [origin, answer] of answers) {
+    for (let at = 1; at < answer.length; at += 1) {
+      const stream = createAnswerStream(() => ({ origin, toolResults }));
+      assert.deepEqual([stream.add(answer.slice(0, at)), stream.add(answer.slice(at))], [{ ok: true }, { ok: true }],
+        `${answer.slice(0, at)}|${answer.slice(at)}`);
+    }
+  }
+});
+
+test('a host of another site stops at the first character that ends it, whatever the pieces', () => {
+  const hosts = [['www.attacker.co.uk', ' '], ['a.attacker.com', '. '], ['[attacker.io/c?d=1', ' ']];
+  for (const [host, end] of hosts) {
+    const stream = createAnswerStream(() => SITE);
+    const verdicts = [...`Go to ${host}${end}`].map((character) => stream.add(character).ok);
+    assert.equal(verdicts.indexOf(false), verdicts.length - 1, host);
+  }
+});
+
 // The median processor time of a check of `text` while it streams, after one check that compiles the code.
 function checkTime(text: string): number {
   validateAnswer(text, SITE);

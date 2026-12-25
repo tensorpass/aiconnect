@@ -32,6 +32,10 @@ export interface ModuleMessages extends LauncherMessages, ApprovalMessages {
   thinking: string;
   toolRunning: string;
   toolDone: string;
+  // The line that holds the finished calls of an ended answer, two or more. `{count}` stands for their number.
+  // Optional, so a site that words the modules itself keeps typechecking. The provider lays the site's words over the
+  // built in ones, which fill this line.
+  toolsDone?: string;
   toolFailed: string;
   toolStopped: string;
   connect: string;
@@ -40,6 +44,8 @@ export interface ModuleMessages extends LauncherMessages, ApprovalMessages {
   // Shown in place of a question or an answer the chat's guards stopped, unless the site sets its own.
   guardQuestion: string;
   guardAnswer: string;
+  // Shown when a question, or an attached text, is over the length cap, so the visitor can shorten it.
+  guardTooLong: string;
   // The attachments: the attach button, the drop zone, the refusals and the chip of each file. `{size}`,
   // `{count}`, `{name}` and `{account}` stand for the size cap, a count, a file's name and the account. The count
   // of `attachRefusedCount` stands after a colon, where no noun has to agree with it, since a site may cap a
@@ -75,7 +81,10 @@ export interface ModuleMessages extends LauncherMessages, ApprovalMessages {
   credit: string;
 }
 
-const enModules: ModuleMessages = {
+// Every word of a language, as the modules read them once the site's words are laid over the built in ones.
+export type ModuleWords = Required<ModuleMessages>;
+
+const enModules: ModuleWords = {
   ...builtInLauncherMessages.en,
   ...builtInApprovalMessages.en,
   intro: 'What would you like to know?',
@@ -96,6 +105,7 @@ const enModules: ModuleMessages = {
   thinking: 'Thinking',
   toolRunning: 'running',
   toolDone: 'done',
+  toolsDone: '{count} steps done',
   toolFailed: 'Failed',
   toolStopped: 'Outcome unknown',
   connect: 'Connect your AI',
@@ -103,6 +113,7 @@ const enModules: ModuleMessages = {
   retry: 'Try again',
   guardQuestion: 'This chat answers questions about the site. Ask about what you are looking for here.',
   guardAnswer: 'This answer was held back because it broke the site\'s rules. Try asking another way.',
+  guardTooLong: 'This is too long to send. Shorten your question or the attached text and try again.',
   attach: 'Attach files',
   attachDrop: 'Drop to attach',
   attachRefusedType: 'This type of file cannot be attached. Choose another file.',
@@ -130,7 +141,7 @@ const enModules: ModuleMessages = {
   credit: 'AI features powered by TensorPass',
 };
 
-const frModules: ModuleMessages = {
+const frModules: ModuleWords = {
   ...builtInLauncherMessages.fr,
   ...builtInApprovalMessages.fr,
   intro: 'Que voulez-vous savoir\u00a0?',
@@ -151,6 +162,7 @@ const frModules: ModuleMessages = {
   thinking: 'Réflexion en cours',
   toolRunning: 'en cours',
   toolDone: 'terminé',
+  toolsDone: '{count} étapes terminées',
   toolFailed: 'Échec',
   toolStopped: 'Résultat inconnu',
   connect: 'Connecter votre IA',
@@ -158,6 +170,7 @@ const frModules: ModuleMessages = {
   retry: 'Réessayer',
   guardQuestion: 'Cette conversation répond aux questions sur le site. Demandez ce que vous cherchez ici.',
   guardAnswer: 'Cette réponse a été retenue, car elle enfreignait les règles du site. Reformulez votre question.',
+  guardTooLong: 'C\'est trop long pour être envoyé. Raccourcissez votre question ou le texte joint, puis réessayez.',
   attach: 'Joindre des fichiers',
   attachDrop: 'Déposez pour joindre',
   attachRefusedType: 'Ce type de fichier ne peut pas être joint. Choisissez un autre fichier.',
@@ -186,7 +199,7 @@ const frModules: ModuleMessages = {
   credit: 'Fonctions IA fournies par TensorPass',
 };
 
-const heModules: ModuleMessages = {
+const heModules: ModuleWords = {
   ...builtInLauncherMessages.he,
   ...builtInApprovalMessages.he,
   intro: 'מה תרצו לדעת?',
@@ -207,6 +220,7 @@ const heModules: ModuleMessages = {
   thinking: 'חושב',
   toolRunning: 'פועל',
   toolDone: 'הסתיים',
+  toolsDone: '{count} שלבים הושלמו',
   toolFailed: 'נכשל',
   toolStopped: 'התוצאה לא ידועה',
   connect: 'חיבור הבינה המלאכותית',
@@ -214,6 +228,7 @@ const heModules: ModuleMessages = {
   retry: 'ניסיון נוסף',
   guardQuestion: 'הצ׳אט הזה עונה על שאלות על האתר. שאלו על מה שאתם מחפשים כאן.',
   guardAnswer: 'התשובה הזו נעצרה כי היא חרגה מהכללים של האתר. נסו לשאול אחרת.',
+  guardTooLong: 'ההודעה ארוכה מדי לשליחה. קצרו את השאלה או את הטקסט המצורף ונסו שוב.',
   attach: 'צירוף קבצים',
   attachDrop: 'שחררו כדי לצרף',
   attachRefusedType: 'לא ניתן לצרף קובץ מסוג זה. בחרו קובץ אחר.',
@@ -241,7 +256,7 @@ const heModules: ModuleMessages = {
   credit: 'תכונות AI מופעלות על ידי TensorPass',
 };
 
-const arModules: ModuleMessages = {
+const arModules: ModuleWords = {
   ...builtInLauncherMessages.ar,
   ...builtInApprovalMessages.ar,
   intro: 'ماذا تريد أن تعرف؟',
@@ -262,6 +277,7 @@ const arModules: ModuleMessages = {
   thinking: 'يفكر',
   toolRunning: 'قيد التشغيل',
   toolDone: 'تم',
+  toolsDone: 'الخطوات المنجزة: {count}',
   toolFailed: 'فشل',
   toolStopped: 'النتيجة غير معروفة',
   connect: 'اربط الذكاء الاصطناعي الخاص بك',
@@ -269,6 +285,7 @@ const arModules: ModuleMessages = {
   retry: 'إعادة المحاولة',
   guardQuestion: 'تجيب هذه المحادثة عن أسئلة حول الموقع. اسأل عمّا تبحث عنه هنا.',
   guardAnswer: 'حُجبت هذه الإجابة لأنها خالفت قواعد الموقع. جرّب صياغة سؤالك بطريقة أخرى.',
+  guardTooLong: 'الرسالة أطول من أن تُرسل. اختصر سؤالك أو النص المرفق وحاول مرة أخرى.',
   attach: 'إرفاق ملفات',
   attachDrop: 'أفلت الملف لإرفاقه',
   attachRefusedType: 'لا يمكن إرفاق هذا النوع من الملفات. اختر ملفًا آخر.',
@@ -296,7 +313,7 @@ const arModules: ModuleMessages = {
   credit: 'ميزات الذكاء الاصطناعي من TensorPass',
 };
 
-const zhModules: ModuleMessages = {
+const zhModules: ModuleWords = {
   ...builtInLauncherMessages.zh,
   ...builtInApprovalMessages.zh,
   intro: '你想了解什么？',
@@ -317,6 +334,7 @@ const zhModules: ModuleMessages = {
   thinking: '思考中',
   toolRunning: '运行中',
   toolDone: '完成',
+  toolsDone: '已完成 {count} 个步骤',
   toolFailed: '失败',
   toolStopped: '结果未知',
   connect: '连接你的 AI',
@@ -324,6 +342,7 @@ const zhModules: ModuleMessages = {
   retry: '重试',
   guardQuestion: '这个对话回答有关本网站的问题。请询问你在这里要找的内容。',
   guardAnswer: '这个回答因违反网站规则而被拦下。请换一种方式提问。',
+  guardTooLong: '内容太长，无法发送。请缩短你的问题或附加的文本后重试。',
   attach: '添加文件',
   attachDrop: '松开即可添加',
   attachRefusedType: '无法添加此类型的文件。请选择其他文件。',
@@ -351,6 +370,6 @@ const zhModules: ModuleMessages = {
   credit: 'AI 功能由 TensorPass 提供',
 };
 
-export const builtInModuleMessages: Record<Locale, ModuleMessages> = {
+export const builtInModuleMessages: Record<Locale, ModuleWords> = {
   en: enModules, fr: frModules, he: heModules, ar: arModules, zh: zhModules,
 };

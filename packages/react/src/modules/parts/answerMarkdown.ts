@@ -22,7 +22,8 @@ import { addItemLine, addListItem, listItem } from './answerList.ts';
 import type { OpenItem } from './answerList.ts';
 import { readTable, waitsForTable } from './tableMarkdown.ts';
 import type { TableAlign, TableSource } from './tableMarkdown.ts';
-import { withDirection } from './textDirection.ts';
+import { nameMixedDirection, withDirection } from './textDirection.ts';
+import type { Direction } from './textDirection.ts';
 
 /** A list item: its words, and the blocks written under them, the lists nested in it and the paragraphs after them. */
 export interface ListItem {
@@ -31,8 +32,9 @@ export interface ListItem {
 }
 
 export type AnswerBlock =
-  | { kind: 'paragraph'; runs: InlineRun[] }
-  | { kind: 'heading'; runs: InlineRun[] }
+  // A paragraph or a heading names its direction where its first letter does not give it (nameMixedDirection).
+  | { kind: 'paragraph'; runs: InlineRun[]; dir?: Direction }
+  | { kind: 'heading'; runs: InlineRun[]; dir?: Direction }
   // A list's direction is that of the text above it, or of its own first letter (listDirection).
   | { kind: 'list'; ordered: boolean; start?: number; items: ListItem[]; dir?: 'rtl' | 'ltr' }
   | { kind: 'code'; language: string; text: string }
@@ -320,7 +322,12 @@ export function readLines(reading: Reading, above: AnswerBlock[] = [], afterBlan
     at += readLine(state, at);
     if (state.blocks.length > count) {
       starts.push(start);
+      // The block above has all its lines once another one opens.
+      nameMixedDirection(state.blocks, count - 1);
     }
+  }
+  if (starts.length > 0) {
+    nameMixedDirection(state.blocks, state.blocks.length - 1);
   }
   if (state.code) {
     closeCode(state.code);

@@ -1,5 +1,7 @@
-// The answer is closed to the browser's translator while it streams, since a translator replaces the text nodes React
-// still writes into, and open to it once it ends.
+// The mark that keeps Arabic letters upright in an answer: emphasised words and a stopped answer carry it when they
+// hold Arabic letters, whatever other script stands beside them, and carry none in the other scripts. The answer is
+// closed to the browser's translator while it streams, since a translator replaces the text nodes React still writes
+// into, and open to it once it ends.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -21,15 +23,31 @@ registerHooks({
   },
 });
 
-const parts = await import('../../parts.ts');
+const { AnswerText } = await import('./AnswerText.tsx');
 
-const drawn = (streaming: boolean) => renderToStaticMarkup(createElement(parts.PartsProvider, {
-  children: createElement(parts.AnswerText, { text: 'Yes, we ship to **France**.', streaming,
-    linkAllowed: () => false }),
-}));
+function draw(text: string, blocked = false, streaming = false): string {
+  return renderToStaticMarkup(createElement(AnswerText, {
+    text, blocked, streaming, linkAllowed: () => true,
+  }));
+}
+
+test('emphasised words that hold Arabic letters are marked, the other scripts are not', () => {
+  assert.match(draw('كتاب *قبل النوم* هادئ'), /<em data-arabic="true">قبل النوم<\/em>/);
+  assert.match(draw('Read *رواية Piranesi* tonight'), /<em data-arabic="true">رواية Piranesi<\/em>/);
+  assert.match(draw('*اقرأ **الليلة***'), /<em data-arabic="true">/);
+  assert.match(draw('اقرأ *Piranesi* الليلة'), /<em>Piranesi<\/em>/);
+  assert.match(draw('*לפני השינה*'), /<em>לפני השינה<\/em>/);
+});
+
+test('a stopped answer in Arabic is marked, one in English and an answer that was not stopped are not', () => {
+  const arabic = 'اسأل عمّا تبحث عنه هنا.';
+  assert.match(draw(arabic, true), /^<div class="aic-answer" data-blocked="true" data-arabic="true">/);
+  assert.match(draw('Ask about this site.', true), /^<div class="aic-answer" data-blocked="true">/);
+  assert.match(draw(arabic), /^<div class="aic-answer">/);
+});
 
 test('the answer is closed to the browser\'s translator while it streams, and open to it once it ends', () => {
-  assert.match(drawn(true), /<div class="aic-answer" translate="no">/);
-  assert.match(drawn(false), /<div class="aic-answer">/);
-  assert.doesNotMatch(drawn(false), /translate=/);
+  const text = 'Yes, we ship to **France**.';
+  assert.match(draw(text, false, true), /^<div class="aic-answer" translate="no">/);
+  assert.doesNotMatch(draw(text), /translate=/);
 });

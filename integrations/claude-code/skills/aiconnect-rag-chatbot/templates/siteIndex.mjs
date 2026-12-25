@@ -5,7 +5,7 @@
 /**
  * @typedef {{ url: string, title: string, text: string }} Page
  * @typedef {{ url: string, title: string, heading: string, text: string }} Passage
- * @typedef {Passage & { length: number, terms: Record<string, number> }} IndexedPassage
+ * @typedef {Passage & { headings?: string[], length: number, terms: Record<string, number> }} IndexedPassage
  * @typedef {{ builtAt: string, pages: number, averageLength: number,
  *   documentFrequency: Record<string, number>, passages: IndexedPassage[] }} SiteIndex
  */
@@ -94,14 +94,19 @@ function piecesOf(block) {
 
 // One page in passages of PASSAGE_CHARS at most: each passage keeps the heading it sits under, long
 // sections are cut at paragraph ends, and a paragraph longer than a passage at sentence ends.
-/** @param {Page} page @returns {Passage[]} */
+// `headings` lists the headings written since the passage before it, so a heading directly under another one, such as
+// "Price" under "Starter plan", keeps both. A passage that goes on with its section has none.
+/** @param {Page} page @returns {(Passage & { headings?: string[] })[]} */
 export function passagesOf(page) {
   const passages = [];
   let heading = page.title;
+  let headings = [];
   let buffer = '';
   const flush = () => {
     if (buffer.trim()) {
-      passages.push({ url: page.url, title: page.title, heading, text: buffer.trim() });
+      const opening = headings.length ? { headings } : {};
+      passages.push({ url: page.url, title: page.title, heading, ...opening, text: buffer.trim() });
+      headings = [];
     }
     buffer = '';
   };
@@ -110,6 +115,7 @@ export function passagesOf(page) {
     if (headingMatch) {
       flush();
       heading = headingMatch[1].trim();
+      headings.push(heading);
       continue;
     }
     for (const piece of piecesOf(block)) {
@@ -177,14 +183,17 @@ export function searchIndex(index, query, limit = 5) {
     .map(({ passage }) => ({ title: passage.title, heading: passage.heading, url: passage.url, text: passage.text }));
 }
 
-// A whole page of the index, by its address path, for a follow up question about one page.
+// A whole page of the index, by its address path, for a follow up question about one page. The headings that open
+// each passage are written back above it: without them, the plans of a pricing page come back as paragraphs with
+// nothing that says which plan each price belongs to.
 /** @param {SiteIndex} index @param {string} url @returns {Page | null} */
 export function pageText(index, url) {
   const passages = index.passages.filter((passage) => passage.url === url);
   if (!passages.length) {
     return null;
   }
-  return { title: passages[0].title, url, text: passages.map((passage) => passage.text).join('\n\n') };
+  const parts = passages.flatMap((passage) => [...(passage.headings ?? []), passage.text]);
+  return { title: passages[0].title, url, text: parts.join('\n\n') };
 }
 
 // One part of a page, from start, of size characters at most. A page that does not fit in one part gives

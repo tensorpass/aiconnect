@@ -14,14 +14,29 @@ import type { FormEvent, MouseEvent, ReactNode } from 'react';
 import type { ApprovalAnswer, ToolCall } from '@tensorpass/aiconnect';
 import type { ToolActivity } from '../../useAiChat.ts';
 import { useModuleCopy } from '../../ModuleCopyContext.ts';
+import { withHiddenShown } from './hiddenCharacters.ts';
+import { RIGHT_TO_LEFT } from './textDirection.ts';
 
 // What a call will do, drawn by the site from its own data, such as the book and the price of an order.
 export type ApprovalDetails = (call: ToolCall) => ReactNode;
 
 // A text that is empty or holds only spaces reads in quotes, and null reads null, since Approve sends them as the call
-// holds them.
-const fieldText = (value: unknown): string => (
+// holds them. A character that draws nothing reads as its code.
+const fieldText = (value: unknown): string => withHiddenShown(
   typeof value === 'string' && value.trim() !== '' ? value : JSON.stringify(value));
+
+// What a page read from the right puts out of order: Latin words, a signed or masked number such as -5 or **** 4242,
+// and a number in groups such as 0555 12 34 56 or 12 900. A time after its date is not a group.
+const OUT_OF_ORDER = /\p{L}|^[-+*•]|[\d)]\s(?!\d+:)\d/u;
+
+// On an Arabic or Hebrew page, such a value with no Arabic or Hebrew in it reads from left to right. Every other value
+// reads as its page does. The direction is on a <bdi>, since on the <dd> it would also move the value to the far side
+// of its column.
+function FieldValue({ text }: { text: string }) {
+  const { moduleMessages: { dir } } = useModuleCopy();
+  const leftToRight = dir === 'rtl' && OUT_OF_ORDER.test(text) && !RIGHT_TO_LEFT.test(text);
+  return leftToRight ? <bdi dir="ltr">{text}</bdi> : text;
+}
 
 // Each argument the call sends. An undefined value is left out, since the call's JSON drops it.
 function ArgumentFields({ args }: { args: Record<string, unknown> }) {
@@ -33,8 +48,8 @@ function ArgumentFields({ args }: { args: Record<string, unknown> }) {
     <dl className="aic-approval-fields">
       {fields.map(([name, value]) => (
         <div key={name}>
-          <dt>{name}</dt>
-          <dd>{fieldText(value)}</dd>
+          <dt>{withHiddenShown(name)}</dt>
+          <dd><FieldValue text={fieldText(value)} /></dd>
         </div>
       ))}
     </dl>

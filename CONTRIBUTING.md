@@ -44,7 +44,7 @@ Ilan posts personal updates for everyone who contributes here in [Updates from I
 
 ## What you can contribute to
 
-The Apache License 2.0 in `LICENSE` covers the whole repository: `packages/`, `apps/demo` and `integrations/wordpress`. Pull requests are welcome there.
+The Apache License 2.0 in `LICENSE` covers the whole repository: `packages/`, `apps/demo`, `examples/`, `integrations/` and the folders in the table under [Layout](#layout). Pull requests are welcome there.
 
 The docs at https://tensorpass.app/docs live with the website, which is not in this repository. For a correction to the docs, open an issue that names the page and the sentence.
 
@@ -94,7 +94,7 @@ The commands below are the ones the continuous integration job runs, in the same
 
 Run `npm run build` before `npm test`. One test of `@tensorpass/aiconnect-elements` measures the loader's size and bundles the stylesheet that the build of `@tensorpass/aiconnect-react` writes.
 
-`npm run dev` builds the four packages, since the demo imports their built files, then starts the demo, a bookshop playground on http://localhost:4605. It shows each interface module with `?module=panel`, `popup`, `inline`, `page` or `search`. A conversation in the demo needs AI Wallet installed in the browser, since the wallet holds the account that answers.
+`npm run dev` builds the four packages, since the demo imports their built files, then starts the demo, a bookshop playground on http://localhost:4605. It shows each interface module with `?module=panel`, `popup`, `inline`, `page` or `search`. To chat in the demo, use AI Wallet or sign in with OpenRouter in a browser without the extension. If the demo has a site key, that browser also offers TensorPass sign-in.
 
 ## Layout
 
@@ -105,8 +105,12 @@ Run `npm run build` before `npm test`. One test of `@tensorpass/aiconnect-elemen
 | `packages/elements` | The interface modules as Web Components in one script, and the small loader. |
 | `packages/design` | The `--aic-*` design tokens, the TensorPass mark as geometry and the providers' marks. |
 | `apps/demo` | The bookshop playground. |
+| `examples/web-components` | A bookshop page with a chat in Web Components and its own MCP server, which opens in StackBlitz. |
+| `examples/vue` | A Vue 3 app with a chat and a bookshop MCP server, the running version of the Vue quickstart. |
 | `integrations/wordpress` | The WordPress plugin. |
 | `integrations/claude-code` | The Claude Code plugin. Its `skills` folder holds the five Agent Skills, the only copy in the repository, which the plugin installs and `npx skills add tensorpass/aiconnect` reads. `.claude-plugin/marketplace.json` at the root lists the plugin. |
+| `scripts` | The checks of a release and of a package's install, the publishing scripts, and the release notes taken from the changelog. |
+| `mcp-registry` | The records of TensorPass's two MCP servers in the MCP Registry. |
 
 ## Rules the code follows
 
