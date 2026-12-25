@@ -9,9 +9,19 @@ A pull request from someone outside the maintainers goes through these steps bef
 3. The other writes the direction review: they say why merging the pull request matters for where the SDK and the apps are going, name the rule of the [direction of the project](#direction-of-the-project) it follows and give their arguments. One person cannot write both reviews.
 4. Both reviews follow the [review template](.github/REVIEW_TEMPLATE.md). A new commit makes the earlier reviews stale, so the two reviewers review the new commit again. A comment counts for the latest commit pushed before it was posted. The check `Peer review` adds the label `peer-approved` once the two reviews are on the latest commit. It reads a comment as soon as it is posted and a GitHub review within about 15 minutes.
 5. A maintainer then reviews the pull request and decides. A pull request without the two reviews on its latest commit is not considered.
-6. A bug report or a guard report that no pull request has named three hours after it was opened gets one comment inviting a pull request that fixes it, with this rule. A feature request gets none, since it waits for a maintainer's decision, and neither does an issue about AI Wallet, whose code is not public.
+6. A bug report or a guard report that no pull request has named three hours after it was opened gets one comment inviting a pull request that fixes it, with this rule and what makes [a real upgrade](#a-real-upgrade). A feature request gets none, since it waits for a maintainer's decision, and neither does an issue about AI Wallet, whose code is not public.
 
 The maintainers are the people who hold the repository: its owner, the members of the TensorPass organization and its collaborators. Their pull requests skip the two peer reviews, and their reviews do not count toward the two.
+
+## A real upgrade
+
+We merge a pull request when it makes AI Connect better for the people who use it. Check these three points before you write one, and answer them in its description:
+
+1. A visitor or a site meets the problem in ordinary use. Say who meets it, where, and how often.
+2. You saw the problem yourself in a real browser or a real app, and you show it with the steps, a screenshot or a recording.
+3. The change is small for what it brings. Count the code, the tests, the texts in five languages and the bytes every visitor downloads.
+
+We close a pull request opened for its own sake, even when its code is right. Such pull requests handle a value that no SDK, app or site sends, reword a text that already says it, add an option or an example no site asked for, or answer an issue their author opened a minute earlier with no person who met the problem.
 
 ## Direction of the project
 
@@ -34,7 +44,7 @@ Ilan posts personal updates for everyone who contributes here in [Updates from I
 
 ## What you can contribute to
 
-The Apache License 2.0 in `LICENSE` covers the whole repository: `packages/`, `apps/demo` and `integrations/wordpress`. Pull requests are welcome there.
+The Apache License 2.0 in `LICENSE` covers the whole repository: `packages/`, `apps/demo`, `examples/`, `integrations/` and the folders in the table under [Layout](#layout). Pull requests are welcome there.
 
 The docs at https://tensorpass.app/docs live with the website, which is not in this repository. For a correction to the docs, open an issue that names the page and the sentence.
 
@@ -95,8 +105,12 @@ Run `npm run build` before `npm test`. One test of `@tensorpass/aiconnect-elemen
 | `packages/elements` | The interface modules as Web Components in one script, and the small loader. |
 | `packages/design` | The `--aic-*` design tokens, the TensorPass mark as geometry and the providers' marks. |
 | `apps/demo` | The bookshop playground. |
+| `examples/web-components` | A bookshop page with a chat in Web Components and its own MCP server, which opens in StackBlitz. |
+| `examples/vue` | A Vue 3 app with a chat and a bookshop MCP server, the running version of the Vue quickstart. |
 | `integrations/wordpress` | The WordPress plugin. |
 | `integrations/claude-code` | The Claude Code plugin. Its `skills` folder holds the five Agent Skills, the only copy in the repository, which the plugin installs and `npx skills add tensorpass/aiconnect` reads. `.claude-plugin/marketplace.json` at the root lists the plugin. |
+| `scripts` | The checks of a release and of a package's install, the publishing scripts, and the release notes taken from the changelog. |
+| `mcp-registry` | The records of TensorPass's two MCP servers in the MCP Registry. |
 
 ## Rules the code follows
 
@@ -115,6 +129,10 @@ Conventions the existing code keeps, which a pull request should keep too:
 4. The public surface of a package is what its `src/index.ts` exports. A change to it needs the matching change in the reference docs, which a maintainer makes on the website.
 5. A text a visitor reads exists in English, French, Hebrew, Arabic and simplified Chinese. The messages of the connect window and of the modules live in `packages/react/src`.
 
+## Name the AI models you used
+
+Each issue, pull request and private report from someone outside the maintainers names every AI model that helped write it, its code, its tests or its text. The forms ask for them in their AI models field, and the pull request template in its AI models section. Name each model in full with its version, such as Claude Opus 5.5, Claude Haiku 5.5, GPT-5.5 or DeepSeek V3.2. A name that stops before the version, such as Claude or Claude Opus, is not enough. The effort level, such as medium or high, may follow the version. Each model gets its own line, whatever the number of models: the model, a colon, then the parts it wrote, as in "Claude Opus 5.5 medium: wrote the tests". Write none when no model helped. An AI agent that drafts an issue, a pull request or a review names its own model the same way. Either answer is welcome: it tells the reviewers where to look harder, and you remain the author of what you send. The check `Model disclosure` reads each pull request and issue a contributor opened after the rule took effect, on 24 December 2026 at 18:00 UTC. It comments until each line of its AI models section or field opens on a model with its version and says what the model wrote, after a colon, in parentheses or in a sentence, or until the answer says none.
+
 ## Report a bug
 
 Use the bug form. A report is read when it carries four things:
@@ -124,13 +142,13 @@ Use the bug form. A report is read when it carries four things:
 3. What you expected, and where the docs, a specification or the provider's API says so.
 4. What happened, pasted from your own run: the printed result, the error with its stack, the browser console, the request body or a screenshot.
 
-Search the open and closed issues and pull requests before you file, and link the related ones. A few lines of script with the output they printed are enough. A cause you describe without a run behind it gets the label `needs reproduction`.
+The form also asks for the AI models that helped, as [Name the AI models you used](#name-the-ai-models-you-used) says. Search the open and closed issues and pull requests before you file, and link the related ones. A few lines of script with the output they printed are enough. A cause you describe without a run behind it gets the label `needs reproduction`.
 
 A report that misses one of the four gets the label `needs reproduction` and a comment that names what is missing. It closes after 7 days without an answer, and it opens again when the missing part arrives. A report of the same bug as an open issue is closed as a duplicate with a link to the first one.
 
 ## Propose a feature
 
-Use the feature form, and wait for a maintainer to accept the proposal before you write the code. An accepted issue carries the label `accepted`. A proposal names the site or the product that needs it, the code a site would write and what you checked in the docs and the code.
+Use the feature form, and wait for a maintainer to accept the proposal before you write the code. An accepted issue carries the label `accepted`. A proposal names the site or the product that needs it, the code a site would write and what you checked in the docs and the code. It also names the AI models that helped write it, as [Name the AI models you used](#name-the-ai-models-you-used) says.
 
 Three kinds of request go elsewhere. An AI provider the wallet should hold goes to https://tensorpass.app/connectors/propose. A change to AI Wallet goes in an issue that describes what a site needs from the wallet, since the wallet's code is in its own repository. A correction to https://tensorpass.app/docs names the page and quotes the sentence.
 
@@ -153,7 +171,7 @@ An issue about a guard is filed with the Guard report form, whose fields are all
 4. Add a test beside the file it tests that fails on main and passes with your change. Paste the line it prints on main in the pull request.
 5. Run the five commands of the table above, the way the continuous integration job runs them, and tick them in the pull request. A box you tick is a command you ran in full.
 6. Describe what changed and why, in your own words.
-7. Say whether an AI tool wrote part of the code, the tests or the description, and which tool. Either answer is welcome. You remain the author: read every line you send and be ready to explain it in review.
+7. Fill the AI models section of the template with each model that wrote part of the code, the tests or the description, as [Name the AI models you used](#name-the-ai-models-you-used) says. You remain the author: read every line you send and be ready to explain it in review.
 8. Tick the licence box.
 
 Keep 3 pull requests open at most. A fourth waits with the label `queued` until one of the first three is merged or closed.
