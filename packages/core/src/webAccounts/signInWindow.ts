@@ -22,6 +22,9 @@ const RESULT_KEY = 'aiconnect:sign-in-result';
 const MESSAGE_TYPE = 'aiconnect:sign-in';
 // The state of the sign in whose popup is open, in localStorage, which the popup shares with its opener.
 const WINDOW_MARK = 'aiconnect:sign-in-window';
+// Every tab of the site shares that storage and may wait for a popup of its own, so a mark is kept under its state.
+// The latest mark is kept under the plain key too, for an answer that comes back without its state.
+const markKey = (state: string | null) => (state ? `${WINDOW_MARK}:${state}` : WINDOW_MARK);
 // How long a sign in waits for its answer before it expires.
 export const SIGN_IN_WAIT_MS = 10 * 60_000;
 // The sign in a page left for the provider's page in place of a popup, in sessionStorage.
@@ -173,22 +176,28 @@ function freshEntry<T extends { state: string }>(storage: () => Storage, key: st
   return null;
 }
 
-export function markWindow(mark: { state: string; account: WebAccountId } | null, now: number = Date.now()): void {
-  if (mark) {
-    keepEntry(() => localStorage, WINDOW_MARK, { state: mark.state, account: mark.account }, now);
-  } else {
+export function markWindow({ state, account }: { state: string; account: WebAccountId }, now = Date.now()): void {
+  keepEntry(() => localStorage, markKey(state), { state, account }, now);
+  keepEntry(() => localStorage, WINDOW_MARK, { state, account }, now);
+}
+
+// Clears the mark of the sign in that expects `state`. The latest mark stays when another tab's sign in wrote it.
+export function unmarkWindow(state: string): void {
+  attempt(() => localStorage.removeItem(markKey(state)));
+  if (freshEntry<WindowMark>(() => localStorage, WINDOW_MARK, Date.now())?.state === state) {
     attempt(() => localStorage.removeItem(WINDOW_MARK));
   }
 }
 
-// The popup sign in this origin marked less than SIGN_IN_WAIT_MS ago, if any.
-export function windowMark(now: number = Date.now()): WindowMark | null {
-  return freshEntry<WindowMark>(() => localStorage, WINDOW_MARK, now);
+// The popup sign in this origin marked less than SIGN_IN_WAIT_MS ago that `address` may answer, if any: the one of
+// the state it carries, or the latest when it carries none.
+export function windowMark(address: string, now = Date.now()): WindowMark | null {
+  return freshEntry<WindowMark>(() => localStorage, markKey(new URL(address).searchParams.get('state')), now);
 }
 
-// In the popup: clears the window mark, hands the answer to the page that opened it, by each way, then closes.
+// In the popup: clears its window mark, hands the answer to the page that opened it, by each way, then closes.
 export function returnToOpener(result: SignInResult): void {
-  markWindow(null);
+  unmarkWindow(result.state);
   const message = { type: MESSAGE_TYPE, ...result };
   attempt(() => window.opener?.postMessage(message, location.origin));
   if (typeof BroadcastChannel === 'function') {
@@ -250,7 +259,7 @@ export function forgetRedirected(): void {
 // Whether the page is the return of a sign in this origin started, in a popup or in the tab: the loader
 // then loads the client at once, since the sign in waits for it.
 export function isSignInReturn(address: string): boolean {
-  return Boolean(pendingAnswer(address, windowMark()) ?? pendingAnswer(address, redirectedSignIn()));
+  return Boolean(pendingAnswer(address, windowMark(address)) ?? pendingAnswer(address, redirectedSignIn()));
 }
 
 // Takes the callback's parameters out of the address bar, leaving the page where it was.

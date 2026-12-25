@@ -351,7 +351,7 @@ test('a state-less callback does not intercept a TensorPass sign in, and returns
   const opener = source();
   await opener.web.signIn('tensorpass');
   const state = new URL(browser.popups[0].location.href).searchParams.get('state')!;
-  assert.equal(windowMark()?.account, 'tensorpass');
+  assert.equal(windowMark(location.href)?.account, 'tensorpass');
 
   location.href = `${ORIGIN}/?error=access_denied`;
   assert.equal(isSignInReturn(location.href), false);
@@ -386,11 +386,11 @@ test('leaving the opener page or letting the window mark expire clears it so str
 
   // An expired or legacy plain-string mark is discarded on read.
   markWindow({ state: 'old-state', account: 'openrouter' }, 1_000);
-  assert.equal(windowMark(1_000 + SIGN_IN_WAIT_MS), null);
+  assert.equal(windowMark(location.href, 1_000 + SIGN_IN_WAIT_MS), null);
   assert.equal(localStorage.getItem('aiconnect:sign-in-window'), null);
 
   localStorage.setItem('aiconnect:sign-in-window', 'legacy-plain-state');
-  assert.equal(windowMark(), null);
+  assert.equal(windowMark(location.href), null);
   assert.equal(localStorage.getItem('aiconnect:sign-in-window'), null);
 });
 

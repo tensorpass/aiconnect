@@ -39,7 +39,7 @@ function showCloseLine(): void {
 // Runs on the return page's load and answers what the page was: a popup's return, a tab's return, or a
 // visit with no sign in waiting, which leaves the page as it is.
 export function finishSignIn(): SignInReturn {
-  const answer = pendingAnswer(location.href, windowMark());
+  const answer = pendingAnswer(location.href, windowMark(location.href));
   if (answer) {
     returnToOpener(answer);
     if (!window.closed) {
