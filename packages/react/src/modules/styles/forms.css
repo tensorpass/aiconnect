@@ -227,8 +227,8 @@
   font-size: 17px;
 }
 
-/* The breakpoint is COVERS_SCREEN of mediaQuery.ts, under which the page behind is held. */
-@media (max-width: 640px) {
+/* The breakpoint is COVERS_SCREEN of mediaQuery.ts, on which the page behind is held. */
+@media (max-width: 640px), (max-width: 960px) and (max-height: 480px) and (pointer: coarse) {
   .aic-panel,
   .aic-popup {
     inset: var(--aic-viewport-top, 0px) 0 auto;
