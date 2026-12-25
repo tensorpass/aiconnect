@@ -168,10 +168,13 @@ function leftBehind(kept: KeptChat, keptFor: string | null | undefined): boolean
 // Takes back what an earlier page kept under `key`, when the account that answers this page may go on with it. A
 // conversation of another account, or of another sign in, is forgotten, since its questions and its tools' results
 // belong to that sign in. The free answers leave it instead, for its account to take back once it connects, and get
-// null.
+// null. The calls of its last answer wait for the tool source only on a page that asked nothing yet. A question the
+// page already sent comes after them, and resuming them would stop its answer and write into its turn, so they get the
+// interrupted result within their own exchange.
 function takeBack(key: string, answering: Answerer, kept: KeptChat, conversationRef: RefObject<string | null>):
   boolean | null {
-  const saved = readConversation(key, undefined, kept.resumes);
+  const asked = kept.turnStarts.current.length > 0;
+  const saved = readConversation(key, undefined, kept.resumes && !asked);
   if (!saved) {
     return false;
   }

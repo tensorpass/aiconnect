@@ -212,21 +212,23 @@ function useRuns(contextOf: (connection: SendContext['connection']) => SendConte
 }
 
 // Once the page took back a conversation whose last answer's calls wait for their result, continues that turn once
-// (chatRun.ts): the run it starts asks the tool source for each result.
+// (chatRun.ts): the run it starts asks the tool source for each result. The calls of an answer that runs on this page
+// have no result yet either, and wait for no one: resuming them would stop that answer and cancel its tools.
 function useResumedCalls(restored: boolean, chat: ChatState,
   contextOf: (connection: SendContext['connection']) => SendContext, left: RefObject<boolean>) {
   const { client } = useAiConnect();
   const resumedRef = useRef(false);
-  const { transcriptRef } = chat;
+  const { transcriptRef, runningRef } = chat;
   useEffect(() => {
     const connection = answeringState(client.state);
+    const running = runningRef.current?.controller.signal.aborted === false;
     const waiting = waitingCalls(transcriptRef.current);
-    if (!restored || resumedRef.current || left.current || !connection || waiting.length === 0) {
+    if (!restored || resumedRef.current || left.current || running || !connection || waiting.length === 0) {
       return;
     }
     resumedRef.current = true;
     void resumeWaitingCalls(contextOf(connection), waiting);
-  }, [restored, client, contextOf, left, transcriptRef]);
+  }, [restored, client, contextOf, left, transcriptRef, runningRef]);
 }
 
 // What takes turns back: `reset` starts the conversation again, and the answer it ran and the one that answer stopped

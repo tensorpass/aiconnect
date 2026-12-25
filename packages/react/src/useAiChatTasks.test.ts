@@ -2,7 +2,7 @@
 // read from `useAiChat` on the stand-ins of React (chatHook.testing.ts): a page that loads while the call runs asks the
 // source for its result, continues the turn with the model's answer and runs the tool no second time; a chat that
 // leaves the page, as on a route change, leaves the call waiting for the page that shows it next; and a source with no
-// `resume` gives such a call the interrupted result.
+// `resume`, or a question asked once React hid the chat and showed it again, gives such a call the interrupted result.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -200,3 +200,114 @@ test('a page the free answers answer asks the source for the result of their con
     assert.equal(read.length, 1, 'the model reads the result, not a call without one');
     assert.match(read[0], /Report: 12 pages/);
   });
+
+test('a chat hidden while a call runs and shown again gives the call a result before the next question', async (t) => {
+  openTab(t);
+  const asked = session(() => asking([REPORT]), (request) => answer(request, 'I cannot tell yet.'));
+  const { tools, runs } = source(() => null);
+  connect(asked.session);
+  const page = useRenderedChat({ system: SYSTEM, tools });
+  await settle();
+  void page.send('Build the yearly report');
+  await settle();
+  // React runs the cleanups as it hides the chat and the effects as it shows it, and keeps the state.
+  const shown = useRenderedChat({ system: SYSTEM, tools });
+  await settle();
+  await shown.send('Is it ready?');
+  assert.deepEqual(asked.requests[1].messages.map(({ role }) => role), [
+    'system', 'user', 'assistant', 'tool', 'user',
+  ]);
+  assert.match(String(asked.requests[1].messages[3].content), /interrupted/);
+  assert.equal(runs.length, 1);
+});
+
+const rolesOf = (messages: { role: string }[]) => messages.map(({ role }) => role);
+const keptRoles = (tab: Map<string, string>) => keptOf(tab).exchanges.map(rolesOf);
+
+test('a question asked before the page takes its conversation back is answered, and the old call waits no more',
+  async (t) => {
+    const tab = openTab(t);
+    tab.set(KEY, leftRunning());
+    const later = session((request) => answer(request, 'From nine to five.'));
+    connect(later.session);
+    const { client } = cells.context as { client: AiConnect };
+    const { promise: settled, resolve: settleState } = Promise.withResolvers<void>();
+    Object.assign(client, { settledState: async () => {
+      await settled;
+      return client.state;
+    } });
+    const { tools } = source(() => Promise.resolve('Report: 12 pages'));
+    const sent = useRenderedChat({ system: SYSTEM, tools }).send('When do you open?');
+    settleState();
+    await sent;
+    assert.deepEqual(rolesOf(later.requests[0].messages), ['system', 'user', 'assistant', 'tool', 'user']);
+    // The chat keeps the conversation at the render that follows its answer.
+    useRenderedChat({ system: SYSTEM, tools });
+    assert.deepEqual(keptRoles(tab), [['user', 'assistant', 'tool'], ['user', 'assistant']]);
+  });
+
+// A page the free answers of `free` answer until the function it returns connects the visitor's wallet, `wallet`.
+function freeUntilConnected(free: ProviderSession, wallet: ProviderSession): () => void {
+  connect(wallet);
+  const { client } = cells.context as { client: AiConnect & { state: ConnectionState } };
+  const connected = client.state;
+  const followers: ((state: ConnectionState) => void)[] = [];
+  Object.assign(client, {
+    state: { status: 'noWallet', free: { session: free, left: 2 } }, settledState: async () => client.state,
+    subscribe: (follower: (state: ConnectionState) => void) => {
+      followers.push(follower);
+      return () => undefined;
+    },
+  });
+  return () => {
+    client.state = connected;
+    followers.forEach((follow) => follow(connected));
+  };
+}
+
+test('a conversation taken back after a free answer keeps each result in the exchange of its call', async (t) => {
+  const tab = openTab(t);
+  tab.set(KEY, leftRunning());
+  const free = session((request) => answer(request, 'From nine to five.'));
+  const wallet = session((request) => answer(request, 'Yes, on Sundays too.'));
+  const connectWallet = freeUntilConnected(free.session, wallet.session);
+  const { tools } = source(() => Promise.resolve('Report: 12 pages'));
+  const chat = useRenderedChat({ system: SYSTEM, tools });
+  await settle();
+  await chat.send('When do you open?');
+  connectWallet();
+  await chat.send('On Sundays too?');
+  assert.deepEqual(rolesOf(wallet.requests[0].messages), [
+    'system', 'user', 'assistant', 'tool', 'user', 'assistant', 'user',
+  ]);
+  useRenderedChat({ system: SYSTEM, tools });
+  assert.deepEqual(keptRoles(tab), [['user', 'assistant', 'tool'], ['user', 'assistant'], ['user', 'assistant']]);
+});
+
+test('a tool that runs when the page takes its conversation back runs to its end', async (t) => {
+  const tab = openTab(t);
+  tab.set(KEY, leftRunning());
+  const free = session(() => asking([{ ...REPORT, id: 'r2' }]), (request) => answer(request, 'The report is ready.'));
+  const connectWallet = freeUntilConnected(free.session, session((request) => answer(request, 'Resumed.')).session);
+  const { promise: built, resolve: build } = Promise.withResolvers<string>();
+  const { promise: started, resolve: start } = Promise.withResolvers<AbortSignal | undefined>();
+  const tools: ToolSource = { ...source(() => null).tools, callTool: async (_name, _args, options) => {
+    start(options?.signal);
+    return built;
+  } };
+  const chat = useRenderedChat({ system: SYSTEM, tools });
+  await settle();
+  const sent = chat.send('Build it again');
+  const signal = await started;
+  connectWallet();
+  // React runs the effects of the render that follows, and unmounts none of the chat's own.
+  cells.cursor = 0;
+  cells.effects = [];
+  useAiChat({ system: SYSTEM, tools });
+  cells.effects.find((effect) => String(effect).includes('resumedRef'))!();
+  const stopped = signal?.aborted;
+  build('Report: 14 pages');
+  await sent;
+  assert.equal(stopped, false, 'the visitor pressed no Stop');
+  assert.match(String(free.requests[1].messages.at(-1)!.content), /Report: 14 pages/);
+});

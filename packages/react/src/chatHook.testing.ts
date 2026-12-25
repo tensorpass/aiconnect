@@ -1,7 +1,7 @@
-// The stand-ins of React's state and of `useAiConnect` that `useAiChat.ts`, `useKeptConversation.ts` and
-// `cosignWatch.ts` run on in the tests of the hook, with the sessions and the connected page the tests share. A test
-// module, left out of the build: it loads the hook once its stand-ins are in place, so a test imports the hook from
-// here.
+// The stand-ins of React's state and of `useAiConnect` that `useAiChat.ts`, `useKeptConversation.ts`, `cosignWatch.ts`
+// and the modules' `useModuleChat.ts` run on in the tests of the hooks, with the sessions and the connected page the
+// tests share. A test module, left out of the build: it loads the hooks once its stand-ins are in place, so a test
+// imports a hook from here.
 
 import { registerHooks } from 'node:module';
 import type { AiConnect, ChatRequest, ChatResponse, ConnectionState, ProviderSession } from '@tensorpass/aiconnect';
@@ -42,6 +42,14 @@ export function useRef(initial) {
   }
   return cells.values[index];
 }
+export function useMemo(make, deps) {
+  const index = cells.cursor++;
+  const held = cells.values[index];
+  if (!held || deps.some((dep, at) => !Object.is(dep, held.deps[at]))) {
+    cells.values[index] = { deps, value: make() };
+  }
+  return cells.values[index].value;
+}
 export function useCallback(callback) {
   return callback;
 }
@@ -52,14 +60,19 @@ export const useLayoutEffect = useEffect;
 `;
 const providerStandIn = 'export function useAiConnect() { return globalThis.aiChatTestCells.context; }';
 
+// The files whose React and provider the stand-ins replace.
+const HOOK_FILES = [
+  '/useAiChat.ts', '/useKeptConversation.ts', '/cosignWatch.ts', '/modules/parts/useModuleChat.ts',
+];
+
 registerHooks({
   resolve(specifier, context, nextResolve) {
     const parent = context.parentURL ?? '';
-    if (['/useAiChat.ts', '/useKeptConversation.ts', '/cosignWatch.ts'].some((name) => parent.endsWith(name))) {
+    if (HOOK_FILES.some((name) => parent.endsWith(name))) {
       if (specifier === 'react') {
         return { url: `data:text/javascript,${encodeURIComponent(reactStandIn)}`, shortCircuit: true };
       }
-      if (specifier === './AiConnectProvider.tsx') {
+      if (specifier.endsWith('/AiConnectProvider.tsx')) {
         return { url: `data:text/javascript,${encodeURIComponent(providerStandIn)}`, shortCircuit: true };
       }
     }
@@ -68,6 +81,7 @@ registerHooks({
 });
 
 export const { useAiChat, useChatKeptUnder } = await import('./useAiChat.ts');
+export const { useModuleChat } = await import('./modules/parts/useModuleChat.ts');
 const { useConversationKey } = await import('./useKeptConversation.ts');
 
 // The chat as the modules hold it, under the cells `useAiChat` takes, with the continuation of their Try again.
@@ -106,7 +120,10 @@ export function connect(session: ProviderSession, link: Partial<ConnectionState 
   cells.effects = [];
   const reads = { image: false, pdf: false };
   const state = { status: 'connected', providerName: 'Claude', model: 'm', session, reads, ...link };
-  const client = { state, settledState: async () => state, subscribe: () => () => undefined } as unknown as AiConnect;
+  const client = {
+    state, settledState: async () => state, subscribe: () => () => undefined,
+    carryQuestion: () => undefined, onCarriedQuestion: () => () => undefined,
+  } as unknown as AiConnect;
   cells.context = {
     client, state, moduleMessages: builtInModuleMessages.en, failureMessages: builtInFailureMessages.en,
   };

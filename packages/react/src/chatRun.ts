@@ -19,6 +19,7 @@ import type {
 } from '@tensorpass/aiconnect';
 import { partsForModel, UNKNOWN_READS } from '@tensorpass/aiconnect/attachments';
 import { runApproval, withActivity } from './chatApproval.ts';
+import { withInterruptedResults } from './interruptedCalls.ts';
 import { failureText } from './messages.ts';
 import type { FailureMessages, ModuleMessages } from './messages.ts';
 import { recordedGuard, recordedSession, RunRecord } from './runRecord.ts';
@@ -313,12 +314,16 @@ const withoutAllowAnyway = (turn: ChatTurn): ChatTurn => (turn.tools.some((activ
 
 // Opens the run's turn. A question's turn holds the messages from the end of the transcript on, since the run
 // before it has ended and written all it keeps, whatever its calls became: run, refused by a rule, declined,
-// interrupted or never started.
+// interrupted or never started. A call may still wait for its result there, left to a page that never asked the source
+// for it: React hid the chat and showed it again, or the visitor asked before the page connected. The question ends
+// that wait, so the call gets the interrupted result first. Without it the model would get a call with no result,
+// which Anthropic refuses with a 400.
 function openTurn({ setTurns, transcript, turnStarts }: SendContext, opening: TurnOpening): void {
   if ('continued' in opening) {
     setTurns((current) => updateLast(current, opening.continued));
     return;
   }
+  transcript.current = withInterruptedResults(transcript.current);
   turnStarts.current = [...turnStarts.current, transcript.current.length];
   setTurns((current) => [...current.map(withoutAllowAnyway), opening.asked]);
 }
