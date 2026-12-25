@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WALLET_STORES } from './visitorBrowser.ts';
-import { androidBrowserOf, iosBrowserOf, walletRouteOf } from './walletRoute.ts';
+import { androidBrowserOf, iosBrowserOf, visitorWalletRoute, walletRouteOf } from './walletRoute.ts';
 import type { BrowserSignals } from './visitorBrowser.ts';
 
 const PAGE = 'https://shop.example/books?q=sea&lang=fr#top';
@@ -203,5 +203,55 @@ test('Firefox on an iPad, which sends Safari\'s Mac user agent, gets Safari\'s r
   });
   assert.deepEqual(walletRouteOf(signals(firefoxIpad, { touchPoints: 0 }), PAGE), {
     kind: 'install', browser: 'safari', url: 'https://tensorpass.app/wallet?browser=safari',
+  });
+});
+
+// Exercise the public entry point against browser globals rather than passing signals directly.
+function withVisitor(navigator: unknown, location: unknown, check: () => void): void {
+  const originals = ['navigator', 'location'].map((key) => Object.getOwnPropertyDescriptor(globalThis, key));
+  try {
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: navigator });
+    Object.defineProperty(globalThis, 'location', { configurable: true, value: location });
+    check();
+  } finally {
+    for (const [index, key] of ['navigator', 'location'].entries()) {
+      const original = originals[index];
+      if (original) {
+        Object.defineProperty(globalThis, key, original);
+      } else {
+        Reflect.deleteProperty(globalThis, key);
+      }
+    }
+  }
+}
+
+test('visitorWalletRoute uses the general install page when there is no visitor', () => {
+  withVisitor(undefined, undefined, () => {
+    assert.deepEqual(visitorWalletRoute(), {
+      kind: 'install', browser: 'other', url: 'https://tensorpass.app/wallet',
+    });
+  });
+});
+
+test('visitorWalletRoute preserves a real page address in both iPhone handover links', () => {
+  const page = 'https://shop.example/café?q=a%26b&lang=fr#fiche';
+  withVisitor({ userAgent: CHROME_IOS }, { href: page }, () => {
+    const route = visitorWalletRoute();
+    assert.equal(route.kind, 'iphoneBrowser');
+    if (route.kind === 'iphoneBrowser') {
+      assert.equal(route.safariUrl, 'x-safari-' + page);
+      assert.equal(new URL(route.appUrl).searchParams.get('url'), page);
+    }
+  });
+});
+
+test('visitorWalletRoute reads frozen Android platform and desktop-mode signals from navigator', () => {
+  withVisitor({
+    userAgent: LINUX_CHROME,
+    platform: DESKTOP_SITE.platform,
+    maxTouchPoints: 5,
+    userAgentData: { brands: [{ brand: 'Chromium' }], mobile: false },
+  }, { href: PAGE }, () => {
+    assert.deepEqual(visitorWalletRoute(), { kind: 'androidApp' });
   });
 });
