@@ -14,11 +14,16 @@
 // is. A card's fields are the site's own word, read only to offer the server and to reach it: the tools and
 // what they do come from the server itself once connected.
 
+import { parsedAddress } from './address.ts';
 import type { McpFetch } from './mcpToolSource.ts';
 
+// The `rel` of the page's `<link>` element that names the site's MCP server.
 export const MCP_LINK_REL = 'mcp';
+// The path of an origin's AI Catalog.
 export const AI_CATALOG_PATH = '/.well-known/ai-catalog.json';
+// The media type of a Server Card.
 export const SERVER_CARD_TYPE = 'application/mcp-server-card+json';
+// The media type of an AI Catalog.
 export const AI_CATALOG_TYPE = 'application/ai-catalog+json';
 
 // The most characters a card or a catalog may hold. A larger document is not read: its body is read as it comes
@@ -30,6 +35,9 @@ const MAX_DOCUMENT_BYTES = MAX_DOCUMENT_CHARACTERS * 4;
 
 // The most cards one catalog has read, so a catalog with many entries costs a bounded number of requests.
 const MAX_CATALOG_CARDS = 8;
+
+// The schemes a card or a catalog is read over.
+const WEB_SCHEMES = ['https:', 'http:'];
 
 // An MCP server a site publishes, as its card describes it.
 export interface DiscoveredMcpServer {
@@ -45,6 +53,7 @@ export interface DiscoveredMcpServer {
   found: 'link' | 'catalog';
 }
 
+// What discovery reads: the page's origin, its `<link rel="mcp">` addresses, a fetch and a stop signal.
 export interface McpDiscoveryOptions {
   // The origin of the page, such as `https://example.com`.
   origin: string;
@@ -82,7 +91,7 @@ function usableEndpoint(remote: unknown, pageScheme: string): string | null {
   if (headers.some(requiresHeader)) {
     return null;
   }
-  const url = URL.parse(remote.url);
+  const url = parsedAddress(remote.url);
   const schemes = pageScheme === 'http:' ? ['https:', 'http:'] : ['https:'];
   return url && schemes.includes(url.protocol) ? url.href : null;
 }
@@ -95,7 +104,7 @@ export function serverOfCard(card: unknown, pageOrigin: string): ServerOfCard | 
   if (!isRecord(card) || !isText(card.name) || !isText(card.description) || !Array.isArray(card.remotes)) {
     return null;
   }
-  const pageScheme = URL.parse(pageOrigin)?.protocol ?? 'https:';
+  const pageScheme = parsedAddress(pageOrigin)?.protocol ?? 'https:';
   const endpoint = card.remotes.map((remote) => usableEndpoint(remote, pageScheme)).find(Boolean);
   if (!endpoint) {
     return null;
@@ -180,8 +189,9 @@ async function readDocument(url: string, accept: string, { fetch, signal }: McpD
 async function serverAt(
   url: string, base: string, found: DiscoveredMcpServer['found'], options: McpDiscoveryOptions,
 ): Promise<DiscoveredMcpServer | null> {
-  const address = URL.parse(url, base);
-  if (!address || !['https:', 'http:'].includes(address.protocol)) {
+  // A full address stands without a base, which the origin `null` of a sandboxed frame cannot be.
+  const address = parsedAddress(url, base) ?? parsedAddress(url);
+  if (!address || !WEB_SCHEMES.includes(address.protocol)) {
     return null;
   }
   const server = serverOfCard(await readDocument(address.href, SERVER_CARD_TYPE, options), options.origin);
@@ -189,7 +199,13 @@ async function serverAt(
 }
 
 async function fromCatalog(options: McpDiscoveryOptions): Promise<DiscoveredMcpServer | null> {
-  const catalogUrl = new URL(AI_CATALOG_PATH, options.origin).href;
+  // An origin that is no web address has no catalog to ask: a sandboxed frame and a `data:` page report the
+  // origin `null`, which names no host, and a file has none either.
+  const catalogAddress = parsedAddress(AI_CATALOG_PATH, options.origin);
+  if (!catalogAddress || !WEB_SCHEMES.includes(catalogAddress.protocol)) {
+    return null;
+  }
+  const catalogUrl = catalogAddress.href;
   const catalog = await readDocument(catalogUrl, `${AI_CATALOG_TYPE}, application/json`, options);
   for (const entry of cardEntriesOf(catalog).slice(0, MAX_CATALOG_CARDS)) {
     const server = 'url' in entry
