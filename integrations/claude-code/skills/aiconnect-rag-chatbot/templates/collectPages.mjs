@@ -218,7 +218,13 @@ async function sitemapUrls(sitemapUrl) {
   const xml = await response.text();
   const locations = [...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)].map((match) => decodeEntities(match[1]));
   if (/<sitemapindex\b/i.test(xml)) {
-    const nested = await Promise.all(locations.map(sitemapUrls));
+    // The <loc> of each sitemap in an index names the live host, as next-sitemap, Astro and Gatsby write it.
+    // It is read from the host the index was read from, as the pages are, so a build against a local server
+    // stays on that server (issue #1436).
+    const nested = await Promise.all(locations.map((location) => {
+      const { pathname, search } = new URL(location);
+      return sitemapUrls(new URL(pathname + search, sitemapUrl));
+    }));
     return nested.flat();
   }
   return locations;

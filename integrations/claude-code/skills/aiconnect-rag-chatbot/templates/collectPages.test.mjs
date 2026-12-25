@@ -277,3 +277,34 @@ test('collectPages titles each page and leaves out the pages a site keeps out of
     { url: '/menu', title: 'Menu', text: '# Menu\n\nTea is 3 euros.' },
   ]);
 });
+
+// next-sitemap, Astro and Gatsby write a sitemap index whose <loc>s name the live host. Before the first
+// deploy that host serves nothing, and after one it serves the deployed copy: either way the sitemaps of the
+// index are read from the host the index was read from (issue #1436).
+test('the sitemaps of a sitemap index are read from the host the index came from', async (t) => {
+  const index = '<?xml version="1.0"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+    + '<sitemap><loc>https://shop.example/sitemap-0.xml</loc></sitemap>'
+    + '<sitemap><loc>https://shop.example/sitemap-1.xml?part=2</loc></sitemap></sitemapindex>';
+  const served = {
+    '/sitemap.xml': index,
+    '/sitemap-0.xml': '<?xml version="1.0"?><urlset><url><loc>https://shop.example/hours</loc></url></urlset>',
+    '/sitemap-1.xml?part=2':
+      '<?xml version="1.0"?><urlset><url><loc>https://shop.example/menu</loc></url></urlset>',
+    '/hours': '<body><main><h1>Opening hours</h1><p>Open daily.</p></main></body>',
+    '/menu': '<body><main><h1>Menu</h1><p>Tea is 3 euros.</p></main></body>',
+  };
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const { host, pathname, search } = new URL(url);
+    if (host !== 'localhost:4321') {
+      throw new TypeError('fetch failed');
+    }
+    return new Response(served[pathname + search]);
+  });
+  const collected = await collectPages({
+    sitemapUrl: 'http://localhost:4321/sitemap.xml', origin: 'http://localhost:4321',
+  });
+  assert.deepEqual(collected.map(({ url, title }) => ({ url, title })), [
+    { url: '/hours', title: 'Opening hours' },
+    { url: '/menu', title: 'Menu' },
+  ]);
+});
