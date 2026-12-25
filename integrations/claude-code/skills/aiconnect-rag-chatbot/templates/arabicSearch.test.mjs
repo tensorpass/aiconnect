@@ -28,6 +28,23 @@ test('an Arabic word finds its page with the article, without it, and with a wor
   }
 });
 
+test('an Arabic noun that starts with ل finds its page, where للغة holds one ل of its own', () => {
+  for (const noun of ['لغة', 'لعبة', 'لحم', 'لون', 'لوحة', 'ليلة', 'لابتوب', 'لقاء', 'لجنة', 'لاعب']) {
+    const forms = [noun, `ال${noun}`, `ل${noun}`];
+    for (const written of forms) {
+      for (const query of forms) {
+        assert.ok(finds(`${written} 2026`, query), `the page says ${written}, the visitor asks ${query}`);
+      }
+    }
+  }
+});
+
+test('a search with لل reads the noun the way more passages of the site hold it', () => {
+  const page = (url, text) => ({ url, title: '', text });
+  const index = buildIndex([page('/prices', 'أسعار الشحن'), page('/times', 'مواعيد الشحن'), page('/battery', 'كابل لشحن الهاتف')]);
+  assert.deepEqual(searchIndex(index, 'للشحن').map(({ url }) => url).sort(), ['/prices', '/times']);
+});
+
 test('an Arabic word whose own first letters look like a joined word stays whole', () => {
   assert.ok(!finds('طاقة', 'بطاقة'), 'a card is not energy');
   assert.ok(finds('بطاقة', 'بطاقة'));

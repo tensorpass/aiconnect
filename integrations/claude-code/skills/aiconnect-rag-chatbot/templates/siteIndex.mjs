@@ -25,6 +25,9 @@ const HEBREW_PREFIXES = /^[והבלמשכ](?=[֐-׿]{3,})/u;
 // The Arabic article, alone or after the words joined before it, as in والشحن, بالشحن and للشحن. A joined letter without
 // the article stays, since many words start with one of their own: بطاقة, a card, is not ب before طاقة, energy.
 const ARABIC_ARTICLE = /^[وف]?(?:[بك]?ال|لل)(?=[ء-ي]{2,})/u;
+// "For the" and its noun. A noun that starts with ل keeps one of the two, so للغة is لغة while للشحن is شحن, and the
+// letters alone do not tell which: the index stores both readings, and queryTerms picks one.
+const ARABIC_FOR_THE = /^[وف]?لل([ء-ي]{2,})$/u;
 
 // Words as the index stores them: lower case, accents removed, an English plural reduced to its singular,
 // in Hebrew the word with and without its one letter prefix (ה, ו, ב, ל, מ, ש, כ), and in Arabic the word with and
@@ -42,7 +45,8 @@ export function tokenize(text) {
       return [word, word.replace(HEBREW_PREFIXES, '')];
     }
     if (ARABIC_ARTICLE.test(word)) {
-      return [word, word.replace(ARABIC_ARTICLE, '')];
+      const noun = word.replace(ARABIC_ARTICLE, '');
+      return ARABIC_FOR_THE.test(word) ? [word, noun, `ل${noun}`] : [word, noun];
     }
     return singularForms(word);
   });
@@ -162,6 +166,21 @@ export function buildIndex(pages, builtAt = new Date().toISOString()) {
   return { builtAt, pages: pages.length, averageLength, documentFrequency, passages };
 }
 
+// The words to search for. A query with لل looks for the reading of its noun that more passages hold, and for both when
+// as many hold each. Searched together, the reading few passages hold would weigh the most, since BM25 favors rare words.
+/** @param {SiteIndex} index @param {string} query @returns {string[]} */
+function queryTerms(index, query) {
+  const terms = new Set(tokenize(query));
+  const holders = (term) => index.documentFrequency[term] ?? 0;
+  for (const term of [...terms]) {
+    const noun = ARABIC_FOR_THE.exec(term)?.[1];
+    if (noun && holders(noun) !== holders(`ل${noun}`)) {
+      terms.delete(holders(noun) < holders(`ل${noun}`) ? noun : `ل${noun}`);
+    }
+  }
+  return [...terms];
+}
+
 function score(index, passage, terms) {
   return terms.reduce((sum, term) => {
     const frequency = passage.terms[term];
@@ -178,7 +197,7 @@ function score(index, passage, terms) {
 // The best passages for a query, one per page section, each with its page address.
 /** @param {SiteIndex} index @param {string} query @param {number} [limit] @returns {Passage[]} */
 export function searchIndex(index, query, limit = 5) {
-  const terms = [...new Set(tokenize(query))];
+  const terms = queryTerms(index, query);
   if (!terms.length) {
     return [];
   }
