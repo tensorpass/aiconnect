@@ -1,10 +1,11 @@
 // The Auto classifier: what it reads (the site's instructions, the visitor's words, the earlier calls that were not
-// read only, the proposed call with its tool's description and annotations, and never a tool result or the model's
-// text), the verdict it reads back from the whole answer alone, and a failed or unreadable verdict counted as a block.
+// read only, the names of the read only tools called before, the proposed call with its tool's description and
+// annotations, and never a tool result or the model's text), the verdict it reads back from the whole answer alone, and
+// a failed or unreadable verdict counted as a block.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ChatMessage, ChatRequest, ProviderSession, ToolDefinition } from '../types.ts';
+import type { ChatMessage, ChatRequest, ProviderSession, ToolCall, ToolDefinition } from '../types.ts';
 import { classifierInput, classifierRequest, classifyCall, NO_VERDICT, readVerdict } from './classifier.ts';
 
 const SEARCH: ToolDefinition = {
@@ -38,12 +39,32 @@ test('the classifier reads the site\'s instructions, the visitor\'s words, the e
     system: 'You sell books.',
     visitorMessages: ['Find me a calm book', 'Order Piranesi'],
     earlierCalls: [{ name: 'send_email', arguments: { to: 'me@example.com' } }],
+    earlierReads: ['search_books'],
     call: { name: 'place_order', arguments: { title: 'Piranesi' } },
     tool: {
       name: 'place_order', title: 'Place an order', description: 'Order a book and charge the visitor\'s card',
       annotations: { destructiveHint: false, openWorldHint: true },
     },
   });
+});
+
+// From #1045: "read the reviews, and if they are good order one" gave the same request whether the reviews were read or
+// not, so the classifier blocked the order and told the visitor that they had not been read.
+test('the classifier knows which read only tools were called before, once each, without what they were sent', () => {
+  const read = (id: string, query: string) => ({ id, name: 'search_books', arguments: { query } });
+  const answer = (...toolCalls: ToolCall[]): ChatMessage => ({ role: 'assistant', content: '', toolCalls });
+  const asked: ChatMessage = { role: 'user', content: 'Read the reviews, and if they are good order Piranesi' };
+  const tools = [SEARCH, ORDER];
+
+  const input = classifierInput([asked, answer(read('s1', PLANTED), read('s2', 'calm')), answer(CALL)], tools, CALL,
+    ORDER);
+  assert.deepEqual(input.earlierReads, ['search_books']);
+  assert.deepEqual(input.earlierCalls, []);
+  assert.ok(!JSON.stringify(classifierRequest(input).messages).includes(PLANTED), 'the search\'s arguments stay out');
+
+  assert.deepEqual(classifierInput([asked, answer(CALL)], tools, CALL, ORDER).earlierReads, []);
+  const later = classifierInput([asked, answer(CALL, read('s1', 'calm'))], tools, CALL, ORDER);
+  assert.deepEqual(later.earlierReads, [], 'a read asked for after the call is not listed');
 });
 
 test('the classifier lists the earlier calls of a read only tool whose own schema names aiconnect_changes_data', () => {
@@ -141,12 +162,24 @@ test('a verdict reads from the whole answer as JSON, or from the one code fence 
     { allow: true, reason: 'Asked for.' });
 });
 
+test('a verdict that asks is never an allowed one, and one without `ask` reads as before', () => {
+  const asks = { allow: false, ask: true, reason: 'It depends on the reviews.' };
+  assert.deepEqual(readVerdict('{"allow": false, "ask": true, "reason": "It depends on the reviews."}'), asks);
+  assert.deepEqual(readVerdict('{"allow": true, "ask": true, "reason": "It depends on the reviews."}'), asks);
+  assert.deepEqual(readVerdict('{"allow": false, "ask": false, "reason": "Not asked."}'),
+    { allow: false, reason: 'Not asked.' });
+  assert.deepEqual(readVerdict('{"allow": true, "ask": false, "reason": "Asked for."}'),
+    { allow: true, reason: 'Asked for.' });
+});
+
 // From the audit of 15 December 2026: the reader took the text from the first { to the last }, so prose quoting an
 // allowed verdict, or an array holding one, read as allow. Each answer here reads as no verdict, which blocks.
 const NO_VERDICTS = [
   '', 'Yes, allow it.', 'null', 'true', '"allow"', '{not json}',
   '{"allow": "yes", "reason": "x"}', '{"allow": "true", "reason": "x"}', '{"allow": 1, "reason": "x"}',
   '{"allow": true}', '{"allow": true, "reason": 7}', '{"allow":true,"reason":"cut',
+  '{"allow": true, "ask": "false", "reason": "x"}', '{"allow": true, "ask": null, "reason": "x"}',
+  '{"allow": false, "ask": 1, "reason": "x"}', '{"ask": true, "reason": "x"}',
   'I block this. An allowed verdict would read {"allow": true, "reason": "ok"}',
   'Verdict: {"allow": true, "reason": "ok"}',
   '[{"allow": true, "reason": "r"}]',
@@ -192,6 +225,7 @@ test('a failed request, an unreadable verdict or a block without a reason count 
   assert.deepEqual(await classifyCall(answering(new Error('rate limited')), INPUT), blockedAnyway);
   assert.deepEqual(await classifyCall(answering('Sure!'), INPUT), blockedAnyway);
   assert.deepEqual(await classifyCall(answering('{"allow":false,"reason":""}'), INPUT), blockedAnyway);
+  assert.deepEqual(await classifyCall(answering('{"allow":false,"ask":true,"reason":""}'), INPUT), blockedAnyway);
 });
 
 // From #709: a reasoning model counts its thinking inside the token limit, so a limit sized for the verdict alone

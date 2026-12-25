@@ -176,12 +176,17 @@ async function askVisitor(context: GateContext, request: ApprovalRequest): Promi
   return null;
 }
 
+// The classifier's verdict carried out. A call it hands to the visitor waits on the card Ask shows and counts as no
+// block, since the classifier found nothing against it.
 async function classify(context: GateContext, call: ToolCall, tool: ToolDefinition): Promise<string | null> {
   const input = classifierInput(context.messages, context.offered, call, tool);
   const verdict = await classifyCall(context.classifier, input, context.signal);
   if (verdict.allow) {
     noteApproval(context.memory);
     return null;
+  }
+  if (verdict.ask) {
+    return askVisitor(context, { call, tool, reason: 'mode', fellBack: false, signal: context.signal });
   }
   noteBlock(context.memory);
   context.approval.onUpdate?.(call, { status: 'blocked', reason: verdict.reason }, tool);
