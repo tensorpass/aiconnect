@@ -9,12 +9,14 @@
 // `retry-after`, so a page opened later shows the invitation to sign in at once instead of asking again.
 //
 // A count of 0 ends the free answers for new questions. The question in progress keeps its pass for its remaining
-// steps, which are the calls that carry the results of its tools, so the step that writes its answer still goes out.
-// On tensorpass.app a question takes a docs search, a page read and the answer, 3 model calls or more (#870).
+// steps, which are the calls that carry the results of its tools and the Auto mode's checks of its actions (#1044), so
+// the step that writes its answer still goes out. On tensorpass.app a question takes a docs search, a page read and the
+// answer, 3 model calls or more (#870).
 //
 // A browser a program drives gets no free answer (automation.ts), and neither does a page without Web Crypto or a
 // question sent before any key, paste, tap or click of a person on the page.
 
+import { VERDICT_FORMAT_NAME } from '../approval/classifier.ts';
 import type { WalletFailureCode } from '../failures.ts';
 import { refusalCodeOf } from '../failures.ts';
 import type { ProviderSession } from '../types.ts';
@@ -102,18 +104,26 @@ async function codeOf(response: Response): Promise<string | undefined> {
   }
 }
 
-// Whether a chat call carries the results of the tools its question asked for, which makes it a step of the question
-// in progress: its last message is a tool result. With the gateway's part of #870, TensorPass counts a free answer at
-// the first call of a question and none for these calls.
-function continuesQuestion(body: RequestInit['body']): boolean {
+// Which step of the question in progress a chat call is, or null for a call that starts a question. `results` carries
+// the results of the tools the question asked for: its last message is a tool result. With the gateway's part of #870,
+// TensorPass counts a free answer at the first call of a question and none for these calls. `check` is the Auto mode's
+// check of an action the question asked for, which ends with a user message as a new question does, so the name of its
+// verdict's format tells it apart.
+function stepOfQuestion(body: RequestInit['body']): 'results' | 'check' | null {
   if (typeof body !== 'string') {
-    return false;
+    return null;
   }
   try {
-    const { messages } = JSON.parse(body) as { messages?: unknown };
-    return Array.isArray(messages) && (messages.at(-1) as { role?: unknown } | undefined)?.role === 'tool';
+    const { messages, response_format: format } = JSON.parse(body) as {
+      messages?: unknown; response_format?: { json_schema?: { name?: unknown } };
+    };
+    if (format?.json_schema?.name === VERDICT_FORMAT_NAME) {
+      return 'check';
+    }
+    return Array.isArray(messages) && (messages.at(-1) as { role?: unknown } | undefined)?.role === 'tool'
+      ? 'results' : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -190,7 +200,8 @@ export class FreeAnswers {
   // holds. A new question, or a step whose pass is gone, gets the refusal that ended them, and the page asks the
   // gateway for no new pass, which the gateway refuses to a visitor whose answers are used.
   private async lastStep(input: string, init: RequestInit): Promise<Response> {
-    if (!this.pass || !continuesQuestion(init.body)) {
+    const step = stepOfQuestion(init.body);
+    if (!this.pass || !step) {
       return this.endedRefusal();
     }
     const response = await this.sendWith(this.pass, input, init);
@@ -198,6 +209,11 @@ export class FreeAnswers {
       await response.body?.cancel().catch(() => undefined);
       this.pass = null;
       return this.endedRefusal();
+    }
+    // A refused check blocks its action alone. The page keeps the pass, so the step that writes the answer still goes
+    // out, and the gateway decides on that step itself.
+    if (step === 'check' && !response.ok) {
+      return response;
     }
     await this.follow(response);
     return response;

@@ -29,9 +29,12 @@ export interface ClassifierVerdict {
   reason: string;
 }
 
+// The name of the verdict's format, by which the free answers know this request among the page's chat calls.
+export const VERDICT_FORMAT_NAME = 'tool_call_verdict';
+
 const VERDICT_FORMAT: ResponseFormat = {
   type: 'json',
-  name: 'tool_call_verdict',
+  name: VERDICT_FORMAT_NAME,
   strict: true,
   schema: {
     type: 'object',

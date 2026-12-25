@@ -1,6 +1,6 @@
 // The free answers of freeAnswers.ts against TensorPass's gateway as a test plays it: the proof of work, the pass, the
 // count the gateway sends back, the refusals that end the free answers, and the steps of a question that still go out
-// once the count reached 0.
+// once the count reached 0, the Auto mode's checks among them.
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -304,4 +304,82 @@ test('a gateway that refuses every call made with none left, as plan.tensorpass.
   assert.deepEqual(free.state(), { left: 0, ended: 'free_used' });
   const kept = JSON.parse(storage.getItem(FREE_ANSWERS_KEY)!) as { until: number };
   assert.ok(Math.abs(kept.until - (Date.now() + 7_200_000)) < 5_000);
+});
+
+const isCheck = (body: unknown) => (
+  body as { response_format?: { json_schema?: { name?: string } } }).response_format?.json_schema?.name
+  === 'tool_call_verdict';
+
+// The gateway of `gateway` on a visitor's last free answer, whose question asks for one action in Auto mode: the model
+// calls `add_to_cart`, the check allows it, and the model writes its answer. It counts the question at its first call,
+// so the check and the answer are asked with none left. With `refusesCheck` it refuses the check.
+function cartGateway(played: Played, refusesCheck: boolean) {
+  const proof = gateway(played);
+  return async (input: string, init: RequestInit): Promise<Response> => {
+    if (!input.endsWith('/_plan/free/chat')) {
+      return proof(input, init);
+    }
+    const body: unknown = JSON.parse(String(init.body));
+    played.calls.push({ path: '/_plan/free/chat', headers: new Headers(init.headers), body });
+    if (isCheck(body)) {
+      return refusesCheck ? used() : streamed('{"allow":true,"reason":"The visitor asked for it."}', 0);
+    }
+    if (lastRoleOf(body) === 'tool') {
+      return streamed('Done.', 0);
+    }
+    played.left = 0;
+    const call = { index: 0, id: 'call_0', type: 'function', function: { name: 'add_to_cart', arguments: '{}' } };
+    const chunk = { choices: [{ delta: { tool_calls: [call] }, finish_reason: 'tool_calls' }] };
+    return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`,
+      { headers: { 'content-type': 'text/event-stream', [FREE_LEFT_HEADER]: '0' } });
+  };
+}
+
+// Asks for the action on the last free answer, and gives what ran, the answer and the calls the gateway got.
+async function lastAnswerInAuto(refusesCheck: boolean) {
+  const played: Played = { left: 1, calls: [] };
+  const free = new FreeAnswers({ gateway: GATEWAY, siteKey: SITE_KEY, onChange: () => undefined,
+    fetch: cartGateway(played, refusesCheck), storage: mapStorage() });
+  const session = free.state()!.session!;
+  const ran: string[] = [];
+  const cart: ToolSource = {
+    listTools: async () => [
+      { name: 'add_to_cart', description: 'Add an item', inputSchema: { type: 'object', properties: {} } },
+    ],
+    callTool: async (name) => {
+      ran.push(name);
+      return 'added';
+    },
+  };
+  const messages = await runConversation({ session, tools: cart,
+    messages: [{ role: 'user', content: 'Add the mug to my cart' }],
+    approval: { policy: { mode: 'auto' }, ask: async () => 'decline' } });
+  return { played, free, session, ran, answer: messages.at(-1)?.content };
+}
+
+test('on the last free answer, the Auto check of an action goes out with the pass of its question, so the action runs, '
+  + 'and a new question then gets the refusal without asking the gateway', async () => {
+  const { played, free, session, ran, answer } = await lastAnswerInAuto(false);
+
+  assert.deepEqual(ran, ['add_to_cart']);
+  assert.equal(answer, 'Done.');
+  assert.deepEqual(chatsOf(played).map((call) => isCheck(call.body)), [false, true, false]);
+  assert.deepEqual(chatsOf(played).map((call) => call.headers.get('authorization')), Array(3).fill('Bearer tpf_1'));
+  assert.deepEqual(free.state(), { left: 0, ended: 'free_used' });
+
+  const asked = played.calls.length;
+  await assert.rejects(session.chat(question), { code: 'free_used' });
+  const otherFormat = { type: 'json' as const, name: 'book', schema: { type: 'object' } };
+  await assert.rejects(session.chat({ ...question, options: { responseFormat: otherFormat } }), { code: 'free_used' });
+  assert.equal(played.calls.length, asked);
+});
+
+test('a gateway that refuses the Auto check made with none left blocks the action alone, and the step that writes the '
+  + 'answer still goes out', async () => {
+  const { played, ran, answer } = await lastAnswerInAuto(true);
+
+  assert.deepEqual(ran, []);
+  assert.equal(answer, 'Done.');
+  assert.deepEqual(chatsOf(played).map((call) => isCheck(call.body)), [false, true, false]);
+  assert.equal(chatsOf(played)[2].headers.get('authorization'), 'Bearer tpf_1');
 });
