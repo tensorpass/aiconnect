@@ -264,7 +264,7 @@ async function streamedAnswer(
       throw brokenStream(config, new Error(NO_FINISH_SIGNAL), started);
     }
     start();
-    const whole = answer.response(request.messages);
+    const whole = answer.response(request.messages, request.tools);
     reasoning?.write(whole.message.toolCalls, answer.reasoning);
     return whole;
   } catch (failure) {

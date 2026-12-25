@@ -6,7 +6,8 @@
 // OpenRouter and TensorPass's plan gateway both answer in it. A tool message holds text only in OpenAI's protocol, so
 // the text of a tool result that holds images stays in its tool message, and its images follow the run of tool
 // messages in one user message, each result's images under a line naming its call. The reasoning a model wrote before
-// its tool calls goes back with them (reasoningDetails.ts).
+// its tool calls goes back with them (reasoningDetails.ts). A tool name a provider refuses is written in a form it
+// takes, and a call of the answer gets the site's own name back.
 
 import type {
   ChatMessage, ChatRequest, ChatResponse, ContentPart, FinishReason, ResponseFormat, ToolCall, ToolChoice,
@@ -28,6 +29,27 @@ const FINISH_REASONS: Record<string, FinishReason> = {
   function_call: 'toolCalls',
   content_filter: 'contentFilter',
 };
+
+// A tool name that goes out as it is. MCP also allows a dot and 128 characters, and one of its examples is
+// `admin.tools.list`. Through OpenRouter on 25 December 2026, Claude Haiku 5.5, Kimi K3.2 Flash, Amazon Nova Micro and
+// Cohere Command R7B answered a dot with a 400 for the whole request, as Nova Micro did a name of 70 characters.
+// Cohere's refusal adds that a name "can't begin with a digit", and leaves out the hyphen, which it took in a name.
+// https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool-names
+const WIRE_NAME = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
+
+// The name as the body writes it. Another name ends in a hash (FNV-1a) of itself, so it reads the same at every step,
+// whatever tools the request offers, and `a.b` stays apart from `a_b`.
+function wireName(name: string): string {
+  if (WIRE_NAME.test(name)) {
+    return name;
+  }
+  let hash = 0x811c9dc5;
+  for (let at = 0; at < name.length; at += 1) {
+    hash = Math.imul(hash ^ name.charCodeAt(at), 0x01000193);
+  }
+  const taken = name.replace(/[^A-Za-z0-9_-]/g, '_').replace(/^(?![A-Za-z_])/, '_').slice(0, 55);
+  return `${taken}_${(hash >>> 0).toString(16)}`;
+}
 
 // The reasons a provider gives for an answer it stopped before its end.
 const CUT_REASONS = new Set(['length', 'content_filter']);
@@ -87,7 +109,7 @@ function wireMessage(message: ChatMessage, reasoning?: SessionReasoning): Record
       tool_calls: message.toolCalls.map((call) => ({
         id: call.id,
         type: 'function',
-        function: { name: call.name, arguments: JSON.stringify(call.arguments) },
+        function: { name: wireName(call.name), arguments: JSON.stringify(call.arguments) },
       })),
       reasoning_details: reasoning?.read(message.toolCalls),
     };
@@ -100,7 +122,10 @@ function toolImagesMessage(results: ToolMessage[]): Record<string, unknown> | nu
   const parts = results.flatMap(({ name, toolCallId, content }) => {
     const images = typeof content === 'string' ? [] : content.filter((part) => part.type === 'image');
     return images.length
-      ? [{ type: 'text', text: `The images the tool ${name} returned (${toolCallId}):` }, ...images.map(wirePart)]
+      ? [
+        { type: 'text', text: `The images the tool ${wireName(name)} returned (${toolCallId}):` },
+        ...images.map(wirePart),
+      ]
       : [];
   });
   return parts.length ? { role: 'user', content: parts } : null;
@@ -131,11 +156,11 @@ function wireMessages(messages: ChatMessage[], reasoning?: SessionReasoning): Re
 
 function wireTool(tool: ToolDefinition): Record<string, unknown> {
   const { name, description, inputSchema } = tool;
-  return { type: 'function', function: { name, description, parameters: inputSchema } };
+  return { type: 'function', function: { name: wireName(name), description, parameters: inputSchema } };
 }
 
 function wireToolChoice(choice?: ToolChoice) {
-  return typeof choice === 'object' ? { type: 'function', function: { name: choice.name } } : choice;
+  return typeof choice === 'object' ? { type: 'function', function: { name: wireName(choice.name) } } : choice;
 }
 
 function wireResponseFormat(format?: ResponseFormat) {
@@ -239,11 +264,13 @@ export class AnswerAssembly {
   // leaves its calls out as well: Anthropic's refusal can come after a whole call has streamed, OpenRouter gives it as
   // `content_filter`, and a call cut before its arguments would read as a call with none. Throws for a tool call whose
   // arguments the shared parser refuses. `earlier` holds the messages the request carried, whose call ids the answer's
-  // calls avoid.
-  response(earlier: readonly ChatMessage[] = []): ChatResponse {
+  // calls avoid, and `tools` those it offered: a call of one comes back under the site's name for it.
+  response(earlier: readonly ChatMessage[] = [], tools: readonly ToolDefinition[] = []): ChatResponse {
+    const siteNames = new Map(tools.map(({ name }) => [wireName(name), name]));
     const partials = CUT_REASONS.has(this.reason ?? '') ? [] : this.partials;
     const toolCalls: ToolCall[] = partials.map((partial, index) => ({
-      id: partial.id || `call_${index}`, name: partial.name, arguments: parseToolArguments(partial.arguments),
+      id: partial.id || `call_${index}`, name: siteNames.get(partial.name) ?? partial.name,
+      arguments: parseToolArguments(partial.arguments),
     }));
     const finishReason = toolCalls.length ? 'toolCalls' : FINISH_REASONS[this.reason ?? ''] ?? 'stop';
     return {
