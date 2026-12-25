@@ -350,9 +350,14 @@ test('bold words hold italic ones and italic words bold ones', () => {
   }
 });
 
-test('an asterisk with a space on both sides is text, inside bold and italic words too', () => {
+test('an asterisk or a ** with a space beside it is text, inside bold and italic words too', () => {
   assert.deepEqual(inlineRuns('**2 * 12 = 24 euros**'), [strong(plain('2 * 12 = 24 euros'))]);
   assert.deepEqual(inlineRuns('*2 * 12* and 3 * 4'), [em(plain('2 * 12')), plain(' and 3 * 4')]);
+  for (const line of ['In Python, 2 ** 10 is 1024 and 2 ** 20 is 1048576.', '** not bold **']) {
+    assert.deepEqual(inlineRuns(line), [plain(line)], line);
+  }
+  assert.deepEqual(inlineRuns('*2 ** 10 and 2 ** 20*'), [em(plain('2 ** 10 and 2 ** 20'))]);
+  assert.deepEqual(inlineRuns('**Powers: 2 ** 10 and 2 ** 20**'), [strong(plain('Powers: 2 ** 10 and 2 ** 20'))]);
 });
 
 test('bold words the stream has not closed yet show no word in italics that is not', () => {
@@ -507,10 +512,11 @@ const OLD_ADDRESS = String.raw`(?:[^\s()\]>"'\x60*]*(?:\([^\s()\]>"'\x60*]*\)|[^
 // above keep their numbers. A run of text holds an escape whole.
 const OLD_ESCAPE = String.raw`\\([!-/:-@[-\x60{-~])`;
 const OLD_PLAIN = String.raw`(?:\\.|[^*\\\n])`;
-const OLD_STRONG = String.raw`\*\*((?!\*\*)(?:${OLD_PLAIN}|\*(?:\\.|[^*\s\\])${OLD_PLAIN}*(?<!\s)\*`
-  + String.raw`|(?<=\s)\*(?=\s))*)\*\*`;
-const OLD_STRONG_PAIR = String.raw`\*\*${OLD_PLAIN}+\*\*`;
-const OLD_EM = String.raw`\*((?=\\.|[^*\s\\]|${OLD_STRONG_PAIR})(?:${OLD_PLAIN}|${OLD_STRONG_PAIR}|(?<=\s)\*(?=\s))*`
+const OLD_STRONG = String.raw`\*\*(?!\s)((?!\*\*)(?:${OLD_PLAIN}|\*(?:\\.|[^*\s\\])${OLD_PLAIN}*(?<!\s)\*`
+  + String.raw`|(?<=\s)\*\*(?=\s)|(?<=\s)\*(?=\s))*)(?<!\s)\*\*`;
+const OLD_STRONG_PAIR = String.raw`\*\*(?!\s)${OLD_PLAIN}+(?<!\s)\*\*`;
+const OLD_EM = String.raw`\*((?=\\.|[^*\s\\]|${OLD_STRONG_PAIR})`
+  + String.raw`(?:${OLD_PLAIN}|${OLD_STRONG_PAIR}|(?<=\s)\*\*(?=\s)|(?<=\s)\*(?=\s))*`
   + String.raw`(?<!\s))\*(?!\*${OLD_PLAIN}+\*\*)`;
 const OLD_INLINE = new RegExp([
   OLD_STRONG,
