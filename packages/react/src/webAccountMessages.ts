@@ -29,12 +29,13 @@ export interface WebAccountMessages {
 }
 
 // `{count}` stands for the free answers left. `used`, `busy` and `refused` say why the free answers ended, before the
-// invitation to sign in.
+// invitation to sign in, and `firstTitle` heads that invitation when the site gave the visitor no answer at all.
 export interface FreeAnswerMessages {
   intro: string;
   left: string;
   leftOne: string;
   title: string;
+  firstTitle: string;
   used: string;
   busy: string;
   refused: string;
@@ -90,12 +91,13 @@ const en: WebAccountMessages = {
     left: '{count} free answers left on this site',
     leftOne: '1 free answer left on this site',
     title: 'Keep the conversation going',
+    firstTitle: 'Sign in to ask your first question',
     used: 'You have used the free answers of this site. Sign in with TensorPass for 5 free answers a '
       + 'week on every site that uses it.',
     busy: 'Free answers are paused on this site for today. Sign in with TensorPass for 5 free answers '
       + 'a week on every site that uses it.',
-    refused: 'Free answers are not available here. Sign in with TensorPass for 5 free answers a week on every site'
-      + ' that uses it.',
+    refused: 'This site does not give free answers right now. Sign in with TensorPass for 5 free answers a week on'
+      + ' every site that uses it.',
     continueWith: 'Continue with TensorPass',
     ownAi: 'Or use your own AI',
   },
@@ -138,13 +140,14 @@ const fr: WebAccountMessages = {
     left: 'Encore {count} réponses gratuites sur ce site',
     leftOne: 'Encore 1 réponse gratuite sur ce site',
     title: 'Continuez la conversation',
+    firstTitle: 'Connectez-vous pour poser votre première question',
     used: 'Vous avez utilisé les réponses gratuites de ce site. Connectez-vous avec TensorPass pour '
       + 'recevoir 5 réponses gratuites par semaine sur tous les sites qui l\'utilisent.',
     busy: 'Les réponses gratuites de ce site sont en pause pour aujourd\'hui. Connectez-vous avec '
       + 'TensorPass pour recevoir 5 réponses gratuites par semaine sur tous les sites qui '
       + 'l\'utilisent.',
-    refused: 'Les réponses gratuites ne sont pas disponibles ici. Connectez-vous avec TensorPass pour recevoir 5'
-      + ' réponses gratuites par semaine sur tous les sites qui l\'utilisent.',
+    refused: 'Ce site ne donne pas de réponses gratuites pour le moment. Connectez-vous avec TensorPass pour recevoir'
+      + ' 5 réponses gratuites par semaine sur tous les sites qui l\'utilisent.',
     continueWith: 'Continuer avec TensorPass',
     ownAi: 'Ou utilisez votre propre IA',
   },
@@ -186,11 +189,13 @@ const he: WebAccountMessages = {
     left: 'נותרו {count} תשובות חינמיות באתר הזה',
     leftOne: 'נותרה תשובה חינמית אחת באתר הזה',
     title: 'המשיכו את השיחה',
+    firstTitle: 'התחברו כדי לשאול את השאלה הראשונה שלכם',
     used: 'השתמשתם בתשובות החינמיות של האתר הזה. התחברו עם TensorPass כדי לקבל 5 תשובות חינמיות בשבוע '
       + 'בכל אתר שמשתמש בו.',
     busy: 'התשובות החינמיות באתר הזה מושהות להיום. התחברו עם TensorPass כדי לקבל 5 תשובות חינמיות '
       + 'בשבוע בכל אתר שמשתמש בו.',
-    refused: 'תשובות חינמיות אינן זמינות כאן. התחברו עם TensorPass כדי לקבל 5 תשובות חינמיות בשבוע בכל אתר שמשתמש בו.',
+    refused: 'האתר הזה לא נותן תשובות חינמיות כרגע. התחברו עם TensorPass כדי לקבל 5 תשובות חינמיות בשבוע בכל אתר '
+      + 'שמשתמש בו.',
     continueWith: 'המשיכו עם TensorPass',
     ownAi: 'או השתמשו בבינה המלאכותית שלכם',
   },
@@ -232,11 +237,12 @@ const ar: WebAccountMessages = {
     left: 'تبقّى لك {count} من الإجابات المجانية على هذا الموقع',
     leftOne: 'تبقّت لك إجابة مجانية واحدة على هذا الموقع',
     title: 'تابع المحادثة',
+    firstTitle: 'سجّل الدخول لطرح سؤالك الأول',
     used: 'لقد استخدمت الإجابات المجانية لهذا الموقع. سجّل الدخول عبر TensorPass لتحصل على 5 إجابات '
       + 'مجانية أسبوعيًا على كل موقع يستخدمه.',
     busy: 'الإجابات المجانية متوقفة على هذا الموقع لهذا اليوم. سجّل الدخول عبر TensorPass لتحصل على 5 '
       + 'إجابات مجانية أسبوعيًا على كل موقع يستخدمه.',
-    refused: 'الإجابات المجانية غير متوفرة هنا. سجّل الدخول عبر TensorPass لتحصل على 5 إجابات مجانية'
+    refused: 'هذا الموقع لا يقدّم إجابات مجانية الآن. سجّل الدخول عبر TensorPass لتحصل على 5 إجابات مجانية'
       + ' أسبوعيًا على كل موقع يستخدمه.',
     continueWith: 'المتابعة باستخدام TensorPass',
     ownAi: 'أو استخدم ذكاءك الاصطناعي الخاص',
@@ -276,9 +282,10 @@ const zh: WebAccountMessages = {
     left: '本网站还剩 {count} 个免费回答',
     leftOne: '本网站还剩 1 个免费回答',
     title: '继续这段对话',
+    firstTitle: '登录后提出你的第一个问题',
     used: '你已用完本网站的免费回答。使用 TensorPass 登录，即可在每个使用它的网站上每周获得 5 个免费回答。',
     busy: '本网站今天的免费回答已暂停。使用 TensorPass 登录，即可在每个使用它的网站上每周获得 5 个免费回答。',
-    refused: '这里无法使用免费回答。使用 TensorPass 登录，即可在每个使用它的网站上每周获得 5 个免费回答。',
+    refused: '本网站目前不提供免费回答。使用 TensorPass 登录，即可在每个使用它的网站上每周获得 5 个免费回答。',
     continueWith: '使用 TensorPass 继续',
     ownAi: '或使用你自己的 AI',
   },

@@ -129,6 +129,11 @@ export class WebAccountSource {
   // TensorPass's free answers, on a site that set its site key and did not turn them off.
   private readonly free: FreeAnswers | null;
 
+  /** Asks the gateway whether this site gives free answers, before the chat promises them (#984). */
+  confirmFreeAnswers(): void {
+    this.free?.confirm();
+  }
+
   constructor({ options, onChange, store = new WebAccountStore(), fetch: fetchImpl }: WebAccountSourceDeps) {
     this.onChange = onChange;
     this.store = store;

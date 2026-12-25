@@ -177,6 +177,8 @@ export interface PlayedFree {
   // Answers each request in place of `answer`, as `PlayedPlan.script` does.
   script?: (request: PlayedRequest) => PlayedAnswer;
   busy?: boolean;
+  // Refuses the challenge with `plan_free_refused`, as the gateway does for a site it gives no free answers.
+  refused?: boolean;
   // The requests the gateway received, by path.
   calls?: string[];
 }
@@ -193,8 +195,9 @@ async function sha256Hex(text: string): Promise<string> {
 }
 
 function freeRefusal(route: Route, free: PlayedFree) {
-  const code = free.busy ? 'plan_free_busy' : 'plan_free_used';
-  return route.fulfill({ status: 429, headers: { ...FREE_CORS, 'retry-after': '3600' },
+  const code = free.refused ? 'plan_free_refused' : free.busy ? 'plan_free_busy' : 'plan_free_used';
+  const status = free.refused ? 403 : 429;
+  return route.fulfill({ status, headers: { ...FREE_CORS, 'retry-after': '3600' },
     json: { error: { type: 'plan_error', code, message: 'The free answers on this site are used.' } } });
 }
 
@@ -202,7 +205,7 @@ async function answerFree(route: Route, free: PlayedFree) {
   const { pathname } = new URL(route.request().url());
   free.calls?.push(pathname);
   if (pathname === '/_plan/free/challenge') {
-    if (free.busy || free.left <= 0) {
+    if (free.refused || free.busy || free.left <= 0) {
       return freeRefusal(route, free);
     }
     const salt = `e2e${Date.now()}?expires=9999999999&b=visitor`;

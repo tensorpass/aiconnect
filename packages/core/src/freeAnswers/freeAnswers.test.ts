@@ -101,6 +101,102 @@ test('a browser that says a program drives it is read as automated', () => {
   assert.equal(looksAutomated(nav({ userAgentData: { brands: [{ brand: 'HeadlessChrome' }] } })), true);
 });
 
+// Waits for the ask the connection step makes, which finishes after its fingerprint and its one request.
+const tick = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+test('the connection step asks the gateway, and the first question uses the challenge the ask got', async () => {
+  const played: Played = { left: 3, calls: [] };
+  const { free } = freeAnswers(played);
+  assert.equal(free.state()?.left, null);
+  free.confirm();
+  await tick();
+  assert.equal(free.state()?.left, 3);
+  assert.deepEqual(played.calls.map((call) => call.path), ['/_plan/free/challenge']);
+
+  const answer = await free.state()!.session!.chat(question);
+  assert.equal(answer.message.content, 'Try Piranesi.');
+  assert.deepEqual(played.calls.map((call) => call.path),
+    ['/_plan/free/challenge', '/_plan/free/pass', '/_plan/free/chat']);
+});
+
+test('the ask is made once, however often the connection step shows', async () => {
+  const played: Played = { left: 3, calls: [] };
+  const { free } = freeAnswers(played);
+  free.confirm();
+  free.confirm();
+  await tick();
+  free.confirm();
+  await tick();
+  assert.deepEqual(played.calls.map((call) => call.path), ['/_plan/free/challenge']);
+});
+
+test('the count the ask got is not kept for the next page, and the one an answer got is', async () => {
+  const played: Played = { left: 3, calls: [] };
+  const { free, storage } = freeAnswers(played);
+  free.confirm();
+  await tick();
+  assert.equal(storage.getItem(FREE_ANSWERS_KEY), null);
+  await free.state()!.session!.chat(question);
+  assert.match(storage.getItem(FREE_ANSWERS_KEY) ?? '', /"left":2/);
+});
+
+test('a refusal at the ask ends the free answers before any question, and the invitation keeps it', async () => {
+  const calls: string[] = [];
+  const refusing = (input: string, init: RequestInit): Promise<Response> => {
+    const path = new URL(input).pathname;
+    calls.push(path);
+    assert.equal(init.method, 'POST');
+    return Promise.resolve(path === '/_plan/free/challenge'
+      ? json(403, { error: { code: 'plan_free_refused', message: 'refused' } })
+      : used());
+  };
+  const storage = mapStorage();
+  const free = new FreeAnswers({ gateway: GATEWAY, siteKey: SITE_KEY, onChange: () => {}, fetch: refusing, storage });
+  free.confirm();
+  await tick();
+  assert.deepEqual(calls, ['/_plan/free/challenge']);
+  assert.deepEqual(free.state(), { left: 0, ended: 'free_refused' });
+  assert.match(storage.getItem(FREE_ANSWERS_KEY) ?? '', /"ended":"free_refused"/);
+});
+
+test('an ask the gateway does not answer keeps the connection step, and a question still gets the free answers',
+  async () => {
+    const played: Played = { left: 3, calls: [] };
+    const answering = gateway(played);
+    let offline = true;
+    const free = new FreeAnswers({ gateway: GATEWAY, siteKey: SITE_KEY, onChange: () => {}, storage: mapStorage(),
+      fetch: (input, init) => (offline && new URL(input).pathname === '/_plan/free/challenge'
+        ? Promise.reject(new Error('offline')) : answering(input, init)) });
+    free.confirm();
+    await tick();
+    assert.equal(free.state()?.left, null);
+    assert.equal(free.state()?.ended, undefined);
+
+    offline = false;
+    const answer = await free.state()!.session!.chat(question);
+    assert.equal(answer.message.content, 'Try Piranesi.');
+    assert.deepEqual(played.calls.map((call) => call.path),
+      ['/_plan/free/challenge', '/_plan/free/pass', '/_plan/free/chat']);
+  });
+
+test('a browser a program drives asks the gateway nothing', async () => {
+  const played: Played = { left: 3, calls: [] };
+  const described = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true,
+    value: { webdriver: true, userAgent: 'Mozilla/5.0 Chrome/143' } });
+  try {
+    const { free } = freeAnswers(played);
+    free.confirm();
+    await tick();
+    assert.equal(free.state(), undefined);
+    assert.deepEqual(played.calls, []);
+  } finally {
+    if (described) {
+      Object.defineProperty(globalThis, 'navigator', described);
+    }
+  }
+});
+
 test('the free answers solve the proof once, answer with the pass and the fingerprint, and follow the count',
   async () => {
     const played: Played = { left: 3, calls: [] };

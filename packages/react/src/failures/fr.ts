@@ -12,7 +12,7 @@ export const frFailures: FailureMessages = {
       + 'autre niveau dans {wallet}, ou passez à un forfait supérieur.',
     free_used: 'Vous avez utilisé les réponses gratuites de ce site. Connectez-vous pour continuer.',
     free_busy: 'Les réponses gratuites de ce site sont en pause pour aujourd\'hui. Connectez-vous pour continuer.',
-    free_refused: 'Les réponses gratuites ne sont pas disponibles ici. Connectez-vous pour continuer.',
+    free_refused: 'Ce site ne donne pas de réponses gratuites pour le moment. Connectez-vous pour continuer.',
     free_week_used: 'Vous avez utilisé les réponses gratuites de la semaine. Choisissez un forfait TensorPass pour '
       + 'continuer.',
     account_signed_out: '{account} vous a déconnecté. Reconnectez-vous à {account} dans {wallet}, puis réessayez.',

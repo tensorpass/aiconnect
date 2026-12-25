@@ -236,6 +236,13 @@ export class AiConnect {
     this.web.cancel();
   }
 
+  // Asks the gateway whether this site gives free answers, once, when the chat shows its empty conversation: the line
+  // that promises the first questions free goes out only once the gateway confirmed it (#984). Nothing happens on a
+  // page without a site key or without the free answers.
+  confirmFreeAnswers(): void {
+    this.web.confirmFreeAnswers();
+  }
+
   // The TensorPass plan of the web account that answers, for the chat's offer to subscribe when the account
   // has no plan yet; null for any other account.
   planAccess(): PlanAccess | null {

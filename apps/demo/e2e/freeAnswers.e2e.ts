@@ -93,6 +93,19 @@ test.describe('a visitor signed in to nothing', () => {
     await expect(page.locator('.aic-invite')).toContainText('Free answers are paused on this site for today.');
   });
 
+  test('a site the gateway gives no free answers to gets the invitation, and never the promise', async ({
+    page, context,
+  }) => {
+    await playFreeAnswers(context, { left: 3, refused: true });
+    await asVisitorBrowser(page);
+    await page.goto(`/?module=inline&siteKey=${SITE_KEY}`);
+    const invitation = page.locator('.aic-invite');
+    await expect(invitation).toContainText('Sign in to ask your first question');
+    await expect(invitation).toContainText('This site does not give free answers right now.');
+    await expect(page.locator('.aic-free-intro')).toHaveCount(0);
+    await shot(page, 'refused');
+  });
+
 });
 
 test.describe('a visitor whose free answers end in the middle of an answer', () => {
@@ -178,10 +191,10 @@ test.describe('a script on the page', () => {
     });
     await page.evaluate(() => document.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click());
     await expect(page.locator('.aic-question')).toContainText('A calm book');
-    await expect(page.locator('.aic-invite')).toContainText('Free answers are not available here.');
+    await expect(page.locator('.aic-invite')).toContainText('This site does not give free answers right now.');
     await expect(page.locator('.aic-question')).toHaveCount(1);
     await expect(page.locator('.aic-answer')).toHaveCount(0);
-    expect(free.calls).toEqual([]);
+    expect(free.calls).not.toContain('/_plan/free/chat');
     expect(await page.evaluate(() => localStorage.getItem('aiconnect:free-answers'))).toBeNull();
   });
 });

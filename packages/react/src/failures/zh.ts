@@ -9,7 +9,7 @@ export const zhFailures: FailureMessages = {
     plan_level_not_included: '你的 TensorPass 套餐不包含这个智能等级。请在 {wallet} 中选择其他等级，或升级到更大的套餐。',
     free_used: '你已用完本网站的免费回答。登录即可继续提问。',
     free_busy: '本网站今天的免费回答已暂停。登录即可继续提问。',
-    free_refused: '这里无法使用免费回答。登录即可继续提问。',
+    free_refused: '本网站目前不提供免费回答。登录即可继续提问。',
     free_week_used: '你已用完本周的免费回答。选择 TensorPass 套餐即可继续提问。',
     account_signed_out: '{account} 已将你退出登录。请在 {wallet} 中重新登录 {account}，然后再试一次。',
     account_key_invalid: '{account} 拒绝了你的 API 密钥。请在 {wallet} 中更换密钥，然后再试一次。',
