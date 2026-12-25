@@ -50,6 +50,32 @@
   color: var(--aic-muted);
 }
 
+/* Forced colours take the card's box shadow away and give the start edge of every card the same system colour, so
+   a card would lose its outline and a waiting card, a blocked one and a declined one would show the same bar. There
+   the card draws its outline where the box shadow was, so nothing moves, and the bar keeps the state in its style as
+   well as its colour: solid in the system's colour for a selected item while the card waits, as the bar is cyan
+   outside forced colours, double in the text colour once the call was blocked, and dashed in GrayText once it was
+   declined, expired, refused or withdrawn. */
+@media (forced-colors: active) {
+  .aic-approval {
+    outline: 1px solid CanvasText;
+    border-inline-start-color: Highlight;
+  }
+
+  .aic-approval[data-state='blocked'] {
+    border-inline-start-style: double;
+    border-inline-start-color: CanvasText;
+  }
+
+  .aic-approval[data-state='declined'],
+  .aic-approval[data-state='expired'],
+  .aic-approval[data-state='refused'],
+  .aic-approval[data-state='withdrawn'] {
+    border-inline-start-style: dashed;
+    border-inline-start-color: GrayText;
+  }
+}
+
 .aic-approval-title {
   margin: 0;
   font-weight: 700;
