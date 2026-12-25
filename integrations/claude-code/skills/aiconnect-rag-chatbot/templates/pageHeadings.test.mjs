@@ -26,13 +26,15 @@ test('a page read whole names the section each paragraph sits under', () => {
   assert.equal(pageText(index, '/missing'), null);
 });
 
-test('a section cut into several passages writes its heading once, and an index read back from JSON keeps its headings', () => {
-  const paragraph = (n) => 'Paragraph ' + n + ' of the delivery section. '
+test('a section cut into several passages writes its heading once, also in an index read back from JSON', () => {
+  const paragraph = (n) => `Paragraph ${n} of the delivery section. `
     + 'It explains how the parcel travels from the workshop to the depot. '.repeat(8);
   const page = {
     url: '/delivery',
     title: 'Delivery',
-    text: ['## Delivery', ...Array.from({ length: 6 }, (_, n) => paragraph(n + 1)), '## Returns', 'Returns within 30 days.'].join('\n\n'),
+    text: [
+      '## Delivery', ...Array.from({ length: 6 }, (_, n) => paragraph(n + 1)), '## Returns', 'Returns within 30 days.',
+    ].join('\n\n'),
   };
   const index = JSON.parse(JSON.stringify(buildIndex([page])));
   const passages = index.passages.filter((passage) => passage.heading === 'Delivery');
@@ -41,6 +43,16 @@ test('a section cut into several passages writes its heading once, and an index 
   assert.equal(lines.filter((line) => line === 'Delivery').length, 1);
   assert.equal(lines.filter((line) => line === 'Returns').length, 1);
   assert.ok(lines.indexOf('Returns') > lines.findIndex((line) => line.startsWith('Paragraph 6')));
+});
+
+test('a title under another title keeps both, and a title that comes back in another section is written again', () => {
+  const text = [
+    '## Starter plan', '### Price', '10 dollars a month.', '## Business plan', '### Price', '40 dollars a month.',
+  ].join('\n\n');
+  const index = JSON.parse(JSON.stringify(buildIndex([{ url: '/plans', title: 'Plans', text }])));
+  assert.equal(pageText(index, '/plans').text, [
+    'Starter plan', 'Price', '10 dollars a month.', 'Business plan', 'Price', '40 dollars a month.',
+  ].join('\n\n'));
 });
 
 test('search results keep each passage text as it was, without its heading written into it', () => {
