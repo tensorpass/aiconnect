@@ -61,11 +61,19 @@ function WalletStep() {
   const { client, state, messages, failureMessages } = useAiConnect();
   const connect = () => client.connect();
   const words = walletWords(messages, namedWalletHost(client.walletHost, client.walletRoute));
+  const connectButton = (
+    <button type="button" className="aic-primary" onClick={connect}>
+      <ProviderMarks />
+      {words.connectButton}
+    </button>
+  );
   switch (state.status) {
     case 'checking':
       return <Step live={false} title={words.checking} text="" />;
+    // The wallet's own window may sit behind the page once the visitor clicked it, and the site cannot bring it
+    // forward, so the step keeps the button that asks the wallet again.
     case 'connecting':
-      return <Step live title={words.waitingTitle} text={words.waitingText} />;
+      return <Step live title={words.waitingTitle} text={words.waitingText}>{connectButton}</Step>;
     case 'noWallet':
       return <InstallStep />;
     case 'error': {
@@ -79,12 +87,7 @@ function WalletStep() {
     }
     default:
       return (
-        <Step live={false} title={words.connectTitle} text={words.connectText}>
-          <button type="button" className="aic-primary" onClick={connect}>
-            <ProviderMarks />
-            {words.connectButton}
-          </button>
-        </Step>
+        <Step live={false} title={words.connectTitle} text={words.connectText}>{connectButton}</Step>
       );
   }
 }
