@@ -107,7 +107,9 @@ const TOOL_CHOICES: Record<string, ToolChoice> = { auto: 'auto', any: 'required'
 
 // Zero counts, sent by `message_start` before the final counts of `message_delta`, and for an answer whose provider
 // counted nothing.
-const NOTHING_COUNTED = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 };
+const NOTHING_COUNTED = {
+  input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0,
+};
 
 // Every block passes here before a reader quotes its type in a refusal, so a type that is not a text gets the 400 that
 // names the field.
@@ -330,7 +332,9 @@ function read(raw: Record<string, unknown>): WireRequest {
 
 // The protocol counts cached input apart from the rest. A message and its `message_delta` always carry the
 // counts: the Anthropic SDK adds the delta's to the message it builds, and the Vercel AI SDK refuses either
-// without them, so an answer whose provider counted nothing counts zero.
+// without them, so an answer whose provider counted nothing counts zero. The tokens written to the cache count zero,
+// since the wallet reports none, so an app that adds up the three input counts, as Anthropic's guide to prompt
+// caching does, finds a number.
 function wireUsage(usage: Usage | undefined) {
   if (!usage) {
     return NOTHING_COUNTED;
@@ -338,6 +342,7 @@ function wireUsage(usage: Usage | undefined) {
   return {
     input_tokens: usage.inputTokens - usage.cachedInputTokens,
     output_tokens: usage.outputTokens,
+    cache_creation_input_tokens: 0,
     cache_read_input_tokens: usage.cachedInputTokens,
   };
 }

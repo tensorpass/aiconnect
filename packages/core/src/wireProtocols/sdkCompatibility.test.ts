@@ -209,7 +209,9 @@ test('the Anthropic SDK reads an answer its provider counted no tokens for, stre
   assert.equal(streamed.usage.output_tokens, 0);
   const whole = await client.messages.create(ask);
   assert.deepEqual(whole.content, [{ type: 'text', text: 'Hello again' }]);
-  assert.deepEqual(whole.usage, { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 });
+  assert.deepEqual(whole.usage, {
+    input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0,
+  });
 });
 
 test('the Vercel AI SDK reads an Anthropic answer its provider counted no tokens for', async () => {

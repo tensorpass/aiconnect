@@ -1,5 +1,5 @@
 // The wallet's answer as an SDK reads it back: one the wallet gives in one piece, with no text before its result, still
-// streams its text in each protocol, and a Responses answer carries every token count.
+// streams its text in each protocol, and a Responses or Anthropic answer carries every token count.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -56,6 +56,23 @@ test('a Responses answer carries every token count the OpenAI SDK expects, strea
     output_tokens: 5,
     output_tokens_details: { reasoning_tokens: 0 },
     total_tokens: 17,
+  };
+  assert.deepEqual(whole.usage, usage);
+  assert.deepEqual(streamed.usage, usage);
+});
+
+test('an Anthropic answer counts the input tokens written to the cache, streamed and whole', async () => {
+  const wallet = scriptedWallet(textReply('Hello there'), textReply('Hello there'));
+  const client = new Anthropic({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
+  const ask = { model: 'x', max_tokens: 100, messages: [{ role: 'user' as const, content: 'Hi' }] };
+  const whole = await client.messages.create(ask);
+  const streamed = await client.messages.stream(ask).finalMessage();
+  type Counts = 'input_tokens' | 'cache_creation_input_tokens' | 'cache_read_input_tokens' | 'output_tokens';
+  const usage: Pick<Anthropic.Messages.Usage, Counts> = {
+    input_tokens: 10,
+    cache_creation_input_tokens: 0,
+    cache_read_input_tokens: 2,
+    output_tokens: 5,
   };
   assert.deepEqual(whole.usage, usage);
   assert.deepEqual(streamed.usage, usage);
