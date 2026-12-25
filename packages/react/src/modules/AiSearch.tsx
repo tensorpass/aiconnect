@@ -17,6 +17,7 @@ import { ApprovalAlert } from './parts/ApprovalAlert.tsx';
 import { StopButton } from './parts/Composer.tsx';
 import { DictationBar } from './parts/dictation/DictationBar.tsx';
 import { MicButton, useVoiceAvailable } from './parts/dictation/MicButton.tsx';
+import { withDictatedWords } from './parts/dictation/browserSpeech.ts';
 import { useDictation } from './parts/dictation/useDictation.ts';
 import { ConnectStep } from './parts/ConnectStep.tsx';
 import { AnswerError, Suggestions } from './parts/Conversation.tsx';
@@ -106,8 +107,8 @@ function SearchBar({ bar, input, chat, started, placeholder, analytics, voice }:
   const { moduleMessages } = useAiConnect();
   const inputId = useId();
   const sendTracking = analytics ? { 'data-analytics': `${analytics}-send` } : {};
-  const dictation = useDictation(chat.dictation, (words) => {
-    bar.setText((current) => [current.trimEnd(), words].filter(Boolean).join(' '));
+  const dictation = useDictation(chat.dictation, (words, language) => {
+    bar.setText((current) => withDictatedWords(current, words, language));
   });
   const voiceOn = useVoiceAvailable(chat.dictation, voice);
   const clear = () => {

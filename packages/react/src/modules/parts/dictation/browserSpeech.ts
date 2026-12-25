@@ -55,6 +55,13 @@ export function segmentJoiner(language: string): string {
   return UNSPACED_LANGUAGES.has(language.toLowerCase().split('-')[0]) ? '' : ' ';
 }
 
+// The text of the question box or the search bar with the dictated words after it, joined as the recognitions of
+// one dictation join, whichever transcription wrote them: a visitor who typed the start of a question in Chinese,
+// or dictates a second time, gets no space between.
+export function withDictatedWords(text: string, words: string, language: string): string {
+  return [text.trimEnd(), words].filter(Boolean).join(segmentJoiner(language));
+}
+
 function transcript(results: RecognitionResultList): string {
   let text = '';
   for (let index = 0; index < results.length; index += 1) {

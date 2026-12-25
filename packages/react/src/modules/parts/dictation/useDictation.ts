@@ -161,10 +161,11 @@ function useEndWhenHidden(recordingRef: RefObject<Recording | null>, end: () => 
   }, [shown, end, recordingRef]);
 }
 
-export function useDictation(dictation: Dictation | null, onFinal: (text: string) => void) {
+export function useDictation(dictation: Dictation | null, onFinal: (text: string, language: string) => void) {
   const { locale } = useModuleCopy();
   const { view, written, write, level, status, reset } = useDictationView();
   const recording = useRef<Recording | null>(null);
+  const spokenLanguage = useRef('');
   const { error, setError, end, fail } = useRecordingEnd(recording, reset);
   const autoStop = useRef<() => void>(() => undefined);
   const onFrame = useCallback((pcm: Int16Array, value: number) => {
@@ -188,9 +189,9 @@ export function useDictation(dictation: Dictation | null, onFinal: (text: string
     status('opening');
     const current = newRecording();
     recording.current = current;
-    const language = dictationLanguage(locale, navigator.languages, document.documentElement.lang);
+    spokenLanguage.current = dictationLanguage(locale, navigator.languages, document.documentElement.lang);
     const options = {
-      dictation, language, onFrame, onOpen: () => status('listening'), write, fail,
+      dictation, language: spokenLanguage.current, onFrame, onOpen: () => status('listening'), write, fail,
       autoStop: () => autoStop.current(),
     };
     await openRecording(current, options).catch((reason: unknown) => fail(reason, current));
@@ -199,7 +200,7 @@ export function useDictation(dictation: Dictation | null, onFinal: (text: string
     }
   }, [setError, dictation, locale, onFrame, write, fail, status]);
 
-  // Stops listening and puts the whole transcript in the field.
+  // Stops listening and puts the whole transcript in the field, with the language it was dictated in.
   const stop = useCallback(async () => {
     const current = recording.current;
     if (!current || current.stopping) {
@@ -215,7 +216,7 @@ export function useDictation(dictation: Dictation | null, onFinal: (text: string
     // A recording the visitor cancelled while it was transcribed writes nothing.
     if (text !== null && recording.current === current) {
       end();
-      onFinal(text.trim());
+      onFinal(text.trim(), spokenLanguage.current);
     }
   }, [onFinal, end, fail, status, written]);
 

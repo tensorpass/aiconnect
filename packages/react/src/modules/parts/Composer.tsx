@@ -20,6 +20,7 @@ import { ComposerAttachments } from './attachments/AttachmentRows.tsx';
 import type { Attachments } from './attachments/useAttachments.ts';
 import { DictationBar } from './dictation/DictationBar.tsx';
 import { MicButton, useVoiceAvailable } from './dictation/MicButton.tsx';
+import { withDictatedWords } from './dictation/browserSpeech.ts';
 import { useDictation } from './dictation/useDictation.ts';
 import { SendIcon } from './icons.tsx';
 import { useActionAttribute } from './moduleAnalytics.ts';
@@ -109,7 +110,7 @@ function useQuestionText({ busy, held, onSend, fieldRef, attachments, draft = ''
     canSend,
     // The label of the keyboard's Return key: Send where it sends, a new line on a touch screen.
     enterKeyHint: touch ? 'enter' as const : 'send' as const,
-    insert: (words: string) => setText((current) => [current.trimEnd(), words].filter(Boolean).join(' ')),
+    insert: (words: string, language: string) => setText((current) => withDictatedWords(current, words, language)),
     onChange: (event: ChangeEvent<HTMLTextAreaElement>) => {
       setText(event.target.value);
       fitHeight(event.target);

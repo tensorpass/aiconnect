@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { segmentJoiner, startBrowserSpeech } from './browserSpeech.ts';
+import { segmentJoiner, startBrowserSpeech, withDictatedWords } from './browserSpeech.ts';
 
 class FakeRecognition {
   onresult: ((event: unknown) => void) | null = null;
@@ -143,4 +143,11 @@ test('the words of the next recognition follow with no space in Chinese, Japanes
   assert.equal(segmentJoiner('he-IL'), ' ');
   assert.equal(segmentJoiner('ar-EG'), ' ');
   assert.equal(segmentJoiner('fr-FR'), ' ');
+});
+
+test('dictated words join the text already in the field as the recognitions of one dictation join', () => {
+  assert.equal(withDictatedWords('推荐一本', '安静的书', 'zh-CN'), '推荐一本安静的书');
+  assert.equal(withDictatedWords('本を', '探しています', 'ja-JP'), '本を探しています');
+  assert.equal(withDictatedWords('Recommend a ', 'quiet book', 'en-GB'), 'Recommend a quiet book');
+  assert.equal(withDictatedWords('', '安静的书', 'zh-CN'), '安静的书');
 });
