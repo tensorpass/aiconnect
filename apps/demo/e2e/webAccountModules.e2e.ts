@@ -157,6 +157,30 @@ test('an answer\'s code block shows its language, scrolls inside the module on a
   await expect(copyMount).toBeVisible({ timeout: 4000 });
 });
 
+test('the code blocks of numbered steps stay in their steps and scroll inside them on a phone', async ({
+  page, context,
+}) => {
+  const install = 'npm install @tensorpass/aiconnect @tensorpass/aiconnect-react';
+  const mount = 'export const Help = () => <AiChatPanel siteKey="tpk_live_0123456789" suggestions={["Shipping"]} />;';
+  const fence = (language: string, code: string) => `   \x60\x60\x60${language}\n   ${code}\n   \x60\x60\x60`;
+  const answer = `1. Install both packages:\n\n${fence('bash', install)}\n`
+    + `2. Mount the chat:\n\n${fence('tsx', mount)}\n\n   Then reload the page.\n3. Ask a question.`;
+  await page.setViewportSize({ width: 320, height: 720 });
+  await playGateway(context, { active: true, answer });
+  await signedIn(page);
+  await page.goto(`/?module=inline&siteKey=${SITE_KEY}`);
+  await ask(page, 'How do I install it?');
+  const steps = page.locator('.aic-answer ol > li');
+  await expect(steps).toHaveCount(3);
+  await expect(page.locator('.aic-answer ol')).toHaveCount(1);
+  await expect(steps.nth(0).locator('.aic-code pre code')).toHaveText(install);
+  await expect(steps.nth(1).locator('.aic-code pre code')).toHaveText(mount);
+  await expect(steps.nth(1).locator('p')).toHaveText('Then reload the page.');
+  const pre = steps.nth(1).locator('.aic-code pre');
+  expect(await pre.evaluate((box) => box.scrollWidth > box.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
 // OpenRouter refuses every chat with the 402 it gives an account with no credit left.
 async function playOpenRouterWithoutCredit(context: BrowserContext) {
   await context.route('https://openrouter.ai/api/v1/models/**', (route) => route.fulfill({

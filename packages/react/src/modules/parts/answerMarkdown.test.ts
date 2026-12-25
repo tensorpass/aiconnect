@@ -326,16 +326,85 @@ test('while streaming, an unclosed fence shows the lines received so far and a h
   assert.deepEqual(answerBlocks('```', true), [{ kind: 'code', language: '', text: '' }]);
 });
 
-test('a fence under a list item loses its indentation, and the numbered steps after it go on counting', () => {
+test('a fence under a list item loses its indentation and stays in the item, and its list goes on after it', () => {
   const blocks = answerBlocks('1. Install:\n   ```bash\n   npm install\n     --save\n   ```\n'
     + '2. Mount the chat\n3. Ask');
   assert.deepEqual(blocks, [
-    { kind: 'list', ordered: true, start: 1, items: [{ runs: [{ kind: 'text', text: 'Install:' }] }], dir: 'ltr' },
-    { kind: 'code', language: 'bash', text: 'npm install\n  --save' },
     {
-      kind: 'list', ordered: true, start: 2,
-      items: [{ runs: [{ kind: 'text', text: 'Mount the chat' }] }, { runs: [{ kind: 'text', text: 'Ask' }] }],
+      kind: 'list', ordered: true, start: 1, items: [
+        {
+          runs: [{ kind: 'text', text: 'Install:' }],
+          blocks: [{ kind: 'code', language: 'bash', text: 'npm install\n  --save' }],
+        },
+        { runs: [{ kind: 'text', text: 'Mount the chat' }] },
+        { runs: [{ kind: 'text', text: 'Ask' }] },
+      ],
       dir: 'ltr',
     },
   ]);
+});
+
+test('the lines and the items written under a step after its code block stay in that step', () => {
+  const blocks = answerBlocks('1. Set up:\n   - Install it\n\n     ```bash\n     npm install\n     ```\n'
+    + '   - Restart the server\n\n   Then reload the page.\n2. Ask');
+  assert.deepEqual(blocks, [
+    {
+      kind: 'list', ordered: true, start: 1, items: [
+        {
+          runs: [{ kind: 'text', text: 'Set up:' }],
+          blocks: [
+            {
+              kind: 'list', ordered: false, items: [
+                {
+                  runs: [{ kind: 'text', text: 'Install it' }],
+                  blocks: [{ kind: 'code', language: 'bash', text: 'npm install' }],
+                },
+                { runs: [{ kind: 'text', text: 'Restart the server' }] },
+              ],
+              dir: 'ltr',
+            },
+            { kind: 'paragraph', runs: [{ kind: 'text', text: 'Then reload the page.' }] },
+          ],
+        },
+        { runs: [{ kind: 'text', text: 'Ask' }] },
+      ],
+      dir: 'ltr',
+    },
+  ]);
+});
+
+test('a fence at the margin ends the list above it, and so does a line at the margin after a fence in an item', () => {
+  const margin = answerBlocks('1. Install:\n```bash\nnpm install\n```\n2. Ask');
+  assert.deepEqual(margin.map((block) => block.kind), ['list', 'code', 'list']);
+  assert.equal(margin[2].kind === 'list' && margin[2].start, 2);
+  const after = answerBlocks('1. Install:\n   ```bash\n   npm install\n   ```\nDone.');
+  assert.deepEqual(after.map((block) => block.kind), ['list', 'paragraph']);
+  assert.deepEqual(after[1], { kind: 'paragraph', runs: [{ kind: 'text', text: 'Done.' }] });
+});
+
+test('two paragraphs a blank line apart in an item stay two, after a code block and after a nested list', () => {
+  const text = (words: string) => ({ kind: 'paragraph', runs: [{ kind: 'text', text: words }] });
+  const afterCode = answerBlocks('1. Install:\n   ```\n   npm i\n   ```\n\n   First paragraph.\n\n'
+    + '   Second paragraph.\n2. Next');
+  assert.deepEqual(afterCode, [
+    {
+      kind: 'list', ordered: true, start: 1, items: [
+        {
+          runs: [{ kind: 'text', text: 'Install:' }],
+          blocks: [{ kind: 'code', language: '', text: 'npm i' }, text('First paragraph.'), text('Second paragraph.')],
+        },
+        { runs: [{ kind: 'text', text: 'Next' }] },
+      ],
+      dir: 'ltr',
+    },
+  ]);
+  const [afterList] = answerBlocks('1. Set up:\n   - Install it\n\n   First paragraph.\n\n'
+    + '   Second paragraph.\n2. Next');
+  assert.deepEqual(afterList.kind === 'list' && afterList.items[0].blocks?.slice(1), [
+    text('First paragraph.'),
+    text('Second paragraph.'),
+  ]);
+  // A line right under a paragraph, with no blank line between them, still goes on in that paragraph.
+  const [lazy] = answerBlocks('1. Set up:\n   - Install it\n\n   First line.\n   Second line.');
+  assert.equal(lazy.kind === 'list' && lazy.items[0].blocks?.length, 2);
 });
