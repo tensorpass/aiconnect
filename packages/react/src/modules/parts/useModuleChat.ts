@@ -7,8 +7,9 @@
 // module hidden, drops that question (signInStarts.ts). Signing out of a web account starts the conversation again
 // from the connection step, and so does a module shown again after a sign out or another sign in it missed while React
 // kept it hidden. Another iPhone browser's hand over to Safari carries that question, which comes back in Safari as a
-// draft in the question box (useDraftText.ts), until a sign out. The conversation is kept for the tab's visit under a
-// key named after the module's form (savedConversation.ts).
+// draft in the question box (useDraftText.ts), until a sign out, and a reload of the tab brings it back the same way
+// (handOverDraft.ts of the core). The conversation is kept for the tab's visit under a key named after the module's
+// form (savedConversation.ts).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { answeringState } from '@tensorpass/aiconnect';
@@ -135,9 +136,9 @@ function usePendingQuestion(send: (question: AskedQuestion) => Promise<void>, st
   return { pendingQuestion, ask, forget };
 }
 
-// useCarriedDraft gives the question a hand over carried to this page, which arrives once the module is mounted. The
-// server render and the first render show an empty box, and the client gives the question to the first module that
-// listens. The hook returns the question with the function that drops it.
+// useCarriedDraft gives the question a hand over or a reload carried to this page, which arrives once the module is
+// mounted. The server render and the first render show an empty box, and the client gives the question to the first
+// module that listens. The hook returns the question with the function that drops it.
 function useCarriedDraft(): [string, () => void] {
   const { client } = useAiConnect();
   const [draft, setDraft] = useState('');

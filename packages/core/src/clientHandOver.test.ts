@@ -1,7 +1,7 @@
 // The question a hand over carries to the page it lands on, through the client: another iPhone browser's Safari
-// link carries the question the module keeps, and Android's hand over returns to the starting page with the
-// question kept as a draft. The page gives the question once, as a draft, to the first listener; a link anyone
-// writes with such a fragment asks the wallet nothing.
+// link carries the question the module keeps, Android's hand over returns to the starting page with the
+// question kept as a draft, and a reload finds the question its tab kept. The page gives the question once, as a
+// draft, to the first listener; a link anyone writes with such a fragment asks the wallet nothing.
 
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
@@ -15,6 +15,7 @@ const GLOBALS = ['window', 'location', 'localStorage', 'navigator', 'history', '
 const PAGE = 'https://shop.example/orders';
 const ORDERS = 'https://shop.example/orders?status=open#latest';
 const DRAFT_KEY = 'tensorpass.localConnection.draft';
+const KEPT_KEY = 'aiconnect:question';
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
 const SAFARI_IOS = `${IPHONE} Version/17.4 Mobile/15E148 Safari/604.1`;
 const CHROME_IOS = `${IPHONE} CriOS/142.0.7444.77 Mobile/15E148 Safari/604.1`;
@@ -205,6 +206,71 @@ test('another iPhone browser\'s Safari link carries the question the module keep
   });
   client.carryQuestion('');
   assert.deepEqual(client.walletRoute, { kind: 'iphoneBrowser', safariUrl: `x-safari-${PAGE}`, appUrl });
+  await settled(client);
+});
+
+test('a reload gives back the question the page kept while it waited to connect, once, as a draft', async () => {
+  for (const userAgent of [MAC_CHROME, SAFARI_IOS, ANDROID_CHROME]) {
+    const tab = newTab();
+    page(PAGE, userAgent, tab);
+    const client = new AiConnect();
+    client.carryQuestion('  Where is my order?  ');
+    await settled(client);
+
+    page(PAGE, userAgent, tab);
+    const reloaded = new AiConnect();
+    const got: string[] = [];
+    reloaded.onCarriedQuestion((question) => got.push(question));
+    await tick();
+    const late: string[] = [];
+    reloaded.onCarriedQuestion((question) => late.push(question));
+    await tick();
+    assert.deepEqual(got, ['Where is my order?'], userAgent);
+    assert.deepEqual(late, [], userAgent);
+    assert.equal(tab.session.get(KEPT_KEY), undefined, userAgent);
+    await settled(reloaded);
+
+    page(PAGE, userAgent, tab);
+    const again = new AiConnect();
+    const none: string[] = [];
+    again.onCarriedQuestion((question) => none.push(question));
+    await tick();
+    assert.deepEqual(none, [], userAgent);
+    await settled(again);
+  }
+});
+
+test('a question the page sent or dropped before a reload does not come back', async () => {
+  const tab = newTab();
+  page(PAGE, MAC_CHROME, tab);
+  const client = new AiConnect();
+  client.carryQuestion('Where is my order?');
+  client.carryQuestion('');
+  await settled(client);
+  assert.equal(tab.session.get(KEPT_KEY), undefined);
+
+  page(PAGE, MAC_CHROME, tab);
+  const reloaded = new AiConnect();
+  const got: string[] = [];
+  reloaded.onCarriedQuestion((question) => got.push(question));
+  await tick();
+  assert.deepEqual(got, []);
+  await settled(reloaded);
+});
+
+test('a browser that blocks storage keeps the question on the page alone', async () => {
+  page(PAGE, MAC_CHROME);
+  Object.defineProperty(window, 'sessionStorage', {
+    get: () => {
+      throw new DOMException('The operation is insecure.', 'SecurityError');
+    },
+  });
+  const client = new AiConnect();
+  client.carryQuestion('Where is my order?');
+  const got: string[] = [];
+  client.onCarriedQuestion((question) => got.push(question));
+  await tick();
+  assert.deepEqual(got, []);
   await settled(client);
 });
 

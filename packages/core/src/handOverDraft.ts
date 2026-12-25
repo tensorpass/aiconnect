@@ -8,6 +8,10 @@
 // logs would receive. A page that already has a fragment keeps it and hands over without the question, since
 // anchors and hash routers read the fragment. A question whose encoded form passes `DRAFT_MAX_BYTES` stays
 // behind whole, since a cut could split a character in two.
+// The tab keeps the same question in its `sessionStorage` while it waits, so a reload, or the next page the tab
+// opens on the site, brings it back as a draft too: the question lives on screen in the module alone, and the
+// wallet's approval window outlives the page. The draft goes once given, and the question goes from the tab once
+// it is sent or dropped, or once Android's hand over takes it.
 
 import { parsedAddress } from './address.ts';
 import { safariLink } from './walletRoute.ts';
@@ -15,6 +19,7 @@ import type { WalletRoute } from './walletRoute.ts';
 
 const DRAFT_KEY = 'aiconnect-draft';
 const DRAFT_PREFIX = `#${DRAFT_KEY}=`;
+const KEPT_KEY = 'aiconnect:question';
 // The longest encoded question the hand over carries: about 4,000 Latin letters, or 450 Chinese characters,
 // whose UTF-8 bytes take nine encoded characters each.
 export const DRAFT_MAX_BYTES = 4096;
@@ -88,4 +93,30 @@ export function takeDraft({ location, history }: DraftPage): string | null {
     history.replaceState(history.state, '', url.href.replace(/#$/, ''));
   }
   return draft;
+}
+
+// Runs `work` on the tab's storage, or returns null on a server and where the browser blocks or fills storage,
+// since reading `sessionStorage` or writing to it then throws.
+function withTabStorage<T>(work: (storage: Storage) => T): T | null {
+  try {
+    const storage = (globalThis as { window?: Window }).window?.sessionStorage;
+    return storage ? work(storage) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `keepInTab` keeps `question` trimmed in the tab's storage, or forgets the kept one when it is empty. */
+export function keepInTab(question: string): void {
+  const text = question.trim();
+  withTabStorage((storage) => (text ? storage.setItem(KEPT_KEY, text) : storage.removeItem(KEPT_KEY)));
+}
+
+/** `takeFromTab` returns the question the tab kept, or null when it kept none, and forgets it. */
+export function takeFromTab(): string | null {
+  return withTabStorage((storage) => {
+    const kept = storage.getItem(KEPT_KEY);
+    storage.removeItem(KEPT_KEY);
+    return kept?.trim() || null;
+  });
 }

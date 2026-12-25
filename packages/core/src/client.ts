@@ -27,7 +27,7 @@ import { WebAccountSource } from './webAccounts/webAccountSource.ts';
 import type { WebAccountOptions } from './webAccounts/webAccountSource.ts';
 import type { PlanAccess } from './webAccounts/tensorPassPlan.ts';
 import type { WebAccountId } from './webAccounts/webAccountStore.ts';
-import { routeWithDraft, takeDraft } from './handOverDraft.ts';
+import { keepInTab, routeWithDraft, takeDraft, takeFromTab } from './handOverDraft.ts';
 import type { LocalAccess } from './localConnection/localAccess.ts';
 import { localConnection } from './localConnection/localConnection.ts';
 import { untilStopped } from './untilStopped.ts';
@@ -126,17 +126,18 @@ export class AiConnect {
 
   // Keeps the question the visitor sent before connecting, which another iPhone browser's hand over to Safari
   // carries in the page's fragment (handOverDraft.ts) and Android's `handOverToApp` keeps for the page it returns
-  // to (localConnection/localSession.ts). An empty string clears it.
+  // to (localConnection/localSession.ts). The tab keeps it as well, for a reload. An empty string clears it.
   carryQuestion(question: string): void {
     this.carried = question;
+    keepInTab(question);
   }
 
   // Hands the question a hand over carried to this page to `listener`, for the question box as a draft the
   // visitor sends. In Safari on an iPhone or an iPad the client reads the question once from the page's fragment,
   // a moment after the first listener subscribes, and removes it; in Chrome and the other Chromium browsers on
   // Android it reads the draft the hand over kept for the page it returned to (localConnection/localSession.ts).
-  // Either way the first listener still subscribed gets it once, and any other browser, and every later listener,
-  // gets nothing.
+  // In every browser, a page with no such draft gives the question its tab kept before a reload instead. Either
+  // way the first listener still subscribed gets it once, and every later listener gets nothing.
   onCarriedQuestion(listener: (question: string) => void): () => void {
     if (this.carriedTaken || typeof window === 'undefined') {
       return () => undefined;
@@ -153,7 +154,11 @@ export class AiConnect {
   async handOverToApp(): Promise<void> {
     const connection = localConnection();
     if (connection && await connection.access.read() !== 'denied') {
-      window.location.assign(await connection.handOver(window.location.href, this.carried));
+      const address = await connection.handOver(window.location.href, this.carried);
+      // The hand over takes the question to the page it returns to, which may open in this tab: the tab's copy
+      // would give the departing landing page the draft first.
+      keepInTab('');
+      window.location.assign(address);
     }
   }
 
@@ -416,6 +421,9 @@ export class AiConnect {
     } else if (kind === 'androidApp') {
       draft = localConnection()?.takeDraft() ?? null;
     }
+    // Taken either way, so the tab's copy does not come back on a later page once a hand over gave the draft.
+    const kept = takeFromTab();
+    draft ??= kept;
     if (draft) {
       listener(draft);
     }
