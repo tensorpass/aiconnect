@@ -173,6 +173,23 @@ A tool that charges a card passes the same key to its payment provider, such as 
 
 Name the tools in the order to use them, ask the model to call the values tool once at the start, to send only the filters the visitor gave, to relax one filter after an empty search, and to answer from tool results only. AI Connect's modules wrap this prompt and every tool result in salted envelopes on their own; the `aiconnect-hardening` skill tunes those guards and checks the results on the server.
 
+### Give the model the date, the hour and the time zone
+
+A model asked at 01:30 for a restaurant "tonight" read it as the evening of the next day, since nothing it received gave the hour. Write the site's IANA time zone and how to read relative times in the system prompt, and in the `instructions` the server gives in its `initialize` answer for the apps that connect to it:
+
+```text
+The site's time zone is Europe/Paris. Read "today", "tonight" and "now" in this time zone, from the current time the tools return.
+"Tonight" after midnight means the evening of the date that has just begun.
+```
+
+Give the current time in the results of the tools that depend on it, with its UTC offset:
+
+```json
+{ "current_time": "2026-12-22T01:30:00+01:00", "time_zone": "Europe/Paris", "tables": [] }
+```
+
+Keep the time itself out of the system prompt. AI Connect keeps a conversation from page to page under a hash of `system`, so a value that changes each minute starts a new conversation on every page.
+
 ## Check it works
 
 1. Review and call the server:
