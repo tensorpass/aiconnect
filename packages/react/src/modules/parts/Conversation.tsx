@@ -3,7 +3,8 @@
 // its files, the site's tools as they run, the answer as it streams and the site's own result cards, and the last
 // answer's error comes with a way to ask again, or, for a TensorPass account without a plan, the offer to
 // subscribe. On a site with a site key, the free answers left show under the last answer, and the invitation to sign
-// in once they ended (FreeAnswers.tsx). The view follows the answer down while the visitor stays at the bottom.
+// in once they ended (FreeAnswers.tsx), which takes the place of the error of an answer the end of the free answers
+// stopped. The view follows the answer down while the visitor stays at the bottom.
 
 import { useEffect, useMemo, useRef } from 'react';
 import type { RefObject } from 'react';
@@ -20,6 +21,7 @@ import { useActionAttribute } from './moduleAnalytics.ts';
 import { ArrowIcon } from './icons.tsx';
 import { TurnBody } from './TurnBody.tsx';
 import type { TurnView } from './TurnBody.tsx';
+import { endedFree } from './useModuleChat.ts';
 import type { ModuleChat } from './useModuleChat.ts';
 
 // How close to the bottom, in pixels, the visitor counts as following the answer.
@@ -134,6 +136,32 @@ function useFollowAnswer(logRef: RefObject<HTMLDivElement | null>, chat: ModuleC
   };
 }
 
+// Marks the log with `data-scrolls` while it overflows, which no CSS selector can tell, for the inline chat's rule in
+// forms.css. The log's parts are observed beside it, since they grow without resizing the log.
+function useScrollsMark(logRef: RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const log = logRef.current;
+    if (!log) {
+      return undefined;
+    }
+    const sizes = new ResizeObserver(() => {
+      log.toggleAttribute('data-scrolls', log.scrollHeight > log.clientHeight);
+    });
+    // Observing a box measures the log once more, so a part that comes or goes counts at once.
+    const observeParts = () => {
+      sizes.disconnect();
+      [log, ...log.children].forEach((box) => sizes.observe(box));
+    };
+    const parts = new MutationObserver(observeParts);
+    parts.observe(log, { childList: true });
+    observeParts();
+    return () => {
+      parts.disconnect();
+      sizes.disconnect();
+    };
+  }, [logRef]);
+}
+
 // For each turn, every file the visitor added up to it, oldest first.
 export function attachmentsSoFar(turns: ChatTurn[]): PreparedAttachment[][] {
   const added: PreparedAttachment[] = [];
@@ -152,8 +180,10 @@ export interface ConversationProps extends TurnView {
 export function Conversation({ chat, intro, suggestions, ...view }: ConversationProps) {
   const { state } = useAiConnect();
   const offersPlans = offersPlan(chat.refusal, state);
+  const invites = chat.turns.length > 0 && !chat.pendingQuestion && freeEnded(state);
   const logRef = useRef<HTMLDivElement>(null);
   const onScroll = useFollowAnswer(logRef, chat);
+  useScrollsMark(logRef);
   const attachments = useMemo(() => attachmentsSoFar(chat.turns), [chat.turns]);
   const empty = chat.turns.length === 0 && !chat.pendingQuestion;
   return (
@@ -175,9 +205,11 @@ export function Conversation({ chat, intro, suggestions, ...view }: Conversation
         ) : null}
       </ol>
       {chat.turns.length > 0 && !chat.busy && !chat.pendingQuestion ? <FreeLeft /> : null}
-      {chat.turns.length > 0 && !chat.pendingQuestion && freeEnded(state) ? <FreeInvitation /> : null}
+      {invites ? <FreeInvitation /> : null}
       {offersPlans ? <PlanOffer onActive={chat.retry} weekUsed={chat.refusal === 'free_week_used'} /> : null}
-      {chat.error && !offersPlans ? <AnswerError error={chat.error} onRetry={chat.retry} /> : null}
+      {chat.error && !offersPlans && !(invites && endedFree(chat.refusal)) ? (
+        <AnswerError error={chat.error} onRetry={chat.retry} />
+      ) : null}
     </div>
   );
 }

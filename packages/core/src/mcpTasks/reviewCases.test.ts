@@ -20,6 +20,7 @@ import { legacyTaskServer, listening, sessionedLegacyTaskServer } from './taskSe
 import { TASKS_EXTENSION } from './taskShapes.ts';
 
 const INTERRUPTED = 'Tool error: This action was interrupted. Its outcome is unknown; check before doing it again.';
+const CHAT = { conversationId: 'aiconnect:chat:hook:reports' };
 const SUBSCRIPTION_ID = 'io.modelcontextprotocol/subscriptionId';
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const PENDING = Symbol('pending');
@@ -47,11 +48,11 @@ test('F1a: resuming a 2025-11-25 task the server forgot reads as interrupted (as
   await before.listTools();
   const page = new AbortController();
   t.after(() => page.abort(new Error('The chat left the page')));
-  void before.callTool('report', {}, { callId: 'c1', signal: page.signal }).catch(() => {});
+  void before.callTool('report', {}, { ...CHAT, callId: 'c1', signal: page.signal }).catch(() => {});
   await server.created;
   await wait(50);
   server.forget();
-  const outcome = await new McpToolSource(url).resume('report', 'c1');
+  const outcome = await new McpToolSource(url).resume('report', 'c1', CHAT);
   assert.equal(outcome, INTERRUPTED, `got: ${String(outcome)}`);
 });
 
@@ -63,12 +64,12 @@ test('F1b: a page that loads again on a 2025-11-25 server with sessions reads it
   await before.listTools();
   const page = new AbortController();
   t.after(() => page.abort(new Error('The chat left the page')));
-  void before.callTool('report', {}, { callId: 'c1', signal: page.signal }).catch(() => {});
+  void before.callTool('report', {}, { ...CHAT, callId: 'c1', signal: page.signal }).catch(() => {});
   await server.created;
   await wait(50);
   const after = new McpToolSource(url);
   await after.listTools();
-  const outcome = await after.resume('report', 'c1');
+  const outcome = await after.resume('report', 'c1', CHAT);
   assert.equal(server.runs(), 1);
   assert.equal(outcome, INTERRUPTED, `got: ${String(outcome)}`);
 });
@@ -83,6 +84,8 @@ interface Knobs {
   // The task's createdAt, as an offset from now in ms (a server clock behind the visitor's is negative).
   createdOffsetMs: number;
   ttlMs: number | null;
+  // The interval at which the server wants to be asked for the task, in ms.
+  pollIntervalMs?: number;
   // A working state with this ttlMs sent on the subscription right after the acknowledgement.
   extendTtlMs?: number;
 }
@@ -142,7 +145,7 @@ function answerTask(served: Served, message: { id: unknown; method: string }, re
     counts.runs += 1;
     const created = new Date(Date.now() + knobs.createdOffsetMs).toISOString();
     Object.assign(task, { taskId: 'task-1', status: 'working', createdAt: created, lastUpdatedAt: created,
-      ttlMs: knobs.ttlMs });
+      ttlMs: knobs.ttlMs, pollIntervalMs: knobs.pollIntervalMs });
     json(response, { jsonrpc: '2.0', id: message.id, result: { resultType: 'task', ...task } });
   } else if (message.method === 'tasks/get') {
     counts.gets += 1;
@@ -205,10 +208,10 @@ test('control: the configurable server follows a task to its result', async (t) 
   assert.equal(server.counts.gets, 1);
 });
 
-// ---------- Finding 2: an acknowledgement that names no task waits for ever ----------
+// ---------- Finding 2: an acknowledgement that names no task waited for ever ----------
 
-test('F2: a subscription acknowledged without the task id ends the wait (outcome unknown)', async (t) => {
-  const server = modernServer({ ...KNOBS, ackNames: 'none' });
+test('F2: a task left out of the acknowledgement is asked for until it ends', async (t) => {
+  const server = modernServer({ ...KNOBS, ackNames: 'none', pollIntervalMs: 300 });
   const source = new McpToolSource(await listening(server.http, t));
   await source.listTools();
   const stop = new AbortController();
@@ -218,7 +221,7 @@ test('F2: a subscription acknowledged without the task id ends the wait (outcome
   await wait(150);
   server.finish('Ready');
   const outcome = await within(call, 2000);
-  assert.notEqual(outcome, PENDING, 'the call still waits 2 s after the task completed, and will until Stop');
+  assert.equal(outcome, 'Ready');
 });
 
 // ---------- Finding 3: a stream the server ends after its acknowledgement is reopened in a hot loop ----------

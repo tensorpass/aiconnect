@@ -8,6 +8,8 @@ npm install @tensorpass/aiconnect @tensorpass/aiconnect-react
 
 Every site needs its TensorPass site key, which turns on the free answers, Sign in with TensorPass, the listing in Explore and the TensorPass connector for Claude and ChatGPT. `npx @tensorpass/aiconnect site-key <domain>` creates it ([the site key](https://github.com/tensorpass/aiconnect#the-site-key)). A page whose client has no key writes a warning to the browser's console.
 
+Explore, the TensorPass app's list of suggested sites, lists the site once its domain states the key. Publish the line `tensorpass-key=<key>` in `https://<domain>/.well-known/tensorpass-site.txt`, which is `public/.well-known/tensorpass-site.txt` in most stacks, or in a TXT record named `_tensorpass.<domain>`. Until TensorPass finds the line, the key's page at https://plan.tensorpass.app/sites shows the tag Waiting for the domain.
+
 ```tsx
 import { AiConnect } from '@tensorpass/aiconnect';
 import { AiConnectProvider, AiChatPanel } from '@tensorpass/aiconnect-react';
@@ -64,6 +66,8 @@ export function HostChat({ turns, busy, onSend, onStop }: HostChatProps) {
   );
 }
 ```
+
+A file the visitor attaches, such as a list someone else wrote, can ask the model for a tool call, as a tool's result can, so a host that takes files and has a tool that writes data or spends money needs an approval rule for that tool ([tool approval](https://github.com/tensorpass/aiconnect#tool-approval)).
 
 ## Requirements and documentation
 

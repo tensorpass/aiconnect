@@ -8,8 +8,9 @@
 // In a browser without the wallet, the visitor can sign in on the page to OpenRouter, or to TensorPass's
 // plan when the site gave its site key (see webAccounts/webAccountSource.ts). The credential of such an
 // account lives in the site's own storage, where the site's scripts can read it. Once the wallet is installed, such
-// an account keeps answering while the wallet does not connect the site, and once both can answer, the source the
-// visitor picked last answers (`answerWith`), the wallet when the visitor picked none (`sourceState`).
+// an account keeps answering while the wallet does not connect the site, a sign in to one shows on the page while it
+// lasts, and once both can answer, the source the visitor picked last answers (`answerWith`), the wallet when the
+// visitor picked none (`sourceState`).
 // `fetch` lets the AI SDK a site already uses answer through the same connection.
 
 import type { ConnectedState, ConnectionState } from './connectionState.ts';
@@ -67,7 +68,15 @@ const NOT_CONNECTED: Record<string, string> = {
 // Which source answers once the page found the wallet (#248). A web account the site keeps answers while the wallet
 // does not connect the site, so answers never stop when a visitor installs the wallet. Once both can answer, the web
 // account answers when the visitor picked it, and the wallet otherwise; the state names the other source either way.
+// A sign in that runs shows as it does without the wallet when the visitor picked the web account, or while the
+// wallet does not connect the site. When a visitor who picked the web account cancels the sign in, that account answers
+// again, and showing the wallet alone meanwhile would read as a sign out of that account to a chat, which would start
+// again. While the wallet does not connect the site, a module that saw the sign in start sends the question that
+// waited for it (signInStarts.ts of the React package), and the wallet's state alone would hide that sign in from it.
 export function sourceState(wallet: ConnectionState, web: ConnectionState, webPicked: boolean): ConnectionState {
+  if (web.status === 'signingIn' && (webPicked || wallet.status !== 'connected')) {
+    return web;
+  }
   if (web.status !== 'connected') {
     return wallet;
   }
@@ -116,15 +125,18 @@ export class AiConnect {
   }
 
   // Keeps the question the visitor sent before connecting, which another iPhone browser's hand over to Safari
-  // carries in the page's fragment (handOverDraft.ts). An empty string clears it.
+  // carries in the page's fragment (handOverDraft.ts) and Android's `handOverToApp` keeps for the page it returns
+  // to (localConnection/localSession.ts). An empty string clears it.
   carryQuestion(question: string): void {
     this.carried = question;
   }
 
   // Hands the question a hand over carried to this page to `listener`, for the question box as a draft the
-  // visitor sends. In Safari on an iPhone or an iPad, the client reads the question once, a moment after the
-  // first listener subscribes, removes it from the address and gives it to the first listener still subscribed.
-  // Any other browser, and every later listener, gets nothing.
+  // visitor sends. In Safari on an iPhone or an iPad the client reads the question once from the page's fragment,
+  // a moment after the first listener subscribes, and removes it; in Chrome and the other Chromium browsers on
+  // Android it reads the draft the hand over kept for the page it returned to (localConnection/localSession.ts).
+  // Either way the first listener still subscribed gets it once, and any other browser, and every later listener,
+  // gets nothing.
   onCarriedQuestion(listener: (question: string) => void): () => void {
     if (this.carriedTaken || typeof window === 'undefined') {
       return () => undefined;
@@ -141,7 +153,7 @@ export class AiConnect {
   async handOverToApp(): Promise<void> {
     const connection = localConnection();
     if (connection && await connection.access.read() !== 'denied') {
-      window.location.assign(await connection.handOver(window.location.href));
+      window.location.assign(await connection.handOver(window.location.href, this.carried));
     }
   }
 
@@ -211,7 +223,11 @@ export class AiConnect {
 
   // Signs the visitor in to a web account in a popup, or in the page where the browser blocks popups. Call
   // it from the visitor's click. The state goes through `signingIn` to `connected`, or back to `noWallet`
-  // with the reason the sign in failed.
+  // with the reason the sign in failed. A visitor signed in already keeps that account until the new sign in
+  // stores its credential, and goes back to it when they cancel. On a page with the wallet, the wallet's state
+  // shows during the sign in once the wallet connects the site and the visitor did not pick the web account
+  // (`sourceState`). While the wallet does not connect the site, the state goes through `signingIn` too, and back to
+  // the state it left when the sign in fails or the visitor cancels it.
   signIn(account: WebAccountId): Promise<void> {
     return this.web.signIn(account);
   }
@@ -393,7 +409,13 @@ export class AiConnect {
     }
     this.carriedTaken = true;
     this.draftListeners.clear();
-    const draft = this.walletRoute.kind === 'iphoneSafari' ? takeDraft(window) : null;
+    const { kind } = this.walletRoute;
+    let draft: string | null = null;
+    if (kind === 'iphoneSafari') {
+      draft = takeDraft(window);
+    } else if (kind === 'androidApp') {
+      draft = localConnection()?.takeDraft() ?? null;
+    }
     if (draft) {
       listener(draft);
     }
