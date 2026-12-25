@@ -1,5 +1,6 @@
 // Pages a site tells apart by their query string alone, such as /product?id=1 and /product?id=2, each reach the index
-// with their own text and the address that opens them.
+// with their own text and the address that opens them. The sitemaps a sitemap index lists are read from the running
+// copy of the site too.
 
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
@@ -63,4 +64,22 @@ test('an excluded path may name a query string, for a site that serves every pag
   assert.deepEqual(pages.map(({ url }) => url), ['/delivery']);
   const hebrew = await collect(['/index.php?q=%D7%97%D7%A9%D7%91%D7%95%D7%9F', '/delivery'], ['/index.php?q=חשבון']);
   assert.deepEqual(hebrew.map(({ url }) => url), ['/delivery']);
+});
+
+test('the sitemaps of a sitemap index, as next-sitemap writes it, are read from the running copy', async () => {
+  const read = [];
+  globalThis.fetch = async (url) => {
+    read.push(String(url));
+    const { pathname } = new URL(url);
+    if (pathname === '/sitemap.xml') {
+      return new Response(`<sitemapindex><sitemap><loc>${ORIGIN}/sitemap-0.xml</loc></sitemap></sitemapindex>`);
+    }
+    if (pathname === '/sitemap-0.xml') {
+      return new Response(`<urlset><url><loc>${ORIGIN}/delivery</loc></url></urlset>`);
+    }
+    return new Response(PAGES[pathname]);
+  };
+  const pages = await collectPages({ sitemapUrl: `${LOCAL}/sitemap.xml`, origin: LOCAL });
+  assert.deepEqual(pages.map(({ url }) => url), ['/delivery']);
+  assert.deepEqual(read, [`${LOCAL}/sitemap.xml`, `${LOCAL}/sitemap-0.xml`, `${LOCAL}/delivery`]);
 });
