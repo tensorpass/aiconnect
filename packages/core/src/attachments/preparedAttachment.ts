@@ -101,7 +101,7 @@ const QUESTION_LENGTH = 5_000_000;
 
 export interface ModelParts {
   parts: ContentPart[];
-  // Images and pages the model will not see.
+  // Images and pages the model will not see, or not in full.
   unread: number;
 }
 
