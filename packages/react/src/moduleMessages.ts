@@ -32,6 +32,10 @@ export interface ModuleMessages extends LauncherMessages, ApprovalMessages {
   thinking: string;
   toolRunning: string;
   toolDone: string;
+  // The line that holds the finished calls of an ended answer, two or more. `{count}` stands for their number.
+  // Optional, so a site that words the modules itself keeps typechecking. The provider lays the site's words over the
+  // built in ones, which fill this line.
+  toolsDone?: string;
   toolFailed: string;
   toolStopped: string;
   connect: string;
@@ -77,7 +81,10 @@ export interface ModuleMessages extends LauncherMessages, ApprovalMessages {
   credit: string;
 }
 
-const enModules: ModuleMessages = {
+// Every word of a language, as the modules read them once the site's words are laid over the built in ones.
+export type ModuleWords = Required<ModuleMessages>;
+
+const enModules: ModuleWords = {
   ...builtInLauncherMessages.en,
   ...builtInApprovalMessages.en,
   intro: 'What would you like to know?',
@@ -98,6 +105,7 @@ const enModules: ModuleMessages = {
   thinking: 'Thinking',
   toolRunning: 'running',
   toolDone: 'done',
+  toolsDone: '{count} steps done',
   toolFailed: 'Failed',
   toolStopped: 'Outcome unknown',
   connect: 'Connect your AI',
@@ -133,7 +141,7 @@ const enModules: ModuleMessages = {
   credit: 'AI features powered by TensorPass',
 };
 
-const frModules: ModuleMessages = {
+const frModules: ModuleWords = {
   ...builtInLauncherMessages.fr,
   ...builtInApprovalMessages.fr,
   intro: 'Que voulez-vous savoir\u00a0?',
@@ -154,6 +162,7 @@ const frModules: ModuleMessages = {
   thinking: 'Réflexion en cours',
   toolRunning: 'en cours',
   toolDone: 'terminé',
+  toolsDone: '{count} étapes terminées',
   toolFailed: 'Échec',
   toolStopped: 'Résultat inconnu',
   connect: 'Connecter votre IA',
@@ -190,7 +199,7 @@ const frModules: ModuleMessages = {
   credit: 'Fonctions IA fournies par TensorPass',
 };
 
-const heModules: ModuleMessages = {
+const heModules: ModuleWords = {
   ...builtInLauncherMessages.he,
   ...builtInApprovalMessages.he,
   intro: 'מה תרצו לדעת?',
@@ -211,6 +220,7 @@ const heModules: ModuleMessages = {
   thinking: 'חושב',
   toolRunning: 'פועל',
   toolDone: 'הסתיים',
+  toolsDone: '{count} שלבים הושלמו',
   toolFailed: 'נכשל',
   toolStopped: 'התוצאה לא ידועה',
   connect: 'חיבור הבינה המלאכותית',
@@ -246,7 +256,7 @@ const heModules: ModuleMessages = {
   credit: 'תכונות AI מופעלות על ידי TensorPass',
 };
 
-const arModules: ModuleMessages = {
+const arModules: ModuleWords = {
   ...builtInLauncherMessages.ar,
   ...builtInApprovalMessages.ar,
   intro: 'ماذا تريد أن تعرف؟',
@@ -267,6 +277,7 @@ const arModules: ModuleMessages = {
   thinking: 'يفكر',
   toolRunning: 'قيد التشغيل',
   toolDone: 'تم',
+  toolsDone: 'الخطوات المنجزة: {count}',
   toolFailed: 'فشل',
   toolStopped: 'النتيجة غير معروفة',
   connect: 'اربط الذكاء الاصطناعي الخاص بك',
@@ -302,7 +313,7 @@ const arModules: ModuleMessages = {
   credit: 'ميزات الذكاء الاصطناعي من TensorPass',
 };
 
-const zhModules: ModuleMessages = {
+const zhModules: ModuleWords = {
   ...builtInLauncherMessages.zh,
   ...builtInApprovalMessages.zh,
   intro: '你想了解什么？',
@@ -323,6 +334,7 @@ const zhModules: ModuleMessages = {
   thinking: '思考中',
   toolRunning: '运行中',
   toolDone: '完成',
+  toolsDone: '已完成 {count} 个步骤',
   toolFailed: '失败',
   toolStopped: '结果未知',
   connect: '连接你的 AI',
@@ -358,6 +370,6 @@ const zhModules: ModuleMessages = {
   credit: 'AI 功能由 TensorPass 提供',
 };
 
-export const builtInModuleMessages: Record<Locale, ModuleMessages> = {
+export const builtInModuleMessages: Record<Locale, ModuleWords> = {
   en: enModules, fr: frModules, he: heModules, ar: arModules, zh: zhModules,
 };

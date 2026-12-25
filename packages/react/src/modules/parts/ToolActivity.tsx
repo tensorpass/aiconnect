@@ -8,7 +8,11 @@
 // approval card in place of its line (ApprovalCard.tsx), whatever `visibleTools` says. A call the visitor approved says
 // so on its line, and says in its place that its outcome is unknown once its result can no longer come, so the visitor
 // checks before asking for the same action again.
+// Once the answer ended, two calls or more that went through without an approval fold into one line that opens their
+// list, so the answer stands right under the question. A call that failed, that the visitor approved or whose outcome
+// is unknown keeps its own line.
 
+import type { ReactNode } from 'react';
 import { isToolError } from '@tensorpass/aiconnect';
 import type { ToolActivity as Activity } from '../../useAiChat.ts';
 import { INTERRUPTED_RESULT } from '../../interruptedCalls.ts';
@@ -16,7 +20,7 @@ import { useModuleCopy } from '../../ModuleCopyContext.ts';
 import type { ModuleMessages } from '../../moduleMessages.ts';
 import { ApprovalCard } from './ApprovalCard.tsx';
 import type { ApprovalDetails } from './ApprovalCard.tsx';
-import { CheckIcon } from './icons.tsx';
+import { CheckIcon, DownIcon } from './icons.tsx';
 
 type ToolStatus = 'running' | 'stopped' | 'done' | 'failed';
 
@@ -72,6 +76,26 @@ function ToolRow({ activity, label, live }: { activity: Activity; label?: string
   );
 }
 
+// Whether the call went through with nothing left for the visitor to know at a glance: no failure, no approval and no
+// unknown outcome.
+const foldable = (activity: Activity): boolean => !activity.approval && statusOf(activity, false) === 'done';
+
+function FoldedCalls({ count, children }: { count: number; children: ReactNode }) {
+  const { moduleMessages } = useModuleCopy();
+  return (
+    <li className="aic-tool-fold">
+      <details>
+        <summary className="aic-tool" data-status="done">
+          <span className="aic-tool-light" aria-hidden="true"><CheckIcon /></span>
+          <span className="aic-tool-label">{moduleMessages.toolsDone.replace('{count}', String(count))}</span>
+          <DownIcon />
+        </summary>
+        <ul className="aic-tools">{children}</ul>
+      </details>
+    </li>
+  );
+}
+
 export interface ToolActivityListProps {
   tools: Activity[];
   // A plain name for each tool, shown in place of the tool's own name.
@@ -108,15 +132,19 @@ export function ToolActivityList({ tools, labels, live = true, approvalDetails }
   if (shown.length === 0) {
     return null;
   }
+  const folded = live ? [] : shown.filter(foldable);
+  const folds = folded.length > 1;
+  const row = (activity: Activity, index: number) => (showsCard(activity) ? (
+    <ApprovalItem key={`${index}:${activity.call.id}`} activity={activity} labels={labels} live={live}
+      approvalDetails={approvalDetails} />
+  ) : (
+    <ToolRow key={`${index}:${activity.call.id}`} activity={activity} label={labels?.[activity.call.name]}
+      live={live} />
+  ));
   return (
     <ul className="aic-tools" tabIndex={-1}>
-      {shown.map((activity, index) => (showsCard(activity) ? (
-        <ApprovalItem key={`${index}:${activity.call.id}`} activity={activity} labels={labels} live={live}
-          approvalDetails={approvalDetails} />
-      ) : (
-        <ToolRow key={`${index}:${activity.call.id}`} activity={activity} label={labels?.[activity.call.name]}
-          live={live} />
-      )))}
+      {folds ? <FoldedCalls count={folded.length}>{folded.map(row)}</FoldedCalls> : null}
+      {(folds ? shown.filter((activity) => !foldable(activity)) : shown).map(row)}
     </ul>
   );
 }
