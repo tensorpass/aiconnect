@@ -30,6 +30,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@tensorpass/aiconnect-elements": "0.1.27",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@types/node": "^24.19.2",
