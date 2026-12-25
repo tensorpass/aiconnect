@@ -119,6 +119,42 @@
   background: var(--aic-danger);
 }
 
+/* Forced colours, such as Windows High Contrast, take every box shadow away and give every background the canvas
+   colour, so a row would lose its edge and its light would lose its ring and its dot: a running tool and a stopped
+   one would show the same bare name. There the row draws its edge as an outline, where the box shadow was, so
+   nothing moves, and the light draws its ring as a border. The dots keep a colour of their own: the system's colour
+   for a selected item while the tool runs, as the dot is cyan outside forced colours, GrayText once it stopped, and
+   the text colour beside the word of a failed tool. forced-color-adjust is inherited, so it stays on the dots. */
+@media (forced-colors: active) {
+  .aic-tool {
+    outline: 1px solid CanvasText;
+  }
+
+  .aic-tool-light {
+    border: 1px solid CanvasText;
+  }
+
+  .aic-tool-light::before {
+    forced-color-adjust: none;
+  }
+
+  .aic-tool[data-status='running'] .aic-tool-light::before {
+    background: Highlight;
+  }
+
+  .aic-tool[data-status='stopped'] .aic-tool-light {
+    border-color: GrayText;
+  }
+
+  .aic-tool[data-status='stopped'] .aic-tool-light::before {
+    background: GrayText;
+  }
+
+  .aic-tool[data-status='failed'] .aic-tool-light::before {
+    background: CanvasText;
+  }
+}
+
 /* A tool's name is a literal string, read left to right in every language. */
 .aic-tool-name {
   direction: ltr;
