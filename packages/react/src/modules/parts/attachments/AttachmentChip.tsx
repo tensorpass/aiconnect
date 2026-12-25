@@ -31,7 +31,10 @@ function ChipFace({ name, size, kind, preview }: Pick<AttachmentChipProps, 'name
       <span className="aic-chip-icon"><FileIcon /></span>
       <span className="aic-chip-text">
         <span className="aic-chip-name" dir="auto">{name}</span>
-        <span className="aic-chip-size">{fileSize(size, locale)}</span>
+        {/* A size such as "248 kB" mixes a number and a Latin unit. Without an isolate, a Hebrew
+            page draws it as "kB 248". <bdi> keeps the size's own direction and leaves an Arabic
+            unit right to left, which dir="ltr" would reverse. */}
+        <span className="aic-chip-size"><bdi>{fileSize(size, locale)}</bdi></span>
       </span>
     </>
   );
