@@ -131,7 +131,7 @@ final class AIConnect_Mcp {
 			array(
 				'name'        => 'get_post',
 				'description' => sprintf(
-					'Read one post or page of this site in full, by the id search_posts returned. A text longer than %s characters comes in parts: the result then gives the length of the whole text and, until the last part, next_start, the start to give to read on.',
+					'Read one post or page of this site in full, by the id search_posts returned. Returns content as plain text and links, the page\'s buttons and links each with their text and url (http, https, mailto or tel), and email for a mailto: link, so a booking or contact address stays a whole field the answer may give. A text longer than %s characters comes in parts: the result then gives the length of the whole text and, until the last part, next_start, the start to give to read on.',
 					number_format( self::MAX_CONTENT )
 				) . AIConnect_WooCommerce::variations_note(),
 				'inputSchema' => array(
@@ -376,15 +376,22 @@ final class AIConnect_Mcp {
 	 * length, and until the last part next_start and a note that says in words where the next part starts. On
 	 * 18 December 2026 a model given only length and next_start read the first 8,000 characters of a page of 11,767,
 	 * answered that the page had no refund policy and never read the part that held it. The note and the numbers
-	 * come before the text, so the model reads that the text goes on before it reads the text.
+	 * come before the text, so the model reads that the text goes on before it reads the text. The page's links come
+	 * beside content: plain_text() drops every href with the <a> tag, and the answer guard accepts an address only
+	 * when a tool result gives it as a whole field.
 	 *
 	 * @param WP_Post $post  The loop's current post.
 	 * @param int     $start Where the part begins, in characters.
 	 */
 	private static function full_entry( WP_Post $post, int $start ): array {
-		$content = self::plain_text( self::shown_content( $post ) );
+		$html    = self::shown_content( $post );
+		$content = self::plain_text( $html );
 		$length  = mb_strlen( $content );
 		$entry   = self::summary( $post );
+		$links   = AIConnect_Content_Links::from_html( $html, (string) get_permalink( $post ) );
+		if ( $links ) {
+			$entry['links'] = $links;
+		}
 		// A shopper's choices come once, with the first part of the text.
 		if ( 0 === $start ) {
 			$entry += AIConnect_WooCommerce::variation_fields( $post );

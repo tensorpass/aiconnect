@@ -56,6 +56,9 @@ wp post create --post_type=page --post_status=publish --post_name=ask --post_tit
   --post_content='[aiconnect_chat variant="inline" heading="Ask the club"]'
 wp post create --post_type=page --post_status=publish --post_name=ask-block --post_title='Ask with the block' \
   --post_content='<!-- wp:aiconnect/chat {"variant":"popup","launcherLabel":"Ask the club"} /-->'
+# A page whose buttons and contact links get_post must keep as whole fields: plain_text() drops every href.
+wp post create --post_type=page --post_status=publish --post_title='First implant visit' \
+  --post_content='<!-- wp:paragraph --><p>Implants take two visits. The first visit is free.</p><!-- /wp:paragraph --><!-- wp:buttons --><div class="wp-block-buttons"><div class="wp-block-button"><a class="wp-block-button__link" href="https://calendly.com/smile-clinic/first-visit">Book your free visit</a></div></div><!-- /wp:buttons --><!-- wp:paragraph --><p>Questions? <a href="tel:+15550100">Call us</a> or <a href="mailto:hello@smile.example">write to us</a>. See the <a href="/ask/"><strong>club chat</strong></a>, not <a href="javascript:alert(1)">this</a>, nor <a href="#top">the top</a>, nor <a href="https://calendly.com/smile-clinic/first-visit">Book again</a>.</p><!-- /wp:paragraph -->'
 
 WP_PERMALINKS=pretty npx playwright test -c "$here/playwright.config.ts" --output "$here/test-results/pretty" "$@"
 

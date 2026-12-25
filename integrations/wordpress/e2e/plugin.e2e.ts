@@ -240,6 +240,31 @@ test('a visitor with AI Wallet asks the chat and their model answers from the po
   await context.close();
 });
 
+// On 23 December 2026 a clinic page's Calendly button reached get_post as the words "Book your free visit" alone:
+// plain_text() strips every <a> and its href, and the answer guard only accepts an address a tool gives as a whole
+// field, so the chat could not give the booking link.
+test('get_post gives the page\'s buttons and links as whole fields beside content', async () => {
+  const client = await mcpClient();
+  const [page] = JSON.parse(
+    toolText(await client.callTool({ name: 'search_posts', arguments: { query: 'implant visit' } })),
+  );
+  expect(page.title).toBe('First implant visit');
+  const post = JSON.parse(toolText(await client.callTool({ name: 'get_post', arguments: { id: page.id } })));
+  expect(post.content).toContain('Book your free visit');
+  expect(post.content).not.toContain('calendly.com');
+  expect(post.content).not.toContain('mailto:');
+  expect(post.content).not.toContain('tel:');
+  expect(post.links).toEqual([
+    { text: 'Book your free visit', url: 'https://calendly.com/smile-clinic/first-visit' },
+    { text: 'Call us', url: 'tel:+15550100' },
+    { text: 'write to us', url: 'mailto:hello@smile.example', email: 'hello@smile.example' },
+    { text: 'club chat', url: `${SITE}/ask/` },
+  ]);
+  expect(post.links.map((link: { url: string }) => link.url)).not.toContain('javascript:alert(1)');
+  expect(post.links.some((link: { url: string }) => link.url === '#top' || link.url.endsWith('#top'))).toBe(false);
+  await client.close();
+});
+
 test('get_post gives a long page in parts, each saying where the next one starts', async () => {
   const client = await mcpClient();
   const read = async (args: Record<string, unknown>) => client.callTool({ name: 'get_post', arguments: args });

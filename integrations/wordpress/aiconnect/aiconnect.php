@@ -22,6 +22,7 @@ define( 'AICONNECT_FILE', __FILE__ );
 
 require_once __DIR__ . '/includes/class-aiconnect-script.php';
 require_once __DIR__ . '/includes/class-aiconnect-chat.php';
+require_once __DIR__ . '/includes/class-aiconnect-content-links.php';
 require_once __DIR__ . '/includes/class-aiconnect-mcp.php';
 require_once __DIR__ . '/includes/class-aiconnect-settings.php';
 require_once __DIR__ . '/includes/class-aiconnect-woocommerce.php';
