@@ -1,8 +1,9 @@
 // TensorPass's free answers on a site with its site key, the gateway played: a visitor signed in to nothing gets
 // the free answers with the count left under each, then the invitation to sign in, TensorPass first; a page opened
 // later shows the invitation at once; free answers that end in the middle of an answer show the invitation alone,
-// and the answer ends once the visitor signs in; a site without a key keeps the connection step; a browser a program
-// drives gets no free answer; and a TensorPass account whose week of free answers is used gets the plans.
+// in the chat and in the search bar, and the answer ends once the visitor signs in; a site without a key keeps the
+// connection step; a browser a program drives gets no free answer; and a TensorPass account whose week of free
+// answers is used gets the plans.
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -130,6 +131,45 @@ test.describe('a visitor whose free answers end in the middle of an answer', () 
     await expect(page.locator('.aic-question')).toHaveCount(1);
     await expect(page.locator('.aic-invite')).toHaveCount(0);
     await expect(page.locator('.aic-error')).toHaveCount(0);
+    expect(asked).toEqual(['user', 'tool']);
+  });
+});
+
+test.describe('a visitor whose free answers end in the middle of a search', () => {
+  test.use({ userAgent: CHROME });
+
+  // The same refusal in the search bar, whose card keeps the turn and so drew the refusal alone, with a Try again
+  // that sent nothing and no way to sign in.
+  test('in the search bar, free answers that end after a tool ran show the invitation alone too', async ({
+    page, context,
+  }) => {
+    const asked: string[] = [];
+    const search = { id: 's1', name: 'search_books', arguments: { mood: 'calm' } };
+    const script = (request: PlayedRequest): PlayedAnswer => {
+      const last = request.messages.at(-1)?.role ?? '';
+      asked.push(last);
+      return last === 'tool' ? 'Try Piranesi.' : { calls: [search] };
+    };
+    await playGateway(context, { active: true, script, signIn: true });
+    await playFreeAnswers(context, { left: 1, script });
+    await asVisitorBrowser(page);
+    await page.goto(`/?module=search&siteKey=${SITE_KEY}`);
+    const field = page.locator('.aic-search-input');
+    await field.fill('A calm book');
+    await field.press('Enter');
+    const result = page.locator('.aic-search-result');
+    await expect(result.locator('.aic-invite')).toContainText('You have used the free answers of this site.');
+    await shot(page, 'search-ended-after-tool');
+    await expect(result.locator('.aic-invite')).toHaveCount(1);
+    await expect(result.locator('.aic-error')).toHaveCount(0);
+
+    const popup = page.waitForEvent('popup');
+    await result.locator('.aic-invite').getByRole('button', { name: 'Continue with TensorPass' }).click();
+    await (await popup).waitForEvent('close');
+    await expect(result.locator('.aic-answer')).toHaveText('Try Piranesi.');
+    await shot(page, 'search-ended-after-tool-signed-in');
+    await expect(result.locator('.aic-invite')).toHaveCount(0);
+    await expect(result.locator('.aic-error')).toHaveCount(0);
     expect(asked).toEqual(['user', 'tool']);
   });
 });

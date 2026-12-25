@@ -20,6 +20,7 @@ import { MicButton, useVoiceAvailable } from './parts/dictation/MicButton.tsx';
 import { useDictation } from './parts/dictation/useDictation.ts';
 import { ConnectStep } from './parts/ConnectStep.tsx';
 import { AnswerError, Suggestions } from './parts/Conversation.tsx';
+import { freeEnded, FreeInvitation } from './parts/FreeAnswers.tsx';
 import { ArrowIcon, CloseIcon, SearchIcon } from './parts/icons.tsx';
 import { ModuleAnalytics } from './parts/moduleAnalytics.ts';
 import { moduleClass } from './parts/moduleClass.ts';
@@ -28,7 +29,7 @@ import { offersPlan, PlanOffer } from './parts/PlanOffer.tsx';
 import { TurnBody } from './parts/TurnBody.tsx';
 import type { TurnView } from './parts/TurnBody.tsx';
 import { useDraftText } from './parts/useDraftText.ts';
-import { useModuleChat } from './parts/useModuleChat.ts';
+import { endedFree, useModuleChat } from './parts/useModuleChat.ts';
 import { useModuleHandle } from './parts/useModuleHandle.ts';
 import type { ModuleChat } from './parts/useModuleChat.ts';
 import type { AiModuleProps } from './types.ts';
@@ -37,11 +38,14 @@ export type AiSearchProps = Omit<AiModuleProps, 'title' | 'intro'>;
 
 // The answer's card: the answer, or the connection step while the question waits for it, then the
 // account that answers once the visitor's AI is connected, with the account menu, which opens upward.
+// Free answers that end after a tool ran leave a turn on the card, so the connection step is not drawn: the
+// invitation to sign in stands in for the refusal, as in the chat, and the answer goes on once signed in.
 function SearchResult(view: TurnView & { chat: ModuleChat }) {
   const { chat } = view;
   const { state } = useAiConnect();
   const offersPlans = offersPlan(chat.refusal, state);
   const turn = chat.turns.at(-1);
+  const invites = Boolean(turn) && !chat.pendingQuestion && freeEnded(state);
   if (!turn && !chat.pendingQuestion) {
     return null;
   }
@@ -51,8 +55,11 @@ function SearchResult(view: TurnView & { chat: ModuleChat }) {
         <TurnBody turn={turn} view={view} live={chat.busy} stopped={Boolean(turn.stopped)}
           linkAllowed={chat.linkAllowed} attachments={turn.attachments ?? []} />
       ) : <ConnectStep pending compact />}
+      {invites ? <FreeInvitation /> : null}
       {offersPlans ? <PlanOffer onActive={chat.retry} /> : null}
-      {chat.error && !offersPlans ? <AnswerError error={chat.error} onRetry={chat.retry} /> : null}
+      {chat.error && !offersPlans && !(invites && endedFree(chat.refusal)) ? (
+        <AnswerError error={chat.error} onRetry={chat.retry} />
+      ) : null}
       {state.status === 'connected' ? (
         <footer className="aic-search-foot"><AccountBadge live={chat.busy} /><AccountMenu placement="above" /></footer>
       ) : null}
