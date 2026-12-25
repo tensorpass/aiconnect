@@ -22,9 +22,13 @@ const STOP_WORDS = new Set([
   'את', 'של', 'על', 'עם', 'זה', 'מה', 'איך', 'יש', 'לא', 'גם', 'או',
 ]);
 const HEBREW_PREFIXES = /^[והבלמשכ](?=[֐-׿]{3,})/u;
+// The Arabic article, alone or after the words joined before it, as in والشحن, بالشحن and للشحن. A joined letter without
+// the article stays, since many words start with one of their own: بطاقة, a card, is not ب before طاقة, energy.
+const ARABIC_ARTICLE = /^[وف]?(?:[بك]?ال|لل)(?=[ء-ي]{2,})/u;
 
 // Words as the index stores them: lower case, accents removed, an English plural reduced to its singular,
-// and in Hebrew the word with and without its one letter prefix (ה, ו, ב, ל, מ, ש, כ).
+// in Hebrew the word with and without its one letter prefix (ה, ו, ב, ל, מ, ש, כ), and in Arabic the word with and
+// without its article (ال).
 // The Turkish "ı" is a letter without an accent to remove, and its capital "I" becomes "i", so it is stored as "i".
 /** @param {string} text @returns {string[]} */
 export function tokenize(text) {
@@ -36,6 +40,9 @@ export function tokenize(text) {
     }
     if (HEBREW_PREFIXES.test(word)) {
       return [word, word.replace(HEBREW_PREFIXES, '')];
+    }
+    if (ARABIC_ARTICLE.test(word)) {
+      return [word, word.replace(ARABIC_ARTICLE, '')];
     }
     return singularForms(word);
   });
