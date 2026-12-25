@@ -23,8 +23,8 @@ const STOP_WORDS = new Set([
 ]);
 const HEBREW_PREFIXES = /^[והבלמשכ](?=[֐-׿]{3,})/u;
 
-// Words as the index stores them: lower case, accents removed, a final plural "s" dropped, and in Hebrew
-// the word with and without its one letter prefix (ה, ו, ב, ל, מ, ש, כ).
+// Words as the index stores them: lower case, accents removed, an English plural reduced to its singular,
+// and in Hebrew the word with and without its one letter prefix (ה, ו, ב, ל, מ, ש, כ).
 // The Turkish "ı" is a letter without an accent to remove, and its capital "I" becomes "i", so it is stored as "i".
 /** @param {string} text @returns {string[]} */
 export function tokenize(text) {
@@ -37,8 +37,28 @@ export function tokenize(text) {
     if (HEBREW_PREFIXES.test(word)) {
       return [word, word.replace(HEBREW_PREFIXES, '')];
     }
-    return [word.length > 4 && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word];
+    return singularForms(word);
   });
+}
+
+// A plural beside its singular: dropping a final "s" joins "prices" and "price", but leaves "policies" as
+// "policie" and "classes" as "classe", which miss "policy" and "class". An "-ies" plural comes from "-y"
+// (policies) or from "-ie" (movies), and an "-es" plural from a word ending in s, x, z, ch, sh or o
+// (classes, boxes, watches, heroes) or in "e" (caches, cases, sizes, shoes). Both readings are kept, so
+// either spelling finds the other. A word ending in "ss" (class, access) is no plural and stays as it is.
+/** @param {string} word @returns {string[]} */
+function singularForms(word) {
+  if (word.length <= 4 || !word.endsWith('s') || word.endsWith('ss')) {
+    return [word];
+  }
+  const withoutS = word.slice(0, -1);
+  if (word.endsWith('ies')) {
+    return [withoutS, `${word.slice(0, -3)}y`];
+  }
+  if (/(?:s|x|z|ch|sh|o)es$/.test(word)) {
+    return [withoutS, word.slice(0, -2)];
+  }
+  return [withoutS];
 }
 
 // A sentence end: its mark, a closing quote or bracket, then a space. Chinese and Japanese marks need no space.
