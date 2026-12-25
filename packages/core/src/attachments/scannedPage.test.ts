@@ -33,7 +33,7 @@ Object.assign(globalThis, { scannedPageTest: { loadPdfJs } });
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (context.parentURL?.endsWith('/pdfPrep.ts') && specifier === './pdfModule.ts') {
-      const module = 'export const { loadPdfJs } = globalThis.scannedPageTest;';
+      const module = 'export const { loadPdfJs, loadPdfData } = globalThis.scannedPageTest;';
       return { url: `data:text/javascript,${encodeURIComponent(module)}`, shortCircuit: true };
     }
     return nextResolve(specifier, context);

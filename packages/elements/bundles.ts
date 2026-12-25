@@ -1,10 +1,10 @@
 // The scripts of the elements package, as esbuild options: the Web Components script, which bundles the elements,
 // React and the modules' stylesheet, the loader, which draws the chats' buttons and loads the Web Components script
-// when the visitor reaches for one, the script of the sign in return page, and the three scripts published beside the
+// when the visitor reaches for one, the script of the sign in return page, and the five scripts published beside the
 // Web Components script: the MCP client, which it loads the first time a visitor asks a site that names an MCP
-// server, pdf.js, which it loads the first time a PDF is read for a model that does not read PDFs, and the
-// dictation's audio worklet. Stylesheets come in as minified text, for the elements' shadow roots and the page's
-// tokens.
+// server, pdf.js, which it loads the first time a PDF is read for a model that does not read PDFs, the image decoders
+// and the character maps such a PDF may need, and the dictation's audio worklet. Stylesheets come in as minified
+// text, for the elements' shadow roots and the page's tokens.
 
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -74,6 +74,21 @@ export const pdfBundle = {
   format: 'esm',
   entryPoints: ['src/pdfEntry.ts'],
   outfile: 'dist/aiconnect-pdf.js',
+} satisfies BuildOptions;
+
+// The files pdf.js asks for, as the build of @tensorpass/aiconnect writes them (pdfData.mjs).
+export const pdfDecodersBundle = {
+  ...common,
+  format: 'esm',
+  entryPoints: ['../core/dist/attachments/pdfData/decoders.js'],
+  outfile: 'dist/aiconnect-pdf-decoders.js',
+} satisfies BuildOptions;
+
+export const pdfCharacterMapsBundle = {
+  ...common,
+  format: 'esm',
+  entryPoints: ['../core/dist/attachments/pdfData/characterMaps.js'],
+  outfile: 'dist/aiconnect-pdf-character-maps.js',
 } satisfies BuildOptions;
 
 export const mcpBundle = {

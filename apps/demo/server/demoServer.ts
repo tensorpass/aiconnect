@@ -11,7 +11,8 @@ import { serveApproval, serveShopActions } from './approval/approvalRoutes.ts';
 import { handleMcp } from './bookMcpServer.ts';
 
 const ELEMENTS_SCRIPTS = new Set([
-  '/aiconnect-elements.js', '/aiconnect-mcp.js', '/aiconnect-pdf.js', '/aiconnect-pcm-worklet.js',
+  '/aiconnect-elements.js', '/aiconnect-mcp.js', '/aiconnect-pdf.js', '/aiconnect-pdf-decoders.js',
+  '/aiconnect-pdf-character-maps.js', '/aiconnect-pcm-worklet.js',
 ]);
 const require = createRequire(import.meta.url);
 

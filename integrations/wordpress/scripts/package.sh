@@ -9,7 +9,8 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 built="$here/../../packages/elements/dist"
 scripts=(
   "$built/aiconnect-elements.js" "$built/aiconnect-elements.js.map" "$built/aiconnect-mcp.js"
-  "$built/aiconnect-pdf.js" "$built/aiconnect-pcm-worklet.js" "$built/aiconnect-callback.js"
+  "$built/aiconnect-pdf.js" "$built/aiconnect-pdf-decoders.js" "$built/aiconnect-pdf-character-maps.js"
+  "$built/aiconnect-pcm-worklet.js" "$built/aiconnect-callback.js"
 )
 
 for script in "${scripts[@]}"; do

@@ -5,7 +5,7 @@
 import { encodeBase64Text } from '../chatContent.ts';
 import type { ContentPart, ImagePart } from '../types.ts';
 import { blobDataUrl, encodedImage, IMAGE_LONG_SIDE } from './imagePrep.ts';
-import { loadPdfJs } from './pdfModule.ts';
+import { loadPdfData, loadPdfJs } from './pdfModule.ts';
 
 // The pages read from one PDF, and the scanned pages sent as images.
 const MAX_PAGES = 200;
@@ -24,9 +24,22 @@ type PdfLoading = ReturnType<typeof import('pdfjs-dist').getDocument>;
 type PdfDocument = Awaited<PdfLoading['promise']>;
 type PdfPage = Awaited<ReturnType<PdfDocument['getPage']>>;
 
+// Gives pdf.js the decoders of fax, JBIG2 and JPEG 2000 images and the character maps of fonts a PDF does not hold.
+// Without them it draws such a scan, or such a Chinese or Japanese page, as a white page. A font it finds no file for
+// is drawn with one of the system's.
+class PdfData {
+  async fetch({ kind, filename }: { kind: string; filename: string }): Promise<Uint8Array> {
+    const data = (await loadPdfData(kind))[filename];
+    if (!data) {
+      throw new Error(`No ${filename} for pdf.js.`);
+    }
+    return Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
+  }
+}
+
 async function loadPdf(bytes: ArrayBuffer): Promise<PdfLoading> {
   const pdfjs = await loadPdfJs();
-  return pdfjs.getDocument({ data: new Uint8Array(bytes) });
+  return pdfjs.getDocument({ data: new Uint8Array(bytes), BinaryDataFactory: PdfData });
 }
 
 async function pageText(page: PdfPage): Promise<string> {
@@ -37,16 +50,16 @@ async function pageText(page: PdfPage): Promise<string> {
     .trim();
 }
 
-// Whether images cover half of the page or more. An image fills the unit square of the space it is painted in, so the
-// area it covers is the product of the scales of the transforms around it.
-async function isMostlyImage(page: PdfPage): Promise<boolean> {
+// Whether the images of the page, or those of them `counts` takes, cover half of it or more. An image fills the unit
+// square of the space it is painted in, so the area it covers is the product of the scales of the transforms around it.
+async function isMostlyImage(page: PdfPage, counts: (id: unknown) => unknown = () => true): Promise<boolean> {
   const { OPS } = await loadPdfJs();
   const { fnArray, argsArray } = await page.getOperatorList();
   const areaScale = ([a, b, c, d]: number[]) => Math.abs(a * d - b * c);
   const saved: number[] = [];
   let scale = 1;
   let covered = 0;
-  fnArray.forEach((operation, index) => {
+  for (const [index, operation] of fnArray.entries()) {
     const args = argsArray[index];
     if (operation === OPS.save) {
       saved.push(scale);
@@ -57,10 +70,10 @@ async function isMostlyImage(page: PdfPage): Promise<boolean> {
       scale = saved.pop() ?? 1;
     } else if (operation === OPS.transform) {
       scale *= areaScale(args);
-    } else if (IMAGE_OPERATIONS.some((name) => operation === OPS[name])) {
+    } else if (IMAGE_OPERATIONS.some((name) => operation === OPS[name]) && (await counts(args[0]))) {
       covered += scale;
     }
-  });
+  }
   const [left, bottom, right, top] = page.view;
   return covered >= ((right - left) * (top - bottom)) / 2;
 }
@@ -90,24 +103,41 @@ async function pageImage(page: PdfPage, room: number): Promise<ImagePart> {
   return drawnPage(page, Math.max(fittingScale, Math.min(1, fullScale)));
 }
 
+// Whether pdf.js could not decode the scan of the page it drew, such as a fax on a site whose Content-Security-Policy
+// refuses WebAssembly. It keeps null in the place of such an image, in `commonObjs` when several pages paint it.
+async function isLostScan(page: PdfPage): Promise<boolean> {
+  const objects = [...page.objs, ...page.commonObjs] as [string, unknown][];
+  return objects.some(([, data]) => data === null) && isMostlyImage(page, async (id) => {
+    const holder = String(id).startsWith('g_') ? page.commonObjs : page.objs;
+    return typeof id === 'string' && (await new Promise((resolve) => holder.get(id, resolve))) === null;
+  });
+}
+
 // The images of the pages `numbers`, within `scansLength` characters together. Each page still to draw keeps an equal
-// share of what is left, so the last ones are not left out.
-async function scanImages(pdf: PdfDocument, numbers: number[], scansLength: number): Promise<ImagePart[]> {
-  const images: ImagePart[] = [];
+// share of what is left, so the last ones are not left out. A scan pdf.js could not decode counts as unread, since a
+// white page would tell the model that the page is empty.
+async function scanImages(pdf: PdfDocument, numbers: number[], scansLength: number): Promise<ReadPdf> {
+  const parts: ImagePart[] = [];
+  let unread = 0;
   let left = scansLength;
   for (const [index, number] of numbers.entries()) {
     const page = await pdf.getPage(number);
     const image = await pageImage(page, left / (numbers.length - index));
-    left -= image.url.length;
-    images.push(image);
+    if (await isLostScan(page)) {
+      unread += 1;
+    } else {
+      left -= image.url.length;
+      parts.push(image);
+    }
     page.cleanup();
   }
-  return images;
+  return { parts, unread };
 }
 
 export interface ReadPdf {
   parts: ContentPart[];
-  // Pages the model will not see: scans for a model without images, and pages past the limits.
+  // Pages the model will not see: scans for a model without images, scans that could not be decoded, and pages past the
+  // limits.
   unread: number;
 }
 
@@ -120,7 +150,7 @@ export async function readPdf(
   const texts: string[] = [];
   const scans: number[] = [];
   const stampedScans: number[] = [];
-  const images: ImagePart[] = [];
+  const images: ContentPart[] = [];
   let unread = Math.max(0, pdf.numPages - MAX_PAGES);
   try {
     for (let number = 1; number <= Math.min(pdf.numPages, MAX_PAGES); number += 1) {
@@ -139,8 +169,9 @@ export async function readPdf(
     }
     // A page without text reaches the model by its image alone, so it takes its place before a page whose text goes.
     const drawn = readsImages ? [...scans, ...stampedScans].slice(0, MAX_SCANNED_PAGES).sort((a, b) => a - b) : [];
-    images.push(...await scanImages(pdf, drawn, scansLength));
-    unread += scans.length + stampedScans.length - drawn.length;
+    const sent = await scanImages(pdf, drawn, scansLength);
+    images.push(...sent.parts);
+    unread += sent.unread + scans.length + stampedScans.length - drawn.length;
   } finally {
     await loading.destroy();
   }
