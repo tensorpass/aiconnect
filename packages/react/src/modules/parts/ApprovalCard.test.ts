@@ -102,6 +102,27 @@ test('on an English page every value reads as the page does, a phone number or a
   assert.deepEqual(drawnValues(values, 'en'), values);
 });
 
+test('a character that draws nothing reads as its code, in an argument\'s name and value', () => {
+  const values = [
+    '\u202E001', '12\u200F.50', '9\u200F0\u200F1', 'da\u200Bna', { to: '\u2067x' }, '\uFEFF', '1\u061C\u061C0',
+  ];
+  const shown = [
+    '[U+202E]001', '12[U+200F].50', '9[U+200F]0[U+200F]1', 'da[U+200B]na', '{"to":"[U+2067]x"}', '"[U+FEFF]"',
+    '1[U+061C][U+061C]0',
+  ];
+  assert.deepEqual(drawnValues(values, 'en'), shown);
+  const html = drawn({ call: { ...CALL, arguments: { 'a\u202Eb': 1 } }, approval: { status: 'pending' }, decide });
+  assert.match(html, /<dt>a\[U\+202E\]b<\/dt>/);
+});
+
+test('the hidden characters ordinary text needs stay as they are', () => {
+  const values = [
+    '👩\u200D🚀 ❤\uFE0F', 'می\u200Cخواهم', 'क्\u200Dष', 'שלום\u200F!', 'iPhone 15 \u200Fשחור', '22\u200f/12\u200f/2026',
+    'مرحبا.\u200F',
+  ];
+  assert.deepEqual(drawnValues(values, 'en'), values);
+});
+
 test('a card\'s buttons come in disabled, so a click meant for the card before answers nothing', () => {
   const html = drawn({ approval: { status: 'pending', offersKind: true }, decide });
   const disabled = [...html.matchAll(/<button[^>]*disabled=""[^>]*>([^<]*)<\/button>/g)].map((match) => match[1]);
