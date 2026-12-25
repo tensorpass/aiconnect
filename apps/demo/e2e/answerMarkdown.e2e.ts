@@ -30,7 +30,7 @@ async function stubWallet(page: Page, answer?: string) {
         onEvent?.({ kind: 'start', providerName: 'Test AI', model: 'test-model' });
         if (fixedAnswer !== undefined) {
           onEvent?.({ kind: 'text', delta: fixedAnswer });
-          return { text: fixedAnswer, model: 'test-model', toolCalls: [] };
+          return { message: { role: 'assistant', content: fixedAnswer }, finishReason: 'stop', model: 'test-model' };
         }
         let text = '';
         await new Promise<void>((resolve) => {
@@ -40,7 +40,7 @@ async function stubWallet(page: Page, answer?: string) {
           };
           win.__finishStream = () => resolve();
         });
-        return { text, model: 'test-model', toolCalls: [] };
+        return { message: { role: 'assistant', content: text }, finishReason: 'stop', model: 'test-model' };
       },
     };
     Object.assign(window, { aiwallet: wallet });
@@ -51,6 +51,14 @@ async function ask(page: Page, question: string) {
   await page.getByRole('textbox', { name: 'Ask a question' }).fill(question);
   await page.getByRole('button', { name: 'Send' }).click();
 }
+
+// Each test asks one question, and its answer has to end as a visitor's does: the chat stops answering and shows
+// no failure. A wallet whose answer the SDK cannot read leaves the text it streamed on the page under "Something
+// went wrong", so the drawing would be checked on a failed answer.
+test.afterEach(async ({ page }) => {
+  await expect(page.locator('.aic-stop')).toHaveCount(0);
+  await expect(page.locator('.aic-error')).toHaveCount(0);
+});
 
 test('headings, recipe steps, cell breaks, nested emphasis, escapes and autolinks draw as GitHub draws them', async ({
   page,
