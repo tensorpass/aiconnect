@@ -12,6 +12,7 @@
 // list, so the answer stands right under the question. A call that failed, that the visitor approved or whose outcome
 // is unknown keeps its own line.
 
+import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 import { isToolError } from '@tensorpass/aiconnect';
 import type { ToolActivity as Activity } from '../../useAiChat.ts';
@@ -20,6 +21,7 @@ import { useModuleCopy } from '../../ModuleCopyContext.ts';
 import type { ModuleMessages } from '../../moduleMessages.ts';
 import { ApprovalCard } from './ApprovalCard.tsx';
 import type { ApprovalDetails } from './ApprovalCard.tsx';
+import { RIGHT_TO_LEFT } from './textDirection.ts';
 import { CheckIcon, DownIcon } from './icons.tsx';
 
 type ToolStatus = 'running' | 'stopped' | 'done' | 'failed';
@@ -36,16 +38,35 @@ function statusOf({ result }: Activity, live: boolean): ToolStatus {
   return isToolError(result) ? 'failed' : 'done';
 }
 
-function argumentSummary(args: Record<string, unknown>): string {
-  const summary = Object.entries(args)
+// What a page read from the right puts out of order in the line's summary too: the same values the approval card
+// wraps in its fields (ApprovalCard.tsx), since the visitor reads this line as well.
+const OUT_OF_ORDER = /\p{L}|^[-+*•]|[\d)]\s(?!\d+:)\d/u;
+
+function argumentNodes(args: Record<string, unknown>, dir: ModuleMessages['dir']): ReactNode {
+  const pairs = Object.entries(args)
     .filter(([, value]) => value !== undefined && value !== null && value !== '')
-    .map(([name, value]) => `${name} ${typeof value === 'string' ? value : JSON.stringify(value)}`)
-    .join(', ');
+    .map(([name, value]) => ({ name, value: typeof value === 'string' ? value : JSON.stringify(value) }));
+  const summary = pairs.map(({ name, value }) => `${name} ${value}`).join(', ');
   // Cut by characters, as the address labels of the answer are, so an emoji or a rare CJK character at the cut is
   // not split into half of a surrogate pair, which the row would draw as a replacement character. A character takes
-  // one or two UTF-16 units, so this start of a long argument always holds enough of them to find the cut.
+  // one or two UTF-16 units, so this start of a long argument always holds enough of them to find the cut. A cut
+  // summary draws as plain text, as it did before any value took a direction of its own.
   const characters = [...summary.slice(0, 2 * SUMMARY_LENGTH + 1)];
-  return characters.length > SUMMARY_LENGTH ? `${characters.slice(0, SUMMARY_LENGTH - 1).join('')}…` : summary;
+  if (characters.length > SUMMARY_LENGTH) {
+    return `${characters.slice(0, SUMMARY_LENGTH - 1).join('')}…`;
+  }
+  if (dir !== 'rtl') {
+    return summary;
+  }
+  // On an Arabic or Hebrew page, a value that reads out of order there, such as a phone number after an Arabic
+  // name, takes its own direction on a <bdi>, as the card's fields do. A value with Arabic or Hebrew in it reads
+  // as its page does.
+  return pairs.map(({ name, value }, at) => (
+    <Fragment key={at}>
+      {at > 0 ? ', ' : ''}
+      {name} {OUT_OF_ORDER.test(value) && !RIGHT_TO_LEFT.test(value) ? <bdi dir="ltr">{value}</bdi> : value}
+    </Fragment>
+  ));
 }
 
 const STATUS_WORD = { running: 'toolRunning', stopped: 'toolStopped', done: 'toolDone' } as const;
@@ -53,7 +74,7 @@ const STATUS_WORD = { running: 'toolRunning', stopped: 'toolStopped', done: 'too
 function ToolRow({ activity, label, live }: { activity: Activity; label?: string; live: boolean }) {
   const { moduleMessages } = useModuleCopy();
   const status = statusOf(activity, live);
-  const summary = argumentSummary(activity.call.arguments);
+  const summary = argumentNodes(activity.call.arguments, moduleMessages.dir);
   const approved = activity.approval?.status === 'approved';
   const unknown = approved && status === 'stopped';
   return (

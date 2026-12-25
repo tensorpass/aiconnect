@@ -262,3 +262,12 @@ test('every language gives every word of the card, with no dash between words', 
   assert.equal(builtInApprovalMessages.fr.allowAnyway, 'Autoriser quand même');
   assert.equal(builtInApprovalMessages.fr.approvalBlocked, 'Action bloquée');
 });
+
+test('on an Arabic page the line of a tool call keeps a phone number in order after an Arabic name', () => {
+  const name = 'هاتف';
+  const call = { ...CALL, arguments: { [name]: '0555 12 34 56' } };
+  for (const activity of [{ call, result: 'ok' }, { call, approval: { status: 'approved' as const } }]) {
+    const line = /<span class="aic-tool-args">(.*?)<\/span>/.exec(drawn(activity, { locale: 'ar' }))?.[1];
+    assert.match(line ?? '', /<bdi dir="ltr">0555 12 34 56<\/bdi>/);
+  }
+});
