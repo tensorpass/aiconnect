@@ -183,15 +183,17 @@ export function moduleProps(element: HTMLElement): Omit<AiModuleProps, 'tools'> 
   };
 }
 
-// What an element holds besides its attributes: the `tools` and `approval` properties, and the page's footer.
+// What an element holds besides its attributes: the `tools`, `approval` and `renderToolResults` properties, and the
+// page's footer.
 export interface ElementExtras {
   tools?: ToolSource;
   approval?: ApprovalSetting;
+  renderToolResults?: AiModuleProps['renderToolResults'];
   footer?: ReactNode;
 }
 
 // The props an element gives its module. The `approval` property, a whole policy, wins over the attribute's mode.
-export function elementProps(element: HTMLElement, { tools, approval, footer }: ElementExtras): AiModuleProps {
+export function elementProps(element: HTMLElement, { approval, ...extras }: ElementExtras): AiModuleProps {
   const attributes = moduleProps(element);
-  return { ...attributes, tools, footer, approval: approval ?? attributes.approval };
+  return { ...attributes, ...extras, approval: approval ?? attributes.approval };
 }
