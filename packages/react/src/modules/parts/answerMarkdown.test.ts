@@ -259,6 +259,32 @@ test('while streaming, the hashes of a heading wait for its words', () => {
   }
 });
 
+test('while streaming, a list marker whose words have not arrived waits for the next piece', () => {
+  const intro = { kind: 'paragraph', runs: [{ kind: 'text', text: 'Steps:' }] };
+  const first = {
+    kind: 'list', ordered: true, start: 1, dir: 'ltr',
+    items: [{ runs: [{ kind: 'text', text: 'First' }] }],
+  };
+  for (const marker of ['1.', '1)', '1. ', '+', '+ ', '•', '• ']) {
+    assert.deepEqual(answerBlocks(`Steps:\n\n${marker}`, true), [intro], marker);
+  }
+  // The next step's marker is not drawn inside the step above it, nested or quoted either.
+  assert.deepEqual(answerBlocks('1. First\n2.', true), [first]);
+  assert.deepEqual(answerBlocks('1. First\n\n2. ', true), [first]);
+  assert.deepEqual(answerBlocks('- First\n  1.', true), [{
+    kind: 'list', ordered: false, dir: 'ltr', items: [{ runs: [{ kind: 'text', text: 'First' }] }],
+  }]);
+  assert.deepEqual(answerBlocks('> Steps:\n> 1.', true), [{
+    kind: 'quote', dir: 'ltr', blocks: [intro],
+  }]);
+  // Once its words arrive the item is drawn, and an answer that ends on the marker shows it.
+  assert.deepEqual(answerBlocks('Steps:\n\n1. First', true), [intro, first]);
+  assert.deepEqual(answerBlocks('Steps:\n\n1.', false), [
+    intro,
+    { kind: 'paragraph', runs: [{ kind: 'text', text: '1.' }] },
+  ]);
+});
+
 test('the guards leave a divider as it is', () => {
   assert.deepEqual(keepAllowedLinks(answerBlocks('a\n\n---\n\nb'), () => false)[1], { kind: 'rule' });
 });

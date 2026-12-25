@@ -66,6 +66,10 @@ const PARTIAL_FENCE = /^[ \t]*(\x60{1,2}|~{1,2})$/;
 const PARTIAL_RULE = /^ {0,3}([-*_])(?:[ \t]*\1)?[ \t]*$/;
 // The hashes of a heading whose space and words have not arrived.
 const PARTIAL_HEADING = /^\s*#{1,6}$/;
+// A list marker whose words have not arrived, with the space after it or not: every marker answerList.ts
+// reads, since `-` and `*` already wait as the start of a divider, and the others showed as a paragraph of
+// their own or inside the item above them.
+const PARTIAL_ITEM = /^[ \t]*(?:[-*+•]|\d+[.)])[ \t]*$/;
 const QUOTE = /^ {0,3}>/;
 // A line that starts with a pipe, which may be the header row of a table whose delimiter row has not arrived.
 const TABLE_ROW = /^ {0,3}\|/;
@@ -250,11 +254,12 @@ function addQuote(blocks: AnswerBlock[], { lines, streaming, depth }: Reading, a
 }
 
 // Whether the last line may be the start of a fence (one or two backticks or tildes), of a divider or a
-// heading's underline (one or two dashes, asterisks or underscores), of a heading (one to six hashes), or of a
-// table's marks.
+// heading's underline (one or two dashes, asterisks or underscores), of a heading (one to six hashes), of a
+// list item (its marker, whose words have not arrived), or of a table's marks.
 function endsInPartialMark(lines: string[]): boolean {
   const last = lines.at(-1) ?? '';
-  return PARTIAL_FENCE.test(last) || PARTIAL_RULE.test(last) || PARTIAL_HEADING.test(last) || waitsForTable(lines);
+  return PARTIAL_FENCE.test(last) || PARTIAL_RULE.test(last) || PARTIAL_HEADING.test(last)
+    || PARTIAL_ITEM.test(last) || waitsForTable(lines);
 }
 
 /** Where a block starts: its line, and whether a blank line or the start of the text came right before it. */
