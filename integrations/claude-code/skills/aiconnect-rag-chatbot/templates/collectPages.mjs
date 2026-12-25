@@ -218,7 +218,12 @@ async function sitemapUrls(sitemapUrl) {
   const xml = await response.text();
   const locations = [...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)].map((match) => decodeEntities(match[1]));
   if (/<sitemapindex\b/i.test(xml)) {
-    const nested = await Promise.all(locations.map(sitemapUrls));
+    // An index lists its sitemaps at the live site's address, as next-sitemap writes it. Each is read from where the
+    // index was read, the running copy of the site, as each page is read from `origin`.
+    const nested = await Promise.all(locations.map((location) => {
+      const { pathname, search } = new URL(location);
+      return sitemapUrls(new URL(pathname + search, sitemapUrl).href);
+    }));
     return nested.flat();
   }
   return locations;
