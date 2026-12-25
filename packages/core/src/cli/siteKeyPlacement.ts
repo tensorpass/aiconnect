@@ -20,15 +20,14 @@ function dependenciesOf(directory: string): Record<string, string> {
 }
 
 export function detectStack(directory: string): Stack {
+  if (['wp-config.php', 'wp-content'].some((name) => existsSync(path.join(directory, name)))) {
+    return 'wordpress';
+  }
   const dependencies = dependenciesOf(directory);
   if (dependencies.next) {
     return 'next';
   }
-  if (dependencies.vite) {
-    return 'vite';
-  }
-  const wordpress = ['wp-config.php', 'wp-content'].some((name) => existsSync(path.join(directory, name)));
-  return wordpress ? 'wordpress' : 'script';
+  return dependencies.vite ? 'vite' : 'script';
 }
 
 // The lines that tell the developer, or their coding agent, where to put the key.
