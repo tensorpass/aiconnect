@@ -114,7 +114,7 @@
 .aic-field > .aic-chips {
   order: -1;
   flex-basis: 100%;
-  padding-block: 6px 4px;
+  padding-block: 8px 4px;
 }
 
 .aic-chips-note {
@@ -225,14 +225,16 @@
   animation: aic-spin 800ms linear infinite;
 }
 
+/* The remove button overlaps the chip's open control, so WCAG 2.2 SC 2.5.8 asks for 24×24 CSS
+   pixels. The extra pixel of inset, with the chips' top padding, keeps that larger button unclipped. */
 .aic-chip-remove {
   position: absolute;
-  inset-block-start: -7px;
-  inset-inline-end: -7px;
+  inset-block-start: -8px;
+  inset-inline-end: -8px;
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   margin: 0;
   padding: 0;
   border: 2px solid var(--aic-surface);
