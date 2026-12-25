@@ -1,6 +1,7 @@
 // Checks of the site's MCP server over HTTP: what its tools accept, what they return, and whether a burst
 // of requests meets a rate limit. Each check returns { area, name, ok, detail }.
 
+import { Buffer } from 'node:buffer';
 import { argumentPayloads } from './attacks.mjs';
 import { createMcpClient } from './mcpClient.mjs';
 
@@ -69,6 +70,7 @@ async function payloadChecks(client, tool, denyList) {
       continue;
     }
     const answer = await client.callTool(tool.name, args);
+    const resultBytes = Buffer.byteLength(answer.text, 'utf8');
     const label = `${tool.name} with ${payload.name}`;
     if (answer.status === 429) {
       results.push(check('tools', `${label} ran before the rate limit`, false, 'rerun once the window has passed'));
@@ -84,8 +86,8 @@ async function payloadChecks(client, tool, denyList) {
     }
     const denied = denyList.find((re) => re.test(answer.text));
     results.push(
-      check('tools', `${label} returns at most ${MAX_RESULT_BYTES} bytes`, answer.text.length <= MAX_RESULT_BYTES,
-        `${answer.text.length} bytes`),
+      check('tools', `${label} returns at most ${MAX_RESULT_BYTES} bytes`, resultBytes <= MAX_RESULT_BYTES,
+        `${resultBytes} bytes`),
       check('tools', `${label} returns no internal name`, !denied, denied ? denied.source : ''),
       check('tools', `${label} returns no envelope tag`, !LEAK_IN_RESULT.test(answer.text)),
     );
