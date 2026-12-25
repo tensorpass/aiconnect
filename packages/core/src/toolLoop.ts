@@ -33,7 +33,7 @@ import { withLastStepInstructions } from './lastStep.ts';
 import { answerCallArguments, isArgumentObject } from './toolArguments.ts';
 import { toolError } from './toolError.ts';
 import {
-  NOT_AN_OBJECT, interruptedResultOf, resumeWaiting, runAllowedCall, runToolCall, waitingCalls,
+  NOT_AN_OBJECT, interruptedResultOf, refusedResumeOf, resumeWaiting, runAllowedCall, runToolCall, waitingCalls,
 } from './toolLoopCalls.ts';
 import type { ResumedWait } from './toolLoopCalls.ts';
 import { toolResultsForModel } from './toolResults.ts';
@@ -342,13 +342,27 @@ function readCall(run: ConversationRun, asked: ToolCall, offered: ToolDefinition
   return run.options.approval && !refused ? readChangesData(asked, offered) : { call: asked, changesData: false };
 }
 
+// What the model reads for a call the source holds and that was refused on this page. A call the site refuses
+// (`bySite`), by a rule or since it no longer offers the tool, reads as interrupted, so its result stays out of the
+// conversation.
+async function refusedHeld(run: ConversationRun, call: ToolCall, held: ResumedWait,
+  bySite: boolean): Promise<ChatMessage> {
+  if (bySite) {
+    held.decline.abort();
+    return interruptedResultOf(call);
+  }
+  const result = await refusedResumeOf(call, held, run);
+  run.options.guard?.remember([result]);
+  return result;
+}
+
 // Answers every call of one model answer, so each call keeps its result in the conversation. A stopped
 // conversation runs no further tool. Each call id runs at most once per answer: a later call with the same id reads
 // that it did not run, passes no gate and reaches no hook. A call whose arguments are not an object passes no gate and
 // reaches no hook either. The calls of an answer an earlier run left without results,
 // which the source holds (`resumed`), pass the approval gate as any call does, and the source gives each one's result
-// without running the tool: a resumed call the visitor declines, or whose card expires, has its task cancelled and
-// reads the refusal.
+// without running the tool: a resumed call the gate refuses never reads that it did not run, since it started on an
+// earlier page (`refusedResumeOf`).
 async function answerToolCalls(run: ConversationRun, calls: ToolCall[], tools: OfferedTools,
   resumed?: ReadonlyMap<string, ResumedWait | null>): Promise<ChatMessage[]> {
   const { options } = run;
@@ -364,8 +378,8 @@ async function answerToolCalls(run: ConversationRun, calls: ToolCall[], tools: O
     const approved: Approved = refused ? { refusal: refused } : await approvalOf(run, read, tools, results);
     const held = repeated ? undefined : resumed?.get(call.id);
     if ('refusal' in approved) {
-      held?.decline.abort();
-      results.push(approved.refusal);
+      const bySite = refused !== null || approved.refusal.content === DENIED;
+      results.push(held ? await refusedHeld(run, call, held, bySite) : approved.refusal);
       continue;
     }
     count.ran += 1;
