@@ -2,7 +2,8 @@
 // tables and quotations, with the cyan caret at the end of the text while more is coming. Only the links the
 // conversation's guards allow are drawn, and those to other sites open in a new tab. A safe answer that
 // replaced what a guard stopped is marked, for the site's styles. Each piece of the stream reads the answer
-// again only from its last blocks (answerReading.ts), and a block that did not change is not drawn again.
+// again only from its last blocks (answerReading.ts), and a block that did not change is not drawn again. While more
+// is coming the answer is closed to the browser's translator, and open to it once it ends.
 
 import { memo, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -83,7 +84,9 @@ export function AnswerText({ text, streaming, linkAllowed, blocked }: AnswerText
   }
   const caret = streaming ? <span className="aic-caret" aria-hidden="true" /> : null;
   return (
-    <div className="aic-answer" data-blocked={blocked || undefined}>
+    // A translator replaces the text nodes React still writes into: words go missing, and React can throw on a node
+    // that is gone, which unmounts the site's page.
+    <div className="aic-answer" data-blocked={blocked || undefined} translate={streaming ? 'no' : undefined}>
       {blocks.map((block, index) => (
         <Block key={index} block={block} caret={index === blocks.length - 1 ? caret : null} />
       ))}
