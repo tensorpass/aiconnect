@@ -6,7 +6,8 @@
 // the account that answers reads them, and the images the site's tools return reach a model that reads them unless
 // the site sets `toolImages: false`. With `approval`, a call shows its card in the turn's tool activity, which the
 // site answers with `decide` (chatApproval.ts), and a call handed to a second person keeps its card until that person
-// decides (cosignWatch.ts). The model's answer that asks for tools joins the conversation as it arrives, before any
+// decides (cosignWatch.ts), which the model of the next question reads too (settledCosigns.ts). The model's answer
+// that asks for tools joins the conversation as it arrives, before any
 // of them runs, and each tool's result as it returns (runRecord.ts), so an answer that then fails, is stopped by a
 // guard or by `stop`, or runs as the visitor leaves the page keeps them: the next question reads what the tools did,
 // the modules' Try again continues the turn from there, and an action they took, such as an order, is not asked for

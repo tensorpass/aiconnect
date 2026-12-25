@@ -2,9 +2,10 @@
 // `verify` rule runs once the visitor types the authenticator app's code, and the shop's MCP server reads its
 // approval token in the call's `_meta`; a wrong code runs nothing. A passkey from Chrome's virtual authenticator
 // registers, then confirms a refund. A deletion behind a `cosign` rule waits for the store manager, who approves it
-// from a second browser session while the visitor is away, and the visitor finds the outcome on coming back; a
-// request the visitor withdraws leaves the manager's desk, and one no one answers expires at its time. A tool labelled
-// read only runs with no card, until the model says a call to the mislabelled one changes data, even in Trust.
+// from a second browser session while the visitor is away, and the visitor finds the outcome on coming back, as the
+// model of the next question does; a request the visitor withdraws leaves the manager's desk, and one no one answers
+// expires at its time. A tool labelled read only runs with no card, until the model says a call to the mislabelled one
+// changes data, even in Trust.
 
 import { expect, test } from '@playwright/test';
 import type { BrowserContext, Page } from '@playwright/test';
@@ -27,7 +28,10 @@ function playedModel(answers: Record<string, PlayedAnswer>) {
   };
   const toolResult = (id: string) => requests.flatMap((request) => request.messages)
     .find((message) => message.role === 'tool' && message.tool_call_id === id)?.content as string | undefined;
-  return { script, toolResult };
+  // The same result as the last request carries it.
+  const toolResultNow = (id: string) => requests.at(-1)?.messages
+    .find((message) => message.role === 'tool' && message.tool_call_id === id)?.content as string | undefined;
+  return { script, toolResult, toolResultNow };
 }
 
 async function ask(page: Page, question: string) {
@@ -114,8 +118,10 @@ test('a deletion waits for the store manager, who approves it from a second brow
   const model = await openShop(page, context, {
     'Delete order 7': { calls: [deletion('d1', 7)] },
     'tool:d1': 'It waits for Dana.',
+    'Is order 7 deleted?': 'Yes, Dana approved it.',
     'Delete order 8': { calls: [deletion('d2', 8)] },
     'tool:d2': 'It waits for Dana.',
+    'Is order 8 deleted?': 'No, you withdrew the request.',
   }, 'factor=code');
   const shop = page.url();
 
@@ -138,6 +144,10 @@ test('a deletion waits for the store manager, who approves it from a second brow
   const approved = page.locator('.aic-approval[data-state="cosigned"]');
   await expect(approved).toContainText(`Approved by ${MANAGER}`);
   await expect(approved.locator('.aic-approval-reason')).toHaveText('Order 7 was deleted.');
+  await ask(page, 'Is order 7 deleted?');
+  await expect(page.locator('.aic-answer').last()).toHaveText('Yes, Dana approved it.');
+  expect(model.toolResultNow('d1'))
+    .toContain(`${MANAGER} has approved this action since, and it ran. Its result: Order 7 was deleted.`);
 
   await ask(page, 'Delete order 8');
   await page.locator('.aic-approval[data-state="cosigning"]').getByRole('button', { name: 'Withdraw the request' })
@@ -145,6 +155,9 @@ test('a deletion waits for the store manager, who approves it from a second brow
   await expect(page.locator('.aic-approval[data-state="withdrawn"]')).toContainText('Request withdrawn');
   await desk.getByRole('button', { name: 'Refresh' }).click();
   await expect(desk.getByRole('listitem')).toHaveText('No request waits.');
+  await ask(page, 'Is order 8 deleted?');
+  await expect(page.locator('.aic-answer').last()).toHaveText('No, you withdrew the request.');
+  expect(model.toolResultNow('d2')).toMatch(/the visitor withdrew the request .* so it did not run/);
   await manager.close();
 });
 

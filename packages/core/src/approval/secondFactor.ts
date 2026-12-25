@@ -5,8 +5,9 @@
 // tool's endpoint verifies before it writes. A wrong code or a closed passkey prompt counts as declined. `cosign`
 // hands the call to the site through `requestCosign`, the site asks the second person it names through its own
 // channels, and the model reads that the action waits for that person while the conversation goes on. The site's
-// server runs the call once the second person approves, and the chat shows the outcome (cosignWatch.ts of the React
-// package). A rule may ask for both: the factor first, then the second person, who sees the visitor's token.
+// server runs the call once the second person approves, and the chat shows the outcome and gives it to the model of
+// the next question (cosignWatch.ts and settledCosigns.ts of the React package). A rule may ask for both: the factor
+// first, then the second person, who sees the visitor's token.
 
 import { toolError } from '../toolError.ts';
 import type { ToolCall, ToolDefinition } from '../types.ts';
@@ -44,7 +45,7 @@ export interface CosignTicket {
 }
 
 // What became of a request: the second person approved it and the site's server ran the call, with the result the
-// chat shows, or refused it, or the site let it expire.
+// chat shows and the model reads, or refused it, or the site let it expire.
 export type CosignOutcome = { status: 'approved'; result?: string } | { status: 'refused' } | { status: 'expired' };
 
 // The site's side of the two checks, which a policy carries beside its rules.

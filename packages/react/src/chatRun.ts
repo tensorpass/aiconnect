@@ -22,6 +22,7 @@ import { runApproval, withActivity } from './chatApproval.ts';
 import { failureText } from './messages.ts';
 import type { FailureMessages, ModuleMessages } from './messages.ts';
 import { recordedGuard, recordedSession, RunRecord } from './runRecord.ts';
+import { withSettledCosigns } from './settledCosigns.ts';
 import { withinRequestBudget } from './transcriptBudget.ts';
 import { lastTurnHooks } from './turnHooks.ts';
 import type { TurnHooks } from './turnHooks.ts';
@@ -155,6 +156,7 @@ function conversationOf(run: QuestionRun, messages: ChatMessage[]): Conversation
     approval: approval && runApproval({
       ...approval, guard, updateTurn: writes.updateTurn, callShown,
       keepBlock: (call, reason) => record.blocked(call, reason),
+      keepRequest: (call, approver) => record.cosigning(call, approver),
     }),
     ...(conversationId && { conversationId }),
   };
@@ -363,9 +365,11 @@ function keptTurn(turn: ChatTurn, run: QuestionRun): ChatTurn {
 // stop leaves it (`keptTurn`).
 async function runAnswer(context: SendContext, answer: RunningAnswer, opening: TurnOpening,
   work: (run: QuestionRun) => Promise<void>): Promise<void> {
-  const { connection, guard, tools, approval, setFailure, conversationId } = context;
+  const { connection, guard, tools, approval, setFailure, conversationId, transcript, turns } = context;
   const { signal } = answer.controller;
   setFailure(null);
+  // The model reads what a second person decided since the last run, which reached the card alone.
+  transcript.current = withSettledCosigns(transcript.current, turns.current);
   openTurn(context, opening);
   const writes = runWrites(signal, context);
   const turn = lastTurnHooks(writes.updateTurn, guard);
