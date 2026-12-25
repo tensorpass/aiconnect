@@ -14,6 +14,7 @@ import { useFocusHandoff } from '../useFocusHandoff.ts';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import type { ChatTurn } from '../../useAiChat.ts';
 import { QuestionAttachments } from './attachments/AttachmentRows.tsx';
+import { followStep } from './answerFollow.ts';
 import { ConnectStep } from './ConnectStep.tsx';
 import { freeEnded, FreeInvitation, FreeLeft } from './FreeAnswers.tsx';
 import { offersPlan, PlanOffer } from './PlanOffer.tsx';
@@ -114,18 +115,37 @@ export function AnswerError({ error, onRetry }: { error: string; onRetry: () => 
   );
 }
 
-// Keeps the log scrolled to its end while the visitor reads at the bottom, and lets them scroll up.
-// An empty conversation stays at its top, where its heading is.
+// The start of the log's last turn, in pixels from the top of the log's content, or the end of the content when
+// the log holds no turn yet.
+function lastTurnStart(log: HTMLDivElement): number {
+  const turns = log.querySelectorAll<HTMLElement>('.aic-turn');
+  const last = turns.item(turns.length - 1);
+  if (!last) {
+    return log.scrollHeight;
+  }
+  return last.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop;
+}
+
+// Keeps the log scrolled to its end while the visitor reads at the bottom, and lets them scroll up. A turn taller
+// than the log stops at its start instead, so the question and the first lines of a long answer stay in view
+// (followStep). An empty conversation stays at its top, where its heading is.
 function useFollowAnswer(logRef: RefObject<HTMLDivElement | null>, chat: ModuleChat) {
   const following = useRef(true);
+  const startShown = useRef(false);
   const asked = chat.turns.length + (chat.pendingQuestion ? 1 : 0);
   useEffect(() => {
     following.current = true;
+    startShown.current = false;
   }, [asked]);
   useEffect(() => {
     const log = logRef.current;
     if (log && asked > 0 && following.current) {
-      log.scrollTop = log.scrollHeight;
+      const step = followStep(log, lastTurnStart(log), startShown.current);
+      if (step.stops) {
+        following.current = false;
+        startShown.current = true;
+      }
+      log.scrollTop = step.top;
     }
   });
   return () => {
