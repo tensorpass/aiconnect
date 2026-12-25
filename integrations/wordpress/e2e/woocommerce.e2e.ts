@@ -1,11 +1,13 @@
 // The price and stock of WooCommerce products in the MCP tools, which carry only what each product's page shows.
 // scripts/e2e.sh runs this file on the site without WooCommerce, where an entry keeps the fields it always had,
 // then once it has installed WooCommerce and added the Trail Runner products, once per stock display setting of the
-// shop, which it names in WP_WOOCOMMERCE: always, low_amount or no_amount. e2e/hidden-prices.php hides the price of
+// shop, which it names in WP_WOOCOMMERCE: always, low_amount or no_amount, then with taxes on and visitors located,
+// which it names taxes. e2e/hidden-prices.php hides the price of
 // the Gloves from visitors who are not signed in and the price of the Poles from everyone.
 
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext } from '@playwright/test';
+import { logInAsAdmin } from './adminLogin.ts';
 
 const SITE = 'http://localhost:5046';
 const MCP_URL = `${SITE}/wp-json/aiconnect/v1/mcp`;
@@ -75,13 +77,33 @@ test('a product gives the price and stock its page shows, and none its page hide
   expect(Object.keys(post)).toEqual(POST_FIELDS);
 });
 
+test('a variable product read in full gives each variation with its price and stock', async ({ request }) => {
+  test.skip(STOCK_FORMAT !== 'always', 'scripts/e2e.sh runs this test with the stock quantity always shown');
+  const [shirt] = await callTool(request, 'search_posts', { query: 'Trail Runner Shirt' }) as Entry[];
+  expect(shirt).not.toHaveProperty('variations');
+  const product = await callTool(request, 'get_post', { id: shirt.id }) as { variations: Entry[] };
+  expect(product.variations).toHaveLength(3);
+  expect(product.variations).toEqual(expect.arrayContaining([
+    { attributes: { Size: 'S' }, price: '$30.00', ...USD, ...IN_STOCK },
+    { attributes: { Size: 'M' }, price: '$32.00', ...USD, stock_status: 'out of stock' },
+    { attributes: { Size: 'L' }, price: '$35.00', ...USD, ...IN_STOCK },
+  ]));
+});
+
+test('each variation gives the price with the tax of the visitor\'s country', async ({ request }) => {
+  test.skip(STOCK_FORMAT !== 'taxes', 'scripts/e2e.sh runs this test with taxes on and visitors located');
+  const [shirt] = await callTool(request, 'search_posts', { query: 'Trail Runner Shirt' }) as Entry[];
+  for (const [country, price] of [['DE', '$35.70'], ['FR', '$36.00'], ['US', '$30.00']]) {
+    const product = await callTool(request, 'get_post', { id: shirt.id }, { 'CF-IPCountry': country }) as
+      { variations: { attributes: Entry; price: string }[] };
+    const small = product.variations.find(({ attributes }) => attributes.Size === 'S');
+    expect(small?.price, `the price for a visitor in ${country}`).toBe(price);
+  }
+});
+
 test('the fields follow the user the request runs as, and the cookie alone signs no one in', async ({ page }) => {
   test.skip(STOCK_FORMAT !== 'always', 'scripts/e2e.sh runs this test with the stock quantity always shown');
-  await page.goto(`${SITE}/wp-login.php`);
-  await page.getByLabel('Username or Email Address').fill('admin');
-  await page.getByLabel('Password', { exact: true }).fill(process.env.WP_ADMIN_PASSWORD ?? '');
-  await page.getByRole('button', { name: 'Log In' }).click();
-  await page.waitForURL(/wp-admin/);
+  await logInAsAdmin(page, SITE);
 
   // The chat's requests carry the cookie of a signed in visitor and no REST nonce, so WordPress runs them with no
   // user, and the Gloves' page asks that requester to log in.
@@ -114,4 +136,26 @@ test('with the quantity never shown, no product gives it', async ({ request }) =
     price: '$89.00', regular_price: '$120.00', sale_price: '$89.00', ...USD, ...IN_STOCK,
   });
   expect(products['Trail Runner Socks']).toEqual({ price: '$15.00', ...USD, stock_status: 'out of stock' });
+});
+
+// A shop that locates its visitors shows each one the price with the tax of their country. Cloudflare names the
+// country in CF-IPCountry, which WooCommerce reads before its own database.
+async function pagePrice(request: APIRequestContext, country: string): Promise<string> {
+  const html = await (await request.get(`${SITE}/product/trail-runner-cap/`, {
+    headers: { 'CF-IPCountry': country },
+  })).text();
+  const amount = html.match(/woocommerce-Price-amount amount"><bdi>(.*?)<\/bdi>/)?.[1] ?? 'no price on the page';
+  // WooCommerce writes the dollar sign as an HTML entity.
+  return amount.replace(/<[^>]+>/g, '').replace('&#36;', '$');
+}
+
+test('a shop that locates its visitors gives the price with the tax its page shows', async ({ request }) => {
+  test.skip(STOCK_FORMAT !== 'taxes', 'scripts/e2e.sh runs this test with taxes on and visitors located');
+  for (const country of ['DE', 'FR', 'US']) {
+    const shown = await pagePrice(request, country);
+    const [cap] = await callTool(
+      request, 'search_posts', { query: 'Trail Runner Cap' }, { 'CF-IPCountry': country },
+    ) as Entry[];
+    expect(cap.price, `the price for a visitor in ${country}`).toBe(shown);
+  }
 });

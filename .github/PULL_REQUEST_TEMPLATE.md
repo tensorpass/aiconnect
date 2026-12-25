@@ -50,10 +50,11 @@ What leaked:
 
 <!--
 List every AI model that wrote or checked part of this pull request, the code, the tests or this description, one per
-line with the parts it wrote. Name each in full with its version, such as Claude Opus 5.5, Claude Haiku 5.5, GPT-5.5
-or DeepSeek V3.2. A name that stops before the version, such as Claude or Claude Opus, is not enough. The effort
-level, such as medium or high, may follow the version. An AI agent that drafts this pull request lists its own model
-the same way. Write none when no model helped. Either answer is welcome: it tells the reviewers where to look harder.
+line: the model, a colon, then the parts it wrote, as in "Claude Opus 5.5 medium: wrote the tests". Name each in full
+with its version, such as Claude Opus 5.5, Claude Haiku 5.5, GPT-5.5 or DeepSeek V3.2. A name that stops before the
+version, such as Claude or Claude Opus, is not enough. The effort level, such as medium or high, may follow the
+version. An AI agent that drafts this pull request lists its own model the same way. Write none when no model helped.
+Either answer is welcome: it tells the reviewers where to look harder.
 -->
 
 Models:

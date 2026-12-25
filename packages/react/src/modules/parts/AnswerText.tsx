@@ -11,11 +11,21 @@ import { createAnswerReader } from './answerReading.ts';
 import { AnswerCode } from './AnswerCode.tsx';
 import { Runs } from './AnswerRuns.tsx';
 import { AnswerTable } from './AnswerTable.tsx';
+import { hasArabicLetters } from './arabicLetters.ts';
+import { mixedDirection } from './textDirection.ts';
+import type { Direction } from './textDirection.ts';
 
 type ListBlock = Extract<AnswerBlock, { kind: 'list' }>;
 
+interface BlockProps {
+  block: AnswerBlock;
+  caret: ReactNode;
+  // The direction of the list that holds the block.
+  around?: Direction;
+}
+
 // A block keeps its object while it does not change and has no caret, so memo skips it.
-const Block = memo(function Block({ block, caret }: { block: AnswerBlock; caret: ReactNode }) {
+const Block = memo(function Block({ block, caret, around }: BlockProps) {
   if (block.kind === 'code') {
     return <AnswerCode language={block.language} text={block.text} caret={caret} />;
   }
@@ -42,21 +52,26 @@ const Block = memo(function Block({ block, caret }: { block: AnswerBlock; caret:
     return <AnswerList block={block} caret={caret} />;
   }
   const className = block.kind === 'heading' ? 'aic-answer-heading' : undefined;
-  return <p className={className}><Runs runs={block.runs} caret={caret} /></p>;
+  const dir = around ? mixedDirection(block.runs, around) : block.dir;
+  return <p className={className} dir={dir}><Runs runs={block.runs} caret={caret} /></p>;
 });
 
 // The list names one direction (listDirection in textDirection.ts), so its numbers or bullets stay in one column.
 // An item's words sit in a bdi, which reads their own direction, so a Latin name in a Hebrew list keeps its
-// punctuation at its end without moving that column. The lists and paragraphs written under an item's words are
-// drawn inside the item, and the caret follows the last of them.
+// punctuation at its end without moving that column. The bdi names the direction of a Hebrew sentence that opens with
+// such a name (mixedDirection). The lists and paragraphs written under an item's words are drawn inside the item, and
+// the caret follows the last of them.
 function AnswerList({ block, caret }: { block: ListBlock; caret: ReactNode }) {
   const items = block.items.map(({ runs, blocks }, index) => {
     const itemCaret = index === block.items.length - 1 ? caret : null;
     return (
       <li key={index}>
-        <bdi><Runs runs={runs} caret={blocks ? null : itemCaret} /></bdi>
+        <bdi dir={mixedDirection(runs, block.dir)}>
+          <Runs runs={runs} caret={blocks ? null : itemCaret} />
+        </bdi>
         {blocks?.map((inner, at) => (
-          <Block key={at} block={inner} caret={at === blocks.length - 1 ? itemCaret : null} />
+          <Block key={at} block={inner} around={block.dir}
+            caret={at === blocks.length - 1 ? itemCaret : null} />
         ))}
       </li>
     );
@@ -83,7 +98,11 @@ export function AnswerText({ text, streaming, linkAllowed, blocked }: AnswerText
   }
   const caret = streaming ? <span className="aic-caret" aria-hidden="true" /> : null;
   return (
-    <div className="aic-answer" data-blocked={blocked || undefined}>
+    <div
+      className="aic-answer"
+      data-blocked={blocked || undefined}
+      data-arabic={(blocked && hasArabicLetters(text)) || undefined}
+    >
       {blocks.map((block, index) => (
         <Block key={index} block={block} caret={index === blocks.length - 1 ? caret : null} />
       ))}

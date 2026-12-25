@@ -12,11 +12,14 @@ export interface RefusalStep {
   action: string;
 }
 
-// The step on an iPhone or iPad without the wallet, which comes with the AI Wallet app. Safari gets the app.
+// The step on an iPhone or iPad without the wallet, which comes with the TensorPass app. Safari gets the app.
 // Another browser opens the page again in Safari or in the app's browser, or in the app alone before iOS 17.
 export interface PhoneMessages {
   appTitle: string;
   appText: string;
+  // `safariAlreadyAdded` for an iPhone, where Safari lists an extension in its Page Menu and shows no button for it in
+  // the toolbar. A site's own messages without this line show `safariAlreadyAdded`.
+  alreadyAdded?: string;
   appButton: string;
   switchTitle: string;
   switchText: string;
@@ -90,7 +93,7 @@ const en: PickerMessages = {
   connectText: '{wallet} answers this site with the AI plan you already pay for.',
   connectButton: 'Connect {wallet}',
   waitingTitle: 'Continue in {wallet}',
-  waitingText: 'Its window is open. This page continues on its own.',
+  waitingText: 'Its window is open. Approve there, then come back here: the answer appears on this page.',
   installTitle: 'Use your ChatGPT, Claude or Gemini plan here',
   installText: (browser) => `Add AI Wallet to ${browser ?? 'your browser'} and this site answers with the AI plan `
     + 'you already pay for: ChatGPT, Claude, Gemini, Grok and more.',
@@ -102,13 +105,16 @@ const en: PickerMessages = {
     appTitle: 'Use your AI on this device',
     appText: 'The TensorPass app keeps your AI accounts on this device and answers the sites you approve. '
       + 'Install it, then allow AI Wallet in Safari to use your AI here.',
+    alreadyAdded: 'Already added? Tap the Page Menu button in Safari\'s address bar, tap AI Wallet and choose Always '
+      + 'Allow on Every Website.',
     appButton: 'Get the TensorPass app',
-    switchTitle: 'Continue in Safari or in AI Wallet',
-    switchText: 'AI Wallet answers sites in Safari and in its own app. Open this page in either one.',
-    appOnlyTitle: 'Continue in AI Wallet',
-    appOnlyText: 'AI Wallet answers sites in its own app. Open this page there.',
+    switchTitle: 'Continue in Safari or in TensorPass',
+    switchText: 'Use your AI in Safari with AI Wallet, or in the TensorPass app. '
+      + 'Open this page in either one.',
+    appOnlyTitle: 'Continue in TensorPass',
+    appOnlyText: 'This site can use your AI in the TensorPass app. Open this page there.',
     safariButton: 'Open in Safari',
-    appBrowserButton: 'Open in AI Wallet',
+    appBrowserButton: 'Open in TensorPass',
   },
   android: {
     title: 'Use your AI on this phone',
@@ -156,26 +162,29 @@ const fr: PickerMessages = {
   connectText: '{wallet} répond à ce site avec l\'abonnement d\'IA que vous payez déjà.',
   connectButton: 'Connecter {wallet}',
   waitingTitle: 'Continuez dans {wallet}',
-  waitingText: 'Sa fenêtre est ouverte. Cette page continue toute seule.',
+  waitingText: 'Sa fenêtre est ouverte. Approuvez-y la connexion, puis revenez ici. La réponse s\'affichera sur cette '
+    + 'page.',
   installTitle: 'Utilisez ici votre abonnement ChatGPT, Claude ou Gemini',
   installText: (browser) => `Ajoutez AI Wallet à ${browser ?? 'votre navigateur'} et ce site répond avec `
     + 'l\'abonnement d\'IA que vous payez déjà : ChatGPT, Claude, Gemini, Grok et d\'autres.',
   addToBrowser: (browser) => `Ajouter à ${browser}`,
   installButton: 'Installer AI Wallet',
-  safariAlreadyAdded: 'Déjà ajouté ? Cliquez sur AI Wallet dans la barre d\'outils de Safari et choisissez Toujours '
-    + 'autoriser sur tous les sites web.',
+  safariAlreadyAdded: 'Déjà ajouté\u00a0? Cliquez sur AI Wallet dans la barre d\'outils de Safari et choisissez '
+    + 'Toujours autoriser sur tous les sites web.',
   phone: {
     appTitle: 'Utilisez votre IA sur cet appareil',
     appText: 'L\'app TensorPass garde vos comptes d\'IA sur cet appareil et répond aux sites que vous approuvez. '
       + 'Installez-la, puis autorisez AI Wallet dans Safari pour utiliser votre IA ici.',
+    alreadyAdded: 'Déjà ajouté\u00a0? Touchez le bouton Menu de la page dans la barre d\'adresse de Safari, touchez '
+      + 'AI Wallet et choisissez Toujours autoriser sur tous les sites web.',
     appButton: 'Obtenir l\'app TensorPass',
-    switchTitle: 'Continuez dans Safari ou dans AI Wallet',
-    switchText: 'AI Wallet répond aux sites dans Safari et dans sa propre app. '
+    switchTitle: 'Continuez dans Safari ou dans TensorPass',
+    switchText: 'Utilisez votre IA dans Safari avec AI Wallet, ou dans l\'app TensorPass. '
       + 'Ouvrez cette page dans l\'un des deux.',
-    appOnlyTitle: 'Continuez dans AI Wallet',
-    appOnlyText: 'AI Wallet répond aux sites dans sa propre app. Ouvrez cette page dans l\'app.',
+    appOnlyTitle: 'Continuez dans TensorPass',
+    appOnlyText: 'Ce site peut utiliser votre IA dans l\'app TensorPass. Ouvrez cette page dans l\'app.',
     safariButton: 'Ouvrir dans Safari',
-    appBrowserButton: 'Ouvrir dans AI Wallet',
+    appBrowserButton: 'Ouvrir dans TensorPass',
   },
   android: {
     title: 'Utilisez votre IA sur ce téléphone',
@@ -225,7 +234,7 @@ const he: PickerMessages = {
   connectText: '{wallet} עונה לאתר הזה עם המנוי שאתם כבר משלמים עליו.',
   connectButton: 'חיבור {wallet}',
   waitingTitle: 'המשיכו ב {wallet}',
-  waitingText: 'החלון שלו פתוח. הדף ימשיך מעצמו.',
+  waitingText: 'החלון שלו פתוח. אשרו שם את החיבור, ואז חזרו לכאן: התשובה תופיע בדף הזה.',
   installTitle: 'השתמשו כאן במנוי ChatGPT, Claude או Gemini שלכם',
   installText: (browser) => `הוסיפו את AI Wallet לדפדפן ${browser ?? 'שלכם'} והאתר יענה עם מנוי הבינה המלאכותית `
     + 'שאתם כבר משלמים עליו: ChatGPT, Claude, Gemini, Grok ועוד.',
@@ -236,13 +245,16 @@ const he: PickerMessages = {
     appTitle: 'השתמשו בבינה המלאכותית שלכם במכשיר הזה',
     appText: 'האפליקציה TensorPass שומרת את חשבונות הבינה המלאכותית שלכם במכשיר הזה ועונה לאתרים שאתם מאשרים. '
       + 'התקינו אותה ואפשרו את AI Wallet ב Safari כדי להשתמש כאן בבינה המלאכותית שלכם.',
+    alreadyAdded: 'כבר הוספתם? הקישו על הכפתור „תפריט העמוד” בשורת הכתובת של Safari, הקישו על AI Wallet '
+      + 'ובחרו „תמיד לאשר בכל האתרים”.',
     appButton: 'הורדת האפליקציה TensorPass',
-    switchTitle: 'המשיכו ב Safari או ב AI Wallet',
-    switchText: 'AI Wallet עונה לאתרים ב Safari ובאפליקציה שלו. פתחו את הדף באחד מהם.',
-    appOnlyTitle: 'המשיכו ב AI Wallet',
-    appOnlyText: 'AI Wallet עונה לאתרים באפליקציה שלו. פתחו את הדף שם.',
+    switchTitle: 'המשיכו ב Safari או ב TensorPass',
+    switchText: 'השתמשו בבינה המלאכותית שלכם ב Safari עם AI Wallet, או באפליקציה TensorPass. '
+      + 'פתחו את הדף באחד מהם.',
+    appOnlyTitle: 'המשיכו ב TensorPass',
+    appOnlyText: 'האתר הזה יכול להשתמש בבינה המלאכותית שלכם באפליקציה TensorPass. פתחו את הדף שם.',
     safariButton: 'פתיחה ב Safari',
-    appBrowserButton: 'פתיחה ב AI Wallet',
+    appBrowserButton: 'פתיחה ב TensorPass',
   },
   android: {
     title: 'השתמשו בבינה המלאכותית שלכם בטלפון הזה',
@@ -291,7 +303,7 @@ const ar: PickerMessages = {
   connectText: 'يجيب {wallet} على هذا الموقع باشتراك الذكاء الاصطناعي الذي تدفع ثمنه بالفعل.',
   connectButton: 'ربط {wallet}',
   waitingTitle: 'تابع في {wallet}',
-  waitingText: 'نافذته مفتوحة. ستتابع هذه الصفحة من تلقاء نفسها.',
+  waitingText: 'نافذته مفتوحة. وافق هناك على الاتصال، ثم عد إلى هنا: ستظهر الإجابة في هذه الصفحة.',
   installTitle: 'استخدم هنا اشتراكك في ChatGPT أو Claude أو Gemini',
   installText: (browser) => `أضف AI Wallet إلى ${browser ?? 'متصفحك'} وسيجيب هذا الموقع باشتراك الذكاء الاصطناعي `
     + 'الذي تدفع ثمنه بالفعل: ChatGPT وClaude وGemini وGrok وغيرها.',
@@ -303,13 +315,16 @@ const ar: PickerMessages = {
     appTitle: 'استخدم الذكاء الاصطناعي الخاص بك على هذا الجهاز',
     appText: 'يحتفظ تطبيق TensorPass بحسابات الذكاء الاصطناعي الخاصة بك على هذا الجهاز ويجيب على المواقع التي '
       + 'توافق عليها. ثبّته، ثم فعّل AI Wallet في Safari لاستخدام الذكاء الاصطناعي الخاص بك هنا.',
+    alreadyAdded: 'هل أضفته من قبل؟ انقر على زر قائمة الصفحة في شريط العنوان في Safari، ثم انقر على AI Wallet '
+      + 'واختر «السماح دائمًا على كل مواقع الويب».',
     appButton: 'احصل على تطبيق TensorPass',
-    switchTitle: 'تابع في Safari أو في AI Wallet',
-    switchText: 'يجيب AI Wallet على المواقع في Safari وفي تطبيقه الخاص. افتح هذه الصفحة في أحدهما.',
-    appOnlyTitle: 'تابع في AI Wallet',
-    appOnlyText: 'يجيب AI Wallet على المواقع في تطبيقه الخاص. افتح هذه الصفحة فيه.',
+    switchTitle: 'تابع في Safari أو في TensorPass',
+    switchText: 'استخدم الذكاء الاصطناعي الخاص بك في Safari مع AI Wallet، أو في تطبيق TensorPass. '
+      + 'افتح هذه الصفحة في أحدهما.',
+    appOnlyTitle: 'تابع في TensorPass',
+    appOnlyText: 'يمكن لهذا الموقع استخدام الذكاء الاصطناعي الخاص بك في تطبيق TensorPass. افتح هذه الصفحة فيه.',
     safariButton: 'فتح في Safari',
-    appBrowserButton: 'فتح في AI Wallet',
+    appBrowserButton: 'فتح في TensorPass',
   },
   android: {
     title: 'استخدم الذكاء الاصطناعي الخاص بك على هذا الهاتف',
@@ -359,7 +374,7 @@ const zh: PickerMessages = {
   connectText: '{wallet} 用你已经付费的 AI 订阅来回答这个网站。',
   connectButton: '连接 {wallet}',
   waitingTitle: '在 {wallet} 中继续',
-  waitingText: '它的窗口已打开。此页面会自动继续。',
+  waitingText: '它的窗口已打开。请在那里批准连接，然后返回此页面：答案会显示在这里。',
   installTitle: '在这里使用你的 ChatGPT、Claude 或 Gemini 订阅',
   installText: (browser) => `把 AI Wallet 添加到${browser ? ` ${browser} ` : '你的浏览器'}后，`
     + '这个网站就会用你已经付费的 AI 订阅来回答：ChatGPT、Claude、Gemini、Grok 等。',
@@ -370,13 +385,14 @@ const zh: PickerMessages = {
     appTitle: '在这台设备上使用你的 AI',
     appText: 'TensorPass App 把你的 AI 账户保存在这台设备上，并回答你批准的网站。安装它，然后在 Safari 中允许 AI Wallet，'
       + '即可在这里使用你的 AI。',
+    alreadyAdded: '已经添加过？点按 Safari 地址栏中的“页面菜单”按钮，再点按 AI Wallet，然后选择“在所有网站上始终允许”。',
     appButton: '获取 TensorPass App',
-    switchTitle: '在 Safari 或 AI Wallet 中继续',
-    switchText: 'AI Wallet 可以在 Safari 和它自己的 App 中回答网站。请在其中之一打开此页面。',
-    appOnlyTitle: '在 AI Wallet 中继续',
-    appOnlyText: 'AI Wallet 在它自己的 App 中回答网站。请在那里打开此页面。',
+    switchTitle: '在 Safari 或 TensorPass 中继续',
+    switchText: '在 Safari 中使用 AI Wallet，或在 TensorPass App 中使用你的 AI。请在其中之一打开此页面。',
+    appOnlyTitle: '在 TensorPass 中继续',
+    appOnlyText: '这个网站可以在 TensorPass App 中使用你的 AI。请在那里打开此页面。',
     safariButton: '在 Safari 中打开',
-    appBrowserButton: '在 AI Wallet 中打开',
+    appBrowserButton: '在 TensorPass 中打开',
   },
   android: {
     title: '在这部手机上使用你的 AI',

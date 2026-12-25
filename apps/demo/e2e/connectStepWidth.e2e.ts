@@ -97,7 +97,7 @@ test.describe('in Chrome on an iPhone', () => {
   test.use(phone(devices['iPhone 15'], CHROME_IOS));
 
   for (const lang of ['en', 'he']) {
-    test(`${lang}: Open in Safari and Open in AI Wallet stand one under the other at the sign in's width`, async ({
+    test(`${lang}: Open in Safari and Open in TensorPass stand one under the other at the sign in's width`, async ({
       page,
     }) => {
       const card = await openStep(page, 'inline', lang);

@@ -1,8 +1,8 @@
 <?php
 /**
  * The site's MCP server, at /wp-json/aiconnect/v1/mcp: the posts and pages the public can read, as two
- * tools the visitor's model calls, with the price and stock of a WooCommerce product. It speaks MCP over
- * Streamable HTTP without sessions and answers in JSON, so it serves POST only.
+ * tools the visitor's model calls, with the price and stock of a WooCommerce product and of its variations. It
+ * speaks MCP over Streamable HTTP without sessions and answers in JSON, so it serves POST only.
  *
  * @package AIConnect
  */
@@ -36,6 +36,11 @@ final class AIConnect_Mcp {
 	// The start of a block element's tag or of a line break, which separates words once markup is stripped. A
 	// space goes before it and wp_strip_all_tags() removes the tag whole, a quoted `>` in its attributes included.
 	const BLOCK_TAGS = '/<(?=\/?(?:address|article|aside|blockquote|br|caption|dd|details|div|dl|dt|figcaption|figure|footer|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|summary|table|tbody|td|tfoot|th|thead|tr|ul)\b)/i';
+	// Chinese, Japanese and Korean write most words in two characters, such as 退款, a refund, so a word in their
+	// scripts is kept from two characters, where a shorter word of another script is one such as "of" or "to".
+	// A Japanese word of two Hiragana is such a word too, as です, "is", so Hiragana alone does not count.
+	const MIN_DENSE_WORD = 2;
+	const DENSE_SCRIPTS  = '/[\p{Han}\p{Katakana}\p{Hangul}]/u';
 
 	public static function register_routes(): void {
 		register_rest_route(
@@ -128,7 +133,7 @@ final class AIConnect_Mcp {
 				'description' => sprintf(
 					'Read one post or page of this site in full, by the id search_posts returned. A text longer than %s characters comes in parts: the result then gives the length of the whole text and, until the last part, next_start, the start to give to read on.',
 					number_format( self::MAX_CONTENT )
-				),
+				) . AIConnect_WooCommerce::variations_note(),
 				'inputSchema' => array(
 					'type'       => 'object',
 					'properties' => array(
@@ -235,18 +240,30 @@ final class AIConnect_Mcp {
 	}
 
 	/**
-	 * The query's words a search for any of them reads: lower case, each once, of MIN_WORD characters or more, at
+	 * The query's words a search for any of them reads: lower case, each once, as long as shortest_word() asks, at
 	 * most MAX_WORDS.
 	 *
 	 * @param string $query The visitor's model's query.
 	 */
 	private static function query_words( string $query ): array {
-		$words = preg_split( '/[^\p{L}\p{N}]+/u', mb_strtolower( $query ), -1, PREG_SPLIT_NO_EMPTY );
+		// A word keeps its combining marks (\p{M}). Burmese, Hindi, Bengali, Tamil and Thai write their vowels as marks,
+		// and Arabic and Hebrew their short vowels, so a split at each mark would cut every word into pieces.
+		$words = preg_split( '/[^\p{L}\p{M}\p{N}]+/u', mb_strtolower( $query ), -1, PREG_SPLIT_NO_EMPTY );
 		$kept  = array_filter(
 			array_unique( false === $words ? array() : $words ),
-			fn( string $word ) => mb_strlen( $word ) >= self::MIN_WORD
+			fn( string $word ) => mb_strlen( $word ) >= self::shortest_word( $word )
 		);
 		return array_slice( array_values( $kept ), 0, self::MAX_WORDS );
+	}
+
+	/**
+	 * The fewest characters a word of the query needs to be kept: MIN_DENSE_WORD in the scripts of Chinese, Japanese
+	 * and Korean, MIN_WORD in any other.
+	 *
+	 * @param string $word A word of the query.
+	 */
+	private static function shortest_word( string $word ): int {
+		return 1 === preg_match( self::DENSE_SCRIPTS, $word ) ? self::MIN_DENSE_WORD : self::MIN_WORD;
 	}
 
 	/**
@@ -346,7 +363,8 @@ final class AIConnect_Mcp {
 	private static function summary( WP_Post $post ): array {
 		return array(
 			'id'      => $post->ID,
-			'title'   => wp_specialchars_decode( get_the_title( $post ), ENT_QUOTES ),
+			// get_the_title() turns a straight apostrophe into the entity &#8217;, which wp_specialchars_decode() leaves.
+			'title'   => html_entity_decode( get_the_title( $post ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
 			'url'     => get_permalink( $post ),
 			'date'    => get_post_time( 'Y-m-d', true, $post ),
 			'excerpt' => wp_trim_words( self::plain_text( self::shown_excerpt( $post ) ), self::EXCERPT_WORDS, '…' ),
@@ -367,6 +385,10 @@ final class AIConnect_Mcp {
 		$content = self::plain_text( self::shown_content( $post ) );
 		$length  = mb_strlen( $content );
 		$entry   = self::summary( $post );
+		// A shopper's choices come once, with the first part of the text.
+		if ( 0 === $start ) {
+			$entry += AIConnect_WooCommerce::variation_fields( $post );
+		}
 		if ( $start > 0 || $length > self::MAX_CONTENT ) {
 			$entry['length'] = $length;
 		}
