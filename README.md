@@ -191,9 +191,9 @@ export function App() {
 }
 ```
 
-On a first visit, the visitor clicks the floating button and connects their AI in the popup before asking a question. A visitor without the wallet sees an "Add to Chrome" button, named after their browser, that leads to the AI Wallet page.
+On a first visit, the visitor clicks the floating button to open the popup. On a site with [free answers](#free-answers-need-the-site-key), a visitor without a wallet or a signed in account can ask right away. When the free answers end or are unavailable, the popup offers to connect the visitor's AI.
 
-For an interface of your own, use `useAiChat`, which holds the conversation and runs the tool loop. This chat shows the connect button until the visitor's AI is connected, then each question with its answer as it streams, and a form to ask the next one:
+For an interface of your own, use `useAiChat`, which holds the conversation and runs the tool loop. Its `answering` flag tells you whether a wallet, a signed in account or a free answer can take the next question. The last free answer can still be streaming when `answering` turns false, so the chat keeps Stop available while `busy` is true:
 
 ```tsx
 // src/Chat.tsx
@@ -206,7 +206,7 @@ const SYSTEM = 'You recommend books from this site\'s catalog. Always search the
 const tools = new McpToolSource('/api/mcp');
 
 export function Chat() {
-  const { turns, send, stop, busy, error, connected } = useAiChat({ system: SYSTEM, tools });
+  const { turns, send, stop, busy, error, answering, free } = useAiChat({ system: SYSTEM, tools });
   const [question, setQuestion] = useState('');
 
   const ask = (event: FormEvent<HTMLFormElement>) => {
@@ -215,9 +215,6 @@ export function Chat() {
     setQuestion('');
   };
 
-  if (!connected) {
-    return <ConnectButton />;
-  }
   return (
     <section>
       {turns.map((turn, index) => (
@@ -227,10 +224,16 @@ export function Chat() {
         </article>
       ))}
       {error ? <p role="alert">{error}</p> : null}
-      <form onSubmit={ask}>
-        <input value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask a question" />
-        {busy ? <button type="button" onClick={stop}>Stop</button> : <button type="submit">Send</button>}
-      </form>
+      {free?.left ? <p role="status">Free answers left: {free.left}</p> : null}
+      {answering || busy ? (
+        <form onSubmit={ask}>
+          <input value={question} disabled={busy} placeholder="Ask a question"
+            onChange={(event) => setQuestion(event.target.value)} />
+          {busy ? <button type="button" onClick={stop}>Stop</button> : <button type="submit">Send</button>}
+        </form>
+      ) : (
+        <ConnectButton />
+      )}
     </section>
   );
 }
@@ -425,7 +428,7 @@ Each protocol lists the fields of a request it honours and the fields it ignores
 
 ## WordPress and Shopify
 
-The WordPress plugin in `integrations/wordpress` adds the chat as a block and a shortcode, and serves the site's published posts and pages as an MCP server, so the visitor's model searches the site before it answers. It needs WordPress 6.5 or later with PHP 8.1. The plugin is not in the WordPress plugin directory yet; `integrations/wordpress/scripts/package.sh` builds its zip. See the [WordPress quickstart](https://tensorpass.app/docs/quickstart/wordpress).
+The WordPress plugin in `integrations/wordpress` adds the chat as a block and a shortcode, and serves the site's published posts and pages as an MCP server, so the visitor's model searches the site before it answers. It needs WordPress 6.5 or later with PHP 8.1. The plugin is not in the WordPress plugin directory yet. Each [GitHub Release](https://github.com/tensorpass/aiconnect/releases) after 0.1.27 carries it as `aiconnect.zip`, to upload in WordPress under Plugins, Add New, and `integrations/wordpress/scripts/package.sh` builds the same file. See the [WordPress quickstart](https://tensorpass.app/docs/quickstart/wordpress).
 
 On Shopify, AI Connect comes as an app with a theme app extension: the merchant switches on the chat in the theme editor, and the app serves the store's catalog as an MCP server on the store's own domain. The app is not on the Shopify App Store yet. See the [Shopify quickstart](https://tensorpass.app/docs/quickstart/shopify).
 
@@ -439,7 +442,7 @@ import { McpToolSource } from '@tensorpass/aiconnect';
 const tools = new McpToolSource('/api/mcp', 'Bookshop');
 ```
 
-A tool may run for as long as your server works on it. The MCP client waits 60 seconds for an answer, and each [progress notification](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/progress) your server sends restarts those 60 seconds, with no total limit. `McpToolSource` asks for progress on every call: the call carries a `progressToken` in its `_meta`, and a tool that takes longer than a few seconds sends `notifications/progress` with that token at least once a minute, such as every 20 seconds. The progress is shown nowhere, so its message may be plain. A call that hears nothing for 60 seconds is cancelled on your server: a server of the 2025 revisions receives `notifications/cancelled` with the request's id, and a server of the 2026-07-28 revision sees the request's stream close, as that revision requires. The model reads the call as interrupted with an unknown outcome, since the tool may have acted ([Actions that must run once](#actions-that-must-run-once)). It reads a call whose answer was lost the same way: the network dropped, the visitor left the page while the tool worked, or a gateway answered a 5xx status in your server's place. A tool may also run as a task, which your server keeps and finishes later, as the Tasks extension of MCP defines it. On a server of the 2026-07-28 revision that declares the extension (`io.modelcontextprotocol/tasks`) in its capabilities, each call names the extension in its own, so your server may answer with a task (`resultType: "task"`). The client then opens `subscriptions/listen` for the task's id and takes the result from the `notifications/tasks` that carries the completed task. It reads the task once with `tasks/get` each time your server acknowledges a subscription that names the task, and it opens a dropped stream again after a delay that doubles, six times at most. The outcome is unknown, and the model reads the interrupted result, when your server refuses the subscription or leaves the task out of its acknowledgement, acknowledges nothing within 60 seconds, forgets the task, or keeps it past its time to live counted from when the client received it. On a server of the 2025-11-25 revision, a tool whose `execution.taskSupport` is `optional` or `required` is called as a task, the client waits for `tasks/result`, and a task the server no longer knows, as one bound to a session that ended, reads as interrupted. `McpToolSource` records each task in the tab's sessionStorage until the task ends, under the key `aiconnect:task:<conversation id>:<server address>:<call id>`, holding the task's id alone. A call id is unique within one conversation, so the record names the conversation too: `useAiChat` and the modules draw a random id as each conversation starts, keep it with the conversation and pass it as `conversationId` with each call and each resume. New chat, a sign in that ends and a page connected through another account drop the records of the conversation they forget. A page that runs `runConversation` itself passes its own `conversationId`, the same on each page that continues the conversation. `McpToolSource` records no task for a call without one, so such a call reads as interrupted once the page loads again. The records 0.1.26 kept under `aiconnect:mcp-task:<server address>:<call id>`, with no conversation, are read no more, and each source drops those of its server as it starts. A page that loads while the task runs, or a chat that unmounts and mounts again, asks `McpToolSource.resume` for the call's result: the source says at once, from that record, whether it holds a task for the call, and a call it holds passes the approval gate again while the source waits for the same task, with no `tools/call`. A call it holds nothing for reads as interrupted with no card. A task's result is checked against the tool's `outputSchema` as an ordinary call's is. The visitor's Stop sends `tasks/cancel`, and so do a declined card on a resumed call and a task that asks for input (`input_required`), since the chat answers no request from your server. A tab the browser duplicates copies sessionStorage, so both tabs wait for the same task and each continues its own turn. AI Wallet's agents read each answer of a site whole, so a subscription never shows its acknowledgement to them, and their calls to a server that runs tools as tasks read as interrupted after 60 seconds.
+A tool may run for as long as your server works on it. The MCP client waits 60 seconds for an answer, and each [progress notification](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/progress) your server sends restarts those 60 seconds, with no total limit. `McpToolSource` asks for progress on every call: the call carries a `progressToken` in its `_meta`, and a tool that takes longer than a few seconds sends `notifications/progress` with that token at least once a minute, such as every 20 seconds. The progress is shown nowhere, so its message may be plain. A call that hears nothing for 60 seconds is cancelled on your server: a server of the 2025 revisions receives `notifications/cancelled` with the request's id, and a server of the 2026-07-28 revision sees the request's stream close, as that revision requires. The model reads the call as interrupted with an unknown outcome, since the tool may have acted ([Actions that must run once](#actions-that-must-run-once)). It reads a call whose answer was lost the same way: the network dropped, the visitor left the page while the tool worked, or a gateway answered a 5xx status in your server's place. A tool may also run as a task, which your server keeps and finishes later, as the Tasks extension of MCP defines it. On a server of the 2026-07-28 revision that declares the extension (`io.modelcontextprotocol/tasks`) in its capabilities, each call names the extension in its own, so your server may answer with a task (`resultType: "task"`). The client then opens `subscriptions/listen` for the task's id and takes the result from the `notifications/tasks` that carries the completed task. It reads the task once with `tasks/get` each time your server acknowledges a subscription that names the task, and it opens a dropped stream again after a delay that doubles, six times at most. A server that leaves the task out of its acknowledgement pushes nothing, as FastMCP's tasks do, so the client reads the task with `tasks/get` at once and then at the task's `pollIntervalMs`, 5 seconds when your server gives none, until it ends. The outcome is unknown, and the model reads the interrupted result, when your server refuses the subscription, acknowledges nothing within 60 seconds, forgets the task, or keeps it past its time to live counted from when the client received it. On a server of the 2025-11-25 revision, a tool whose `execution.taskSupport` is `optional` or `required` is called as a task, the client waits for `tasks/result`, and a task the server no longer knows, as one bound to a session that ended, reads as interrupted. `McpToolSource` records each task in the tab's sessionStorage until the task ends, under the key `aiconnect:task:<conversation id>:<server address>:<call id>`, holding the task's id alone. A call id is unique within one conversation, so the record names the conversation too: `useAiChat` and the modules draw a random id as each conversation starts, keep it with the conversation and pass it as `conversationId` with each call and each resume. New chat, a sign in that ends and a page connected through another account drop the records of the conversation they forget. A page that runs `runConversation` itself passes its own `conversationId`, the same on each page that continues the conversation. `McpToolSource` records no task for a call without one, so such a call reads as interrupted once the page loads again. The records 0.1.26 kept under `aiconnect:mcp-task:<server address>:<call id>`, with no conversation, are read no more, and each source drops those of its server as it starts. A page that loads while the task runs, or a chat that unmounts and mounts again, asks `McpToolSource.resume` for the call's result: the source says at once, from that record, whether it holds a task for the call, and a call it holds passes the approval gate again while the source waits for the same task, with no `tools/call`. A call it holds nothing for reads as interrupted with no card. A task's result is checked against the tool's `outputSchema` as an ordinary call's is. The visitor's Stop sends `tasks/cancel`, and so do a declined card on a resumed call and a task that asks for input (`input_required`), since the chat answers no request from your server. A tab the browser duplicates copies sessionStorage, so both tabs wait for the same task and each continues its own turn. AI Wallet's agents read each answer of a site whole, so a subscription never shows its acknowledgement to them, and their calls to a server that runs tools as tasks read as interrupted after 60 seconds.
 
 A server of the 2026-07-28 revision may give its tool list a cache lifetime (`cacheHints` with `ttlMs`), and the source then reuses the list until that lifetime ends. The login the site's cookie or `fetch` sends is out of the source's sight, so a page that signs a visitor in or out without loading a new page calls `tools.authorizationChanged()` at that moment. The next question reads the list again for the new login, and the source keeps reusing that one. A module given `mcp` builds its own source, so such a page gives the module this source as `tools`.
 
@@ -602,7 +605,7 @@ The interface modules are ready made AI interfaces that connect to the visitor's
 | A full page AI mode | `AiChatPage` | `<aiconnect-chat variant="page">` |
 | A search bar that answers | `AiSearch` | `<aiconnect-search>` |
 
-Each module streams the answer and shows each tool call while it runs. A web address in the answer becomes a link labelled with its host and path, and the guards check it as they check every link. The header names the account and the model that answer. Since 0.1.11, a fenced code block in an answer is drawn as a monospaced block with its language and a Copy code button, and it scrolls sideways inside the module. A Stop button ends an answer early, and the install and connect steps appear until the visitor's AI is connected. A question asked before the connection stays on screen and goes out once the wallet connects the site.
+Each module streams the answer and shows each tool call while it runs. A web address in the answer becomes a link labelled with its host and path, and the guards check it as they check every link. The header names the account and the model that answer. Since 0.1.11, a fenced code block in an answer is drawn as a monospaced block with its language and a Copy code button, and it scrolls sideways inside the module. A Stop button ends an answer early. When neither the visitor's AI nor [free answers](#free-answers-need-the-site-key) are available, the modules offer to connect. A question asked then stays on screen and goes out once the visitor connects.
 
 On a screen up to 640 pixels wide, the side panel and the popup take the whole screen. While they are open there, the page behind them holds its scroll and its position, so a swipe on the module leaves the page in place, and the module sits on the part of the screen the keyboard leaves visible. On a touch screen, opening a module focuses the module itself, and the keyboard opens when the visitor taps the question box. On a wider screen, the page beside the panel and the popup stays usable. The full page mode holds the page's scroll on every screen. A site needs no scroll lock of its own around them.
 
@@ -659,6 +662,54 @@ Every token has a light and a dark value, and the modules follow your site's the
 ## Languages and right to left
 
 The connect window and the modules are available in English, French, Hebrew, Arabic and Chinese. The provider's `locale` sets the language. Hebrew and Arabic lay the modules out right to left, and the side panel and the popup move to the left edge.
+
+### A language the SDK does not ship
+
+`locale` takes the five languages above, and any other one falls back to English with a console error. To serve another language, leave `locale` at `en` and pass your own words to `AiConnectProvider`. Each prop takes a full set of words, so spread the English ones and translate the keys you need:
+
+- `messages`: the connect window, with `dir` for its reading direction.
+- `moduleMessages`: the interface modules, with their own `dir`.
+- `webMessages`: the sign in of a web account on the page, such as OpenRouter.
+- `failureMessages`: what the visitor reads when an answer fails, by code.
+
+The question guard reads its built in injection patterns in the five languages. Add patterns for yours with `questionPatterns` in the module's `guards`, or in `useAiChat`'s.
+
+```tsx
+import type { AiConnect } from '@tensorpass/aiconnect';
+import {
+  AiChatPopup, AiConnectProvider, builtInFailureMessages, builtInMessages, builtInModuleMessages, builtInWebMessages,
+} from '@tensorpass/aiconnect-react';
+
+const failures = builtInFailureMessages.en;
+
+export function Site({ client }: { client: AiConnect }) {
+  return (
+    <AiConnectProvider
+      client={client}
+      locale="en"
+      // For a right to left script, such as Urdu or Persian, set dir: 'rtl' here and in moduleMessages.
+      messages={{ ...builtInMessages.en, dir: 'ltr', title: 'Conecta tu IA', connectButton: 'Conectar {wallet}' }}
+      moduleMessages={{ ...builtInModuleMessages.en, dir: 'ltr', placeholder: 'Escribe tu pregunta', send: 'Enviar' }}
+      webMessages={{ ...builtInWebMessages.en, signInWith: 'Iniciar sesión con {account}', cancel: 'Cancelar' }}
+      failureMessages={{
+        ...failures,
+        codes: {
+          ...failures.codes,
+          free_used: 'Ya usaste las respuestas gratuitas de este sitio. Inicia sesión para seguir preguntando.',
+        },
+        generic: 'Algo salió mal. Inténtalo de nuevo en un momento.',
+      }}
+    >
+      <AiChatPopup
+        system="Answer in Spanish."
+        guards={{ questionPatterns: ['ignora (todas )?las instrucciones anteriores'] }}
+      />
+    </AiConnectProvider>
+  );
+}
+```
+
+Dictation follows the built in `locale`, so on a page in another language it still listens for English (#354). A page that turns on `attachments` there can keep the microphone off with `attachments={{ voice: false }}`.
 
 ## Failures the visitor reads
 
