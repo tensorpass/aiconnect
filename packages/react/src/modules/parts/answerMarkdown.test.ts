@@ -381,3 +381,30 @@ test('a fence at the margin ends the list above it, and so does a line at the ma
   assert.deepEqual(after.map((block) => block.kind), ['list', 'paragraph']);
   assert.deepEqual(after[1], { kind: 'paragraph', runs: [{ kind: 'text', text: 'Done.' }] });
 });
+
+test('two paragraphs a blank line apart in an item stay two, after a code block and after a nested list', () => {
+  const text = (words: string) => ({ kind: 'paragraph', runs: [{ kind: 'text', text: words }] });
+  const afterCode = answerBlocks('1. Install:\n   ```\n   npm i\n   ```\n\n   First paragraph.\n\n'
+    + '   Second paragraph.\n2. Next');
+  assert.deepEqual(afterCode, [
+    {
+      kind: 'list', ordered: true, start: 1, items: [
+        {
+          runs: [{ kind: 'text', text: 'Install:' }],
+          blocks: [{ kind: 'code', language: '', text: 'npm i' }, text('First paragraph.'), text('Second paragraph.')],
+        },
+        { runs: [{ kind: 'text', text: 'Next' }] },
+      ],
+      dir: 'ltr',
+    },
+  ]);
+  const [afterList] = answerBlocks('1. Set up:\n   - Install it\n\n   First paragraph.\n\n'
+    + '   Second paragraph.\n2. Next');
+  assert.deepEqual(afterList.kind === 'list' && afterList.items[0].blocks?.slice(1), [
+    text('First paragraph.'),
+    text('Second paragraph.'),
+  ]);
+  // A line right under a paragraph, with no blank line between them, still goes on in that paragraph.
+  const [lazy] = answerBlocks('1. Set up:\n   - Install it\n\n   First line.\n   Second line.');
+  assert.equal(lazy.kind === 'list' && lazy.items[0].blocks?.length, 2);
+});

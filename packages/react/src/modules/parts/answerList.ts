@@ -160,8 +160,8 @@ export interface PlainLine {
 /**
  * Adds a line that opens no block of its own to the open item it belongs to, and returns the items open after it,
  * or null when it belongs to none. Right under an item, the line joins the deepest one. After a blank line, it
- * joins the deepest item whose words its indentation reaches: on a line of its own in that item's words, or in a
- * paragraph after the lists inside that item, which it closes.
+ * joins the deepest item whose words its indentation reaches: on a line of its own in that item's words, or as a
+ * new paragraph after the blocks inside that item, closing the lists among them.
  */
 export function addItemLine(blocks: AnswerBlock[], open: OpenItem[], line: PlainLine): OpenItem[] | null {
   const path = openIn(blocks, open);
@@ -175,7 +175,8 @@ export function addItemLine(blocks: AnswerBlock[], open: OpenItem[], line: Plain
   const last = inner?.at(-1);
   if (!inner || !last) {
     joinLine(item.runs, line.above, words);
-  } else if (last.kind === 'paragraph') {
+  } else if (last.kind === 'paragraph' && !line.afterBlank) {
+    // A blank line ends a paragraph, as in CommonMark, so the line after it starts the next one.
     joinLine(last.runs, line.above, words);
   } else {
     inner.push({ kind: 'paragraph', runs: inlineRuns(words) });
