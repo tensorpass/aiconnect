@@ -70,7 +70,9 @@ wp plugin install woocommerce --version=10.7.1 --activate
 product() {
   wp wc product create --user=admin --porcelain "$@"
 }
-cap="$(product --name='Trail Runner Cap' --regular_price=25)"
+# The Cap's short description runs past the 40 words a search gives of it, and get_post gives it whole.
+cap="$(product --name='Trail Runner Cap' --regular_price=25 \
+  --short_description='A light cap for long runs in the sun, with a soft brim that folds into a pocket, a mesh panel on each side, a dark underside against glare, a strap that adjusts with one hand and a band that dries fast. Fits heads from 54 to 61 cm. Free repairs for five years.')"
 product --name='Trail Runner Shoes' --regular_price=120 --sale_price=89 --manage_stock=true --stock_quantity=14 \
   --description='Lightweight trail running shoes with a grippy outsole for wet paths.'
 socks="$(product --name='Trail Runner Socks' --regular_price=15 --in_stock=false)"
