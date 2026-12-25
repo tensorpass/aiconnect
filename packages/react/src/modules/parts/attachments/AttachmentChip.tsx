@@ -26,15 +26,19 @@ function ChipFace({ name, size, kind, preview }: Pick<AttachmentChipProps, 'name
   if (kind === 'image') {
     return preview ? <img className="aic-chip-thumb" src={preview} alt="" /> : <span className="aic-chip-thumb" />;
   }
+  const sizeLabel = fileSize(size, locale);
+  // A size such as "248 kB" mixes a number and a Latin unit. Without an isolate, a Hebrew
+  // page draws it as "kB 248". <bdi> keeps the size's own direction and leaves an Arabic
+  // unit right to left, which dir="ltr" would reverse. A Hebrew size that rounds to 1 is
+  // written "kB", U+200F, "1": the isolate then sees a Latin letter first and draws "kB1",
+  // so that string sets dir="rtl" and the unit stays after the number.
+  const sizeDir = sizeLabel.includes('\u200f') ? 'rtl' : undefined;
   return (
     <>
       <span className="aic-chip-icon"><FileIcon /></span>
       <span className="aic-chip-text">
         <span className="aic-chip-name" dir="auto">{name}</span>
-        {/* A size such as "248 kB" mixes a number and a Latin unit. Without an isolate, a Hebrew
-            page draws it as "kB 248". <bdi> keeps the size's own direction and leaves an Arabic
-            unit right to left, which dir="ltr" would reverse. */}
-        <span className="aic-chip-size"><bdi>{fileSize(size, locale)}</bdi></span>
+        <span className="aic-chip-size"><bdi dir={sizeDir}>{sizeLabel}</bdi></span>
       </span>
     </>
   );
