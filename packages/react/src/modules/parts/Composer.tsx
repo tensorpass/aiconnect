@@ -4,7 +4,7 @@
 // files pasted into it, and offers the attach button; when the site takes voice, its microphone button turns the box
 // into the dictation bar, whose transcript lands in the text. A question a hand over carried to the page comes in as
 // its text, for the visitor to send. While a question asked before the connection waits for it, Send stays held and
-// the next question stays in the box.
+// the next question stays in the box; a Send that held the focus hands it on (useFocusHandoff.ts).
 
 import { useEffect } from 'react';
 import type { ChangeEvent, ClipboardEvent, FormEvent, KeyboardEvent, RefObject } from 'react';
@@ -14,7 +14,7 @@ import { useModuleCopy } from '../../ModuleCopyContext.ts';
 import { fieldDirection } from '../fieldDirection.ts';
 import { isImeKey } from '../inputMethod.ts';
 import { COARSE_POINTER, useMediaQuery } from '../mediaQuery.ts';
-import { useFocusHandoff } from '../useFocusHandoff.ts';
+import { useFocusHandoff, useHeldFocusHandoff } from '../useFocusHandoff.ts';
 import { AttachButton } from './attachments/AttachButton.tsx';
 import { ComposerAttachments } from './attachments/AttachmentRows.tsx';
 import type { Attachments } from './attachments/useAttachments.ts';
@@ -150,6 +150,7 @@ export function Composer(props: ComposerProps) {
   const voice = useDictation(dictation ?? null, question.insert);
   const voiceOn = useVoiceAvailable(dictation, props.voice);
   const tracking = useActionAttribute('send');
+  const send = useHeldFocusHandoff(Boolean(props.held));
   const dictating = voice.status !== 'idle';
   // Back from the dictation bar, the box takes the height of its text. The bar hands the focus it held to the box.
   useEffect(() => {
@@ -174,8 +175,8 @@ export function Composer(props: ComposerProps) {
               onKeyDown={question.onKeyDown} onChange={question.onChange} onPaste={pasteHandler(attachments)} />
             {voiceOn && !busy ? <MicButton onClick={() => void voice.start()} /> : null}
             {busy ? <StopButton onStop={onStop} /> : (
-              <button type="submit" className="aic-send" disabled={!question.canSend} aria-label={moduleMessages.send}
-                {...tracking}>
+              <button ref={send} type="submit" className="aic-send" disabled={!question.canSend}
+                aria-label={moduleMessages.send} {...tracking}>
                 <SendIcon />
               </button>
             )}

@@ -178,10 +178,12 @@ export interface ConversationProps extends TurnView {
 }
 
 export function Conversation({ chat, intro, suggestions, ...view }: ConversationProps) {
-  const { state } = useAiConnect();
+  const { state, moduleMessages } = useAiConnect();
   const offersPlans = offersPlan(chat.refusal, state);
   const invites = chat.turns.length > 0 && !chat.pendingQuestion && freeEnded(state);
   const logRef = useRef<HTMLDivElement>(null);
+  // The waiting step leaves as its question goes out, and hands the focus it held to the field.
+  const pendingStep = useFocusHandoff<HTMLDivElement>();
   const onScroll = useFollowAnswer(logRef, chat);
   useScrollsMark(logRef);
   const attachments = useMemo(() => attachmentsSoFar(chat.turns), [chat.turns]);
@@ -200,7 +202,11 @@ export function Conversation({ chat, intro, suggestions, ...view }: Conversation
         {chat.pendingQuestion ? (
           <li className="aic-turn">
             <Question text={chat.pendingQuestion.text} attachments={chat.pendingQuestion.attachments} />
-            <ConnectStep pending />
+            {/* Send hands its focus to this step, and to no control in it. */}
+            <div ref={pendingStep} className="aic-pending-step" role="group" aria-label={moduleMessages.connect}
+              tabIndex={-1}>
+              <ConnectStep pending />
+            </div>
           </li>
         ) : null}
       </ol>

@@ -2,9 +2,10 @@
 // the page: Stop once the answer ends, New chat, a suggested question, Try again, a file's Remove or the
 // dictation bar. Without it the focus falls to the page's body, outside the popup when the popup is open, and a
 // keyboard or screen reader visitor has to find their way back. The chat frame and the search bar give their
-// field through ModuleField.
+// field through ModuleField. Send stays but turns disabled once a question waits for the connection, and hands the
+// focus it held to the connection step under that question.
 
-import { createContext, useCallback, useContext } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useRef } from 'react';
 import type { RefCallback, RefObject } from 'react';
 import { pointsByTouch } from './mediaQuery.ts';
 import { activeElement } from './useFocusTrap.ts';
@@ -44,4 +45,57 @@ export function useFocusHandoff<T extends HTMLElement>(): RefCallback<T> {
       });
     };
   }, [field]);
+}
+
+/**
+ * A ref for a control of the waiting step that leaves as the visitor presses it, while the question still waits. The
+ * step takes the focus the control held, and hands it to the field once the question goes out. Elsewhere it moves
+ * nothing. It is one function for every render, so its cleanup runs as the control leaves and at no other commit.
+ */
+export function handToWaitingStep(control: HTMLElement | null) {
+  const step = control?.closest<HTMLElement>('.aic-pending-step');
+  if (!control || !step) {
+    return undefined;
+  }
+  return () => {
+    if (activeElement(control) !== control) {
+      return;
+    }
+    queueMicrotask(() => {
+      if (!control.isConnected && step.isConnected && focusIsLost(step.ownerDocument)) {
+        step.focus();
+      }
+    });
+  };
+}
+
+/**
+ * A ref for Send, which turns disabled while a question waits for the connection (`held`). A Send that held the focus
+ * hands it to the waiting step, and to none of its controls: a second Enter, as of a double press on Send, would
+ * follow a store link or start a sign in the visitor did not choose. Whether Send held the focus is read before it
+ * turns disabled, since a browser may take the focus off a disabled button at once: React runs a ref's cleanup before
+ * it writes the element's new attributes. Nothing moves once another element has the focus. A blur listener would not
+ * tell a browser's blur of a disabled button from the visitor's.
+ */
+export function useHeldFocusHandoff(held: boolean) {
+  const button = useRef<HTMLButtonElement | null>(null);
+  const hadFocus = useRef(false);
+  // A new callback for each value of `held`, so the one from before the wait is cleaned up as the wait starts.
+  const ref = useCallback((send: HTMLButtonElement | null) => {
+    button.current = send;
+    return send && !held ? () => {
+      hadFocus.current = activeElement(send) === send;
+    } : undefined;
+  }, [held]);
+  // Runs after every commit, so what one commit read never serves a later one.
+  useLayoutEffect(() => {
+    const send = button.current;
+    const owned = hadFocus.current;
+    hadFocus.current = false;
+    if (!owned || !held || !send || (activeElement(send) !== send && !focusIsLost(send.ownerDocument))) {
+      return;
+    }
+    send.closest('.aic-module')?.querySelector<HTMLElement>('.aic-pending-step')?.focus();
+  });
+  return ref;
 }
