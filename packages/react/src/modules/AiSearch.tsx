@@ -20,6 +20,7 @@ import { MicButton, useVoiceAvailable } from './parts/dictation/MicButton.tsx';
 import { useDictation } from './parts/dictation/useDictation.ts';
 import { ConnectStep } from './parts/ConnectStep.tsx';
 import { AnswerError, Suggestions } from './parts/Conversation.tsx';
+import { FreeLeft } from './parts/FreeAnswers.tsx';
 import { ArrowIcon, CloseIcon, SearchIcon } from './parts/icons.tsx';
 import { ModuleAnalytics } from './parts/moduleAnalytics.ts';
 import { moduleClass } from './parts/moduleClass.ts';
@@ -35,8 +36,8 @@ import type { AiModuleProps } from './types.ts';
 
 export type AiSearchProps = Omit<AiModuleProps, 'title' | 'intro'>;
 
-// The answer's card: the answer, or the connection step while the question waits for it, then the
-// account that answers once the visitor's AI is connected, with the account menu, which opens upward.
+// The answer's card: the answer with the free answers left under it, or the connection step while the question waits
+// for it, then the account that answers once the visitor's AI is connected, with the account menu, which opens upward.
 function SearchResult(view: TurnView & { chat: ModuleChat }) {
   const { chat } = view;
   const { state } = useAiConnect();
@@ -51,7 +52,8 @@ function SearchResult(view: TurnView & { chat: ModuleChat }) {
         <TurnBody turn={turn} view={view} live={chat.busy} stopped={Boolean(turn.stopped)}
           linkAllowed={chat.linkAllowed} attachments={turn.attachments ?? []} />
       ) : <ConnectStep pending compact />}
-      {offersPlans ? <PlanOffer onActive={chat.retry} /> : null}
+      {turn && !chat.busy && !chat.pendingQuestion ? <FreeLeft /> : null}
+      {offersPlans ? <PlanOffer onActive={chat.retry} weekUsed={chat.refusal === 'free_week_used'} /> : null}
       {chat.error && !offersPlans ? <AnswerError error={chat.error} onRetry={chat.retry} /> : null}
       {state.status === 'connected' ? (
         <footer className="aic-search-foot"><AccountBadge live={chat.busy} /><AccountMenu placement="above" /></footer>

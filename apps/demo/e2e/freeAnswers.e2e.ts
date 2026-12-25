@@ -2,7 +2,8 @@
 // the free answers with the count left under each, then the invitation to sign in, TensorPass first; a page opened
 // later shows the invitation at once; free answers that end in the middle of an answer show the invitation alone,
 // and the answer ends once the visitor signs in; a site without a key keeps the connection step; a browser a program
-// drives gets no free answer; and a TensorPass account whose week of free answers is used gets the plans.
+// drives gets no free answer; and a TensorPass account whose week of free answers is used gets the plans. The search
+// bar shows the count left and the words of a used week as the chat does.
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -208,4 +209,33 @@ test('a TensorPass account whose week of free answers is used gets the plans', a
   const offer = page.locator('.aic-plan-offer');
   await expect(offer).toContainText('You have used this week\'s free answers');
   await expect(page.locator('.aic-error')).toHaveCount(0);
+});
+
+test.describe('the search bar', () => {
+  test.use({ userAgent: CHROME });
+
+  const search = async (page: Page, question: string) => {
+    await page.goto(`/?module=search&siteKey=${SITE_KEY}`);
+    await page.locator('.aic-search-input').fill(question);
+    await page.locator('.aic-search-input').press('Enter');
+  };
+
+  test('shows how many free answers are left under its answer', async ({ page, context }) => {
+    await playFreeAnswers(context, { left: 3 });
+    await asVisitorBrowser(page);
+    await search(page, 'A calm book');
+    await expect(page.locator('.aic-answer')).toHaveText('Try Piranesi.');
+    await expect(page.locator('.aic-free-left')).toHaveText('2 free answers left on this site');
+  });
+
+  test('says that the free answers of the week are used, above the plans', async ({ page, context }) => {
+    await playGateway(context, { active: false });
+    await context.route('https://plan.tensorpass.app/v1/chat/completions', (route) => (
+      route.request().method() === 'OPTIONS' ? route.fulfill({ status: 204, headers: CORS })
+        : route.fulfill({ status: 402, headers: CORS, json: { error: { type: 'plan_error', code: 'plan_free_week_used',
+          message: 'The free answers of this week are used.' } } })));
+    await signedIn(page);
+    await search(page, 'A calm book');
+    await expect(page.locator('.aic-plan-offer')).toContainText('You have used this week\'s free answers');
+  });
 });
