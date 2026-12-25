@@ -253,7 +253,55 @@ export function isSignInReturn(address: string): boolean {
   return Boolean(pendingAnswer(address, windowMark()) ?? pendingAnswer(address, redirectedSignIn()));
 }
 
-// Takes the callback's parameters out of the address bar, leaving the page where it was.
+// How long, and at which step, the page drops a sign in's parameters that a router wrote back.
+const ADDRESS_WATCH_MS = 10_000;
+const ADDRESS_WATCH_STEP_MS = 100;
+
+// Takes the callback's parameters out of the address bar, leaving the page where it was. A framework's
+// router reads the address at load and may write it back after the client built in the page took the
+// sign in, as Next.js does on hydration (#1329: dropped 139 ms after the load, written back at 157 ms),
+// so the page drops the same parameters again for the first seconds, as the landing of
+// localConnection/landing.ts drops its fragment. Only the parameters this call took, with their values,
+// are dropped again: parameters a site sets afterwards keep their address.
 export function cleanAddress(): void {
-  history.replaceState(history.state, '', withoutCallback(location.href).toString());
+  const taken = new Map<string, string>();
+  const loaded = new URL(location.href);
+  for (const name of CALLBACK_PARAMS) {
+    const value = loaded.searchParams.get(name);
+    if (value !== null) {
+      taken.set(name, value);
+    }
+  }
+  // Only the parameters this call took, at the values it took them, come out: a parameter the site
+  // sets afterwards keeps its address, even under a callback name such as state, and when the name
+  // appears twice only the occurrence at the taken value comes out, never every one with its name.
+  const drop = () => {
+    const url = new URL(location.href);
+    const kept = [...url.searchParams.entries()]
+      .filter(([name, value]) => taken.get(name) !== value);
+    url.search = new URLSearchParams(kept).toString();
+    history.replaceState(history.state, '', url.toString());
+  };
+  drop();
+  if (taken.size === 0) {
+    return;
+  }
+  const until = Date.now() + ADDRESS_WATCH_MS;
+  const step = () => {
+    // A page that went away reads no address; its watch ends with it.
+    const href = attempt(() => location.href);
+    if (href === undefined) {
+      return;
+    }
+    // One taken parameter back at its taken value, at any occurrence of its name, is the router's
+    // write-back: drop the ones still matching, and keep a site's own value under a taken name.
+    const params = new URL(href).searchParams;
+    if ([...taken].some(([name, value]) => params.getAll(name).includes(value))) {
+      drop();
+    }
+    if (Date.now() < until) {
+      setTimeout(step, ADDRESS_WATCH_STEP_MS);
+    }
+  };
+  setTimeout(step, ADDRESS_WATCH_STEP_MS);
 }
