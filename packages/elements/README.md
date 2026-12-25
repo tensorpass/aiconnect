@@ -5,8 +5,18 @@ The AI Connect interface modules as custom elements, for a page without React, s
 ```html
 <script src="https://cdn.jsdelivr.net/npm/@tensorpass/aiconnect-elements@0.1/dist/aiconnect-elements.js"
   data-site-key="tpk_..." defer></script>
+<aiconnect-chat variant="popup" credit></aiconnect-chat>
+```
+
+The example above works without an MCP server.
+
+If your chat needs access to your site's data or tools, add the `mcp` attribute and point it to your running MCP server:
+
+```html
 <aiconnect-chat variant="popup" mcp="/api/mcp" credit></aiconnect-chat>
 ```
+
+Only use `/api/mcp` if your site serves an MCP endpoint at that path. Otherwise, replace it with the actual endpoint URL or omit the `mcp` attribute. An unavailable MCP endpoint will cause chat requests to fail.
 
 Every site needs its TensorPass site key, which turns on the free answers, Sign in with TensorPass, the listing in Explore and the TensorPass connector for Claude and ChatGPT. `npx @tensorpass/aiconnect site-key <domain>` creates it ([the site key](https://github.com/tensorpass/aiconnect#the-site-key)). A page without the key writes a warning to the browser's console.
 
