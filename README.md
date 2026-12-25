@@ -917,7 +917,7 @@ Desktop Chrome, Edge, Brave and Opera run the same build from the Chrome Web Sto
 | Chrome, Firefox, Edge or another browser on an iPhone, and Chrome, Edge or another browser on an iPad | "Open in Safari" and "Open in TensorPass" on iOS 17 and later, "Open in TensorPass" alone before, and alone on an iPad presenting as a Mac, the default, whose user agent names no iPadOS version | The TensorPass app |
 | Chrome, Samsung Internet, Edge, Opera, Brave or another Chromium browser on Android | "Use TensorPass", which opens the TensorPass app, or its Google Play listing when the app is missing | [Google Play](https://play.google.com/store/apps/details?id=app.tensorpass.aiwallet) |
 | Firefox for Android | "Add to Firefox" | [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/) |
-| A web view inside another app | "Install AI Wallet", which opens https://tensorpass.app/wallet | None in the web view |
+| A web view inside another app | "Install AI Wallet", which opens https://tensorpass.app/wallet, or https://tensorpass.app/wallet?browser=safari in an iPhone app | None in the web view |
 
 ### Who sees the conversation?
 
