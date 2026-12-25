@@ -13,6 +13,7 @@ const PAGES = {
   '/product?id=1': '<main><h1>Two person tent</h1><p>It weighs 2 kg.</p></main>',
   '/product?id=2&lang=en': '<main><h1>Head torch</h1><p>It runs for 40 hours.</p></main>',
   '/delivery': '<main><h1>Delivery</h1><p>It takes two days.</p></main>',
+  '/index.php?q=%D7%97%D7%A9%D7%91%D7%95%D7%9F': '<main><h1>חשבון</h1><p>Your orders.</p></main>',
   '/index.php?route=account': '<main><h1>Your account</h1><p>Sign in.</p></main>',
 };
 const siteFetch = globalThis.fetch;
@@ -60,4 +61,6 @@ test('an excluded path leaves out its pages whatever their query string', async 
 test('an excluded path may name a query string, for a site that serves every page from one path', async () => {
   const pages = await collect(['/index.php?route=account', '/delivery'], ['/index.php?route=account']);
   assert.deepEqual(pages.map(({ url }) => url), ['/delivery']);
+  const hebrew = await collect(['/index.php?q=%D7%97%D7%A9%D7%91%D7%95%D7%9F', '/delivery'], ['/index.php?q=חשבון']);
+  assert.deepEqual(hebrew.map(({ url }) => url), ['/delivery']);
 });
