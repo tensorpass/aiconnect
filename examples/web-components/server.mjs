@@ -26,6 +26,7 @@ function bookServer() {
     // maxPages also arrives as text such as "300"; searchBooks reads that, as it always has.
     inputSchema: {
       mood: z.enum(MOODS).optional(),
+      // maxPages arrives as a number or a numeric string such as "300"; searchBooks accepts both.
       maxPages: z.union([z.number(), z.string()]).optional(),
     },
     // readOnlyHint tells an MCP client that the search only reads the catalog, so the client may run it without
