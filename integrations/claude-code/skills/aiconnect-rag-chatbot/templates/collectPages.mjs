@@ -75,8 +75,16 @@ function isHidden(node) {
     || isHidingStyle(attribs.style ?? '');
 }
 
+// Whether a button opens a part of the page, as the question of an FAQ accordion opens its answer. Its words name that
+// part, so they stay in the text. A button that opens a menu says so with aria-haspopup.
+function opensPart(node) {
+  const names = (node.attrs ?? []).map(({ name }) => name);
+  return node.nodeName === 'button' && names.includes('aria-expanded') && !names.includes('aria-haspopup');
+}
+
 function isLeftOut(node, dropSiteFrame) {
-  return isHidden(node) || CHROME.has(node.nodeName) || (dropSiteFrame && SITE_FRAME.has(node.nodeName));
+  return isHidden(node) || (CHROME.has(node.nodeName) && !opensPart(node))
+    || (dropSiteFrame && SITE_FRAME.has(node.nodeName));
 }
 
 function isShownText(node) {
