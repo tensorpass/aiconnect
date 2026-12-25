@@ -45,6 +45,18 @@ test('follows the site\'s kinds and types', () => {
   assert.equal(acceptsType('application/pdf', { accept: ['image/*'] }), false);
 });
 
+test('a site that accepts every type with `*/*`, as a file picker reads it, takes each kind it leaves on', () => {
+  const accept = ['*/*'];
+  assert.equal(acceptsType('image/png', { accept }), true);
+  assert.equal(acceptsType('application/pdf', { accept }), true);
+  assert.equal(acceptsType('text/plain;charset=utf-8', { accept }), true);
+  assert.deepEqual(checkAttachment({ name: 'a.png', type: 'image/png', size: 10 }, { accept }, 0),
+    { ok: true, kind: 'image', mediaType: 'image/png' });
+  // The kinds still settle what the chat takes: a type of no kind, and a kind the site turned off, stay refused.
+  assert.equal(acceptsType('application/zip', { accept }), false);
+  assert.equal(acceptsType('image/png', { accept, images: false }), false);
+});
+
 test('a site\'s type takes a file of that type whatever its parameters, as a charset', () => {
   const accept = ['text/plain'];
   for (const type of ['text/plain;charset=utf-8', 'text/plain; charset=UTF-8', 'text/plain ; charset="utf-8"']) {

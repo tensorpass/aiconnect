@@ -13,8 +13,9 @@ export interface AttachmentPolicy {
   // Dictation into the question field, on by default.
   voice?: boolean;
   // The media types the site accepts, narrower than the kinds above, such as `['image/png', 'image/jpeg']`.
-  // A type ending in `/*` accepts its whole family. An entry and a file's type are compared on their type and
-  // subtype in lower case, without their parameters, so `text/plain` takes a file typed `text/plain;charset=utf-8`.
+  // A type ending in `/*` accepts its whole family, and `*/*` every type, as a file picker's `accept` reads
+  // them. An entry and a file's type are compared on their type and subtype in lower case, without their
+  // parameters, so `text/plain` takes a file typed `text/plain;charset=utf-8`.
   // The kind check refuses a text file in a charset other than UTF-8 before it reads this list.
   accept?: string[];
   // The size the files of one question take together on the way to the model, in bytes.
@@ -107,7 +108,7 @@ function acceptedType(mediaType: string, accept: string[] | undefined): boolean 
   const essence = mediaTypeEssence(mediaType);
   return accept.some((entry) => {
     const type = mediaTypeEssence(entry);
-    return type.endsWith('/*') ? essence.startsWith(type.slice(0, -1)) : type === essence;
+    return type === '*/*' || (type.endsWith('/*') ? essence.startsWith(type.slice(0, -1)) : type === essence);
   });
 }
 
