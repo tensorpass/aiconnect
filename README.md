@@ -14,7 +14,7 @@
 
 ## Try it in one minute
 
-1. Add AI Wallet to your browser from the [Chrome Web Store](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge) (Chrome, Edge, Brave, Opera) or [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/). On an iPhone or an iPad, install the [TensorPass app](https://apps.apple.com/app/tensorpass/id6840627315) from the App Store, which adds AI Wallet to Safari.
+1. Add AI Wallet to your browser from the [Chrome Web Store](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge) (Chrome, Edge, Brave, Opera) or [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/). On an iPhone or an iPad, install the [TensorPass app](https://apps.apple.com/app/tensorpass/id6840627315) from the App Store, which adds AI Wallet to Safari. On Android, Chrome and the other Chromium browsers offer Use TensorPass, which reaches the [TensorPass app](https://play.google.com/store/apps/details?id=app.tensorpass.aiwallet) from Google Play, and Firefox for Android adds AI Wallet from Firefox Add-ons.
 2. Connect an AI account in the wallet: ChatGPT, Claude, Gemini, Grok, OpenRouter, an API key, or TensorPass's own plan.
 3. Open https://tensorpass.app and ask the chat a question. The answer runs on your account and reads the docs through the site's MCP server.
 
@@ -147,7 +147,7 @@ npm install @tensorpass/aiconnect @tensorpass/aiconnect-react
 
 `@tensorpass/aiconnect-react` depends on `@tensorpass/aiconnect-design`, so you do not install the tokens yourself. React 19 or later is needed for the React package.
 
-To try a page, you need one account connected in AI Wallet, either in a desktop Chrome, Edge, Brave, Opera or Firefox, or on an iPhone or an iPad with the TensorPass app, in Safari or in the app's own browser. AI Wallet is on the [Chrome Web Store](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge) and on [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/), the TensorPass app is on the [App Store](https://apps.apple.com/app/tensorpass/id6840627315), and the [AI Wallet page](https://tensorpass.app/wallet) names the store for each browser.
+To try a page, you need one account connected in AI Wallet, either in a desktop Chrome, Edge, Brave, Opera or Firefox, on an iPhone or an iPad with the TensorPass app, in Safari or in the app's own browser, or on an Android phone, with the TensorPass app in Chrome or another Chromium browser, or with AI Wallet in Firefox. AI Wallet is on the [Chrome Web Store](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge) and on [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/), the TensorPass app is on the [App Store](https://apps.apple.com/app/tensorpass/id6840627315) and on [Google Play](https://play.google.com/store/apps/details?id=app.tensorpass.aiwallet), and the [AI Wallet page](https://tensorpass.app/wallet) names the store for each browser.
 
 ## Quickstart with React
 
@@ -734,6 +734,14 @@ A site that sends a Content-Security-Policy lets its pages reach, in `connect-sr
 1. the site's MCP server, usually on its own origin (`'self'`);
 2. `https://openrouter.ai` and `https://plan.tensorpass.app`, when the site offers the web accounts (Sign in with OpenRouter and Sign in with TensorPass);
 3. the TensorPass app on an Android phone, which Use TensorPass reaches over a WebSocket on the phone's loopback, on one of the ports 47760 to 47769.
+
+A page that loads the Web Components script, or the loader, from jsDelivr also allows that origin for scripts, since a policy such as `default-src 'self'` or `script-src 'self'` blocks the script before any of the `connect-src` entries above matters, and the chat never appears:
+
+```text
+script-src 'self' https://cdn.jsdelivr.net
+```
+
+The files the Web Components script loads later from beside itself, such as its copy of pdf.js for an attached PDF, come from the same origin. A site that hosts these files with its own needs no script origin beyond `'self'`.
 
 Since 0.1.21, `@tensorpass/aiconnect/local-connection` exports those ports as `LOCAL_PORTS` and the matching sources as `LOCAL_CONNECT_SOURCES`. The module holds no browser code, so `next.config.ts`, a `.mjs` config or a server middleware imports it:
 
