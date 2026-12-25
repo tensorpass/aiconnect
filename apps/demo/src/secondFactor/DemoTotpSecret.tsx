@@ -39,7 +39,13 @@ export function DemoTotpSecret() {
   return (
     <span className="playground-secret">
       Authenticator secret <code dir="ltr">{secret}</code>{' '}
-      <button type="button" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+      <button
+        type="button"
+        aria-label={copied ? 'Copied' : 'Copy the authenticator secret'}
+        onClick={copy}
+      >
+        {copied ? 'Copied' : 'Copy'}
+      </button>
     </span>
   );
 }
