@@ -11,6 +11,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { McpServer as ModernMcpServer, createMcpHandler } from '@modelcontextprotocol/server';
 import { APPROVAL_TOKEN_META } from './approvalTokenMeta.ts';
 import { createChatGuard } from './guards/chatGuard.ts';
+import { IDEMPOTENCY_KEY_META } from './idempotencyKeyMeta.ts';
 import { McpToolSource } from './mcpToolSource.ts';
 import { toolError } from './toolError.ts';
 import { runConversation } from './toolLoop.ts';
@@ -317,6 +318,44 @@ test('calls made at once after the server ended the session share one new sessio
   const results = await Promise.all([source.callTool('search', {}), source.callTool('search', {})]);
   assert.deepEqual(results.toSorted(), ['[{"title":"Piranesi"}] 1', '[{"title":"Piranesi"}] 2']);
   assert.equal(sessions.size, 1);
+});
+
+// A browser replay copies the request body. After a session expires the SDK sends a new request itself, so
+// the key and the approval must still belong to the same call even when two calls share the new connection.
+test('concurrent calls keep their own idempotency key and approval across a session restart', async (context) => {
+  const { http, restart } = serverWithSessions();
+  const attempts: { query: string; key: unknown; approval: unknown }[] = [];
+  const source = new McpToolSource(await listening(http, context), 'bookshop', {
+    fetch: (url, init) => {
+      if (typeof init?.body === 'string') {
+        const request = JSON.parse(init.body);
+        if (request.method === 'tools/call') {
+          const { arguments: args, _meta } = request.params;
+          attempts.push({ query: args.query, key: _meta[IDEMPOTENCY_KEY_META], approval: _meta[APPROVAL_TOKEN_META] });
+        }
+      }
+      return fetch(url, init);
+    },
+  });
+  await source.listTools();
+  restart();
+  const approvalToken = 'v1.data.signature';
+  await Promise.all([
+    source.callTool('search', { query: 'Piranesi' }, { approvalToken }),
+    source.callTool('search', { query: 'Hamlet' }),
+  ]);
+
+  const approved = attempts.filter((call) => call.query === 'Piranesi');
+  const ordinary = attempts.filter((call) => call.query === 'Hamlet');
+  assert.equal(approved.length, 2);
+  assert.equal(ordinary.length, 2);
+  assert.equal(approved[0].approval, approvalToken);
+  assert.equal(ordinary[0].approval, undefined);
+  assert.equal(typeof approved[0].key, 'string');
+  assert.equal(typeof ordinary[0].key, 'string');
+  assert.notEqual(approved[0].key, ordinary[0].key);
+  assert.deepEqual(approved[1], approved[0]);
+  assert.deepEqual(ordinary[1], ordinary[0]);
 });
 
 test('a 404 from a server that holds no session is not sent again', async (context) => {
