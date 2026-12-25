@@ -3,7 +3,9 @@
 // whose stream names the model in its first event writes the model that answers. A provider that
 // answers in one piece calls no `onText`, so its final text is yielded once the result arrives.
 // An answer that fails before the wallet named anyone fails its start too, so the failure can still
-// become an HTTP error.
+// become an HTTP error. An answer the token limit cut or the provider's filter stopped hands no tool call to a
+// protocol: the conversation loop runs none of them (toolLoop.ts) and a web account's answer leaves them out
+// (openAiWire.ts), so an app that runs its own tools reads the same answer whichever account gave it.
 
 import { withUniqueCallIds } from '../callIds.ts';
 import type { ChatRequest, ChatResponse, ChatStart, ProviderSession } from '../types.ts';
@@ -16,6 +18,16 @@ export interface WalletAnswer {
 }
 
 const UNNAMED = 'AI Wallet answered without naming the account that answers';
+
+// The answer without the tool calls of one that was stopped before its end, with its text and its reason kept. The
+// arguments of the last call at least are unfinished at a token limit, and a filter declined the whole answer.
+function withoutCutCalls(response: ChatResponse): ChatResponse {
+  const { message, finishReason } = response;
+  if ((finishReason !== 'length' && finishReason !== 'contentFilter') || !message.toolCalls?.length) {
+    return response;
+  }
+  return { ...response, message: { role: 'assistant', content: message.content } };
+}
 
 export function askWallet(session: ProviderSession, request: Omit<ChatRequest, 'onStart' | 'onText'>): WalletAnswer {
   const queue: string[] = [];
@@ -43,7 +55,7 @@ export function askWallet(session: ProviderSession, request: Omit<ChatRequest, '
       queue.push(delta);
       wake();
     },
-  }).then((response) => {
+  }).then(withoutCutCalls).then((response) => {
     const message = withUniqueCallIds(response.message, request.messages);
     return message === response.message ? response : { ...response, message };
   });
