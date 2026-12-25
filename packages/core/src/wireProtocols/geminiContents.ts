@@ -11,7 +11,8 @@
 // a setting the wallet's chat format has no place for. The settings inside `generationConfig` have their own two
 // lists, GENERATION_HONOURED with checks of their values, and GENERATION_IGNORED for `seed`, `topK`, the penalties and
 // `thinkingConfig`, which the model answers without. Any other field, at the top level or inside `generationConfig`,
-// gets a 400 that names it, a field Google adds later too, until someone adds it to one of the lists.
+// gets a 400 that names it, a field Google adds later too, until someone adds it to one of the lists. A tool holds its
+// `functionDeclarations` alone: one of Google's own tools beside them, such as `googleSearch`, gets the same 400.
 
 import { instructionsText, textOf } from '../chatContent.ts';
 import type {
@@ -116,6 +117,9 @@ const GENERATION_IGNORED = new Set([
 ]);
 
 const GENERATION_FIELDS: RequestFields = { honoured: GENERATION_HONOURED, ignored: GENERATION_IGNORED };
+
+// The fields of one tool. Google runs its own tools itself, so the wallet would answer without what they find.
+const TOOL_FIELDS: RequestFields = { honoured: new Set(['functionDeclarations']), ignored: new Set() };
 
 const TOOL_MODES: Record<string, ToolMode> = { AUTO: 'auto', NONE: 'none', ANY: 'required', VALIDATED: 'auto' };
 
@@ -383,6 +387,7 @@ function readTools(tools: GenerateBody['tools']): ToolDefinition[] | undefined {
     if (!tool.functionDeclarations) {
       throw unsupported(`the ${Object.keys(tool).join(', ')} tool`);
     }
+    refuseUnlistedFields(tool as Record<string, unknown>, TOOL_FIELDS, 'tools');
     const declarations = objectList(tool.functionDeclarations, 'functionDeclarations');
     return declarations.map(({ name, description, parameters, parametersJsonSchema }) => ({
       name,

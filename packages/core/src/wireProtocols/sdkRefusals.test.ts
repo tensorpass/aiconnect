@@ -21,6 +21,41 @@ test('Google Gen AI gets a 400 for an enum answer, and the wallet is asked nothi
   assert.equal(wallet.requests.length, 0);
 });
 
+test('a Gemini tool that holds another tool beside its functions gets a 400 that names it, and the wallet is asked '
+  + 'nothing', async () => {
+  const wallet = scriptedWallet(textReply('Paris is sunny'));
+  const client = new GoogleGenAI({ apiKey: 'aiwallet', httpOptions: { fetch: wallet.fetch } });
+  const functionDeclarations = [{ name: 'weather' }];
+  for (const [field, tool] of Object.entries({
+    googleSearch: { functionDeclarations, googleSearch: {} },
+    codeExecution: { codeExecution: {}, functionDeclarations },
+    urlContext: { functionDeclarations: [], urlContext: {} },
+  })) {
+    await assert.rejects(
+      client.models.generateContent({ model: 'x', contents: 'Weather in Paris?', config: { tools: [tool] } }),
+      (error: { status?: number; message: string }) => (
+        error.status === 400 && error.message.includes(`AI Wallet does not take the field tools.${field}`)
+      ),
+      field,
+    );
+  }
+  assert.equal(wallet.requests.length, 0);
+});
+
+test('a Gemini tool whose other tools are null keeps its functions', async () => {
+  const wallet = scriptedWallet(textReply('Paris is sunny'));
+  const response = await wallet.fetch('https://generativelanguage.googleapis.com/v1beta/models/x:generateContent', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts: [{ text: 'Weather in Paris?' }] }],
+      tools: [{ functionDeclarations: [{ name: 'weather' }], googleSearch: null }],
+    }),
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(wallet.requests[0].tools?.map(({ name }) => name), ['weather']);
+});
+
 test('a file given by id or of another type is refused', async () => {
   const client = new OpenAI({ apiKey: 'aiwallet', fetch: scriptedWallet().fetch, maxRetries: 0 });
   await assert.rejects(client.chat.completions.create({
