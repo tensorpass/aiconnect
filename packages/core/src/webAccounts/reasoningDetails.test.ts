@@ -3,9 +3,13 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createOpenAI } from '@ai-sdk/openai';
+import { generateText, jsonSchema, stepCountIs, tool } from 'ai';
 import { runConversation } from '../toolLoop.ts';
 import type { ChatMessage, ToolSource } from '../types.ts';
+import { createWalletFetch } from '../wireProtocols/walletFetch.ts';
 import { webSession } from './openAiCompatibleSession.ts';
+import { SessionReasoning } from './reasoningDetails.ts';
 import { WebAccountSource } from './webAccountSource.ts';
 import { WebAccountStore } from './webAccountStore.ts';
 
@@ -180,4 +184,117 @@ test('the reasoning of a signed out account is not sent under the next one', asy
   await ask(history);
   assert.equal(sent[1].key, 'Bearer second');
   assert.doesNotMatch(sent[1].body, /Of the first account/);
+});
+
+const BLOCKS = [{ type: 'reasoning.text', text: 'Check the stock.' }];
+const OTHER = [{ type: 'reasoning.text', text: 'Of another chat.' }];
+
+const number = (value: number) => ({ type: 'number', default: value });
+const SCHEMA = { type: 'object', properties: {
+  q: { type: 'string' },
+  filter: { type: 'object', properties: { shop: { type: 'string' }, limit: number(5) } },
+  lines: { type: 'array', items: { type: 'object', properties: { sku: {}, count: number(1) } } },
+  page: number(1),
+} };
+
+// A call of the `stock` tool, the tool with this input schema, and a session that keeps BLOCKS for such a call.
+const call = (args: Record<string, unknown>, id = 'call_0', name = 'stock') => [{ id, name, arguments: args }];
+const offered = (inputSchema: Record<string, unknown>) => [{ name: 'stock', description: 'Copies left', inputSchema }];
+const kept = (args: Record<string, unknown>, inputSchema: Record<string, unknown> = SCHEMA) => {
+  const reasoning = new SessionReasoning();
+  reasoning.write(call(args), BLOCKS, offered(inputSchema));
+  return reasoning;
+};
+
+test('a call keeps its reasoning when its arguments come back reordered, or with the schema\'s defaults added', () => {
+  for (const [written, sent] of [
+    [{ page: 2, filter: { limit: 3, shop: 'a' }, q: 'calm' }, { q: 'calm', filter: { shop: 'a', limit: 3 }, page: 2 }],
+    [{ q: 'calm', filter: { shop: 'a' }, lines: [{ sku: 1 }] },
+      { q: 'calm', filter: { shop: 'a', limit: 5 }, lines: [{ sku: 1, count: 1 }], page: 1 }],
+    [{ lines: [], q: 'calm' }, { lines: [], q: 'calm', page: 1 }],
+    [{}, { page: 1 }],
+  ]) {
+    const reasoning = kept(written);
+    assert.deepEqual([written, sent].map((args) => reasoning.read(call(args))), [BLOCKS, BLOCKS], JSON.stringify(sent));
+  }
+});
+
+test('a call with another value, a field more or a field less, or of another id or tool, gets no reasoning', () => {
+  const written = { q: 'calm', page: 2, lines: [{ sku: 1, count: 1 }, { sku: 2, count: 1 }] };
+  const reasoning = kept(written);
+  for (const sent of [
+    { ...written, q: 'storm' },
+    { ...written, page: 1 },
+    { ...written, size: 5 },
+    { q: 'calm', page: 2 },
+    { ...written, lines: written.lines.toReversed() },
+    { ...written, lines: written.lines.slice(1) },
+    { ...written, lines: { ...written.lines } },
+  ]) {
+    assert.equal(reasoning.read(call(sent)), undefined, JSON.stringify(sent));
+  }
+  assert.equal(reasoning.read(call(written, 'call_1')), undefined);
+  assert.equal(reasoning.read(call(written, 'call_0', 'order')), undefined);
+});
+
+// A provider can number its calls from 0 in each chat, so the calls of two chats can have the same id.
+test('a call its schema parsed gets the reasoning of the last answer with its id and tool, or none', () => {
+  const read = (...written: Record<string, unknown>[]) => {
+    const reasoning = new SessionReasoning();
+    for (const args of written.slice(0, -1)) {
+      reasoning.write(call(args), OTHER, offered(SCHEMA));
+    }
+    reasoning.write(call(written.at(-1)!), BLOCKS, offered(SCHEMA));
+    return reasoning.read(call({ q: 'calm', page: 1 }));
+  };
+  assert.deepEqual(read({ q: 'storm' }, { q: 'calm' }), BLOCKS);
+  assert.equal(read({ q: 'calm' }, { q: 'storm' }), undefined);
+  // The schema made a number of the text, which the session cannot tell.
+  assert.equal(read({ q: 'calm' }, { q: 'calm', page: '1' }), undefined);
+  // The calls of two answers come back the same.
+  assert.equal(read({ q: 'calm' }, { page: 1, q: 'calm' }), undefined);
+  assert.equal(read({ q: 'calm' }, { q: 'storm' }, { q: 'calm' }), undefined);
+});
+
+test('a call keeps its reasoning as the model wrote it, whatever the shape of its tool\'s schema', () => {
+  const written = { q: 'calm', filter: null, lines: [{ sku: 1 }] };
+  for (const schema of [
+    SCHEMA, {}, { properties: null }, { properties: { q: true, page: null, lines: { items: false } } },
+    { $ref: '#/$defs/stock', $defs: { stock: SCHEMA } },
+  ]) {
+    assert.deepEqual(kept(written, schema).read(call(written)), BLOCKS, JSON.stringify(schema));
+  }
+});
+
+test('the last 256 answers keep their reasoning for a call its schema parsed, and one read again counts as new', () => {
+  const reasoning = kept({ q: 'calm' });
+  const answer = (count: number, chat: string) => {
+    for (let i = 0; i < count; i += 1) {
+      reasoning.write(call({ q: 'calm' }, `${chat}_${i}`), OTHER, offered(SCHEMA));
+    }
+    return reasoning.read(call({ q: 'calm', page: 1 }));
+  };
+  assert.deepEqual(answer(255, 'a'), BLOCKS);
+  assert.deepEqual(answer(255, 'b'), BLOCKS);
+  assert.equal(answer(256, 'c'), undefined);
+});
+
+test('the reasoning goes back with the call the Vercel AI SDK rebuilt, its schema\'s default added', async () => {
+  const block = { type: 'reasoning.text', text: 'Check the stock.', signature: 'sig-1', index: 0 };
+  const { session, sent } = played([[thought(block), called('call_1')], SAID]);
+  const fetch = createWalletFetch(async () => ({ status: 'connected', providerName: 'OpenRouter', session }));
+  const stock = tool({
+    inputSchema: jsonSchema<{ shop: string; q: string }>(
+      { type: 'object', properties: { shop: { type: 'string', default: 'main' }, q: { type: 'string' } } },
+      // What a zod `.default()` does: the schema's keys in its order, the one the model left out filled in.
+      { validate: (value) => ({ success: true, value: { shop: 'main', ...(value as { q: string }) } }) },
+    ),
+    execute: async () => '3',
+  });
+  await generateText({
+    model: createOpenAI({ apiKey: 'aiwallet', fetch }).chat('x'), prompt: QUESTION.content as string,
+    tools: { stock }, stopWhen: stepCountIs(2),
+  });
+  assert.match(JSON.stringify(sent[1]), /"arguments":"\{\\"shop\\":\\"main\\",\\"q\\":\\"calm\\"\}"/);
+  assert.deepEqual(reasoningSent(sent[1]), [[block]]);
 });

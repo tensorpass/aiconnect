@@ -265,7 +265,7 @@ async function streamedAnswer(
     }
     start();
     const whole = answer.response(request.messages);
-    reasoning?.write(whole.message.toolCalls, answer.reasoning);
+    reasoning?.write(whole.message.toolCalls, answer.reasoning, request.tools);
     return whole;
   } catch (failure) {
     if (silence.expired && !request.signal?.aborted) {

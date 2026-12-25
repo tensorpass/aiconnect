@@ -3,7 +3,8 @@
 // an AI SDK behind `AiConnect.fetch` rebuilds those in its own format, which has no place for it.
 // https://openrouter.ai/docs/guides/best-practices/reasoning-tokens#preserving-reasoning
 
-import type { ToolCall } from '../types.ts';
+import { isArgumentObject } from '../toolArguments.ts';
+import type { ToolCall, ToolDefinition } from '../types.ts';
 
 // A block of reasoning, or a streamed piece of one. Fields not named here go back as they came.
 export interface ReasoningDetail {
@@ -50,35 +51,69 @@ export function addReasoning(blocks: ReasoningDetail[], pieces: unknown): void {
 const KEPT_ANSWERS = 256;
 
 const keyOf = ({ id, name, arguments: args }: ToolCall) => JSON.stringify([id, name, args]);
+const idAndNameOf = ({ id, name }: ToolCall) => JSON.stringify([id, name]);
+
+// The arguments as an AI SDK sends them back once the tool's schema parsed them, with their keys sorted: a property the
+// model left out has its default, inside objects and lists too. A default under `$ref`, `anyOf` or the like is not
+// read, so a call that left such a property out gets no reasoning.
+function asParsed(value: unknown, schema?: unknown): unknown {
+  const { default: added, items, properties }: Record<string, unknown> = isArgumentObject(schema) ? schema : {};
+  const given = value === undefined ? added : value;
+  if (Array.isArray(given)) {
+    return given.map((item) => asParsed(item, items));
+  }
+  if (!isArgumentObject(given)) {
+    return given;
+  }
+  const schemas = isArgumentObject(properties) ? properties : {};
+  const names = Object.keys({ ...schemas, ...given }).sort();
+  return Object.fromEntries(names.map((name) => [name, asParsed(given[name], schemas[name])]));
+}
+
+function keep<T>(kept: Map<string, T>, key: string, value: T): void {
+  kept.delete(key);
+  kept.set(key, value);
+  if (kept.size > KEPT_ANSWERS) {
+    kept.delete(kept.keys().next().value!);
+  }
+}
 
 // The reasoning of the answers one session gave, by the first tool call of each. A provider that sends no call ids, or
 // the same ones again, can give two answers the same first call. Neither then gets reasoning, since the wrong one is
 // worse than none. Writing or reading an answer moves it last, so the chats still going keep theirs while those of
 // older chats leave.
+//
+// A call that comes back as its tool's schema parsed it can match only the last answer whose call had its id and name.
+// An earlier one can be from another chat, since a provider can number its calls from 0 in each.
 export class SessionReasoning {
   private readonly kept = new Map<string, ReasoningDetail[]>();
+  private readonly lastById = new Map<string, { parsed: string; blocks: ReasoningDetail[] }>();
 
-  write(calls: ToolCall[] | undefined, blocks: ReasoningDetail[]): void {
+  write(calls: ToolCall[] | undefined, blocks: ReasoningDetail[], tools: ToolDefinition[] = []): void {
     if (calls?.length) {
-      const key = keyOf(calls[0]);
-      this.keep(key, this.kept.has(key) ? [] : blocks);
+      const [call] = calls;
+      const key = keyOf(call);
+      const own = this.kept.has(key) ? [] : blocks;
+      keep(this.kept, key, own);
+      const idAndName = idAndNameOf(call);
+      const schema = tools.find(({ name }) => name === call.name)?.inputSchema;
+      const parsed = JSON.stringify(asParsed(call.arguments, schema));
+      keep(this.lastById, idAndName, { parsed, blocks: this.lastById.get(idAndName)?.parsed === parsed ? [] : own });
     }
   }
 
   read(calls: ToolCall[]): ReasoningDetail[] | undefined {
-    const key = keyOf(calls[0]);
-    const blocks = this.kept.get(key);
+    const [call] = calls;
+    const key = keyOf(call);
+    const idAndName = idAndNameOf(call);
+    const last = this.lastById.get(idAndName);
+    let blocks = this.kept.get(key);
     if (blocks) {
-      this.keep(key, blocks);
+      keep(this.kept, key, blocks);
+    } else if (last && last.parsed === JSON.stringify(asParsed(call.arguments))) {
+      keep(this.lastById, idAndName, last);
+      blocks = last.blocks;
     }
     return blocks?.length ? blocks : undefined;
-  }
-
-  private keep(key: string, blocks: ReasoningDetail[]): void {
-    this.kept.delete(key);
-    this.kept.set(key, blocks);
-    if (this.kept.size > KEPT_ANSWERS) {
-      this.kept.delete(this.kept.keys().next().value!);
-    }
   }
 }
