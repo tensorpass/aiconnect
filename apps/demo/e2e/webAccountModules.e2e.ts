@@ -129,14 +129,23 @@ test('an answer\'s bare address and bold link become links, above the site\'s li
 });
 
 test('an answer\'s code block shows its language, scrolls inside the module on a phone and copies its code', async ({
-  page, context,
+  browserName, page, context,
 }) => {
   const install = 'npm install @tensorpass/aiconnect @tensorpass/aiconnect-react';
   const mount = 'export const Help = () => <AiChatPanel siteKey="tpk_live_0123456789" suggestions={["Shipping"]} />;';
   const fence = (language: string, code: string) => `\x60\x60\x60${language}\n${code}\n\x60\x60\x60`;
   const answer = `Install both packages:\n\n${fence('bash', install)}\n\nThen:\n${fence('tsx', mount)}`;
   await page.setViewportSize({ width: 320, height: 720 });
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  } else {
+    // Capture the requested write without relying on Playwright clipboard permissions.
+    await page.addInitScript(() => {
+      navigator.clipboard.writeText = async (text) => {
+        document.documentElement.dataset.copiedCode = text;
+      };
+    });
+  }
   await playGateway(context, { active: true, answer });
   await signedIn(page);
   await page.goto(`/?module=inline&siteKey=${SITE_KEY}`);
@@ -153,7 +162,11 @@ test('an answer\'s code block shows its language, scrolls inside the module on a
   await copyMount.click();
   await expect(blocks.nth(1).getByRole('button', { name: 'Copied' })).toBeVisible();
   await expect(blocks.nth(1).getByRole('status')).toHaveText('Copied');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(mount);
+  if (browserName === 'chromium') {
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(mount);
+  } else {
+    await expect(page.locator('html')).toHaveAttribute('data-copied-code', mount);
+  }
   await expect(copyMount).toBeVisible({ timeout: 4000 });
 });
 

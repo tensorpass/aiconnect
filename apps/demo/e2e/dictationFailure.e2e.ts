@@ -22,7 +22,9 @@ const FAILURES = [
 async function playMicrophone(page: Page, name: string) {
   await page.addInitScript((errorName) => {
     let requests = 0;
-    navigator.mediaDevices.getUserMedia = () => {
+    // The browser must offer recognition for Dictate to appear. Neither request reaches recognition.
+    Object.assign(window, { SpeechRecognition: class {} });
+    MediaDevices.prototype.getUserMedia = () => {
       requests += 1;
       return requests === 1 ? Promise.reject(new DOMException('', errorName)) : new Promise(() => undefined);
     };

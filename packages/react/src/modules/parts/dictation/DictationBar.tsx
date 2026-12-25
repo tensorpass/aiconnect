@@ -35,6 +35,8 @@ function Waveform({ levels }: { levels: number[] }) {
 
 export function DictationBar({ dictation }: { dictation: DictationState }) {
   const { moduleMessages } = useModuleCopy();
+  // Native disabled can blur Done before the bar hands focus back to the field. While the transcript
+  // finishes, keep the focus it already holds but remove its action and its place in the tab order.
   const transcribing = dictation.status === 'transcribing';
   const listening = dictation.status === 'listening' ? moduleMessages.dictating : '';
   // Cancel, Done or the end of the recording takes the bar away, and the field gets the focus one of its buttons
@@ -73,7 +75,8 @@ export function DictationBar({ dictation }: { dictation: DictationState }) {
         <CloseIcon />
       </button>
       <button type="button" className="aic-send" aria-label={moduleMessages.dictationStop}
-        title={moduleMessages.dictationStop} disabled={transcribing} onClick={() => void dictation.stop()} autoFocus>
+        title={moduleMessages.dictationStop} aria-disabled={transcribing} tabIndex={transcribing ? -1 : undefined}
+        onClick={transcribing ? undefined : () => void dictation.stop()} autoFocus>
         <CheckIcon />
       </button>
     </div>

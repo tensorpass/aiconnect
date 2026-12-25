@@ -11,16 +11,11 @@
 // popover menu. A site's manual popover, such as a cookie banner, does not close on Escape, so the first Escape
 // there closes the module. While the visitor dictates on a phone, Back cancels the dictation first and the next Back
 // closes the module. A module that closes in any way while the visitor dictates releases the microphone. The
-// dictation hears Chromium's fake microphone and a played speech recognition.
+// dictation hears the browser's test microphone and a played speech recognition.
 
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './microphoneTest.ts';
 import type { Page } from '@playwright/test';
-
-// Chromium's fake microphone, granted to the page, for the dictation.
-test.use({
-  launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] },
-  permissions: ['microphone'],
-});
 
 const FORMS = [
   { form: 'panel', opener: '.aic-launcher', layer: '.aic-panel' },
@@ -121,10 +116,9 @@ async function recordMicrophone(page: Page) {
   await page.addInitScript(() => {
     const watched = window as unknown as MicrophoneWindow;
     watched.microphoneTracks = [];
-    const devices = navigator.mediaDevices;
-    const open = devices.getUserMedia.bind(devices);
-    devices.getUserMedia = async (constraints) => {
-      const stream = await open(constraints);
+    const open = MediaDevices.prototype.getUserMedia;
+    MediaDevices.prototype.getUserMedia = async function (constraints) {
+      const stream = await open.call(this, constraints);
       watched.microphoneTracks.push(...stream.getTracks());
       return stream;
     };
@@ -161,7 +155,7 @@ async function openLightbox(page: Page) {
   await expect(page.locator('.aic-lightbox')).toBeVisible();
 }
 
-const PHONE = { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true };
+const PHONE = { viewport: { width: 360, height: 740 }, hasTouch: true, mobileEmulation: true };
 
 test.describe('Back on a phone of 360 pixels', () => {
   test.use(PHONE);

@@ -88,11 +88,12 @@
   transition: background-color 160ms ease, color 160ms ease, transform 200ms var(--aic-m-ease);
 }
 
-.aic-send:not(:disabled):hover {
+.aic-send:not(:disabled, [aria-disabled="true"]):hover {
   transform: translateY(-1px);
 }
 
-.aic-send:disabled {
+.aic-send:disabled,
+.aic-send[aria-disabled="true"] {
   background: var(--aic-m-fill);
   color: var(--aic-muted);
   cursor: default;

@@ -1,7 +1,7 @@
 // The images of tool results in the Web Components page, whose chat reads the shop's tools from the demo's MCP
 // server: its book_cover tool answers with the book's facts and a PNG of its cover. A played wallet answers with a
 // call to the tool, then with text, and keeps what each chat sent it. A wallet that takes tool images receives the
-// cover drawn again as WebP inside the tool result's envelope; an older wallet, and a page that sets
+// cover drawn again as WebP or JPEG inside the tool result's envelope; an older wallet, and a page that sets
 // tool-images="false", receive its JSON stand in. OpenRouter signed in on the page receives the cover in a user
 // message after the tool message.
 
@@ -63,6 +63,13 @@ async function coverResult(page: Page): Promise<unknown> {
   return chats[1].messages.at(-1)?.content;
 }
 
+// The SDK falls back to JPEG on browsers whose canvas cannot write WebP.
+async function coverFormat(page: Page) {
+  const webp = await page.evaluate(() => document.createElement('canvas').toDataURL('image/webp')
+    .startsWith('data:image/webp;'));
+  return webp ? /^data:image\/webp;base64,/ : /^data:image\/jpeg;base64,/;
+}
+
 // The size of an image given as a `data:` URL, as the browser decodes it.
 const imageSize = (page: Page, url: string) => page.evaluate(async (address) => {
   const bitmap = await createImageBitmap(await (await fetch(address)).blob());
@@ -80,7 +87,7 @@ test('a wallet that takes tool images receives the cover drawn again inside the 
   expect(parts.map((part) => part.type)).toEqual(['text', 'image', 'text']);
   expect(parts[0].text).toMatch(/^<tool-result-[a-f0-9]{12}>\n\{"title":"Piranesi","author":"Susanna Clarke"\}$/);
   expect(parts[2].text).toMatch(/^<\/tool-result-[a-f0-9]{12}>$/);
-  expect(parts[1].url).toMatch(/^data:image\/webp;base64,/);
+  expect(parts[1].url).toMatch(await coverFormat(page));
   expect(await imageSize(page, parts[1].url!)).toEqual({ width: 400, height: 600 });
 });
 
@@ -125,6 +132,6 @@ test('OpenRouter signed in on the page receives the cover in a user message afte
   expect(tool.content).toMatch(/^<tool-result-[a-f0-9]{12}>\n\{"title":"Piranesi".*\}\n<\/tool-result-[a-f0-9]{12}>$/);
   expect(images).toMatchObject({ role: 'user', content: [
     { type: 'text', text: 'The images the tool book_cover returned (c1):' },
-    { type: 'image_url', image_url: { url: expect.stringMatching(/^data:image\/webp;base64,/) } },
+    { type: 'image_url', image_url: { url: expect.stringMatching(await coverFormat(page)) } },
   ] });
 });
