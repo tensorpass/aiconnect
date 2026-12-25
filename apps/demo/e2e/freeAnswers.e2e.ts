@@ -306,3 +306,24 @@ test('a TensorPass account whose week of free answers is used gets the plans', a
   await expect(offer).toContainText('You have used this week\'s free answers');
   await expect(page.locator('.aic-error')).toHaveCount(0);
 });
+
+test('in the search bar, a TensorPass account whose week of free answers is used gets the weekly limit copy', async ({
+  page, context,
+}) => {
+  await playGateway(context, { active: false });
+  await context.route('https://plan.tensorpass.app/v1/chat/completions', (route) => (
+    route.request().method() === 'OPTIONS' ? route.fulfill({ status: 204, headers: CORS })
+      : route.fulfill({ status: 402, headers: CORS, json: { error: { type: 'plan_error', code: 'plan_free_week_used',
+        message: 'The free answers of this week are used.' } } })));
+  await signedIn(page);
+  await page.goto(`/?module=search&siteKey=${SITE_KEY}`);
+  const field = page.locator('.aic-search-input');
+  await field.fill('A calm book');
+  await field.press('Enter');
+  const offer = page.locator('.aic-search-result .aic-plan-offer');
+  await expect(offer).toBeVisible();
+  await shot(page, 'search-week-used');
+  await expect(offer).toContainText('You have used this week\'s free answers');
+  await expect(offer).toContainText('Your free answers come back on Monday.');
+  await expect(page.locator('.aic-error')).toHaveCount(0);
+});
