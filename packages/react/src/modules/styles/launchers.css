@@ -34,7 +34,7 @@
    and the wallet's ripples while the visitor's AI answers. */
 .aic-fab {
   position: fixed;
-  right: 20px;
+  right: max(20px, env(safe-area-inset-right));
   bottom: max(20px, env(safe-area-inset-bottom));
   z-index: calc(var(--aic-layer) - 1);
   display: grid;
@@ -54,7 +54,7 @@
 
 .aic-fab[dir='rtl'] {
   right: auto;
-  left: 20px;
+  left: max(20px, env(safe-area-inset-left));
 }
 
 .aic-fab:hover {

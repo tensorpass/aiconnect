@@ -4,7 +4,9 @@
    right in left to right languages and on the left in right to left ones, and take the whole screen
    on a phone. A form that covers the screen sits on the visual viewport, the part of the page the
    keyboard leaves visible, through --aic-viewport-top and --aic-viewport-height (pageLock.ts), and
-   fills the window where the browser has no visual viewport. */
+   fills the window where the browser has no visual viewport. Each form keeps its controls inside the
+   safe area on every edge it touches, since a page with viewport-fit=cover also runs under the camera
+   of a phone held sideways. */
 
 @keyframes aic-slide-in {
   from { opacity: 0; transform: translateX(var(--aic-m-slide)); }
@@ -73,26 +75,32 @@
   inset-block: 0;
   right: 0;
   z-index: var(--aic-layer);
-  width: min(var(--aic-panel-width), 100vw);
+  width: min(calc(var(--aic-panel-width) + env(safe-area-inset-right)), 100vw);
   padding-block-start: env(safe-area-inset-top);
+  padding-right: env(safe-area-inset-right);
   border-inline-start: 1px solid var(--aic-border);
   background: var(--aic-surface);
   box-shadow: var(--aic-shadow);
   animation: aic-slide-in 280ms var(--aic-m-ease);
 }
 
-.aic-panel[dir='rtl'] {
+/* :where() keeps the weight of .aic-panel, so the phone rule below, which comes later, still sets both sides. */
+.aic-panel:where([dir='rtl']) {
   --aic-m-slide: -28px;
   right: auto;
   left: 0;
+  width: min(calc(var(--aic-panel-width) + env(safe-area-inset-left)), 100vw);
+  padding-right: 0;
+  padding-left: env(safe-area-inset-left);
 }
 
 .aic-popup {
   position: fixed;
-  right: 20px;
+  right: max(20px, env(safe-area-inset-right));
   bottom: calc(max(20px, env(safe-area-inset-bottom)) + 74px);
   z-index: var(--aic-layer);
-  width: min(var(--aic-popup-width), calc(100vw - 32px));
+  width: min(var(--aic-popup-width),
+    100vw - max(20px, env(safe-area-inset-right)) - max(12px, env(safe-area-inset-left)));
   height: min(var(--aic-popup-height), calc(100dvh - 120px));
   overflow: hidden;
   border: 1px solid var(--aic-border);
@@ -107,7 +115,9 @@
    Hebrew and Arabic, and a site's rule of one class loaded after this stylesheet still wins over both. */
 .aic-popup:where([dir='rtl']) {
   right: auto;
-  left: 20px;
+  left: max(20px, env(safe-area-inset-left));
+  width: min(var(--aic-popup-width),
+    100vw - max(20px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right)));
   transform-origin: bottom left;
 }
 
@@ -121,6 +131,8 @@
   z-index: calc(var(--aic-layer) + 10);
   display: flex;
   justify-content: center;
+  padding-right: env(safe-area-inset-right);
+  padding-left: env(safe-area-inset-left);
   background: var(--aic-ground);
   animation: aic-fade-up 260ms var(--aic-m-ease);
 }
@@ -234,6 +246,8 @@
     inset: var(--aic-viewport-top, 0px) 0 auto;
     width: 100%;
     height: var(--aic-viewport-height, 100%);
+    padding-right: env(safe-area-inset-right);
+    padding-left: env(safe-area-inset-left);
     border: 0;
     border-radius: 0;
   }
