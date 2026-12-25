@@ -23,7 +23,7 @@ import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
   EMPTY_PARAMETERS, declaredToolChoice, errorType, filePart, invalidField, objectField, objectList, optionalText,
-  refuseUnlistedFields, toolNameOf, toolResultContent, unsupported, userContent,
+  refuseUnlistedFields, requiredObject, toolNameOf, toolResultContent, unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, RequestFields, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -270,7 +270,11 @@ function readToolChoice(choice: MessagesBody['tool_choice']): ToolChoice | undef
 }
 
 // Anthropic takes one output format, an answer in JSON that follows a schema, and answers 400 to any other type.
-function readFormat(format: OutputFormat | null | undefined): ResponseFormat | undefined {
+function readFormat(body: MessagesBody): ResponseFormat | undefined {
+  const outputConfig = objectField(body.output_config, 'output_config');
+  const beta = outputConfig?.format === undefined || outputConfig.format === null;
+  const field = beta ? 'output_format' : 'output_config.format';
+  const format = objectField(beta ? body.output_format : outputConfig.format, field);
   if (!format) {
     return undefined;
   }
@@ -280,7 +284,7 @@ function readFormat(format: OutputFormat | null | undefined): ResponseFormat | u
   if (format.type !== 'json_schema') {
     throw unsupported(`the ${format.type} output format`);
   }
-  return { type: 'json', schema: format.schema };
+  return { type: 'json', schema: requiredObject(format.schema, `${field}.schema`) };
 }
 
 // The Anthropic SDK's toolRunner keeps the conversation in a thread: its first request creates one, and the next ones
@@ -305,10 +309,6 @@ function read(raw: Record<string, unknown>): WireRequest {
   const messages = readMessages(body);
   const tools = readTools(body.tools);
   const toolChoice = objectField(body.tool_choice, 'tool_choice');
-  const outputConfig = objectField(body.output_config, 'output_config');
-  const format = outputConfig?.format === undefined || outputConfig.format === null
-    ? objectField(body.output_format, 'output_format')
-    : objectField(outputConfig.format, 'output_config.format');
   return {
     request: {
       messages,
@@ -321,7 +321,7 @@ function read(raw: Record<string, unknown>): WireRequest {
         toolChoice: declaredToolChoice(tools, readToolChoice(toolChoice)),
         // Anthropic asks for at most one tool use through the tool choice.
         parallelToolCalls: toolChoice?.disable_parallel_tool_use ? false : undefined,
-        responseFormat: readFormat(format),
+        responseFormat: readFormat(body),
       },
     },
     stream: body.stream === true,
