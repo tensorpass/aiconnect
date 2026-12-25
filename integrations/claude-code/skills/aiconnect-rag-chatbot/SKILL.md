@@ -3,7 +3,7 @@ name: aiconnect-rag-chatbot
 description: Build a chatbot that answers a website's visitors from the site's own pages, running on each visitor's own AI through AI Connect so the site pays no inference. Indexes the site's pages, serves the search as MCP tools on the site, and plugs AI Connect's chat with salted envelopes. Use when adding a site assistant, a docs or FAQ chatbot, an "ask this site" box or retrieval augmented generation (RAG) to a Next.js or React site with AI Connect, or when the user mentions a RAG chatbot, answering from the site's content, or site search for AI.
 metadata:
   author: TensorPass
-  version: "0.2.2"
+  version: "0.2.3"
 ---
 
 # Build a RAG chatbot on the visitor's own AI
