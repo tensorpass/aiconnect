@@ -22,12 +22,38 @@ const STOP_WORDS = new Set([
   'את', 'של', 'על', 'עם', 'זה', 'מה', 'איך', 'יש', 'לא', 'גם', 'או',
 ]);
 const HEBREW_PREFIXES = /^[והבלמשכ](?=[֐-׿]{3,})/u;
+// The Arabic article, alone or after the words joined before it, as in والشحن, بالشحن and للشحن. A joined letter without
+// the article stays, since many words start with one of their own: بطاقة, a card, is not ب before طاقة, energy. The words
+// الآن, التي, الذي, الذين and الله stay whole: cut, they leave other common words, such as أن and له.
+const ARABIC_ARTICLE = /^[وف]?(?:[بك]?ال|لل)(?!(?:ان|تي|ذي|ذين|له)$)(?=[ء-ي]{2,})/u;
+// "For the" and its noun. A noun that starts with ل keeps one of the two, so للغة is لغة while للشحن is شحن, and the
+// letters alone do not tell which.
+const ARABIC_FOR_THE = /^[وف]?لل/u;
+
+// An Arabic word with and without its article. A word with لل has two readings, and the one a site writes after ال is
+// its noun: اللغة on a page says that للغة is لغة. Both stay when the site writes both or neither, as in the index. The
+// reading with ل also stays when as many passages hold it alone: beside الحية, live, a shop's لحية is still a beard.
+/** @param {string} word @param {(word: string) => number} passagesWith @returns {string[]} */
+function arabicForms(word, passagesWith) {
+  const noun = word.replace(ARABIC_ARTICLE, '');
+  if (!ARABIC_FOR_THE.test(word)) {
+    return [word, noun];
+  }
+  const withLam = `ل${noun}`;
+  const [plain, lam] = [passagesWith(`ال${noun}`), passagesWith(`ال${withLam}`)];
+  if (lam && !plain) {
+    return [word, withLam];
+  }
+  return plain && !lam && passagesWith(withLam) < plain ? [word, noun] : [word, noun, withLam];
+}
 
 // Words as the index stores them: lower case, accents removed, an English plural reduced to its singular,
-// and in Hebrew the word with and without its one letter prefix (ה, ו, ב, ל, מ, ש, כ).
+// in Hebrew the word with and without its one letter prefix (ה, ו, ב, ל, מ, ש, כ), and in Arabic the word with and
+// without its article (ال).
 // The Turkish "ı" is a letter without an accent to remove, and its capital "I" becomes "i", so it is stored as "i".
-/** @param {string} text @returns {string[]} */
-export function tokenize(text) {
+// A search passes `passagesWith`, how many passages hold a word, to leave out a reading of لل the site does not write.
+/** @param {string} text @param {(word: string) => number} [passagesWith] @returns {string[]} */
+export function tokenize(text, passagesWith = () => 0) {
   const plain = String(text).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('ı', 'i');
   const words = plain.match(/[\p{L}\p{N}]+/gu) ?? [];
   return words.flatMap((word) => {
@@ -36,6 +62,9 @@ export function tokenize(text) {
     }
     if (HEBREW_PREFIXES.test(word)) {
       return [word, word.replace(HEBREW_PREFIXES, '')];
+    }
+    if (ARABIC_ARTICLE.test(word)) {
+      return arabicForms(word, passagesWith);
     }
     return singularForms(word);
   });
@@ -171,7 +200,7 @@ function score(index, passage, terms) {
 // The best passages for a query, one per page section, each with its page address.
 /** @param {SiteIndex} index @param {string} query @param {number} [limit] @returns {Passage[]} */
 export function searchIndex(index, query, limit = 5) {
-  const terms = [...new Set(tokenize(query))];
+  const terms = [...new Set(tokenize(query, (word) => index.documentFrequency[word] ?? 0))];
   if (!terms.length) {
     return [];
   }
