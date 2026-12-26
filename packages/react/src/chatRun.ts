@@ -217,6 +217,8 @@ export interface SendContext {
   keep: () => void;
   restarts: RefObject<number>;
   running: RefObject<RunningAnswer | null>;
+  // Whether the last answer failed with an error a browser's cancellation as the page goes gives (showFailure).
+  cancelledFailure: RefObject<boolean>;
   setTurns: Dispatch<SetStateAction<ChatTurn[]>>;
   setFailure: Dispatch<SetStateAction<AnswerFailure | null>>;
   setBusy: Dispatch<SetStateAction<boolean>>;
@@ -264,19 +266,28 @@ async function settledReads(run: QuestionRun, context: SendContext): Promise<Rea
   return connection.reads ?? UNKNOWN_READS;
 }
 
+// The codes an answer ends with when the browser cancels its request as the page goes. A web account reads the cut
+// request as an interrupted answer once its first words arrived, and as a provider it could not reach before them
+// (brokenStream and reaching, openAiCompatibleSession.ts of the core), and the wallet's own page answers an error no
+// code explains. Every other code names the answer's own end, such as no credit left or a provider that answered an
+// error, which stays a failure wherever the page goes next (savedConversation.ts).
+const CANCELLED_CODES = new Set<WalletFailureCode | null>([null, 'answer_interrupted', 'provider_unreachable']);
+
 // Shows an answer that failed. The calls and results the run saved before the failure are in the conversation, so the
 // model reads what the tools did, such as an order placed, and Try again continues the turn from their results in
 // place of running them again; the turn keeps their calls and loses the words written since. A question that added
 // nothing to the conversation leaves its turn failed, and Try again asks it again. A run that continues a turn, after
 // Allow anyway or Try again, continues an exchange the conversation already holds.
 function showFailure(cause: unknown, run: QuestionRun, context: SendContext) {
+  const failure = answerFailure(cause, context);
+  context.cancelledFailure.current = CANCELLED_CODES.has(failure.code);
   run.record.interrupted();
   if (run.record.asked && !run.record.kept) {
     run.writes.updateTurn((turn) => ({ ...turn, failed: true }));
   } else {
     run.writes.updateTurn(run.turn.takeBackText());
   }
-  context.setFailure(answerFailure(cause, context));
+  context.setFailure(failure);
 }
 
 // Keeps the messages the run added, the answer that ended it last, in place of what it saved as it went. A session

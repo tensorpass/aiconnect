@@ -55,11 +55,11 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 // The cells of the hook, in the order it asks for them: the key, read once, comes first, then the transcript, the
 // running answer, the guard's ref and state and the turns; whether the page took the conversation back follows the
 // ref of the conversation's approvals, the count of its restarts, the ref of the turns as written last, the ref of
-// where each turn's messages begin, the ref of whether the chat left the page and the four refs of the kept
-// conversation: what answered the page, whether this chat holds the key, the latest values of the hook and the
-// conversation's id.
+// where each turn's messages begin, the ref of whether the last answer failed with an error the module cannot name,
+// the ref of whether the chat left the page and the four refs of the kept conversation: what answered the page,
+// whether this chat holds the key, the latest values of the hook and the conversation's id.
 const turnsCell = 5;
-const restoredCell = 17;
+const restoredCell = 18;
 
 const BOOKS = 'You answer about books.';
 const options: UseAiChatOptions = { system: BOOKS };
