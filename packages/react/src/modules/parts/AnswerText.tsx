@@ -6,7 +6,7 @@
 // is coming the answer is closed to the browser's translator, and open to it once it ends.
 
 import { memo, useMemo, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import type { AnswerBlock } from './answerMarkdown.ts';
 import { createAnswerReader } from './answerReading.ts';
 import { AnswerCode } from './AnswerCode.tsx';
@@ -87,9 +87,11 @@ export interface AnswerTextProps {
   streaming: boolean;
   linkAllowed: (href: string) => boolean;
   blocked?: boolean;
+  // The drawn answer's element, for the Copy action under it, which selects it when the clipboard is refused.
+  ref?: Ref<HTMLDivElement>;
 }
 
-export function AnswerText({ text, streaming, linkAllowed, blocked }: AnswerTextProps) {
+export function AnswerText({ text, streaming, linkAllowed, blocked, ref }: AnswerTextProps) {
   // The reader keeps the blocks of the text it read last as a cache. The blocks it gives depend on the text alone,
   // so a new answer in the same module, as in the search bar, never shows a block of the one before.
   const [read] = useState(createAnswerReader);
@@ -102,6 +104,7 @@ export function AnswerText({ text, streaming, linkAllowed, blocked }: AnswerText
     // A translator replaces the text nodes React still writes into: words go missing, and React can throw on a node
     // that is gone, which unmounts the site's page.
     <div
+      ref={ref}
       className="aic-answer"
       data-blocked={blocked || undefined}
       data-arabic={(blocked && hasArabicLetters(text)) || undefined}

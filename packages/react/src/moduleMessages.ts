@@ -77,6 +77,10 @@ export interface ModuleMessages extends LauncherMessages, ApprovalMessages {
   // The button of an answer's code block, and what it says once the code is copied.
   copyCode: string;
   codeCopied: string;
+  // The Copy action under a finished answer, which copies the whole answer and then says `codeCopied`.
+  // Optional, so a site that words the modules itself keeps typechecking. The provider lays the site's
+  // words over the built in ones, which fill this action.
+  copyAnswer?: string;
   // The TensorPass credit at a module's foot, drawn when the site sets `credit`.
   credit: string;
 }
@@ -138,6 +142,7 @@ const enModules: ModuleWords = {
   nextImage: 'Next image',
   copyCode: 'Copy code',
   codeCopied: 'Copied',
+  copyAnswer: 'Copy',
   credit: 'AI features powered by TensorPass',
 };
 
@@ -196,6 +201,7 @@ const frModules: ModuleWords = {
   nextImage: 'Image suivante',
   copyCode: 'Copier le code',
   codeCopied: 'Copié',
+  copyAnswer: 'Copier',
   credit: 'Fonctions IA fournies par TensorPass',
 };
 
@@ -253,6 +259,7 @@ const heModules: ModuleWords = {
   nextImage: 'התמונה הבאה',
   copyCode: 'העתקת הקוד',
   codeCopied: 'הועתק',
+  copyAnswer: 'העתקה',
   credit: 'תכונות AI מופעלות על ידי TensorPass',
 };
 
@@ -310,6 +317,7 @@ const arModules: ModuleWords = {
   nextImage: 'الصورة التالية',
   copyCode: 'نسخ الشيفرة',
   codeCopied: 'تم النسخ',
+  copyAnswer: 'نسخ',
   credit: 'ميزات الذكاء الاصطناعي من TensorPass',
 };
 
@@ -367,6 +375,7 @@ const zhModules: ModuleWords = {
   nextImage: '下一张图片',
   copyCode: '复制代码',
   codeCopied: '已复制',
+  copyAnswer: '复制',
   credit: 'AI 功能由 TensorPass 提供',
 };
 
