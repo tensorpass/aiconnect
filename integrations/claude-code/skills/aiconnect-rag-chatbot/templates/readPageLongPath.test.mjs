@@ -75,7 +75,12 @@ test('read_page opens each page by the path search_site returned for it', async 
   }
 });
 
-test('read_page still refuses a path longer than any address of a sitemap', async () => {
-  const read = await callTool('read_page', { path: `/${'a'.repeat(2048)}` });
-  assert.ok(read.isError);
+// A page the index does not hold is an error too, so the words of each answer tell the two apart: a path within the
+// limit is looked up, and a longer one is refused before the lookup.
+test('read_page takes a path of 2,048 characters and refuses a longer one', async () => {
+  const atLimit = await callTool('read_page', { path: `/${'a'.repeat(2047)}` });
+  assert.match(atLimit.content[0].text, /^No page at/);
+  const over = await callTool('read_page', { path: `/${'a'.repeat(2048)}` });
+  assert.ok(over.isError);
+  assert.match(over.content[0].text, /Input validation error/);
 });
