@@ -14,6 +14,7 @@ import { escapeOwnedElsewhere } from './escapeOwner.ts';
 import { COVERS_SCREEN, pointsByTouch, useMediaQuery } from './mediaQuery.ts';
 import { isImeKey } from './inputMethod.ts';
 import { useCoveringLayer } from './pageLock.ts';
+import { isObscuredByLayer } from './obscuredFocus.ts';
 import { useTopLayer } from './topLayer.ts';
 import { keepOpen, reopens } from '../savedConversation.ts';
 import type { AiOverlayProps } from './types.ts';
@@ -134,6 +135,23 @@ export function useOverlay(props: AiOverlayProps, cover: OverlayCover, kept: Kep
   useTopLayer(layerRef, open);
   useReopen(kept, covers, setOpen);
   useFocusOnOpen(open, { layerRef, fieldRef, launcherRef });
+  useEffect(() => {
+    if (!open || covers) {
+      return undefined;
+    }
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target;
+      const layerEl = layerRef.current;
+      if (!(target instanceof HTMLElement) || !layerEl || layerEl.contains(target)) {
+        return;
+      }
+      if (isObscuredByLayer(target.getBoundingClientRect(), layerEl.getBoundingClientRect())) {
+        (fieldRef.current ?? layerEl).focus();
+      }
+    };
+    document.addEventListener('focusin', onFocusIn);
+    return () => document.removeEventListener('focusin', onFocusIn);
+  }, [open, covers, layerRef, fieldRef]);
   const layer = useMemo(() => ({ shown: open, watched }), [open, watched]);
   return { open, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId, layer };
 }
