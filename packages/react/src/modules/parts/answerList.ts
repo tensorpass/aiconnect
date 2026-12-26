@@ -6,7 +6,9 @@
 //
 // A line that is not an item joins an item too: right under it (a lazy continuation line in CommonMark), or after
 // a blank line when indented to the column of the item's words. After a blank line, a line indented to the words of
-// an outer item ends the lists inside it and goes on as a paragraph of that item. The columns of the open items
+// an outer item ends the lists inside it and goes on as a paragraph of that item. A quotation indented to the
+// words of an item goes inside that item the same way (itemAt), so the step that quotes a note keeps it, and the
+// lines and items written under that step after it stay in it. The columns of the open items
 // belong to the reading, which rereads a list from its first item when the stream resumes, so they are never
 // carried from a reading before.
 
@@ -127,6 +129,23 @@ export function addListItem(blocks: AnswerBlock[], open: OpenItem[], line: ListI
   parent.item.blocks = inner;
   const list = addToList(inner, line, item, parent.list.dir);
   return [...path.slice(0, depth), { list, item, column: line.column }];
+}
+
+/** The open item a block written under it, such as a quotation, goes into, and the items open after it. */
+export interface BlockHome {
+  item: ListItem;
+  open: OpenItem[];
+}
+
+/**
+ * The deepest open item whose words a block's indentation `lead` reaches, as CommonMark reads a block written under
+ * an item, or null when it reaches none: the block then stands at the margin and ends the lists above it. The lists
+ * inside that item close.
+ */
+export function itemAt(blocks: AnswerBlock[], open: OpenItem[], lead: string): BlockHome | null {
+  const path = openIn(blocks, open);
+  const depth = depthAt(path, columnsOf(lead));
+  return depth === 0 ? null : { item: path[depth - 1].item, open: path.slice(0, depth) };
 }
 
 /** A line that opens no block of its own, as it is read under the list items still open. */

@@ -8,7 +8,8 @@
 // conversation's guards do not allow stays as its words.
 //
 // A quotation is the run of lines that start with `>`. Its lines, without that mark, are read as an answer of
-// their own, so a quotation holds paragraphs, lists, tables, code and quotations, down to QUOTE_DEPTH levels:
+// their own, so a quotation holds paragraphs, lists, tables, code and quotations, down to QUOTE_DEPTH levels.
+// A quotation indented to the words of a list item above it is a block of that item, as CommonMark reads it:
 // deeper marks stay text, and every level reads its lines once more, so a line of marks costs a few readings
 // at most. The line after a quotation that has no `>` starts a block of its own. A table or a quotation
 // that has not arrived whole is drawn from the lines received so far, and what could be the start of its
@@ -18,7 +19,7 @@
 
 import { inlineRuns, joinLine } from './answerInline.ts';
 import type { InlineRun } from './answerInline.ts';
-import { addItemLine, addListItem, listItem } from './answerList.ts';
+import { addItemLine, addListItem, itemAt, listItem } from './answerList.ts';
 import type { OpenItem } from './answerList.ts';
 import { readTable, waitsForTable } from './tableMarkdown.ts';
 import type { TableAlign, TableSource } from './tableMarkdown.ts';
@@ -70,6 +71,8 @@ const QUOTE = /^ {0,3}>/;
 // A line that starts with a pipe, which may be the header row of a table whose delimiter row has not arrived.
 const TABLE_ROW = /^ {0,3}\|/;
 const QUOTE_MARK = /^ {0,3}> ?/;
+// The indentation before a quotation's mark: how far the block sits under the list item above it.
+const QUOTE_LEAD = /^([ \t]*)>/;
 const QUOTE_DEPTH = 4;
 
 // A heading's words without their closing run of `#` after a space, as in CommonMark: `## Shipping ##` reads
@@ -232,19 +235,31 @@ interface Reading {
 }
 
 // Adds the quotation that starts at `lines[at]`, if one does, and returns the lines it took. Its lines are
-// read again without their marks. Only a quotation at the end of the text may be the answer's streaming end.
-function addQuote(blocks: AnswerBlock[], { lines, streaming, depth }: Reading, at: number): number {
-  if (depth >= QUOTE_DEPTH || !QUOTE.test(lines[at])) {
+// read again without their marks. A quotation indented to the words of a list item goes inside that item, as
+// CommonMark reads a block written under an item (itemAt in answerList.ts), and the items open after it are the
+// ones that hold it, so the step that quotes a note keeps it and the steps after it go on in the same list.
+// Only a quotation at the end of the text may be the answer's streaming end.
+function addQuote(state: LinesState, at: number): number {
+  const { lines, streaming, depth } = state.reading;
+  const line = lines[at];
+  if (depth >= QUOTE_DEPTH || !QUOTE.test(line)) {
     return 0;
   }
   let end = at + 1;
   while (end < lines.length && QUOTE.test(lines[end])) {
     end += 1;
   }
-  const quoted = lines.slice(at, end).map((line) => line.replace(QUOTE_MARK, ''));
+  const quoted = lines.slice(at, end).map((quoteLine) => quoteLine.replace(QUOTE_MARK, ''));
   const inner = readBlocks({ lines: quoted, streaming: streaming && end === lines.length, depth: depth + 1 });
   if (inner.length > 0) {
-    blocks.push(withDirection({ kind: 'quote', blocks: inner }));
+    const quote = withDirection({ kind: 'quote', blocks: inner });
+    const home = itemAt(state.blocks, state.open, QUOTE_LEAD.exec(line)?.[1] ?? '');
+    if (home) {
+      (home.item.blocks ??= []).push(quote);
+      state.open = home.open;
+    } else {
+      state.blocks.push(quote);
+    }
   }
   return end - at;
 }
@@ -289,7 +304,7 @@ function readLine(state: LinesState, at: number): number {
     state.afterBlank = true;
     return 1;
   }
-  const taken = addQuote(state.blocks, state.reading, at) || addTable(state.blocks, lines, at);
+  const taken = addQuote(state, at) || addTable(state.blocks, lines, at);
   if (taken === 0 && streaming && at === lines.length - 1 && TABLE_ROW.test(line)) {
     return 1;
   }
