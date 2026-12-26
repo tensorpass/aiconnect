@@ -38,6 +38,7 @@ interface WireToolCall {
 
 interface WireMessage {
   role: string;
+  name?: string | null;
   content?: string | WirePart[] | null;
   refusal?: string | null;
   tool_calls?: WireToolCall[];
@@ -159,9 +160,39 @@ function assistantMessage(message: WireMessage, names: Map<string, string>): Cha
   return { role: 'assistant', content, ...(toolCalls.length ? { toolCalls } : {}) };
 }
 
+// A user message's content with its writer's name before its text, as `Alice: I can cover Friday.`, the way a
+// transcript names who speaks. A message that opens with an image or a file gets the name as a text part before it.
+function spokenBy(name: string, content: string | ContentPart[]): string | ContentPart[] {
+  if (typeof content === 'string') {
+    return `${name}: ${content}`;
+  }
+  const [first, ...rest] = content;
+  return first?.type === 'text'
+    ? [{ type: 'text', text: `${name}: ${first.text}` }, ...rest]
+    : [{ type: 'text', text: `${name}:` }, ...content];
+}
+
+// A name tells apart two people who write as `user`, such as in a group chat, and the wallet's chat format has no
+// place for it. Once the user messages carry two names, each named message gets its name before its text, so the
+// model reads two people where it read one. With one name, or none, the role alone tells who writes, so the messages
+// go on as before. The names of the other roles stay left out too: instructions are read as one, a tool message's name
+// is its tool's, and a name before the assistant's own turns would teach the model to open its answer with one.
+function nameSpeakers(messages: WireMessage[], read: ChatMessage[]): ChatMessage[] {
+  const names = messages.map((message) => (
+    message.role === 'user' ? optionalText(message.name, 'messages.name') : undefined
+  ));
+  if (new Set(names.filter(Boolean)).size < 2) {
+    return read;
+  }
+  return read.map((message, index) => {
+    const name = names[index];
+    return name ? { role: 'user', content: spokenBy(name, message.content) } : message;
+  });
+}
+
 function readMessages(messages: WireMessage[]): ChatMessage[] {
   const names = new Map<string, string>();
-  return messages.map((message): ChatMessage => {
+  const read = messages.map((message): ChatMessage => {
     const role = optionalText(message.role, 'messages.role');
     switch (role) {
       case 'system':
@@ -180,6 +211,7 @@ function readMessages(messages: WireMessage[]): ChatMessage[] {
         throw unsupported(`${role} messages`);
     }
   });
+  return nameSpeakers(messages, read);
 }
 
 function readTools(tools?: WireTool[] | null): ToolDefinition[] | undefined {
