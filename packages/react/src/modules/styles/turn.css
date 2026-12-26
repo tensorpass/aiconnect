@@ -1,5 +1,6 @@
 /* A turn of the conversation: the visitor's question, the tools as they run, the thinking line, a
-   stopped answer and the site's result cards. The answer's own text is in answer.css. */
+   stopped answer, the Copy action under a finished answer and the site's result cards. The answer's own
+   text is in answer.css. */
 
 @keyframes aic-rise-in {
   from { opacity: 0; transform: translateY(4px); }
@@ -223,6 +224,51 @@
   height: 8px;
   border-radius: 2px;
   background: currentColor;
+}
+
+/* The Copy action under a finished answer, at its start and quiet in the muted colour, with the icon and
+   words of the code block's Copy code. Its padding is pulled back to the answer's edge, so the icon lines
+   up with the answer's first words. The focus ring is the module's own (base.css). */
+.aic-copy-answer-row {
+  display: inline-flex;
+  align-items: center;
+}
+
+.aic-copy-answer {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  margin: 0;
+  margin-inline-start: -8px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--aic-muted);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.aic-copy-answer:hover,
+.aic-copy-answer[data-copied] {
+  color: var(--aic-ink);
+}
+
+.aic-copy-answer svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* A finger needs a taller target than a mouse does. */
+@media (pointer: coarse) {
+  .aic-copy-answer {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 .aic-results {

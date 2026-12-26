@@ -1,12 +1,15 @@
 // What a turn shows under its question: the site's tools as they run, a thinking line until the first
-// words arrive, the answer as it streams, a line once the visitor stopped it, and the site's own result
-// cards. It reads the modules' copy alone, so a host draws it for a turn of its own.
+// words arrive, the answer as it streams, a line once the visitor stopped it, a Copy action under the
+// finished answer, and the site's own result cards. It reads the modules' copy alone, so a host draws it
+// for a turn of its own.
 
+import { useRef } from 'react';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import { useModuleCopy } from '../../ModuleCopyContext.ts';
 import type { ChatTurn, ToolActivity } from '../../useAiChat.ts';
 import type { AiModuleProps } from '../types.ts';
 import { AnswerText } from './AnswerText.tsx';
+import { CopyAnswer } from './CopyAnswer.tsx';
 import { WaveIcon } from './icons.tsx';
 import { ToolActivityList } from './ToolActivity.tsx';
 
@@ -41,7 +44,11 @@ export interface TurnBodyProps {
 
 export function TurnBody({ turn, live, stopped, view, linkAllowed, attachments }: TurnBodyProps) {
   const { moduleMessages } = useModuleCopy();
+  const answerRef = useRef<HTMLDivElement>(null);
   const results = view.renderToolResults?.(turn, { attachments });
+  // The Copy action waits for the answer to end, stopped or not, and for words to copy: a turn still
+  // streaming, or one with no answer text, offers nothing to take away yet.
+  const copyable = !live && turn.answer.trim().length > 0;
   return (
     <>
       <ToolActivityList tools={turn.tools} labels={view.toolLabels} live={live}
@@ -49,9 +56,10 @@ export function TurnBody({ turn, live, stopped, view, linkAllowed, attachments }
       {live && !turn.answer && !turn.tools.some(holdsAnswer) ? (
         <p className="aic-thinking"><WaveIcon size={16} className="aic-live-arcs" />{moduleMessages.thinking}</p>
       ) : null}
-      <AnswerText text={turn.answer} streaming={live && Boolean(turn.answer)} linkAllowed={linkAllowed}
-        blocked={Boolean(turn.blocked)} />
+      <AnswerText ref={answerRef} text={turn.answer} streaming={live && Boolean(turn.answer)}
+        linkAllowed={linkAllowed} blocked={Boolean(turn.blocked)} />
       {stopped ? <p className="aic-stopped"><i aria-hidden="true" />{moduleMessages.stopped}</p> : null}
+      {copyable ? <CopyAnswer text={turn.answer} answerRef={answerRef} /> : null}
       {results ? <div className="aic-results">{results}</div> : null}
     </>
   );
