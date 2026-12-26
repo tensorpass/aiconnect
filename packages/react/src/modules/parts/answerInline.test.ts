@@ -65,6 +65,19 @@ test('a bare address ends before that mark when the text goes on with no space, 
   assert.equal(run.kind === 'link' && run.href, escaped);
 });
 
+test('a bare address ends before a wide bracket or a curly double quote, as Chinese and Japanese write them', () => {
+  const href = 'https://shop.example/menu';
+  const link = { kind: 'link', runs: [{ kind: 'text', text: 'shop.example/menu' }], href, address: true };
+  for (const [open, close] of ['\uff08\uff09', '\u300a\u300b', '\u300c\u300d', '\u3010\u3011', '\u201c\u201d']) {
+    assert.deepEqual(inlineRuns(`${open}${href}${close}\u8bf4\u660e`), [
+      { kind: 'text', text: open }, link, { kind: 'text', text: `${close}\u8bf4\u660e` },
+    ], close);
+    assert.deepEqual(inlineRuns(`${href}${open}\u5b98\u7f51${close}`), [
+      link, { kind: 'text', text: `${open}\u5b98\u7f51${close}` },
+    ], open);
+  }
+});
+
 test('a wide colon inside an address, as in a title of the Chinese Wikipedia, stays part of it', () => {
   const film = 'https://zh.wikipedia.org/wiki/\u590d\u4ec7\u8005\u8054\u76df\uff1a\u7ec8\u5c40\u4e4b\u6218';
   const [run] = inlineRuns(`${film}\u3002`);
