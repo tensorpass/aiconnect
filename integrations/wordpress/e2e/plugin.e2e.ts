@@ -314,6 +314,17 @@ test('a search finds the pages with some of its words, and a long page\'s passag
   await client.close();
 });
 
+// The search for some of a query's words read 10 posts for each word, so on a site with more posts than that for each,
+// it missed an older post that holds two of the words and gave newer ones that hold one.
+test('a search puts the post with the most of its words first, however many posts hold each word', async () => {
+  const client = await mcpClient();
+  const posts: { title: string }[] = JSON.parse(toolText(
+    await client.callTool({ name: 'search_posts', arguments: { query: 'oval banneton linen' } }),
+  ));
+  expect(posts[0].title).toBe('Long proofing');
+  await client.close();
+});
+
 // Burmese, Hindi, Bengali, Tamil and Thai write their vowels as combining marks, and the search cut each word at its
 // marks, so a Burmese query of three words, two of them on the page, found nothing.
 test('a search keeps the combining marks of a word, so a Burmese query finds a page with two words', async () => {

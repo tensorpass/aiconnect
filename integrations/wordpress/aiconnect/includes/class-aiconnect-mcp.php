@@ -267,7 +267,9 @@ final class AIConnect_Mcp {
 	}
 
 	/**
-	 * The ids of the posts that hold one word, among those any visitor can reach.
+	 * The ids of all the posts that hold one word, among those any visitor can reach. A list cut at MAX_RESULTS left
+	 * out a post that holds most of the query's words once 10 others came before it for each word alone, so
+	 * any_word_matches() ranked posts that hold fewer words and never saw it.
 	 *
 	 * @param string $word One word of the query.
 	 */
@@ -276,7 +278,7 @@ final class AIConnect_Mcp {
 			self::reachable(
 				array(
 					's'              => $word,
-					'posts_per_page' => self::MAX_RESULTS,
+					'posts_per_page' => -1,
 					'fields'         => 'ids',
 				)
 			)
