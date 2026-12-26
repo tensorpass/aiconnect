@@ -326,6 +326,43 @@ test('while streaming, an unclosed fence shows the lines received so far and a h
   assert.deepEqual(answerBlocks('```', true), [{ kind: 'code', language: '', text: '' }]);
 });
 
+test('a quotation under a list item stays in the item, and the bullets and steps after it stay there too', () => {
+  const blocks = answerBlocks('1. First step:\n\n   > quoted words\n\n   - a bullet in the step\n\n2. Second step');
+  assert.deepEqual(blocks, [{
+    kind: 'list', ordered: true, start: 1, dir: 'ltr',
+    items: [
+      {
+        runs: [{ kind: 'text', text: 'First step:' }],
+        blocks: [
+          {
+            kind: 'quote', dir: 'ltr',
+            blocks: [{ kind: 'paragraph', runs: [{ kind: 'text', text: 'quoted words' }] }],
+          },
+          {
+            kind: 'list', ordered: false, dir: 'ltr',
+            items: [{ runs: [{ kind: 'text', text: 'a bullet in the step' }] }],
+          },
+        ],
+      },
+      { runs: [{ kind: 'text', text: 'Second step' }] },
+    ],
+  }]);
+  // A quotation under a bullet stays in that bullet, and a quotation at the margin still stands alone.
+  const [bullets] = answerBlocks('- First step:\n\n  > quoted words\n\n  - second bullet\n\n- Next step');
+  assert.deepEqual(bullets.kind === 'list' && bullets.items[0].blocks?.map((block) => block.kind), ['quote', 'list']);
+  assert.deepEqual(answerBlocks('- a\n\n> at the margin\n\n- b').map((block) => block.kind), ['list', 'quote', 'list']);
+  // While streaming, the quotation inside the item is drawn as soon as its words arrive.
+  assert.deepEqual(answerBlocks('1. First step:\n\n   > quoted words', true), [{
+    kind: 'list', ordered: true, start: 1, dir: 'ltr',
+    items: [{
+      runs: [{ kind: 'text', text: 'First step:' }],
+      blocks: [
+        { kind: 'quote', dir: 'ltr', blocks: [{ kind: 'paragraph', runs: [{ kind: 'text', text: 'quoted words' }] }] },
+      ],
+    }],
+  }]);
+});
+
 test('a fence under a list item loses its indentation, and the numbered steps after it go on counting', () => {
   const blocks = answerBlocks('1. Install:\n   ```bash\n   npm install\n     --save\n   ```\n'
     + '2. Mount the chat\n3. Ask');

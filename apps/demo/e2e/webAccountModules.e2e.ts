@@ -2,7 +2,8 @@
 // to subscribe in the chat and in the search bar's answer, and is answered once the plan is active, the badge
 // names the plan's level in full on a phone, the account menu's sign out brings the connection step back, the
 // question box grows without a scrollbar for one line, an answer's addresses become short links above the site's own
-// line under the question box, an answer's code block scrolls inside the module on a phone and copies its code, and
+// line under the question box, an answer's code block scrolls inside the module on a phone and copies its code, a
+// quotation under a numbered step stays in its step with the bullet after it, and
 // an OpenRouter account with no credit left reads the address of its credits page beside Try again, then signs out
 // to another account.
 
@@ -155,6 +156,23 @@ test('an answer\'s code block shows its language, scrolls inside the module on a
   await expect(blocks.nth(1).getByRole('status')).toHaveText('Copied');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(mount);
   await expect(copyMount).toBeVisible({ timeout: 4000 });
+});
+
+test('a quotation under a numbered step stays in its step, with the bullet after it', async ({
+  page, context,
+}) => {
+  const answer = '1. Check the label:\n\n   > Made to be returned within 30 days.\n\n'
+    + '   - It is printed on the box.\n\n2. Ask us.';
+  await playGateway(context, { active: true, answer });
+  await signedIn(page);
+  await page.goto(`/?module=inline&siteKey=${SITE_KEY}`);
+  await ask(page, 'What does the label say?');
+  const steps = page.locator('.aic-answer ol > li');
+  await expect(steps).toHaveCount(2);
+  await expect(page.locator('.aic-answer ol')).toHaveCount(1);
+  await expect(steps.nth(0).locator('blockquote')).toHaveText('Made to be returned within 30 days.');
+  await expect(steps.nth(0).locator('ul > li')).toHaveText('It is printed on the box.');
+  await expect(steps.nth(1)).toContainText('Ask us.');
 });
 
 // OpenRouter refuses every chat with the 402 it gives an account with no credit left.
