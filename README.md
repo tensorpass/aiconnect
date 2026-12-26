@@ -866,7 +866,7 @@ The wallet protocol defines the `window.aiwallet` object a wallet places in each
 | Where the provider key lives | On your server | In the visitor's encrypted wallet |
 | Rate limits | One key shared by every visitor | Each visitor's own limits |
 | Model choice | Your code picks it | The visitor picks it in the wallet |
-| Visitors who can use the feature | Every visitor | Visitors with AI Wallet or the TensorPass app and an AI account, or with an OpenRouter account or a TensorPass plan they sign in to on the page |
+| Visitors who can use the feature | Every visitor | Visitors with AI Wallet or the TensorPass app and an AI account, or with an OpenRouter account or a TensorPass plan they sign in to on the page. On sites with a site key, visitors without an account can also use a limited number of free answers. |
 | Your tools | Called from your server | Served over MCP, called from the page |
 
 ## Frequently asked questions
@@ -921,7 +921,7 @@ Desktop Chrome, Edge, Brave and Opera run the same build from the Chrome Web Sto
 
 ### Who sees the conversation?
 
-Your page builds the conversation and receives the answers. The visitor's provider runs the model on it. Your MCP server receives the arguments of the tool calls. Other sites the visitor approved see nothing of it.
+Your page builds the conversation and receives the answers. The visitor's provider runs the model on it. Your MCP server receives the arguments of the tool calls. Other sites the visitor approved see nothing of it. Free answers go through TensorPass's gateway to free models whose providers may train on them.
 
 ### Is AI Connect open source?
 
