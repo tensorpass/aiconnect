@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
-import type { Server } from 'node:http';
+import type { Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { toNodeHandler } from '@modelcontextprotocol/node';
@@ -78,8 +78,8 @@ function cachingServerWithAccountTool() {
 }
 
 // A server that keeps a session per client, and forgets them all when it restarts, as a redeployed server does.
-// A request with a session it does not hold gets 404, as the Streamable HTTP transport says.
-function serverWithSessions() {
+// A request with a session it does not hold gets 404, as the Streamable HTTP transport says, or the answer of `refuse`.
+function serverWithSessions(refuse = (response: ServerResponse) => void response.writeHead(404).end()) {
   const sessions = new Map<string, StreamableHTTPServerTransport>();
   let calls = 0;
   const http = createServer(async (request, response) => {
@@ -90,7 +90,7 @@ function serverWithSessions() {
       return;
     }
     if (id !== undefined) {
-      response.writeHead(404).end();
+      refuse(response);
       return;
     }
     const server = new McpServer({ name: 'bookshop', version: '1.0.0' });
@@ -288,6 +288,31 @@ test('a call after the server ended the session opens a new one and goes through
   assert.equal(await source.callTool('search', {}), '[{"title":"Piranesi"}] 2');
   assert.equal(sessions.size, 1);
   assert.equal(await source.callTool('search', {}), '[{"title":"Piranesi"}] 3');
+});
+
+// A 400 with a JSON-RPC error, as servers written from the earlier examples of the MCP SDK answer.
+const badRequest = (message: string) => (response: ServerResponse) => {
+  response.writeHead(400, { 'content-type': 'application/json' });
+  response.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message }, id: null }));
+};
+
+test('a server that refuses the session it forgot with 400 gets a new one, as with 404', async (context) => {
+  const { http, restart, sessions } = serverWithSessions(badRequest('Bad Request: No valid session ID provided'));
+  const source = new McpToolSource(await listening(http, context));
+  assert.equal(await source.callTool('search', {}), '[{"title":"Piranesi"}] 1');
+  restart();
+  assert.deepEqual((await source.listTools()).map((tool) => tool.name), ['search']);
+  assert.equal(await source.callTool('search', {}), '[{"title":"Piranesi"}] 2');
+  assert.equal(sessions.size, 1);
+});
+
+test('a 400 that says nothing of the session is not sent again', async (context) => {
+  const { http, restart, sessions } = serverWithSessions(badRequest('Bad Request: Unsupported protocol version'));
+  const source = new McpToolSource(await listening(http, context));
+  await source.listTools();
+  restart();
+  await assert.rejects(source.callTool('search', {}), { status: 400 });
+  assert.equal(sessions.size, 0);
 });
 
 test('the connection of an ended session is closed, so its event stream does not stay open', async (context) => {
