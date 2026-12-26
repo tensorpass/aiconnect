@@ -21,6 +21,9 @@ export interface ModuleMessages extends LauncherMessages, ApprovalMessages {
   stop: string;
   stopped: string;
   newChat: string;
+  // The header button that downloads the conversation as a Markdown file. Optional, as `toolsDone`
+  // is, so a site that words the modules itself keeps typechecking.
+  exportChat?: string;
   close: string;
   clear: string;
   question: string;
@@ -96,6 +99,7 @@ const enModules: ModuleWords = {
   stop: 'Stop',
   stopped: 'Answer stopped',
   newChat: 'New chat',
+  exportChat: 'Export chat',
   close: 'Close',
   clear: 'Clear',
   question: 'Your question',
@@ -153,6 +157,7 @@ const frModules: ModuleWords = {
   stop: 'Arrêter',
   stopped: 'Réponse arrêtée',
   newChat: 'Nouvelle conversation',
+  exportChat: 'Exporter la conversation',
   close: 'Fermer',
   clear: 'Effacer',
   question: 'Votre question',
@@ -211,6 +216,7 @@ const heModules: ModuleWords = {
   stop: 'עצירה',
   stopped: 'התשובה נעצרה',
   newChat: 'שיחה חדשה',
+  exportChat: 'ייצוא השיחה',
   close: 'סגירה',
   clear: 'ניקוי',
   question: 'השאלה שלכם',
@@ -268,6 +274,7 @@ const arModules: ModuleWords = {
   stop: 'إيقاف',
   stopped: 'توقفت الإجابة',
   newChat: 'محادثة جديدة',
+  exportChat: 'تصدير المحادثة',
   close: 'إغلاق',
   clear: 'مسح',
   question: 'سؤالك',
@@ -325,6 +332,7 @@ const zhModules: ModuleWords = {
   stop: '停止',
   stopped: '回答已停止',
   newChat: '新对话',
+  exportChat: '导出对话',
   close: '关闭',
   clear: '清除',
   question: '你的问题',

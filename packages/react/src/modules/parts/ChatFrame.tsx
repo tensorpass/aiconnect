@@ -1,5 +1,6 @@
 // The frame every chat module shares: a header with the module's title, the account that answers
-// and its buttons, the account menu beside the close button among them, then the conversation, then the
+// and its buttons — the conversation downloaded as a Markdown file and New chat once one has started,
+// the account menu beside the close button — then the conversation, then the
 // question box, then the site's own line and the TensorPass credit when the site gives them. When the site
 // takes attachments, files dropped anywhere on the frame join the question. The text and the files of a question not
 // sent yet go as the sign in that answered the chat ends, as the chat does (useAiChat.ts), so the next visitor of the
@@ -9,6 +10,7 @@ import { useCallback, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { attachmentsOn } from '@tensorpass/aiconnect/attachments';
 import { useAiConnect } from '../../AiConnectProvider.tsx';
+import { useModuleCopy } from '../../ModuleCopyContext.ts';
 import { useSignInEnd } from '../../useAiChat.ts';
 import { pointsByTouch } from '../mediaQuery.ts';
 import { ALWAYS_SHOWN, ModuleLayer } from '../moduleLayer.ts';
@@ -22,9 +24,10 @@ import { DropZone } from './attachments/DropZone.tsx';
 import { useAttachments } from './attachments/useAttachments.ts';
 import { Composer } from './Composer.tsx';
 import { Conversation } from './Conversation.tsx';
-import { CloseIcon, NewChatIcon } from './icons.tsx';
+import { CloseIcon, DownloadIcon, NewChatIcon } from './icons.tsx';
 import { ModuleAnalytics } from './moduleAnalytics.ts';
 import { ModuleFoot } from './ModuleFoot.tsx';
+import { downloadTranscript } from './transcriptMarkdown.ts';
 import type { ModuleChat } from './useModuleChat.ts';
 
 export interface ChatFrameProps {
@@ -45,7 +48,7 @@ function RoundButton({ label, onClick, children }: { label: string; onClick: () 
 }
 
 function FrameHeader({ chat, title, titleId, onClose, fieldRef }: Omit<ChatFrameProps, 'module'>) {
-  const { moduleMessages } = useAiConnect();
+  const { moduleMessages } = useModuleCopy();
   const started = chat.turns.length > 0 || Boolean(chat.pendingQuestion);
   // New chat takes its own button out of the header, so the focus moves to the question box. On a touch
   // screen the box stays unfocused, since focusing it there opens the keyboard before the visitor asks.
@@ -55,12 +58,20 @@ function FrameHeader({ chat, title, titleId, onClose, fieldRef }: Omit<ChatFrame
       fieldRef.current?.focus();
     }
   };
+  // The conversation as a Markdown file, built in the page (transcriptMarkdown.ts): the visitor's
+  // own record of a chat their own account answered, which the site never receives.
+  const exportChat = () => downloadTranscript({
+    title, turns: chat.turns, pendingQuestion: chat.pendingQuestion, answering: chat.busy,
+  });
   return (
     <header className="aic-head">
       <div className="aic-head-text">
         <h2 id={titleId} className="aic-head-title">{title}</h2>
         <AccountBadge live={chat.busy} />
       </div>
+      {started ? (
+        <RoundButton label={moduleMessages.exportChat} onClick={exportChat}><DownloadIcon /></RoundButton>
+      ) : null}
       {started ? (
         <RoundButton label={moduleMessages.newChat} onClick={reset}><NewChatIcon /></RoundButton>
       ) : null}
