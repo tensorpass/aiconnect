@@ -179,4 +179,31 @@ const zh: ApprovalMessages = {
   cosignWithdrawn: '请求已撤回',
 };
 
-export const builtInApprovalMessages: Record<Locale, ApprovalMessages> = { en, fr, he, ar, zh };
+const zhTW: ApprovalMessages = {
+  approvalTitle: '核准這個操作嗎？',
+  approve: '核准',
+  decline: '拒絕',
+  approveKind: '在本次對話中一律核准',
+  approvalAction: '這個操作',
+  approvalWaiting: '等待你的回覆',
+  approvalApproved: '已核准',
+  approvalDeclined: '已拒絕',
+  approvalExpired: '未及時回覆',
+  approvalUnanswered: '未回覆',
+  approvalBlocked: '操作已被攔截',
+  allowAnyway: '仍要允許',
+  approvalFellBack: '被攔截的操作過多。此對話現在會在每次操作前徵求你的同意。',
+  approvalReadOnlyClaim: '此工具聲稱唯讀，但這次呼叫會變更資料。',
+  verifyTitle: '請用第二重驗證確認這個操作',
+  verifyPasskey: '使用通行金鑰確認',
+  verifyCodeLabel: '驗證碼',
+  verifyCode: '確認',
+  verifyChecking: '正在驗證',
+  cosignWaiting: '等待 {name} 核准',
+  cosignApproved: '{name} 已核准',
+  cosignRefused: '{name} 已拒絕',
+  cosignWithdraw: '撤回請求',
+  cosignWithdrawn: '請求已撤回',
+};
+
+export const builtInApprovalMessages: Record<Locale, ApprovalMessages> = { en, fr, he, ar, zh, 'zh-TW': zhTW };

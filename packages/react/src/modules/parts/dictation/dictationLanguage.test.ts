@@ -23,7 +23,7 @@ test('a page in a language of its own is dictated in that language', () => {
   assert.equal(dictationLanguage('en', ['pt-PT'], 'pt-BR'), 'pt-BR');
 });
 
-test('the module\'s language stays when the page names one of the five, or no language', () => {
+test('the module\'s language stays when the page names a built in one, or no language', () => {
   assert.equal(dictationLanguage('fr', ['fr-CA'], 'en-US'), 'fr-CA');
   for (const page of ['', 'zh-Hant', 'iw', 'english_us', '*']) {
     assert.equal(dictationLanguage('en', ['en-GB'], page), 'en-GB', page);

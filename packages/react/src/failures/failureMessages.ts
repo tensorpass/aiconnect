@@ -13,6 +13,7 @@ import { enFailures } from './en.ts';
 import { frFailures } from './fr.ts';
 import { heFailures } from './he.ts';
 import { zhFailures } from './zh.ts';
+import { zhTWFailures } from './zh-TW.ts';
 
 export interface FailureMessages {
   codes: Record<WalletFailureCode, string>;
@@ -31,6 +32,7 @@ export const builtInFailureMessages: Record<Locale, FailureMessages> = {
   he: heFailures,
   ar: arFailures,
   zh: zhFailures,
+  'zh-TW': zhTWFailures,
 };
 
 // A site's own failure words laid over the built in words of the page's language, so a code its `codes` leave out

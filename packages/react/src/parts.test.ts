@@ -92,7 +92,7 @@ test('AiConnectProvider gives the parts the same words, so the modules draw them
 test('both providers draw a regional tag in its language, and a code they do not ship in English', (t) => {
   const error = t.mock.method(console, 'error', () => undefined);
   const client = { state: { status: 'checking' }, subscribe: () => NO_ACTION } as unknown as AiConnect;
-  const tags = { 'ar-EG': 'ar', 'he-IL': 'he', 'zh-TW': 'zh' } as const;
+  const tags = { 'ar-EG': 'ar', 'he-IL': 'he', 'zh-TW': 'zh-TW' } as const;
   for (const [code, language] of Object.entries(tags)) {
     const locale = code as Locale;
     const { dir, send } = builtInModuleMessages[language];

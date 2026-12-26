@@ -112,6 +112,7 @@ test('a regional tag enables the language it belongs to', (t) => {
   const localeFor = (value: string) => localeOf(fakeElement({ locale: value }));
   const regional = [
     ['ar-EG', 'ar'], ['ar-SA', 'ar'], ['AR-eg', 'ar'], ['fr_CA', 'fr'], ['fr-CA', 'fr'], [' he-IL ', 'he'],
+    ['zh-TW', 'zh-TW'], ['zh-Hant', 'zh-TW'], ['zh-CN', 'zh'],
   ];
   for (const [tag, language] of regional) {
     assert.equal(localeFor(tag), language, tag);

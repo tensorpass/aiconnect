@@ -284,7 +284,54 @@ const zh: WebAccountMessages = {
   },
 };
 
-export const builtInWebMessages: Record<Locale, WebAccountMessages> = { en, fr, he, ar, zh };
+const zhTW: WebAccountMessages = {
+  offerTitle: '或在這裡使用帳號',
+  signInWith: '使用 {account} 登入',
+  signingInTitle: '在 {account} 視窗中繼續',
+  signingInText: '在那裡登入。此頁面會自動繼續。',
+  cancel: '取消',
+  answers: { tensorpass: '由你的 TensorPass 方案回答', openrouter: '由你的 OpenRouter 帳號回答' },
+  storedText: '這個網站把你的登入保存在此瀏覽器中，網站的指令碼可以讀取它。AI Wallet '
+    + '擴充功能讓它的帳號不被網站觸及。',
+  signOut: '登出',
+  failures: {
+    declined: '你取消了登入 {account}。',
+    failed: '{account} 未完成登入。請再試一次。',
+    expired: '登入 {account} 花費太久。請再試一次。',
+  },
+  activeKey: {
+    text: '你已登出此網站。你的 {account} 金鑰在你刪除它之前仍可使用。',
+    link: '在 {account} 上刪除金鑰',
+  },
+  plan: {
+    title: '你的 TensorPass 帳號尚無方案',
+    text: '選擇方案即可在這裡取得回答。你的問題會被保留，方案啟用後即會回答。',
+    weekTitle: '你已用完本週的免費回答',
+    weekText: '選擇方案即可在這裡取得回答。你的問題會被保留，方案啟用後即會回答。'
+      + '免費回答會在週一恢復。',
+    choose: '選擇 {plan}',
+    perMonth: '每月 {price}',
+    waiting: '在 TensorPass 分頁中完成。方案啟用後此對話即會回答。',
+    failed: 'TensorPass 未傳送其方案。請再試一次。',
+  },
+  free: {
+    intro: '這個網站免費回答你的前幾個問題，無需登入。免費 AI 模型撰寫回答，'
+      + '其供應商可能會用你的問題進行訓練。',
+    left: '此網站還剩 {count} 次免費回答',
+    leftOne: '此網站還剩 1 次免費回答',
+    title: '讓對話繼續下去',
+    used: '你已用完此網站的免費回答。使用 TensorPass 登入，每週在每個使用它的網站上'
+      + '取得 5 次免費回答。',
+    busy: '此網站今天暫停免費回答。使用 TensorPass 登入，每週在每個使用它的網站上'
+      + '取得 5 次免費回答。',
+    refused: '這裡不提供免費回答。使用 TensorPass 登入，每週在每個使用它的網站上'
+      + '取得 5 次免費回答。',
+    continueWith: '使用 TensorPass 繼續',
+    ownAi: '或使用你自己的 AI',
+  },
+};
+
+export const builtInWebMessages: Record<Locale, WebAccountMessages> = { en, fr, he, ar, zh, 'zh-TW': zhTW };
 
 // A site's own words laid over the built in words of the page's language, set by set, so a word its object leaves out
 // shows the built in word. A site that wrote its words for an earlier version lacks the words added since, such as the

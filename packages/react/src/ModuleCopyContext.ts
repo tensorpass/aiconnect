@@ -22,7 +22,13 @@ export const ModuleCopyContext = createContext<ModuleCopy | null>(null);
 // its right to left layout. A code whose language the modules do not ship gets English and a console error
 // that names the codes.
 function shippedLocale(locale: string): Locale {
-  const language = String(locale).trim().split(/[-_]/, 1)[0].toLowerCase();
+  const parts = String(locale).trim().toLowerCase().split(/[-_]/);
+  // Chinese ships two copies: zh-TW and zh-Hant read the traditional copy, every other Chinese tag the
+  // simplified one, as the Web Components' locale attribute reads them.
+  if (parts[0] === 'zh' && (parts[1] === 'tw' || parts[1] === 'hant')) {
+    return 'zh-TW';
+  }
+  const language = parts[0];
   if (Object.hasOwn(builtInModuleMessages, language)) {
     return language as Locale;
   }

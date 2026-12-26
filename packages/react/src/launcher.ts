@@ -3,7 +3,7 @@
 // Components' loader draws the same ones before the chat's script arrives, so a page shows one button
 // before and after. The module holds no React, which keeps the loader small.
 
-export type LauncherLocale = 'en' | 'fr' | 'he' | 'ar' | 'zh';
+export type LauncherLocale = 'en' | 'fr' | 'he' | 'ar' | 'zh' | 'zh-TW';
 
 export interface LauncherMessages {
   dir: 'ltr' | 'rtl';
@@ -51,6 +51,13 @@ export const builtInLauncherMessages: Record<LauncherLocale, LauncherMessages> =
     pageTitle: 'AI 模式',
     openChat: '打开聊天',
     closeChat: '关闭聊天',
+  },
+  'zh-TW': {
+    dir: 'ltr',
+    title: '問問 AI',
+    pageTitle: 'AI 模式',
+    openChat: '開啟對話',
+    closeChat: '關閉對話',
   },
 };
 

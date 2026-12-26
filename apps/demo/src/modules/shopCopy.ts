@@ -94,4 +94,16 @@ export const SHOP_COPY: Record<Locale, ShopCopy> = {
       [REFUND_ORDER]: '为订单退款', [DELETE_ORDER]: '删除订单',
       [EMPTY_CART]: '清空购物车' },
   },
+  'zh-TW': {
+    shopName: '書店',
+    heading: '適合每種心情的書',
+    lede: '告訴書店你今晚的心情，你自己的 AI 會在我們的書目中找到那本書。',
+    shelf: '在架圖書',
+    pages: (count) => `${count} 頁`,
+    intro: '你想讀點什麼？',
+    suggestions: ['今晚讀一本安靜的書', '有趣又充滿希望的書', '320 頁以內的冒險故事'],
+    toolLabels: { [SEARCH_BOOKS]: '正在搜尋書目', [PLACE_ORDER]: '訂購圖書',
+      [REFUND_ORDER]: '為訂單退款', [DELETE_ORDER]: '刪除訂單',
+      [EMPTY_CART]: '清空購物車' },
+  },
 };

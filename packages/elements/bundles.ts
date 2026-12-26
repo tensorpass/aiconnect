@@ -42,6 +42,9 @@ const common: BuildOptions = {
   format: 'iife',
   target: 'es2022',
   minify: true,
+  // The copy in Hebrew, Arabic and Chinese weighs its UTF-8 bytes, not six bytes a character as
+  // \uXXXX escapes: the loader stays under Shopify's limit with a sixth language's button words.
+  charset: 'utf8',
   jsx: 'automatic',
   plugins: [minifiedCss],
   define: { 'process.env.NODE_ENV': '"production"' },
