@@ -105,6 +105,9 @@ test('the MCP server serves the published posts and pages only', async () => {
 
   const draft = await client.callTool({ name: 'search_posts', arguments: { query: 'rye' } });
   expect(toolText(draft)).toContain('No post or page matches');
+  // A page builder's saved pop-up is published, in a post type the site's own search leaves out.
+  const template = await client.callTool({ name: 'search_posts', arguments: { query: 'baguette' } });
+  expect(toolText(template)).toContain('No post or page matches');
   const missing = await client.callTool({ name: 'get_post', arguments: { id: 999999 } });
   expect(missing.isError).toBe(true);
   const noId = await client.callTool({ name: 'get_post', arguments: {} });
