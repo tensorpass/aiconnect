@@ -351,6 +351,9 @@ test('a quotation under a list item stays in the item, and the bullets and steps
   const [bullets] = answerBlocks('- First step:\n\n  > quoted words\n\n  - second bullet\n\n- Next step');
   assert.deepEqual(bullets.kind === 'list' && bullets.items[0].blocks?.map((block) => block.kind), ['quote', 'list']);
   assert.deepEqual(answerBlocks('- a\n\n> at the margin\n\n- b').map((block) => block.kind), ['list', 'quote', 'list']);
+  // A quotation indented only to the outer item's words closes the list inside it and goes into the outer item.
+  const [outer] = answerBlocks('- outer\n  - inner\n\n  > outer quote\n\n- outer next');
+  assert.deepEqual(outer.kind === 'list' && outer.items[0].blocks?.map((block) => block.kind), ['list', 'quote']);
   // While streaming, the quotation inside the item is drawn as soon as its words arrive.
   assert.deepEqual(answerBlocks('1. First step:\n\n   > quoted words', true), [{
     kind: 'list', ordered: true, start: 1, dir: 'ltr',
