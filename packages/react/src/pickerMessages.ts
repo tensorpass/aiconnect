@@ -426,6 +426,72 @@ const zh: PickerMessages = {
   },
 };
 
-export const builtInMessages = { en, fr, he, ar, zh };
+const zhTW: PickerMessages = {
+  dir: 'ltr',
+  title: '連接你的 AI',
+  close: '關閉',
+  back: '返回',
+  help: '運作方式',
+  aboutTitle: '你的 AI，用在這個網站上',
+  aboutPoints: [
+    '你的 AI 帳號保存在你電腦上的 AI Wallet 擴充功能中。',
+    '這個網站向錢包請求回答，看不到你的金鑰和你的其他對話。',
+    '你為每個網站選擇帳號，並可隨時在錢包中關閉某個網站。',
+  ],
+  checking: '正在尋找 {wallet}',
+  connectTitle: '在這裡使用你自己的 AI',
+  connectText: '{wallet} 用你已經付費的 AI 訂閱來回答這個網站。',
+  connectButton: '連接 {wallet}',
+  waitingTitle: '在 {wallet} 中繼續',
+  waitingText: '它的視窗已開啟。請在那裡新增一個 AI 帳號（如果還沒有），核准這個網站，然後返回此頁面：答案會顯示在這裡。',
+  installTitle: '在這裡使用你的 ChatGPT、Claude 或 Gemini 訂閱',
+  installText: (browser) => `把 AI Wallet 加入${browser ? ` ${browser} ` : '你的瀏覽器'}後，`
+    + '這個網站就會用你已經付費的 AI 訂閱來回答：ChatGPT、Claude、Gemini、Grok 等。',
+  addToBrowser: (browser) => `加入 ${browser}`,
+  installButton: '安裝 AI Wallet',
+  safariAlreadyAdded: '已經加入過？點按 Safari 工具列中的 AI Wallet，然後選擇「在所有網站上始終允許」。',
+  phone: {
+    appTitle: '在這台裝置上使用你的 AI',
+    appText: 'TensorPass App 把你的 AI 帳號保存在這台裝置上，並回答你核准的網站。安裝它，然後在 Safari 中允許 AI Wallet，'
+      + '即可在這裡使用你的 AI。',
+    alreadyAdded: '已經加入過？點按 Safari 網址列中的「頁面選單」按鈕，再點按 AI Wallet，然後選擇「在所有網站上始終允許」。',
+    appButton: '取得 TensorPass App',
+    switchTitle: '在 Safari 或 TensorPass 中繼續',
+    switchText: '在 Safari 中使用 AI Wallet，或在 TensorPass App 中使用你的 AI。請在其中之一開啟此頁面。',
+    appOnlyTitle: '在 TensorPass 中繼續',
+    appOnlyText: '這個網站可以在 TensorPass App 中使用你的 AI。請在那裡開啟此頁面。',
+    safariButton: '在 Safari 中開啟',
+    appBrowserButton: '在 TensorPass 中開啟',
+  },
+  android: {
+    title: '在這支手機上使用你的 AI',
+    text: '這個網站透過這支手機上的 TensorPass App，用你的 AI 帳號來回答。',
+    button: '使用 TensorPass',
+    blockedTitle: '允許這個網站連接 TensorPass App',
+    blockedText: '這個瀏覽器封鎖了這個網站存取這支手機上的應用程式。在 Chrome 中，依序點按「更多」、「網站控制項」和「權限」，'
+      + '然後允許存取裝置上的應用程式。允許之後，「使用 TensorPass」按鈕會回到這裡。',
+    allowLine: '當瀏覽器詢問是否允許這個網站存取這台裝置上的其他應用程式和服務時，請點按「允許」。',
+  },
+  refusals: {
+    declined: {
+      title: '你拒絕了這個網站',
+      text: '要在這裡使用你的 AI，請重新連接，並在 {wallet} 中核准這個網站。',
+      action: '重新連接',
+    },
+    closed: {
+      title: '{wallet} 的視窗已關閉',
+      text: '再次開啟它，完成連接這個網站。',
+      action: '開啟 {wallet}',
+    },
+    interrupted: {
+      title: '{wallet} 在完成前停止了',
+      text: '再次開啟它，完成連接這個網站。',
+      action: '開啟 {wallet}',
+    },
+    failed: { title: '{wallet} 無法連接', text: '', action: '再試一次' },
+  },
+};
+
+export const builtInMessages = { en, fr, he, ar, zh, 'zh-TW': zhTW };
 
 export type Locale = keyof typeof builtInMessages;

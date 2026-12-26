@@ -700,11 +700,11 @@ Every token has a light and a dark value, and the modules follow your site's the
 
 ## Languages and right to left
 
-The connect window and the modules are available in English, French, Hebrew, Arabic and Chinese. The provider's `locale` sets the language. Hebrew and Arabic lay the modules out right to left, and the side panel and the popup move to the left edge.
+The connect window and the modules are available in English, French, Hebrew, Arabic, simplified Chinese (`zh`) and traditional Chinese as written in Taiwan (`zh-TW`; a `zh-Hant` tag reads it too). The provider's `locale` sets the language. Hebrew and Arabic lay the modules out right to left, and the side panel and the popup move to the left edge.
 
 ### A language the SDK does not ship
 
-`locale` takes the five languages above, and any other one falls back to English with a console error. To serve another language, leave `locale` at `en` and pass your own words to `AiConnectProvider`. Each prop takes a full set of words, so spread the English ones and translate the keys you need:
+`locale` takes the languages above, and any other one falls back to English with a console error. To serve another language, leave `locale` at `en` and pass your own words to `AiConnectProvider`. Each prop takes a full set of words, so spread the English ones and translate the keys you need:
 
 - `messages`: the connect window, with `dir` for its reading direction.
 - `moduleMessages`: the interface modules, with their own `dir`.
@@ -748,7 +748,7 @@ export function Site({ client }: { client: AiConnect }) {
 }
 ```
 
-Dictation listens in the language of the page's `<html lang>` when it is none of the five, so set it to yours, such as `am` or `pt-BR`. Without a region, dictation takes the one of the visitor's browser languages, else the language's most common one. Where the visitor's browser does not recognize your language, keep the microphone off with `attachments={{ voice: false }}`.
+Dictation listens in the language of the page's `<html lang>` when it is none of the built in ones, so set it to yours, such as `am` or `pt-BR`. Without a region, dictation takes the one of the visitor's browser languages, else the language's most common one. Where the visitor's browser does not recognize your language, keep the microphone off with `attachments={{ voice: false }}`.
 
 ## Failures the visitor reads
 

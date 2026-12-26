@@ -19,7 +19,10 @@ test('a shipped code gives its own words, and no code gives English', (t) => {
 
 test('a regional tag gives the copy of its language, as the Web Components read it', (t) => {
   const error = t.mock.method(console, 'error', () => undefined);
-  const tags = { 'ar-EG': 'ar', 'AR-eg': 'ar', 'he-IL': 'he', 'fr_CA': 'fr', 'zh-TW': 'zh', 'en-US': 'en' } as const;
+  const tags = {
+    'ar-EG': 'ar', 'AR-eg': 'ar', 'he-IL': 'he', 'fr_CA': 'fr',
+    'zh-TW': 'zh-TW', 'zh-Hant': 'zh-TW', 'zh-CN': 'zh', 'en-US': 'en',
+  } as const;
   for (const [tag, language] of Object.entries(tags)) {
     const copy = moduleCopyOf(tag as Locale);
     assert.equal(copy.locale, language, tag);
@@ -46,5 +49,5 @@ test('a code the modules do not ship gives English and a console error that name
     assert.deepEqual(copy.moduleMessages, { ...builtInModuleMessages.en, send: 'Go' }, code);
   }
   assert.equal(error.mock.callCount(), codes.length);
-  assert.equal(error.mock.calls[0].arguments[0], 'AI Connect speaks en, fr, he, ar, zh, not xx.');
+  assert.equal(error.mock.calls[0].arguments[0], 'AI Connect speaks en, fr, he, ar, zh, zh-TW, not xx.');
 });
