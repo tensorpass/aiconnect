@@ -906,7 +906,7 @@ A module needs tools only if your AI feature reads your site's data. Give the mo
 
 ### Which browsers does AI Wallet support?
 
-Desktop Chrome, Edge, Brave and Opera run the same build from the Chrome Web Store, and desktop Firefox runs its own build from Firefox Add-ons. Safari on an iPhone or an iPad runs it through the [TensorPass app](https://apps.apple.com/app/tensorpass/id6840627315) since 2 December 2026, and the app's own browser runs it too. On Android, the [TensorPass app](https://play.google.com/store/apps/details?id=app.tensorpass.aiwallet) is on Google Play since 7 December 2026, and Chrome and the other Chromium browsers reach its wallet over the local connection. What a visitor without the wallet sees on 10 December 2026, with the web accounts' sign ins under it in every browser:
+Desktop Chrome, Edge, Brave and Opera run the same build from the Chrome Web Store, and desktop Firefox runs its own build from Firefox Add-ons. Safari on an iPhone or an iPad runs it through the [TensorPass app](https://apps.apple.com/app/tensorpass/id6840627315) since 2 December 2026, and the app's own browser runs it too. On Android, the [TensorPass app](https://play.google.com/store/apps/details?id=app.tensorpass.aiwallet) is on Google Play since 7 December 2026, and Chrome and the other Chromium browsers reach its wallet over the local connection. In Firefox for Android, the visitor can instead add AI Wallet from [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/). What a visitor without the wallet sees on 10 December 2026, with the web accounts' sign ins under it in every browser:
 
 | Browser | What the visitor sees | Where the wallet comes from |
 | --- | --- | --- |
