@@ -833,6 +833,12 @@ script-src 'self' https://cdn.jsdelivr.net
 
 The files the Web Components script loads later from beside itself, such as its copy of pdf.js for an attached PDF, come from the same origin. A site that hosts these files with its own needs no script origin beyond `'self'`.
 
+A site that bundles the npm packages, such as a React site, bundles the MCP client too. Zod, the client's schema library, tries `new Function('')`, so under a policy without `'unsafe-eval'`, such as `script-src 'self'`, the browser reports a violation on the first question to an MCP server or before it, and the chat still answers. With Zod 4.4 or later, a script file with this line, loaded before the site's bundle, stops the report. It also turns off the faster parsers of the site's own Zod:
+
+```js
+globalThis.__zod_globalConfig = { jitless: true };
+```
+
 Since 0.1.21, `@tensorpass/aiconnect/local-connection` exports those ports as `LOCAL_PORTS` and the matching sources as `LOCAL_CONNECT_SOURCES`. The module holds no browser code, so `next.config.ts`, a `.mjs` config or a server middleware imports it:
 
 ```ts

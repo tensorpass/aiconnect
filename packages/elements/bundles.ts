@@ -76,8 +76,13 @@ export const pdfBundle = {
   outfile: 'dist/aiconnect-pdf.js',
 } satisfies BuildOptions;
 
+// Zod, the MCP client's schema library, tries `new Function('')` as it loads, to know whether it may build faster
+// parsers. A page whose Content Security Policy has no 'unsafe-eval' refuses it and reports a violation. `jitless`
+// turns the try off. Zod reads it from an object it shares with every copy on the page, so it is written into this
+// script instead, where it is there before Zod loads and leaves the site's own copy alone.
 export const mcpBundle = {
   ...common,
+  define: { ...common.define, 'globalThis.__zod_globalConfig': '{"jitless":true}' },
   format: 'esm',
   entryPoints: ['src/mcpEntry.ts'],
   outfile: 'dist/aiconnect-mcp.js',
