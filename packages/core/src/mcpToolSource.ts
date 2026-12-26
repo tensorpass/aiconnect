@@ -65,6 +65,11 @@ const CLIENT_VERSION = '0.1.0';
 // The status a server of the Streamable HTTP transport answers a request with when it no longer holds its session.
 const SESSION_NOT_FOUND = 404;
 
+// The status and the words a server gives in place of that 404 when it follows the earlier examples of the MCP SDK, as
+// Notion's server and Midway's do. A 400 with other words refuses the request itself.
+const BAD_REQUEST = 400;
+const NO_VALID_SESSION = 'No valid session ID provided';
+
 // A connection to the server, with whether the server gave it a session and the count of its requests
 // still running. Once the server ended its session, the connection is closed when that count reaches zero. A server
 // of the 2026-07-28 revision that offers tasks gets its tool calls on a task channel of the connection's own.
@@ -76,11 +81,15 @@ interface Connection {
   channel?: TaskChannel;
 }
 
-// Whether the server refused the request for its session: the connection held one, and the answer was 404.
-// The session is read from the connection, since a client already closed by a request made at the same
-// time no longer holds its transport.
+// Whether the server refused the request for its session: the connection held one, and the answer was 404, or the 400
+// that names the session. The session is read from the connection, since a client already closed by a request made at
+// the same time no longer holds its transport.
 function sessionEnded(connection: Connection, error: unknown): boolean {
-  return error instanceof SdkHttpError && error.status === SESSION_NOT_FOUND && connection.hasSession;
+  if (!(error instanceof SdkHttpError) || !connection.hasSession) {
+    return false;
+  }
+  return error.status === SESSION_NOT_FOUND
+    || (error.status === BAD_REQUEST && error.message.includes(NO_VALID_SESSION));
 }
 
 // Closing ends the connection's event stream, which a browser on HTTP/1.1 counts among its 6 connections
@@ -92,7 +101,7 @@ function closeIfDone(connection: Connection): void {
   }
 }
 
-// Marks the connection whose session the server ended. Requests made at once each see the 404, and the
+// Marks the connection whose session the server ended. Requests made at once each see the refusal, and the
 // first one marks it, so the connection is closed once.
 function endConnection(connection: Connection): void {
   if (connection.ended) {
@@ -221,7 +230,7 @@ export class McpToolSource implements ToolSource {
 
   // Runs a request on the connection. A request the server refused for its session drops that connection, as the
   // transport asks a client to start a new session then, and runs once more on a new one. Requests made at once
-  // that get the same 404 share that new connection. A request whose answer a restart cut gets no 404: it fails
+  // that get the same refusal share that new connection. A request whose answer a restart cut gets no refusal: it fails
   // at the client's timeout of 60 seconds, and the dropped connection is closed once it has.
   private async request<T>(send: (client: Client) => Promise<T>): Promise<T> {
     const current = this.connected();
