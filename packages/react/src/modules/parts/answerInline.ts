@@ -35,10 +35,13 @@ export type InlineRun =
 // keeps it. A Latin mark is common inside an address, Amharic's word separator, U+1361, joins words in one, and the
 // titles of the Chinese Wikipedia hold the wide colon, U+FF1A, so those end it only where nothing of the address
 // follows. Two of Amharic's separator are often typed for a full stop.
+// The wide brackets and the curly double quotes stand around an address in Chinese and Japanese, or open a note right
+// after it, with no space, so they end it wherever they stand too.
 const SCRIPT_MARKS = '\u1362\u1363\u1364\u1365\u1366\u1367'
   + '\u060c\u061b\u061f\u06d4'
   + '\u0964\u0965'
-  + '\u3001\u3002\uff0c\uff1b\uff01\uff1f';
+  + '\u3001\u3002\uff0c\uff1b\uff01\uff1f'
+  + '\uff08\uff09\u3008-\u3011\u3014\u3015\u201c\u201d';
 const CLOSING_MARKS = `.,;:!?\u1361\uff1a${SCRIPT_MARKS}`;
 const ADDRESS_PAIR = String.raw`\([^\s()\]>"'\x60*]*\)`;
 const ADDRESS_RUN = String.raw`[^\s()\]>"'\x60*${SCRIPT_MARKS}]*`;
