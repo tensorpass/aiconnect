@@ -481,8 +481,36 @@ final class AIConnect_Mcp {
 	 * @param WP_Post $post The loop's current post.
 	 */
 	private static function shown_excerpt( WP_Post $post ): string {
+		// WordPress strips tags while building an automatic excerpt, before plain_text sees it.
+		$mark = self::mark_strikethrough( ... );
+		add_filter( 'the_content', $mark, PHP_INT_MAX );
+		try {
+			$excerpt = get_the_excerpt( $post );
+		} finally {
+			remove_filter( 'the_content', $mark, PHP_INT_MAX );
+		}
 		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress's own filter.
-		return apply_filters( 'the_excerpt', get_the_excerpt( $post ) );
+		return apply_filters( 'the_excerpt', $excerpt );
+	}
+
+	/**
+	 * Keep both amounts when a price changes, and say which one the author crossed out.
+	 *
+	 * @param string $html The post's content or excerpt.
+	 */
+	private static function mark_strikethrough( string $html ): string {
+		if ( ! preg_match( '#</?(?:s|del)(?:\s|>)#i', $html ) ) {
+			return $html;
+		}
+		$parts = wp_html_split( $html );
+		foreach ( $parts as $index => $part ) {
+			if ( preg_match( '#^<(s|del)(?:\s|>)#i', $part ) ) {
+				$parts[ $index ] = '[crossed out: ';
+			} elseif ( preg_match( '#^</(s|del)\s*>$#i', $part ) ) {
+				$parts[ $index ] = ']';
+			}
+		}
+		return implode( '', $parts );
 	}
 
 	/**
@@ -491,7 +519,7 @@ final class AIConnect_Mcp {
 	 * @param string $html The post's content or excerpt.
 	 */
 	private static function plain_text( string $html ): string {
-		$clean   = strip_shortcodes( $html );
+		$clean   = self::mark_strikethrough( strip_shortcodes( $html ) );
 		$spaced  = preg_replace( self::BLOCK_TAGS, ' <', $clean ) ?? $clean;
 		$decoded = html_entity_decode( wp_strip_all_tags( $spaced ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 		return trim( preg_replace( '/\s+/u', ' ', $decoded ) ?? $decoded );

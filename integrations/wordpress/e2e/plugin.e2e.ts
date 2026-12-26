@@ -80,6 +80,29 @@ async function playMistral(context: BrowserContext): Promise<WireRequest[]> {
   return received;
 }
 
+test('the workshop prices stay distinct when only the crossed-out amount changes', async () => {
+  const client = await mcpClient();
+  try {
+    for (const [query, expected] of [
+      ['Morning workshop', 'Ticket price: [crossed out: $25] $12'],
+      ['Evening workshop', 'Ticket price: $25 [crossed out: $12]'],
+      // A written excerpt and a deletion with nested formatting in the page.
+      ['Weekend workshop', 'Ticket price: [crossed out: $25] $12'],
+    ] as const) {
+      const found = await client.callTool({ name: 'search_posts', arguments: { query } });
+      const [hit] = JSON.parse(toolText(found));
+      expect(hit.title).toBe(query);
+      const read = await client.callTool({ name: 'get_post', arguments: { id: hit.id } });
+      const post = JSON.parse(toolText(read));
+      expect.soft(hit.excerpt).toBe(expected);
+      expect.soft(post.excerpt).toBe(expected);
+      expect.soft(post.content).toBe(expected);
+    }
+  } finally {
+    await client.close();
+  }
+});
+
 test('the MCP server serves the published posts and pages only', async () => {
   const client = await mcpClient();
   const { tools } = await client.listTools();

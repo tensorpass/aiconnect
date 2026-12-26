@@ -30,6 +30,13 @@ wp post create --post_type=post --post_status=publish --post_title='Feeding a so
   --post_content='<!-- wp:paragraph --><p>Feed the starter twice a day with equal weights of flour and water.</p><!-- /wp:paragraph -->'
 wp post create --post_type=post --post_status=publish --post_title='Shaping a loaf' \
   --post_content='<!-- wp:heading --><h2>Shaping</h2><!-- /wp:heading --><!-- wp:paragraph --><p title="tension &gt; speed">Fold the dough&apos;s edges in.</p><!-- /wp:paragraph --><!-- wp:list --><ul><li>Fold</li><li>Roll</li></ul><!-- /wp:list -->'
+wp post create --post_type=page --post_status=publish --post_title='Morning workshop' \
+  --post_content='<!-- wp:paragraph --><p>Ticket price: <s>$25</s> $12</p><!-- /wp:paragraph -->'
+wp post create --post_type=page --post_status=publish --post_title='Evening workshop' \
+  --post_content='<!-- wp:paragraph --><p>Ticket price: $25 <s>$12</s></p><!-- /wp:paragraph -->'
+wp post create --post_type=page --post_status=publish --post_title='Weekend workshop' \
+  --post_excerpt='Ticket price: <del>$25</del> $12' \
+  --post_content='<!-- wp:paragraph --><p>Ticket price: <del datetime="2026-01-01"><strong>$25</strong></del> $12</p><!-- /wp:paragraph -->'
 wp post create --post_type=post --post_status=publish --post_title='Cold proofing for members' --tags_input=members \
   --post_content='<!-- wp:paragraph --><p>Proof the dough at 4 degrees for 14 hours.</p><!-- /wp:paragraph -->'
 wp post create --post_type=post --post_status=draft --post_title='Draft about rye bread' \
