@@ -696,7 +696,7 @@ The colours, the font, the radii and the sizes of the connect window and the mod
 }
 ```
 
-Every token has a light and a dark value, and the modules follow your site's theme. The [theming guide](https://tensorpass.app/docs/guides/theming) lists each token with its default.
+The modules follow your site's theme. Dark mode overrides only the tokens that need different values; shared tokens retain their defaults. The [theming guide](https://tensorpass.app/docs/guides/theming) lists each token with its default.
 
 ## Languages and right to left
 
