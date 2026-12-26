@@ -6,22 +6,11 @@
 import type { ReactNode } from 'react';
 import type { ToolCall } from '@tensorpass/aiconnect';
 import type { ChatTurn } from '@tensorpass/aiconnect-react';
-import { BOOKS, SEARCH_BOOKS } from '../bookCatalog.ts';
+import { BOOKS } from '../bookCatalog.ts';
 import { PLACE_ORDER, readOrder } from '../bookOrder.ts';
 import type { Book } from '../bookCatalog.ts';
+import { foundBooks } from './bookSearchResults.ts';
 
-function foundBooks(turn: ChatTurn): Book[] {
-  const found = new Map<string, Book>();
-  for (const { call, result } of turn.tools) {
-    if (call.name !== SEARCH_BOOKS || !result || result.startsWith('Tool error:')) {
-      continue;
-    }
-    for (const book of JSON.parse(result) as Book[]) {
-      found.set(book.title, book);
-    }
-  }
-  return [...found.values()];
-}
 
 function namedBooks(turn: ChatTurn): Book[] {
   const answer = turn.answer.toLowerCase();
