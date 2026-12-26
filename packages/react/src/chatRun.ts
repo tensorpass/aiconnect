@@ -15,7 +15,7 @@ import {
 } from '@tensorpass/aiconnect';
 import type {
   AiConnect, ApprovalMemory, ApprovalSetting, ChatGuard, ChatMessage, ConnectionState, ContentPart,
-  ConversationOptions, ProviderSession, ReadableParts, ToolCall, ToolSource, WalletFailureCode,
+  ConversationOptions, ProviderSession, ReadableParts, ToolCall, ToolSource, UsageReport, WalletFailureCode,
 } from '@tensorpass/aiconnect';
 import { partsForModel, UNKNOWN_READS } from '@tensorpass/aiconnect/attachments';
 import { runApproval, withActivity } from './chatApproval.ts';
@@ -129,6 +129,7 @@ interface QuestionRun {
   signal: AbortSignal;
   writes: RunWrites;
   turn: TurnHooks;
+  onUsage?: (report: UsageReport) => void;
   approval?: ChatApproval;
   // The id of the conversation, which each call and each resume passes to the tool source.
   conversationId?: string;
@@ -138,7 +139,8 @@ interface QuestionRun {
 // run's record follows it. The tools' images of earlier questions count in the request as the model will read them, so
 // they give way before the visitor's attachments do.
 function conversationOf(run: QuestionRun, messages: ChatMessage[]): ConversationOptions {
-  const { session, shownCalls, tools, guard, toolImages, signal, writes, approval, turn, record, conversationId } = run;
+  const { session, shownCalls, tools, guard, toolImages, signal, writes, approval, turn, record, conversationId,
+    onUsage } = run;
   const { onText, callShown } = turn;
   const sent = withinRequestBudget(toolResultsForModel(messages, toolImages));
   return {
@@ -151,6 +153,10 @@ function conversationOf(run: QuestionRun, messages: ChatMessage[]): Conversation
     onToolResult: (call, result) => {
       turn.onToolResult(call, result);
       record.returned(call, result);
+    },
+    onUsage: (report) => {
+      turn.onUsage(report);
+      onUsage?.(report);
     },
     approval: approval && runApproval({
       ...approval, guard, updateTurn: writes.updateTurn, callShown,
@@ -221,6 +227,7 @@ export interface SendContext {
   setFailure: Dispatch<SetStateAction<AnswerFailure | null>>;
   setBusy: Dispatch<SetStateAction<boolean>>;
   copy: ModuleMessages;
+  onUsage?: (report: UsageReport) => void;
   failures: { client: AiConnect; messages: FailureMessages };
   // The id of the conversation the chat keeps (useKeptConversation.ts), absent for a chat that keeps none.
   conversationId?: string;
@@ -372,7 +379,7 @@ async function runAnswer(context: SendContext, answer: RunningAnswer, opening: T
   const record = new RunRecord({ write: writes.lasting.record, settle: turn.settle, unsettle: turn.unsettle });
   const shownCalls = () => context.turns.current.flatMap((shown) => shown.tools.map((activity) => activity.call.id));
   const run: QuestionRun = { session: connection.session, shownCalls, toolImages: false, tools, guard, signal, writes,
-    turn, record, approval, ...(conversationId && { conversationId }) };
+    turn, record, approval, onUsage: context.onUsage, ...(conversationId && { conversationId }) };
   answer.asKept = (shown) => keptTurn(shown, run);
   try {
     await work(run);

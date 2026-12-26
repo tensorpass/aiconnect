@@ -79,6 +79,22 @@ test('PartsProvider answers in English without a language, and a host\'s word re
   assert.ok(page.includes('aria-label="Go"') && page.includes('Thinking'), page);
 });
 
+test('a finished turn shows the tokens it used, and a live or uncounted one shows none', () => {
+  const draw = (turn: ChatTurn, live: boolean) => renderToStaticMarkup(createElement(parts.PartsProvider, {
+    locale: 'en',
+    children: createElement(parts.TurnBody, {
+      turn, live, stopped: false, view: {}, linkAllowed: NO_LINKS, attachments: [],
+    }),
+  }));
+  const counted: ChatTurn = {
+    question: 'q', answer: 'a', tools: [],
+    usage: { inputTokens: 1234, outputTokens: 56, cachedInputTokens: 1000 },
+  };
+  assert.ok(draw(counted, false).includes('1,234 tokens in · 56 out'));
+  assert.ok(!draw(counted, true).includes('tokens in'));
+  assert.ok(!draw({ question: 'q', answer: 'a', tools: [] }, false).includes('tokens in'));
+});
+
 test('AiConnectProvider gives the parts the same words, so the modules draw them as before', () => {
   // The provider reads the client's state and listens to it, which is all this client has.
   const client = { state: { status: 'checking' }, subscribe: () => NO_ACTION } as unknown as AiConnect;

@@ -9,7 +9,9 @@ import type { UpdateTurn } from './chatApproval.ts';
 import type { ChatTurn } from './useAiChat.ts';
 
 // The hooks that write a run into the last turn, with what the run's own end takes back.
-export interface TurnHooks extends Required<Pick<ConversationHooks, 'onText' | 'onToolCall' | 'onToolResult'>> {
+export interface TurnHooks extends Required<
+  Pick<ConversationHooks, 'onText' | 'onToolCall' | 'onToolResult' | 'onUsage'>
+> {
   // A call the visitor saw on a card or as a block, which did not run: the text after it opens a paragraph too.
   callShown: () => void;
   // The conversation saved the model's answer, which holds the words streamed since the last one it saved.
@@ -89,6 +91,15 @@ export function lastTurnHooks(updateTurn: UpdateTurn, guard: ChatGuard): TurnHoo
     },
     onToolResult: (call, result) => updateTurn((turn) => ({
       ...turn, tools: turn.tools.map((activity) => (activity.call.id === call.id ? { ...activity, result } : activity)),
+    })),
+    // The tokens of each step add into the turn's sum, which the module shows under the answer.
+    onUsage: ({ usage }) => updateTurn((turn) => ({
+      ...turn,
+      usage: {
+        inputTokens: (turn.usage?.inputTokens ?? 0) + usage.inputTokens,
+        outputTokens: (turn.usage?.outputTokens ?? 0) + usage.outputTokens,
+        cachedInputTokens: (turn.usage?.cachedInputTokens ?? 0) + usage.cachedInputTokens,
+      },
     })),
     takeBackText: () => {
       const taken = unsettled;

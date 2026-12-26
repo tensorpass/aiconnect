@@ -40,7 +40,7 @@ export interface TurnBodyProps {
 }
 
 export function TurnBody({ turn, live, stopped, view, linkAllowed, attachments }: TurnBodyProps) {
-  const { moduleMessages } = useModuleCopy();
+  const { locale, moduleMessages } = useModuleCopy();
   const results = view.renderToolResults?.(turn, { attachments });
   return (
     <>
@@ -52,6 +52,11 @@ export function TurnBody({ turn, live, stopped, view, linkAllowed, attachments }
       <AnswerText text={turn.answer} streaming={live && Boolean(turn.answer)} linkAllowed={linkAllowed}
         blocked={Boolean(turn.blocked)} />
       {stopped ? <p className="aic-stopped"><i aria-hidden="true" />{moduleMessages.stopped}</p> : null}
+      {!live && turn.usage && moduleMessages.usageLine ? (
+        <p className="aic-usage">{moduleMessages.usageLine
+          .replace('{input}', new Intl.NumberFormat(locale).format(turn.usage.inputTokens))
+          .replace('{output}', new Intl.NumberFormat(locale).format(turn.usage.outputTokens))}</p>
+      ) : null}
       {results ? <div className="aic-results">{results}</div> : null}
     </>
   );

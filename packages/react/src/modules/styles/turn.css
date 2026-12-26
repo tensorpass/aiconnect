@@ -225,6 +225,14 @@
   background: currentColor;
 }
 
+.aic-usage {
+  margin: 0;
+  color: var(--aic-muted);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.3;
+}
+
 .aic-results {
   width: 100%;
   margin-block-start: 2px;
