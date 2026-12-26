@@ -322,9 +322,9 @@ final class AIConnect_Mcp {
 
 	/**
 	 * Reads the posts a query finds among those any visitor can reach: published, without a password, of a public
-	 * post type. Each post is read inside the loop, so the filters of the query, of the content and of the
-	 * excerpt run as on the post's own page, and a membership or paywall plugin hides from the tools what it
-	 * hides from a visitor who is not signed in.
+	 * post type the site's search reads. Each post is read inside the loop, so the filters of the query, of the
+	 * content and of the excerpt run as on the post's own page, and a membership or paywall plugin hides from the
+	 * tools what it hides from a visitor who is not signed in.
 	 *
 	 * @param array    $query The query's own arguments.
 	 * @param callable $read  Turns the loop's current post into the tool's entry.
@@ -342,7 +342,7 @@ final class AIConnect_Mcp {
 
 	/**
 	 * A query's own arguments, kept to the posts any visitor can reach: published, without a password, of a public
-	 * post type.
+	 * post type the site's search reads.
 	 *
 	 * @param array $query The query's own arguments.
 	 */
@@ -356,8 +356,18 @@ final class AIConnect_Mcp {
 		);
 	}
 
+	/**
+	 * The public post types a visitor's own search of the site reads. A page builder keeps its templates in a public
+	 * type that it leaves out of the search, as Elementor does, so an old pop-up is no page the chat can answer from.
+	 */
 	private static function public_types(): array {
-		return array_values( array_diff( get_post_types( array( 'public' => true ) ), array( 'attachment' ) ) );
+		$searched = get_post_types(
+			array(
+				'public'              => true,
+				'exclude_from_search' => false,
+			)
+		);
+		return array_values( array_diff( $searched, array( 'attachment' ) ) );
 	}
 
 	private static function summary( WP_Post $post ): array {
