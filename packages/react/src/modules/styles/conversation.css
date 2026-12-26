@@ -133,6 +133,15 @@
   }
 }
 
+/* The log and the button that floats over its foot share one box, so the button stays inside the
+   conversation and never covers the question box under it. */
+.aic-log-wrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
 .aic-log {
   flex: 1;
   min-height: 0;
@@ -142,6 +151,46 @@
   padding: 18px 20px 12px;
   scrollbar-width: thin;
   scrollbar-color: var(--aic-border) transparent;
+}
+
+/* The way back to the latest answer, for a visitor who scrolled up to re-read: a small round
+   button centred over the log's foot. While an answer streams below, a dot in the wallet's cyan
+   says new content is arriving there. */
+.aic-jump-latest {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 12px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--aic-surface);
+  color: var(--aic-muted);
+  box-shadow: 0 0 0 1px var(--aic-border), var(--aic-m-lift);
+  cursor: pointer;
+  animation: aic-fade-up 200ms var(--aic-m-ease);
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.aic-jump-latest:hover {
+  background: var(--aic-m-fill);
+  color: var(--aic-ink);
+}
+
+.aic-jump-latest[data-live]::after {
+  content: '';
+  position: absolute;
+  top: 1px;
+  inset-inline-end: 1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--aic-cyan);
+  animation: aic-pulse 1.6s ease-in-out infinite;
 }
 
 .aic-error {
