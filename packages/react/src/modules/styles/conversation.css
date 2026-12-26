@@ -83,8 +83,11 @@
 
 /* The account's name keeps its room; the model gives way first on a narrow module. */
 .aic-account-name {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .aic-account-name b {
@@ -128,7 +131,7 @@
 }
 
 @container aic-head (max-width: 300px) {
-  .aic-account[data-web] .aic-account-lead {
+  .aic-account-lead {
     display: none;
   }
 }
