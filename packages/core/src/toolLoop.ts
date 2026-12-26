@@ -38,7 +38,7 @@ import {
 import type { ResumedWait } from './toolLoopCalls.ts';
 import { toolResultsForModel } from './toolResults.ts';
 import type {
-  AssistantMessage, ChatMessage, ChatResponse, ProviderSession, ToolCall, ToolDefinition, ToolSource,
+  AssistantMessage, ChatMessage, ChatResponse, ProviderSession, ToolCall, ToolDefinition, ToolSource, Usage,
 } from './types.ts';
 import { untilStopped } from './untilStopped.ts';
 import { WalletRequestError } from './walletProvider.ts';
@@ -57,8 +57,19 @@ const INTERRUPTED_STATUS = 502;
 // The status of a question whose site's tools could not be loaded.
 const TOOLS_FAILED_STATUS = 502;
 
+// The tokens one answer of the model used, as its provider counted them, with the model that answered. A
+// question whose answer asks for tools is answered in several steps, and each step reports its own.
+export interface UsageReport {
+  model: string;
+  usage: Usage;
+}
+
 export interface ConversationHooks {
   onText?: (delta: string) => void;
+  // The tokens each answer of the model used, once it ends, for a site or an interface that shows the
+  // visitor what the question cost their account. Absent when the provider reports no token counts, and
+  // reported for an answer a guard then stops too: those tokens were spent.
+  onUsage?: (report: UsageReport) => void;
   onToolCall?: (call: ToolCall) => void;
   // The tool's own result, outside the envelope the model reads: its text, as the site's tool returned it, or for a
   // result with images, the JSON document of `toolResultStandIn`, which describes each image.
@@ -192,6 +203,9 @@ async function askModel(run: ConversationRun, tools?: ToolDefinition[], outOfSte
   } catch (error) {
     const stop = watch?.stopped();
     throw stop ? new GuardStop('answer', stop) : error;
+  }
+  if (response.usage) {
+    options.onUsage?.({ model: response.model, usage: response.usage });
   }
   const stop = watch?.stopped();
   if (stop) {

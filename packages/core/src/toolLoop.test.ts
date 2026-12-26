@@ -595,3 +595,4 @@ test('a verdict the Auto classifier gives once the run stopped starts no tool', 
   await assert.rejects(run, { name: 'AbortError' });
   assert.deepEqual(calls, []);
 });
+

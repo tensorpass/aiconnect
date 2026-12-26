@@ -26,7 +26,7 @@ import type { RefObject, SetStateAction } from 'react';
 import { answeringState, createApprovalMemory, createChatGuard } from '@tensorpass/aiconnect';
 import type {
   ApprovalAnswer, ApprovalMemory, ApprovalSetting, ChatGuard, ChatMessage, ConnectionState, GuardPolicy, ToolCall,
-  ToolSource,
+  ToolSource, Usage, UsageReport,
 } from '@tensorpass/aiconnect';
 import { UNKNOWN_READS } from '@tensorpass/aiconnect/attachments';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
@@ -76,6 +76,9 @@ export interface ChatTurn {
   unread?: number;
   answer: string;
   tools: ToolActivity[];
+  // The tokens the answers of this turn used, summed over its steps, as the provider counted them. Absent
+  // when the provider reports no token counts.
+  usage?: Usage;
   // The guard stopped the question before it left the page, or the answer as it came; `answer` then
   // holds the site's safe answer, after the words of the steps whose tools ran before the stop.
   blocked?: 'question' | 'answer';
@@ -101,6 +104,9 @@ export interface UseAiChatOptions {
   // Tool approval, off unless the site sets it: `ask`, `auto`, `trust`, or a policy with the site's rules
   // (@tensorpass/aiconnect/approval). A site that sets nothing runs every tool as soon as the model asks.
   approval?: ApprovalSetting;
+  // The tokens each answer of the model used, as its provider counted them, for a site that shows or
+  // records what a question cost the visitor's account. The turn carries their sum as `usage` too.
+  onUsage?: (report: UsageReport) => void;
 }
 
 // Before the first question there is no answer, so no link to draw.
@@ -159,7 +165,7 @@ type ChatState = ReturnType<typeof useChatState>;
 function useRunContext(options: UseAiChatOptions, chat: ChatState, left: RefObject<boolean>,
   { keep, conversationId }: { keep: () => void; conversationId: () => string | undefined }) {
   const { client, moduleMessages, failureMessages } = useAiConnect();
-  const { tools, guards, toolImages = true, approval } = options;
+  const { tools, guards, toolImages = true, approval, onUsage } = options;
   const { transcriptRef, turnStartsRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef } = chat;
   const { setGuard, setTurns, setFailure, setBusy, latestTurnsRef } = chat;
   return useCallback(function contextOf(connection: SendContext['connection']): SendContext {
@@ -181,8 +187,9 @@ function useRunContext(options: UseAiChatOptions, chat: ChatState, left: RefObje
     return { connection, toolImages, guard: activeGuardRef.current, tools, approval: chatApproval,
       transcript: transcriptRef, turns: latestTurnsRef, turnStarts: turnStartsRef, keep, restarts: restartsRef,
       running: runningRef, setTurns, setFailure, setBusy, copy: moduleMessages,
-      failures: { client, messages: failureMessages }, ...(conversation && { conversationId: conversation }) };
-  }, [client, tools, guards, toolImages, approval, moduleMessages, failureMessages, left, keep, conversationId,
+      failures: { client, messages: failureMessages }, onUsage,
+      ...(conversation && { conversationId: conversation }) };
+  }, [client, tools, guards, toolImages, approval, onUsage, moduleMessages, failureMessages, left, keep, conversationId,
     transcriptRef, latestTurnsRef, turnStartsRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef, setGuard,
     setTurns, setFailure, setBusy]);
 }

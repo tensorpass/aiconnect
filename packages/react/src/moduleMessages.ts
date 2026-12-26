@@ -79,6 +79,10 @@ export interface ModuleMessages extends LauncherMessages, ApprovalMessages {
   codeCopied: string;
   // The TensorPass credit at a module's foot, drawn when the site sets `credit`.
   credit: string;
+  // The tokens a finished answer used, under it, so the visitor sees what the question cost their account.
+  // `{input}` and `{output}` stand for the counts, formatted in the page's language. Optional, as
+  // `toolsDone` is: the provider lays the site's words over the built in ones, which fill this line.
+  usageLine?: string;
 }
 
 // Every word of a language, as the modules read them once the site's words are laid over the built in ones.
@@ -139,6 +143,7 @@ const enModules: ModuleWords = {
   copyCode: 'Copy code',
   codeCopied: 'Copied',
   credit: 'AI features powered by TensorPass',
+  usageLine: '{input} tokens in · {output} out',
 };
 
 const frModules: ModuleWords = {
@@ -197,6 +202,7 @@ const frModules: ModuleWords = {
   copyCode: 'Copier le code',
   codeCopied: 'Copié',
   credit: 'Fonctions IA fournies par TensorPass',
+  usageLine: '{input} jetons en entrée · {output} en sortie',
 };
 
 const heModules: ModuleWords = {
@@ -254,6 +260,7 @@ const heModules: ModuleWords = {
   copyCode: 'העתקת הקוד',
   codeCopied: 'הועתק',
   credit: 'תכונות AI מופעלות על ידי TensorPass',
+  usageLine: '{input} טוקנים נכנסו · {output} יצאו',
 };
 
 const arModules: ModuleWords = {
@@ -311,6 +318,7 @@ const arModules: ModuleWords = {
   copyCode: 'نسخ الشيفرة',
   codeCopied: 'تم النسخ',
   credit: 'ميزات الذكاء الاصطناعي من TensorPass',
+  usageLine: '{input} رمزًا واردًا · {output} صادرًا',
 };
 
 const zhModules: ModuleWords = {
@@ -368,6 +376,7 @@ const zhModules: ModuleWords = {
   copyCode: '复制代码',
   codeCopied: '已复制',
   credit: 'AI 功能由 TensorPass 提供',
+  usageLine: '输入 {input} 个 token · 输出 {output} 个',
 };
 
 export const builtInModuleMessages: Record<Locale, ModuleWords> = {
