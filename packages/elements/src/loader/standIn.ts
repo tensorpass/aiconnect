@@ -3,8 +3,8 @@
 // placed just before the element. The floating button of a popup sits at the page's corner; the
 // button of a side panel or a full page sits where the site renders the element.
 
-import { builtInLauncherMessages, WAVE_ARCS, WAVE_STROKE_WIDTH } from '@tensorpass/aiconnect-react/launcher';
-import type { LauncherMessages } from '@tensorpass/aiconnect-react/launcher';
+import { openLauncherMessages, WAVE_ARCS, WAVE_STROKE_WIDTH } from '@tensorpass/aiconnect-react/launcher';
+import type { OpenLauncherMessages } from '@tensorpass/aiconnect-react/launcher';
 import { spokenLanguage } from '../languageTag.ts';
 import launcherStyles from '@tensorpass/aiconnect-react/launchers.css';
 
@@ -19,12 +19,12 @@ export interface StandIn {
   remove(): void;
 }
 
-function copyOf(element: HTMLElement): LauncherMessages {
+function copyOf(element: HTMLElement): OpenLauncherMessages {
   const locale = element.getAttribute('locale') ?? 'en';
-  return builtInLauncherMessages[spokenLanguage(locale, builtInLauncherMessages) ?? 'en'];
+  return openLauncherMessages[spokenLanguage(locale, openLauncherMessages) ?? 'en'];
 }
 
-function labelOf(element: HTMLElement, variant: string, copy: LauncherMessages): string {
+function labelOf(element: HTMLElement, variant: string, copy: OpenLauncherMessages): string {
   const own = element.getAttribute('launcher-label');
   if (own) {
     return own;

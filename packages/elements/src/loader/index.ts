@@ -2,14 +2,14 @@
 // tight, such as a Shopify app embed, which allows 10 KB. It draws the button of each chat that opens
 // over the page at once, in the module's own look, and loads the Web Components script only when the
 // visitor reaches for a chat: pointing at its button, focusing it, pressing it, or the site opening
-// the chat. A chat or a search bar in the page's flow loads it as it nears the screen, and a page that is
-// the return of a web sign in loads it at once, since the sign in waits for the client to finish. The page
+// the chat. A chat or a search bar in the page's flow loads it as it nears the screen, and a page with a web sign in
+// return, a phone hand over or a kept visit loads it at once (loadsAtOnce.ts). The page
 // puts the Web Components script's address on its elements, in `data-elements-src`.
 
-import { isSignInReturn } from '@tensorpass/aiconnect';
 import { MOUNT_CLASS } from '../mount.ts';
 import { addPageTokens } from '../pageTokens.ts';
 import { loadElements } from './elementsScript.ts';
+import { loadsAtOnce } from './loadsAtOnce.ts';
 import { drawStandIn } from './standIn.ts';
 import type { StandIn } from './standIn.ts';
 
@@ -108,10 +108,13 @@ function start(): void {
     return;
   }
   addPageTokens();
-  elements.forEach(prepare);
-  const src = elements[0].dataset.elementsSrc;
-  if (src && isSignInReturn(location.href)) {
-    loadElements(src).catch(report);
+  let firstSrc: string | undefined;
+  for (const element of elements) {
+    firstSrc ??= element.dataset.elementsSrc;
+    prepare(element);
+  }
+  if (firstSrc && loadsAtOnce(location.href)) {
+    loadElements(firstSrc).catch(report);
   }
 }
 

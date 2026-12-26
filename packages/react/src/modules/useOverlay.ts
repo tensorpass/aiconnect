@@ -36,16 +36,25 @@ export interface KeptOpen {
 
 function useOpenState({ open, defaultOpen = false, onOpenChange }: AiOverlayProps, key: string | null) {
   const [own, setOwn] = useState(defaultOpen);
+  const shown = open ?? own;
+  const kept = useRef(false);
+  useEffect(() => {
+    if (key && (shown || kept.current)) {
+      kept.current = shown;
+      keepOpen(key, shown);
+    }
+  }, [key, shown]);
   // `restored` marks the opening of a module the visitor left open on the page before, which the visitor did not ask
   // for on this page.
   const setOpen = useCallback((next: boolean, restored = false) => {
     setOwn(next);
     onOpenChange?.(next, { restored });
     if (key) {
+      kept.current = next;
       keepOpen(key, next);
     }
   }, [onOpenChange, key]);
-  return [open ?? own, setOpen] as const;
+  return [shown, setOpen] as const;
 }
 
 // Opens the module again once the page took back a conversation the visitor left open, where the module leaves
