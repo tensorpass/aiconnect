@@ -81,10 +81,14 @@
   stroke: var(--aic-cyan-soft);
 }
 
-/* The account's name keeps its room; the model gives way first on a narrow module. */
+/* The account's name keeps its room and the model gives way first on a narrow module; with no room left, the
+   name ends in an ellipsis instead of the row cutting it mid-word, whatever account answers. */
 .aic-account-name {
   flex: none;
+  max-width: 100%;
+  overflow: hidden;
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .aic-account-name b {
@@ -99,7 +103,10 @@
 }
 
 .aic-account-model {
-  flex: 0 1 auto;
+  /* The model gives way before the account's name: it takes the room the name leaves, up to its own width,
+     so the name keeps its room until the model is down to nothing. */
+  flex: 1 1 0;
+  max-width: max-content;
   min-width: 0;
   overflow: hidden;
   padding: 1px 7px;
@@ -114,8 +121,7 @@
   text-overflow: ellipsis;
 }
 
-/* A web account's level or short model name stays whole, and the account's name gives way first: on a
-   narrow header its lead words go, and the provider's name stays. */
+/* A web account's level or short model name stays whole, and its account's name gives way first. */
 .aic-account[data-web] .aic-account-model {
   flex: none;
 }
@@ -125,6 +131,14 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* On a narrow header the lead words go and the provider's name stays: from 240px for an account the wallet
+   answers, and from 300px for a web account, whose model name keeps its whole width. */
+@container aic-head (max-width: 240px) {
+  .aic-account-lead {
+    display: none;
+  }
 }
 
 @container aic-head (max-width: 300px) {
