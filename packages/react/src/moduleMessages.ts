@@ -36,6 +36,10 @@ export interface ModuleMessages extends LauncherMessages, ApprovalMessages {
   // Optional, so a site that words the modules itself keeps typechecking. The provider lays the site's words over the
   // built in ones, which fill this line.
   toolsDone?: string;
+  // The button at the log's foot that jumps back to the latest answer, for a visitor who scrolled
+  // up to re-read. Optional, as `toolsDone` is, so a site that words the modules itself keeps
+  // typechecking and the built in words fill the label.
+  jumpToLatest?: string;
   toolFailed: string;
   toolStopped: string;
   connect: string;
@@ -106,6 +110,7 @@ const enModules: ModuleWords = {
   toolRunning: 'running',
   toolDone: 'done',
   toolsDone: '{count} steps done',
+  jumpToLatest: 'Jump to latest',
   toolFailed: 'Failed',
   toolStopped: 'Outcome unknown',
   connect: 'Connect your AI',
@@ -163,6 +168,7 @@ const frModules: ModuleWords = {
   toolRunning: 'en cours',
   toolDone: 'terminé',
   toolsDone: '{count} étapes terminées',
+  jumpToLatest: 'Aller au dernier message',
   toolFailed: 'Échec',
   toolStopped: 'Résultat inconnu',
   connect: 'Connecter votre IA',
@@ -221,6 +227,7 @@ const heModules: ModuleWords = {
   toolRunning: 'פועל',
   toolDone: 'הסתיים',
   toolsDone: '{count} שלבים הושלמו',
+  jumpToLatest: 'מעבר להודעה האחרונה',
   toolFailed: 'נכשל',
   toolStopped: 'התוצאה לא ידועה',
   connect: 'חיבור הבינה המלאכותית',
@@ -278,6 +285,7 @@ const arModules: ModuleWords = {
   toolRunning: 'قيد التشغيل',
   toolDone: 'تم',
   toolsDone: 'الخطوات المنجزة: {count}',
+  jumpToLatest: 'الانتقال إلى الأحدث',
   toolFailed: 'فشل',
   toolStopped: 'النتيجة غير معروفة',
   connect: 'اربط الذكاء الاصطناعي الخاص بك',
@@ -335,6 +343,7 @@ const zhModules: ModuleWords = {
   toolRunning: '运行中',
   toolDone: '完成',
   toolsDone: '已完成 {count} 个步骤',
+  jumpToLatest: '跳到最新消息',
   toolFailed: '失败',
   toolStopped: '结果未知',
   connect: '连接你的 AI',

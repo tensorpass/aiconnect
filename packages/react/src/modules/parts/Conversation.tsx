@@ -4,9 +4,10 @@
 // answer's error comes with a way to ask again, or, for a TensorPass account without a plan, the offer to
 // subscribe. On a site with a site key, the free answers left show under the last answer, and the invitation to sign
 // in once they ended (FreeAnswers.tsx), which takes the place of the error of an answer the end of the free answers
-// stopped. The view follows the answer down while the visitor stays at the bottom.
+// stopped. The view follows the answer down while the visitor stays at the bottom, and a visitor who
+// scrolled up to re-read gets a button at the log's foot that jumps back to the latest answer.
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { useAiConnect } from '../../AiConnectProvider.tsx';
 import { ConnectRing } from '../../ConnectRing.tsx';
@@ -18,14 +19,12 @@ import { ConnectStep } from './ConnectStep.tsx';
 import { freeEnded, FreeInvitation, FreeLeft } from './FreeAnswers.tsx';
 import { offersPlan, PlanOffer } from './PlanOffer.tsx';
 import { useActionAttribute } from './moduleAnalytics.ts';
-import { ArrowIcon } from './icons.tsx';
+import { ArrowIcon, DownIcon } from './icons.tsx';
+import { followsAnswer, jumpBehavior, jumpInterrupted, showsJumpToLatest } from './jumpToLatest.ts';
 import { TurnBody } from './TurnBody.tsx';
 import type { TurnView } from './TurnBody.tsx';
 import { endedFree } from './useModuleChat.ts';
 import type { ModuleChat } from './useModuleChat.ts';
-
-// How close to the bottom, in pixels, the visitor counts as following the answer.
-const FOLLOW_DISTANCE = 56;
 
 interface QuestionProps {
   text: string;
@@ -114,26 +113,84 @@ export function AnswerError({ error, onRetry }: { error: string; onRetry: () => 
   );
 }
 
+// A streaming answer grows past a jump's target, so its travel can end short of the end with no
+// scroll event left to say so. Once the travel has had its time, settle at the end, unless the
+// visitor took the log back or jumped again meanwhile.
+function settleAfterJump(
+  logRef: RefObject<HTMLDivElement | null>,
+  jumping: RefObject<boolean>,
+  jumps: RefObject<number>,
+  following: RefObject<boolean>,
+) {
+  const jump = ++jumps.current;
+  window.setTimeout(() => {
+    const log = logRef.current;
+    if (jumping.current && jumps.current === jump && log && following.current) {
+      jumping.current = false;
+      log.scrollTop = log.scrollHeight;
+    }
+  }, 700);
+}
+
 // Keeps the log scrolled to its end while the visitor reads at the bottom, and lets them scroll up.
-// An empty conversation stays at its top, where its heading is.
+// An empty conversation stays at its top, where its heading is. A visitor who scrolled away is
+// `away`, which shows the jump-to-latest button; the jump scrolls back and following resumes. The
+// jump's own scroll events do not count as the visitor leaving, and the instant follow does not cut
+// its travel short.
 function useFollowAnswer(logRef: RefObject<HTMLDivElement | null>, chat: ModuleChat) {
   const following = useRef(true);
+  const jumping = useRef(false);
+  const jumps = useRef(0);
+  const lastTop = useRef(0);
+  const [away, setAway] = useState(false);
   const asked = chat.turns.length + (chat.pendingQuestion ? 1 : 0);
+  const [seenAsked, setSeenAsked] = useState(asked);
+  if (seenAsked !== asked) {
+    setSeenAsked(asked);
+    setAway(false);
+  }
   useEffect(() => {
     following.current = true;
+    jumping.current = false;
   }, [asked]);
   useEffect(() => {
     const log = logRef.current;
-    if (log && asked > 0 && following.current) {
+    if (log && asked > 0 && following.current && !jumping.current) {
       log.scrollTop = log.scrollHeight;
     }
   });
-  return () => {
+  const onScroll = () => {
     const log = logRef.current;
-    if (log) {
-      following.current = log.scrollHeight - log.scrollTop - log.clientHeight < FOLLOW_DISTANCE;
+    if (!log) {
+      return;
+    }
+    if (jumpInterrupted(jumping.current, lastTop.current, log.scrollTop)) {
+      jumping.current = false;
+    }
+    lastTop.current = log.scrollTop;
+    if (jumping.current) {
+      jumping.current = !followsAnswer(log);
+      return;
+    }
+    following.current = followsAnswer(log);
+    setAway(showsJumpToLatest(asked, log));
+  };
+  const jumpToLatest = () => {
+    const log = logRef.current;
+    if (!log) {
+      return;
+    }
+    following.current = true;
+    setAway(false);
+    const behavior = jumpBehavior(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    jumping.current = behavior === 'smooth';
+    lastTop.current = log.scrollTop;
+    log.scrollTo({ top: log.scrollHeight, behavior });
+    if (jumping.current) {
+      settleAfterJump(logRef, jumping, jumps, following);
     }
   };
+  return { onScroll, away, jumpToLatest };
 }
 
 // Marks the log with `data-scrolls` while it overflows, which no CSS selector can tell, for the inline chat's rule in
@@ -178,37 +235,45 @@ export interface ConversationProps extends TurnView {
 }
 
 export function Conversation({ chat, intro, suggestions, ...view }: ConversationProps) {
-  const { state } = useAiConnect();
+  const { moduleMessages, state } = useAiConnect();
   const offersPlans = offersPlan(chat.refusal, state);
   const invites = chat.turns.length > 0 && !chat.pendingQuestion && freeEnded(state);
   const logRef = useRef<HTMLDivElement>(null);
-  const onScroll = useFollowAnswer(logRef, chat);
+  const { onScroll, away, jumpToLatest } = useFollowAnswer(logRef, chat);
   useScrollsMark(logRef);
   const attachments = useMemo(() => attachmentsSoFar(chat.turns), [chat.turns]);
   const empty = chat.turns.length === 0 && !chat.pendingQuestion;
   return (
-    <div ref={logRef} className="aic-log" role="log" aria-busy={chat.busy} onScroll={onScroll}>
-      {empty ? <EmptyConversation intro={intro} suggestions={suggestions} onPick={chat.ask} /> : null}
-      <ol className="aic-turns">
-        {chat.turns.map((turn, index) => (
-          <li key={index} className="aic-turn">
-            <Question text={turn.question} attachments={turn.attachments} unread={turn.unread} />
-            <TurnBody turn={turn} view={view} stopped={Boolean(turn.stopped)} linkAllowed={chat.linkAllowed}
-              live={chat.busy && index === chat.turns.length - 1} attachments={attachments[index]} />
-          </li>
-        ))}
-        {chat.pendingQuestion ? (
-          <li className="aic-turn">
-            <Question text={chat.pendingQuestion.text} attachments={chat.pendingQuestion.attachments} />
-            <ConnectStep pending />
-          </li>
+    <div className="aic-log-wrap">
+      <div ref={logRef} className="aic-log" role="log" aria-busy={chat.busy} onScroll={onScroll}>
+        {empty ? <EmptyConversation intro={intro} suggestions={suggestions} onPick={chat.ask} /> : null}
+        <ol className="aic-turns">
+          {chat.turns.map((turn, index) => (
+            <li key={index} className="aic-turn">
+              <Question text={turn.question} attachments={turn.attachments} unread={turn.unread} />
+              <TurnBody turn={turn} view={view} stopped={Boolean(turn.stopped)} linkAllowed={chat.linkAllowed}
+                live={chat.busy && index === chat.turns.length - 1} attachments={attachments[index]} />
+            </li>
+          ))}
+          {chat.pendingQuestion ? (
+            <li className="aic-turn">
+              <Question text={chat.pendingQuestion.text} attachments={chat.pendingQuestion.attachments} />
+              <ConnectStep pending />
+            </li>
+          ) : null}
+        </ol>
+        {chat.turns.length > 0 && !chat.busy && !chat.pendingQuestion ? <FreeLeft /> : null}
+        {invites ? <FreeInvitation /> : null}
+        {offersPlans ? <PlanOffer onActive={chat.retry} weekUsed={chat.refusal === 'free_week_used'} /> : null}
+        {chat.error && !offersPlans && !(invites && endedFree(chat.refusal)) ? (
+          <AnswerError error={chat.error} onRetry={chat.retry} />
         ) : null}
-      </ol>
-      {chat.turns.length > 0 && !chat.busy && !chat.pendingQuestion ? <FreeLeft /> : null}
-      {invites ? <FreeInvitation /> : null}
-      {offersPlans ? <PlanOffer onActive={chat.retry} weekUsed={chat.refusal === 'free_week_used'} /> : null}
-      {chat.error && !offersPlans && !(invites && endedFree(chat.refusal)) ? (
-        <AnswerError error={chat.error} onRetry={chat.retry} />
+      </div>
+      {away ? (
+        <button type="button" className="aic-jump-latest" data-live={chat.busy || undefined}
+          aria-label={moduleMessages.jumpToLatest} title={moduleMessages.jumpToLatest} onClick={jumpToLatest}>
+          <DownIcon />
+        </button>
       ) : null}
     </div>
   );
