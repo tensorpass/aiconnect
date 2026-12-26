@@ -43,6 +43,14 @@ export const NewChatIcon = () => (
   </Stroke>
 );
 
+// An arrow down into a tray: the conversation downloaded as a file.
+export const DownloadIcon = () => (
+  <Stroke size={18}>
+    <path d="M12 4v10M7.5 10 12 14.5 16.5 10" />
+    <path d="M4.5 16.5v2A2.5 2.5 0 0 0 7 21h10a2.5 2.5 0 0 0 2.5-2.5v-2" />
+  </Stroke>
+);
+
 export const SearchIcon = () => (
   <Stroke size={18}><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.2-4.2" /></Stroke>
 );
