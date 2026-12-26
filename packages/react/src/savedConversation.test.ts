@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import type { ChatMessage, WebAccountId } from '@tensorpass/aiconnect';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import {
-  belongsTo, claimConversation, conversationKey, forgetSaved, keepOpen, keptConversation,
+  belongsTo, claimConversation, conversationKey, forgetConversation, forgetSaved, keepOpen, keptConversation,
   readConversation, reopens, storedText, tabStorage, writeConversation,
 } from './savedConversation.ts';
 import type { SavedConversation } from './savedConversation.ts';
@@ -230,6 +230,20 @@ test('a second chat of the page under a key already held keeps none and is repor
   releaseOther?.();
   claimConversation(SHOP)?.();
   assert.equal(errors.mock.callCount(), 1);
+});
+
+test('New chat keeps the module open', () => {
+  const storage = mapStorage();
+  writeConversation(SHOP, { turns: [turn('Which book?', 'Try Piranesi.')], exchanges: [exchange('Which book?',
+    'Try Piranesi.')], open: true, account: 'openrouter' }, storage);
+  forgetConversation(SHOP, storage);
+  assert.deepEqual(readConversation(SHOP, storage), { turns: [], exchanges: [], open: true, account: null });
+  assert.equal(reopens(SHOP, false, storage), true, 'the next page opens it again');
+  forgetConversation(SHOP, storage);
+  assert.equal(reopens(SHOP, false, storage), true, 'a second New chat keeps it open too');
+  keepOpen(SHOP, false, storage);
+  forgetConversation(SHOP, storage);
+  assert.equal(storage.values.size, 0, 'a closed module leaves nothing behind');
 });
 
 test('a module opens again only when the visitor left it open and it does not cover the page', () => {

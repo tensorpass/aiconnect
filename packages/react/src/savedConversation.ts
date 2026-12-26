@@ -207,6 +207,16 @@ export function forgetSaved(key: string, storage: Storage | null = tabStorage())
   attempt(() => storage?.removeItem(key));
 }
 
+// Forgets the conversation kept under `key` for New chat, and keeps whether the module is open: the visitor left it
+// open, and it opens again on the next page, as it does without New chat.
+export function forgetConversation(key: string, storage: Storage | null = tabStorage()): void {
+  const open = readConversation(key, storage)?.open === true;
+  forgetSaved(key, storage);
+  if (open) {
+    keepOpen(key, true, storage);
+  }
+}
+
 // A new conversation's id: 12 random bytes in hexadecimal.
 export function newConversationId(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(16).padStart(2, '0')).join('');

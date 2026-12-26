@@ -35,8 +35,8 @@ import type { Dispatch, RefObject, SetStateAction } from 'react';
 import { answeringState, createChatGuard, forgetConversationTasks } from '@tensorpass/aiconnect';
 import type { AiConnect, ChatGuard, ChatMessage, ConnectionState, GuardPolicy } from '@tensorpass/aiconnect';
 import {
-  belongsTo, claimConversation, conversationKey, forgetSaved, keptConversation, newConversationId, readConversation,
-  webSignInOf, writeConversation,
+  belongsTo, claimConversation, conversationKey, forgetConversation, forgetSaved, keptConversation, newConversationId,
+  readConversation, webSignInOf, writeConversation,
 } from './savedConversation.ts';
 import type { Answerer, ChatVariant, SavedConversation } from './savedConversation.ts';
 import type { RunningAnswer } from './chatRun.ts';
@@ -303,7 +303,8 @@ export function useKeptConversation(kept: KeptChat): {
     // It belongs to whoever answers it from now on, under an id of its own.
     keptForRef.current = undefined;
     if (key && ownsRef.current) {
-      forgetSaved(key);
+      // The module stays open where the visitor left it, so the next page opens it again.
+      forgetConversation(key);
       if (conversationRef.current) {
         forgetConversationTasks(conversationRef.current);
       }
