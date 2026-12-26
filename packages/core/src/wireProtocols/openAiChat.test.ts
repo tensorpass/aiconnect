@@ -98,6 +98,64 @@ test('a web search and functions outside tools are refused with a 400, where the
   assert.equal(read.tools, undefined);
 });
 
+test('user messages that name two people reach the model with each name before its text, so the two stay apart', () => {
+  const user = (name: string | undefined, content: unknown) => ({ role: 'user', name, content });
+  const shifts = (first: string, second: string) => openAiChat.read({
+    messages: [
+      user(first, 'I can cover Friday.'), user(second, 'I can cover Monday.'), user(undefined, 'Who covers Friday?'),
+    ],
+  }, URL_CHAT).request.messages;
+  assert.deepEqual(shifts('Alice', 'Bob'), [
+    { role: 'user', content: 'Alice: I can cover Friday.' },
+    { role: 'user', content: 'Bob: I can cover Monday.' },
+    { role: 'user', content: 'Who covers Friday?' },
+  ]);
+  assert.notDeepEqual(shifts('Bob', 'Alice'), shifts('Alice', 'Bob'));
+  const image = { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBO' } };
+  const messages = [
+    user('Alice', [{ type: 'text', text: 'This one?' }, image]),
+    user('Bob', [image, { type: 'text', text: 'Or this?' }]),
+  ];
+  const png = { type: 'image', url: 'data:image/png;base64,iVBO' };
+  assert.deepEqual(openAiChat.read({ messages }, URL_CHAT).request.messages, [
+    { role: 'user', content: [{ type: 'text', text: 'Alice: This one?' }, png] },
+    { role: 'user', content: [{ type: 'text', text: 'Bob:' }, png, { type: 'text', text: 'Or this?' }] },
+  ]);
+  assert.throws(() => openAiChat.read({ messages: [user('Alice', 'Hi'), user(42 as never, 'Hi')] }, URL_CHAT), {
+    status: 400, message: 'The field messages.name of the request is not a text',
+  });
+});
+
+test('one named user and the names of instructions, assistant turns and tool results read as before', () => {
+  const calls = ['search', 'reserve'].map((name, index) => ({
+    id: `call_${index}`, type: 'function', function: { name, arguments: '{}' },
+  }));
+  const messages = [
+    { role: 'system', name: 'shop', content: 'Be brief.' },
+    { role: 'developer', content: 'Answer in English.' },
+    { role: 'user', name: 'Alice', content: 'Find a calm book and keep it' },
+    { role: 'assistant', name: 'books', content: null, tool_calls: calls },
+    { role: 'tool', tool_call_id: 'call_0', name: 'search', content: 'Piranesi' },
+    { role: 'tool', tool_call_id: 'call_1', name: 'reserve', content: 'Kept' },
+    { role: 'assistant', name: 'orders', content: 'Piranesi is kept for you.' },
+    ...[null, '', undefined, 'Alice'].map((name) => ({ role: 'user', name, content: 'Thanks' })),
+  ];
+  assert.deepEqual(openAiChat.read({ messages, tools: TOOLS }, URL_CHAT).request.messages, [
+    { role: 'system', content: 'Be brief.' },
+    { role: 'system', content: 'Answer in English.' },
+    { role: 'user', content: 'Find a calm book and keep it' },
+    {
+      role: 'assistant',
+      content: '',
+      toolCalls: [{ id: 'call_0', name: 'search', arguments: {} }, { id: 'call_1', name: 'reserve', arguments: {} }],
+    },
+    { role: 'tool', toolCallId: 'call_0', name: 'search', content: 'Piranesi' },
+    { role: 'tool', toolCallId: 'call_1', name: 'reserve', content: 'Kept' },
+    { role: 'assistant', content: 'Piranesi is kept for you.' },
+    ...Array.from({ length: 4 }, () => ({ role: 'user', content: 'Thanks' })),
+  ]);
+});
+
 test('a tool message\'s text parts reach the model a part to a line, so `42` and `17` do not read as `4217`', () => {
   const call = { id: 'call_1', type: 'function', function: { name: 'search', arguments: '{}' } };
   const messages = [
