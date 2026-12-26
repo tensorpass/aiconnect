@@ -186,6 +186,8 @@ export class AiConnect {
   private walletMissing = false;
   // The state the wallet made, once it answered: `sourceState` reads it with the web accounts' state.
   private walletState: ConnectionState | null = null;
+  // The connect requests the wallet has not answered yet.
+  private openConnects = 0;
   // The question `carryQuestion` keeps, and the listeners of `onCarriedQuestion` until the client reads the
   // question a hand over carried.
   private carried = '';
@@ -281,10 +283,17 @@ export class AiConnect {
     // Connecting the wallet picks it: once the site is connected, the wallet answers.
     this.web.choose(false);
     this.setWalletState({ status: 'connecting' });
+    this.openConnects += 1;
     try {
       this.apply(wallet, (await wallet.request('connect', this.linkParams)) as WalletLink);
     } catch (error) {
-      this.setWalletState(connectError(error));
+      // The visitor can ask again while a request is open, so a refusal counts only when no other request is open
+      // and none has connected the site.
+      if (this.openConnects === 1 && this.walletState?.status !== 'connected') {
+        this.setWalletState(connectError(error));
+      }
+    } finally {
+      this.openConnects -= 1;
     }
   }
 
