@@ -1,6 +1,6 @@
 // Unit tests of the Anthropic Messages protocol on its own: the tool choices the wallet refuses, the system messages
-// among the messages, the images of a tool result, and the errors in Anthropic's shape. The SDKs that speak the
-// protocol are tested through the fetch in sdkCompatibility.test.ts and sdkToolImages.test.ts.
+// among the messages, the images of a tool result, the context of a document, and the errors in Anthropic's shape. The
+// SDKs that speak the protocol are tested through the fetch in sdkCompatibility.test.ts and sdkToolImages.test.ts.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -130,6 +130,25 @@ test('a tool result carries its text and its images as parts, and one marked as 
   const pdf = { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: 'JVBERi0' } };
   assert.throws(() => result({ content: [pdf] }), {
     status: 400, message: 'AI Wallet does not take files inside tool results',
+  });
+});
+
+test('the context of a document reaches the model as a text just before its file', () => {
+  const source = { type: 'base64', media_type: 'application/pdf', data: 'JVBERi0' };
+  const content = (...documents: Record<string, unknown>[]) => {
+    const blocks = documents.map((fields) => ({ type: 'document', source, ...fields }));
+    return read({ messages: [{ role: 'user', content: blocks }] }).request.messages[0].content;
+  };
+  const file = (name: string) => ({ type: 'file', url: 'data:application/pdf;base64,JVBERi0', name });
+  const context = 'Replaced on 1 December.';
+  assert.deepEqual(content({ title: 'Prices', context }, { title: 'Menu', context: null }), [
+    { type: 'text', text: 'About the document "Prices": Replaced on 1 December.' }, file('Prices'), file('Menu'),
+  ]);
+  assert.deepEqual(content({ context }), [
+    { type: 'text', text: 'About the next document: Replaced on 1 December.' }, file('attachment'),
+  ]);
+  assert.throws(() => content({ context: 7 }), {
+    status: 400, message: 'The field document.context of the request is not a text',
   });
 });
 

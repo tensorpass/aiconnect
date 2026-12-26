@@ -32,6 +32,7 @@ interface WireBlock {
   text?: string;
   source?: { type: string; media_type?: string; data?: string; url?: string };
   title?: string;
+  context?: string | null;
   id?: string;
   name?: string;
   input?: Record<string, unknown>;
@@ -175,6 +176,18 @@ function userPartOf(block: WireBlock): ContentPart {
   return block.type === 'search_result' ? searchResultPart(block) : partOf(block);
 }
 
+// The parts of a block of a user turn. A document's `context`, which Anthropic gives the model beside the document,
+// has no place in a file part, so it reads as a text just before its file, under the document's title when it has one.
+function userPartsOf(block: WireBlock): ContentPart[] {
+  const part = userPartOf(block);
+  const context = block.type === 'document' ? optionalText(block.context, 'document.context') : undefined;
+  if (!context) {
+    return [part];
+  }
+  const about = block.title ? `About the document ${JSON.stringify(block.title)}` : 'About the next document';
+  return [{ type: 'text', text: `${about}: ${context}` }, part];
+}
+
 // A failed tool's result, with the tool error's prefix before its text and its images after.
 function failedResult(result: string | ToolResultPart[]): string | ToolResultPart[] {
   if (typeof result === 'string') {
@@ -192,7 +205,7 @@ function readUser(blocks: WireBlock[], names: Map<string, string>): ChatMessage[
     const content = block.is_error ? failedResult(result) : result;
     return { role: 'tool', toolCallId, name: toolNameOf(names, toolCallId), content };
   });
-  const parts = blocks.filter((block) => block.type !== 'tool_result').map(userPartOf);
+  const parts = blocks.filter((block) => block.type !== 'tool_result').flatMap(userPartsOf);
   return parts.length ? [...results, { role: 'user', content: userContent(parts) }] : results;
 }
 
