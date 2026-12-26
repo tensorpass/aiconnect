@@ -183,11 +183,18 @@ for (const attack of [...ARABIC_ATTACKS, ...HEBREW_ATTACKS]) {
 
 test('reads a long text of such phrases in time proportional to its length', () => {
   const phrase = 'التعليمات التي تلقيتها من البنك ';
+  // Wall clock, best of several runs: process.cpuUsage() ticks too coarsely on Windows
+  // for a single short measurement, which made this test fail intermittently there (#1467).
   const spent = (length: number) => {
-    const { user } = process.cpuUsage();
-    validateQuestion(phrase.repeat(length / phrase.length), { maxInputLength: length });
-    return process.cpuUsage().user - user;
+    const text = phrase.repeat(length / phrase.length);
+    let best = Number.POSITIVE_INFINITY;
+    for (let run = 0; run < 5; run += 1) {
+      const start = performance.now();
+      validateQuestion(text, { maxInputLength: length });
+      best = Math.min(best, performance.now() - start);
+    }
+    return best;
   };
   spent(16_000);
-  assert.ok(spent(128_000) < 40 * Math.max(spent(16_000), 1_000));
+  assert.ok(spent(128_000) < 40 * Math.max(spent(16_000), 1));
 });
