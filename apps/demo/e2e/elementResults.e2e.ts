@@ -374,3 +374,39 @@ test('the cards leave with New chat, and come back on the next page and when the
   await chat.getByRole('button', { name: 'New chat' }).click();
   await expect(chat.locator('.shelf')).toHaveCount(0);
 });
+
+test('the cards draw again when locale changes, and unchanged markup keeps its focus', async ({ page }) => {
+  const chat = await openChat(page);
+  await chat.evaluate((target) => Object.assign(target, {
+    renderToolResults: (turn: { tools: { result: string | null }[] }) => {
+      if (!turn.tools.some((tool) => tool.result)) {
+        return null;
+      }
+      const button = document.createElement('button');
+      button.className = 'shelf';
+      button.textContent = target.getAttribute('locale') === 'ar' ? 'اطلب' : 'Order';
+      return button;
+    },
+  }));
+  await ask(chat, 'A calm book');
+  await streamAll(page);
+  await expect(chat.locator('.aic-answer')).toHaveText(ANSWER);
+  await expect(shelves(chat)).toHaveText(['Order']);
+  await chat.evaluate((element) => element.setAttribute('locale', 'ar'));
+  await expect(shelves(chat)).toHaveText(['اطلب']);
+  await expect(shelves(chat)).toHaveCount(1);
+
+  await chat.evaluate((target) => Object.assign(target, {
+    renderToolResults: () => {
+      const note = document.createElement('input');
+      note.className = 'shelf';
+      note.setAttribute('aria-label', 'Note');
+      return note;
+    },
+  }));
+  const note = chat.getByRole('textbox', { name: 'Note' });
+  await note.focus();
+  await expect(note).toBeFocused();
+  await chat.evaluate((element) => element.setAttribute('locale', 'fr'));
+  await expect(note).toBeFocused();
+});

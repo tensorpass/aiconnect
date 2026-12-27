@@ -4,7 +4,8 @@
 // in by inheritance. The `approval` property takes a whole approval policy, with rules whose `when` is a function and
 // the site's `verifyAction` and `requestCosign` for its `verify` and `cosign` rules, and wins over the `approval`
 // attribute, which takes a mode alone. The `renderToolResults` property draws a turn's tool results as the page's own
-// cards (pageResults.tsx). A child the page gives `slot="footer"` is drawn
+// cards (pageResults.tsx), redrawing them when `locale` changes while unchanged markup keeps its place. A child the
+// page gives `slot="footer"` is drawn
 // at the module's foot, under the question box, with the page's own styles, before the TensorPass credit the
 // `credit` attribute draws.
 // Every element of the page shares one connection to the visitor's AI.
@@ -103,7 +104,12 @@ export abstract class ModuleElement extends HTMLElement {
     this.#root = null;
   }
 
-  attributeChangedCallback(): void {
+  attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void {
+    // A page whose card reads `locale` expects its existing cards to follow a language switch; PageCard keeps the
+    // DOM node in place whenever the callback returns identical markup.
+    if (name === 'locale' && oldValue !== newValue && this.#renderToolResults) {
+      this.#results = pageResults(this, this.#renderToolResults);
+    }
     this.render();
   }
 
