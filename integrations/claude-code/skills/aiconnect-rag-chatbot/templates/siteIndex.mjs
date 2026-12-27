@@ -21,27 +21,29 @@ const STOP_WORDS = new Set([
   'la', 'le', 'les', 'un', 'une', 'pour', 'que', 'qui', 'sur', 'dans', 'par', 'pas', 'vous', 'nous', 'je',
   'את', 'של', 'על', 'עם', 'זה', 'מה', 'איך', 'יש', 'לא', 'גם', 'או',
 ]);
-const HEBREW_PREFIXES = /^[והבלמשכ](?=[֐-׿]{3,})/u;
 // Three letters at least stay before the ending, so "hanya" (only) and "punya" (to have) are left whole.
 const INDONESIAN_ENDING = /(?<=\p{L}{3})nya$/u;
+// What a passage scores for the other form of a word, against 1 for the word as the query writes it.
+const OTHER_FORM_WEIGHT = 0.5;
+const HEBREW_PREFIXES = /^[והבלמשכ](?=[֐-׿]{3,})/u;
+
+// The words of a text in lower case, accents removed.
+function wordsOf(text) {
+  const plain = String(text).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('ı', 'i');
+  return plain.match(/[\p{L}\p{N}]+/gu) ?? [];
+}
 
 // Words as the index stores them: lower case, accents removed, an English plural reduced to its singular,
-// in Hebrew the word with and without its one letter prefix (ה, ו, ב, ל, מ, ש, כ), and in Indonesian the word with
-// and without its ending "-nya" ("the" or "its"), so "harga" (price) and "harganya" (the price) find each other.
+// and in Hebrew the word with and without its one letter prefix (ה, ו, ב, ל, מ, ש, כ).
 // The Turkish "ı" is a letter without an accent to remove, and its capital "I" becomes "i", so it is stored as "i".
 /** @param {string} text @returns {string[]} */
 export function tokenize(text) {
-  const plain = String(text).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('ı', 'i');
-  const words = plain.match(/[\p{L}\p{N}]+/gu) ?? [];
-  return words.flatMap((word) => {
+  return wordsOf(text).flatMap((word) => {
     if (STOP_WORDS.has(word) || word.length < 2) {
       return [];
     }
     if (HEBREW_PREFIXES.test(word)) {
       return [word, word.replace(HEBREW_PREFIXES, '')];
-    }
-    if (INDONESIAN_ENDING.test(word)) {
-      return [word, ...singularForms(word.replace(INDONESIAN_ENDING, ''))];
     }
     return singularForms(word);
   });
@@ -174,15 +176,45 @@ function score(index, passage, terms) {
   }, 0);
 }
 
+// An Indonesian word without its ending "-nya" ("the" or "its"), or with it: "harganya" (the price) and "harga" (price).
+function otherForms(word) {
+  if (INDONESIAN_ENDING.test(word)) {
+    return tokenize(word.replace(INDONESIAN_ENDING, ''));
+  }
+  return /^\p{L}{3,}$/u.test(word) ? [`${word}nya`] : [];
+}
+
+// The terms of a query, each with the other forms of its word that the site holds. The index keeps every word as it is
+// written, because the ending does not always leave the same word: "biasanya" (usually) is not "biasa" (ordinary), and
+// the Turkish "Romanya" (Romania) is not "Roma" (Rome).
+function queryTerms(index, query) {
+  const terms = new Map();
+  for (const word of wordsOf(query)) {
+    for (const term of tokenize(word)) {
+      const others = otherForms(word).filter((other) => Object.hasOwn(index.documentFrequency, other));
+      terms.set(term, [...(terms.get(term) ?? []), ...others]);
+    }
+  }
+  return [...terms];
+}
+
+// A word counts once, by its best form, so a passage that holds both forms does not count it twice.
+function queryScore(index, passage, terms) {
+  return terms.reduce((sum, [term, others]) => sum + Math.max(
+    score(index, passage, [term]),
+    ...others.map((other) => OTHER_FORM_WEIGHT * score(index, passage, [other])),
+  ), 0);
+}
+
 // The best passages for a query, one per page section, each with its page address.
 /** @param {SiteIndex} index @param {string} query @param {number} [limit] @returns {Passage[]} */
 export function searchIndex(index, query, limit = 5) {
-  const terms = [...new Set(tokenize(query))];
+  const terms = queryTerms(index, query);
   if (!terms.length) {
     return [];
   }
   return index.passages
-    .map((passage) => ({ passage, score: score(index, passage, terms) }))
+    .map((passage) => ({ passage, score: queryScore(index, passage, terms) }))
     .filter((hit) => hit.score > 0)
     .sort((left, right) => right.score - left.score)
     .slice(0, limit)

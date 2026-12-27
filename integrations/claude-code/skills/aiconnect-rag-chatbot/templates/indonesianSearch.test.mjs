@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildIndex, searchIndex, tokenize } from './siteIndex.mjs';
+import { buildIndex, searchIndex } from './siteIndex.mjs';
 
 // Whether a search for `query` finds a page that holds only `text`.
 function finds(text, query) {
@@ -20,11 +20,43 @@ test('an Indonesian word finds the page that writes it with "-nya", and the reve
 });
 
 test('a short word that only ends in "nya" stays whole', () => {
-  for (const word of ['hanya', 'punya', 'tanya', 'Kenya']) {
-    assert.deepEqual(tokenize(word), [word.toLowerCase()]);
+  for (const [word, start] of [['hanya', 'ha'], ['punya', 'pu'], ['tanya', 'ta'], ['Kenya', 'Ke']]) {
+    assert.ok(!finds(`${start} 2026`, word), `"${word}" does not find "${start}"`);
   }
 });
 
 test('two different Indonesian words stay apart', () => {
   assert.ok(!finds('Harganya Rp150.000', 'ongkir'));
+});
+
+// The addresses a search returns, the best first, from pages given as an address and a text.
+function search(pages, query) {
+  const index = buildIndex(Object.entries(pages).map(([url, text]) => ({ url, title: '', text })));
+  return searchIndex(index, query).map((hit) => hit.url);
+}
+
+test('a common word ending in "-nya" does not push out the word that matters', () => {
+  const coffees = Array.from({ length: 34 }, (_, number) => [`/kopi-${number}`, `Kopi nomor ${number} dari Jawa.`]);
+  const found = search({
+    '/garansi': 'Garansi mesin berlaku satu tahun.',
+    '/jam': 'Biasanya toko buka jam 9.',
+    '/libur': 'Biasanya kami libur hari Minggu.',
+    '/kirim': 'Biasanya paket tiba besok.',
+    '/bayar': 'Biasanya pelanggan bayar tunai.',
+    '/stok': 'Biasanya stok datang hari Senin.',
+    ...Object.fromEntries(coffees),
+  }, 'garansi biasanya');
+  assert.equal(found[0], '/garansi');
+});
+
+test('the page that writes the word as the query does comes first', () => {
+  const found = search({
+    '/roma': 'Roma mağazamız hafta içi her gün açıktır, pazar günleri ise kapalıdır ve randevu gerekir.',
+    '/kargo': 'Romanya kargo 5 gün.',
+    '/iade': 'Romanya iade ücretsiz.',
+    '/vergi': 'Romanya vergi dahil.',
+    '/bayi': 'Romanya bayi listesi.',
+    '/destek': 'Romanya destek hattı.',
+  }, 'roma');
+  assert.equal(found[0], '/roma');
 });
