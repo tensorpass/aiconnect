@@ -1,3 +1,5 @@
+// Production: use shared storage (Redis, Upstash or similar) instead of the in-memory Map, since the
+// counts reset on restart and each process keeps its own counters and address cap.
 // A fixed window rate limit per visitor address for the site's MCP server. It keeps its counts in the
 // process memory, which fits one server process; a site running several copies keeps them in a shared
 // store (Redis, its database) with the same window and limit. The memory it takes is bounded: it counts
