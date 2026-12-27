@@ -216,3 +216,57 @@ test('a call the visitor stops while its connection is lost still rejects with t
   await source.listTools();
   await assert.rejects(source.callTool('place_order', {}, { signal: stop.signal }));
 });
+
+function timedFetch(deadlineMs: number) {
+  return (input: string | URL, init?: RequestInit) => {
+    const deadline = AbortSignal.timeout(deadlineMs);
+    const signal = init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
+    return fetch(input, { ...init, signal });
+  };
+}
+
+for (const [name, server] of SERVERS) {
+  test(`an order ${name} placed reads as interrupted when the site fetch times out`, async (context) => {
+    const shop = shopServer({ ...server, lose: () => {} });
+    const source = new McpToolSource(await listening(shop.http, context), 'shop', { fetch: timedFetch(50) });
+    await source.listTools();
+    assert.equal(await source.callTool('place_order', {}), INTERRUPTED);
+    assert.equal(shop.placed(), 1, 'the call is not sent again');
+  });
+}
+
+test('a site fetch that times out once while an order runs leaves one order, not two', async (context) => {
+  let answers = 0;
+  const shop = shopServer({ revision: LEGACY, lose: (response, answer) => {
+    answers += 1;
+    if (answers > 1) {
+      answerJson(response, answer);
+    }
+  } });
+  const tools = new McpToolSource(await listening(shop.http, context), 'shop', { fetch: timedFetch(50) });
+  const messages: ChatMessage[] = [{ role: 'user', content: 'Order one Piranesi' }];
+  const added = await runConversation({ session: orderingSession(), tools, messages });
+  assert.equal(shop.placed(), 1);
+  assert.equal(added.at(-1)?.content, 'Shall I check your order?');
+});
+
+test('a call the visitor stops while the site fetch has a deadline still rejects with the stop', async (context) => {
+  const stop = new AbortController();
+  const shop = shopServer({ revision: LEGACY, lose: () => {
+    stop.abort();
+  } });
+  const source = new McpToolSource(await listening(shop.http, context), 'shop', { fetch: timedFetch(500) });
+  await source.listTools();
+  await assert.rejects(source.callTool('place_order', {}, { signal: stop.signal }));
+});
+
+test('a call whose handshake times out in the site fetch stays an error with no order placed', async (context) => {
+  const http = createServer((request, response) => {
+    if (request.method !== 'POST') {
+      response.writeHead(405).end();
+    }
+  });
+  const source = new McpToolSource(await listening(http, context), 'shop', { fetch: timedFetch(50) });
+  await assert.rejects(source.callTool('place_order', {}), (error: Error) => (
+    !error.message.includes('interrupted')));
+});
