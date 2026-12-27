@@ -6,7 +6,6 @@
 
 import { toolError } from '@tensorpass/aiconnect';
 import type { ToolSource } from '@tensorpass/aiconnect';
-import type { McpToolSource } from '@tensorpass/aiconnect/mcp';
 import { BOOK_TOOLS } from './bookCatalog.ts';
 import { ORDER_TOOL, PLACE_ORDER, readOrder } from './bookOrder.ts';
 import type { BookOrder } from './bookOrder.ts';
@@ -32,14 +31,19 @@ export const shopTools: ToolSource = {
 };
 
 const ACTIONS = new Set([REFUND_ORDER, DELETE_ORDER, EMPTY_CART]);
-let actions: McpToolSource | undefined;
-// The import stays dynamic, so Vite keeps this MCP client and its schema library out of the bundle a visit that
-// never asks for a refund, a deletion or an emptied cart loads.
-const actionSource = async () => {
-  if (!actions) {
-    const { McpToolSource } = await import('@tensorpass/aiconnect/mcp');
-    actions = new McpToolSource('/api/shop-actions', 'bookshop');
-  }
+let actions: Promise<ToolSource> | undefined;
+
+// The MCP client loads on the first question asked with the second factor on, as the modules load theirs, so the
+// playground's first load carries neither the client nor its schema library. A failed load is forgotten, so the next
+// question loads the client again.
+const actionSource = () => {
+  actions ??= import('@tensorpass/aiconnect/mcp').then(
+    ({ McpToolSource }) => new McpToolSource('/api/shop-actions', 'bookshop'),
+    (error) => {
+      actions = undefined;
+      throw error;
+    },
+  );
   return actions;
 };
 

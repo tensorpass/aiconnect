@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
-import { McpToolSource } from '@tensorpass/aiconnect/mcp';
+import { McpToolSource } from '@tensorpass/aiconnect';
 import { handleMcp } from './bookshop.ts';
 
 const server = createServer((request, response) => void handleMcp(request, response));
