@@ -36,6 +36,9 @@ const MODEL = 'free';
 const PASS_MARGIN_MS = 30_000;
 // How long the page keeps a refusal the gateway sent without `retry-after`.
 const REFUSAL_KEPT_MS = 60 * 60_000;
+// How long the page keeps the count the gateway sent: the 24 hours of the free answers. Past them the answers it
+// counted no longer count, so a later page asks the gateway again instead of showing the count of an earlier day.
+const COUNT_KEPT_MS = 24 * 60 * 60_000;
 // How long the challenge and the pass may each take to answer, so that a request that hangs does not hold later ones.
 const PASS_REQUEST_MS = 30_000;
 // The gateway's refusal of a visitor whose free answers are used.
@@ -296,7 +299,7 @@ export class FreeAnswers {
       return;
     }
     this.left = left;
-    this.keep({ siteKey: this.siteKey, left });
+    this.keep({ siteKey: this.siteKey, left, until: this.now() + COUNT_KEPT_MS });
     this.onChange();
   }
 
@@ -310,8 +313,8 @@ export class FreeAnswers {
     this.onChange();
   }
 
-  // The count and the refusal an earlier page of the site kept. A refusal past its `until` is forgotten, and the
-  // gateway says again what is left. A refusal of this page only stays for the page's life.
+  // The count and the refusal an earlier page of the site kept. A refusal or a count past its `until` is forgotten, and
+  // the gateway says again what is left. A refusal of this page only stays for the page's life.
   private readKept(): void {
     const kept = this.readStorage();
     if (!kept || kept.siteKey !== this.siteKey) {
@@ -324,6 +327,11 @@ export class FreeAnswers {
       this.ended = null;
       this.left = null;
       this.storage?.removeItem(FREE_ANSWERS_KEY);
+    } else if ((kept.until ?? 0) <= this.now()) {
+      this.storage?.removeItem(FREE_ANSWERS_KEY);
+      if (!this.ended) {
+        this.left = null;
+      }
     } else if (!this.ended) {
       this.left = kept.left;
     }

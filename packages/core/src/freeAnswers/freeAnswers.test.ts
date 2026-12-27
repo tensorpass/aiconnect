@@ -151,6 +151,28 @@ test('a refusal of the gateway ends the free answers with its code until its ret
   assert.ok(free.state()?.session);
 });
 
+test('a count kept by an earlier page is forgotten once the 24 hours of the free answers have passed', async () => {
+  let now = Date.now();
+  const storage = mapStorage();
+  const played: Played = { left: 3, calls: [] };
+  const free = new FreeAnswers({ gateway: GATEWAY, siteKey: SITE_KEY, onChange: () => undefined,
+    fetch: gateway(played), storage, now: () => now });
+  await free.state()!.session!.chat(question);
+  await free.state()!.session!.chat(question);
+  assert.equal(free.state()?.left, 1);
+
+  now += 60 * 60_000;
+  const nextHour = new FreeAnswers({ gateway: GATEWAY, siteKey: SITE_KEY, onChange: () => undefined,
+    fetch: gateway(played), storage, now: () => now });
+  assert.equal(nextHour.state()?.left, 1);
+
+  now += 3 * 24 * 60 * 60_000;
+  const later = new FreeAnswers({ gateway: GATEWAY, siteKey: SITE_KEY, onChange: () => undefined,
+    fetch: gateway({ left: 3, calls: [] }), storage, now: () => now });
+  assert.equal(later.state()?.left, null);
+  assert.equal(storage.getItem(FREE_ANSWERS_KEY), null);
+});
+
 test('a pass the gateway no longer takes is replaced once', async () => {
   const played: Played = { left: 3, calls: [] };
   const { free } = freeAnswers(played);
