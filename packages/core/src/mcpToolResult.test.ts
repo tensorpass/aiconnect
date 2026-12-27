@@ -57,6 +57,23 @@ test('an address in a value the Python SDK sends twice stays a link the answer m
   }
 });
 
+test('blocks a typed Python tool sends again as structured content are read once, with no base64 in the text', () => {
+  const text = { type: 'text' as const, text: 'Piranesi' };
+  const image = { type: 'image' as const, data: BYTES, mimeType: 'image/png' };
+  // Version 1 of the official Python SDK writes the fields a block leaves out as null.
+  const copy = (block: object) => ({ ...block, annotations: null, _meta: null });
+  const list = { content: [text, image], structuredContent: { result: [copy(text), copy(image)] } };
+  const one = { content: [image], structuredContent: copy(image) };
+  const drawn = { type: 'image', url: `data:image/png;base64,${BYTES}` };
+  assert.deepEqual(toolResultContent(list, true), [text, drawn]);
+  assert.deepEqual(toolResultContent(one, true), [drawn]);
+  assert.equal(toolResultText(list), toolResultText({ content: list.content }));
+  assert.equal(toolResultText(one), toolResultText({ content: one.content }));
+  // A copy that says more than its block stays.
+  const more = { content: [text], structuredContent: { ...copy(text), copies: 3 } };
+  assert.deepEqual(JSON.parse(toolResultText(more)).structuredContent, more.structuredContent);
+});
+
 test('structured content that holds more than the text blocks is kept beside them', () => {
   const content = [{ type: 'text' as const, text: 'Open' }];
   for (const structuredContent of [{ result: ['Open', null] }, { result: [['Open']] }, { result: 'Open', until: 18 }]) {

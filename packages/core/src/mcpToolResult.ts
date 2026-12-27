@@ -55,9 +55,29 @@ function mirrors(block: ContentBlock, structured: unknown): boolean {
   }
 }
 
-// The structured content the model still needs: none when a text block already holds it.
+// Whether `copy` is `value` written again. A field `copy` adds counts only when it holds a value, since the Python SDK
+// writes the fields a block leaves out as null.
+function isCopy(copy: unknown, value: unknown): boolean {
+  if (typeof copy !== 'object' || copy === null || typeof value !== 'object' || value === null) {
+    return copy === value;
+  }
+  const [copied, original] = [copy as Record<string, unknown>, value as Record<string, unknown>];
+  return Array.isArray(copy) === Array.isArray(value)
+    && Object.keys({ ...original, ...copied }).every((key) => isCopy(copied[key] ?? null, original[key] ?? null));
+}
+
+// Whether the structured content is the blocks written again. Version 1 of the official Python SDK sends it for a tool
+// typed to return content blocks: the block itself, or `{"result": [blocks]}` for a list. An image's base64 would
+// reach the model a second time there, as text.
+function copiesBlocks(structured: unknown, content: ContentBlock[]): boolean {
+  return content.length > 0
+    && (isCopy(structured, { result: content }) || (content.length === 1 && isCopy(structured, content[0])));
+}
+
+// The structured content the model still needs: none when a text block already holds it, or when it is the blocks.
 function unmirrored({ content = [], structuredContent }: ResultContent): unknown {
   return structuredContent === undefined || content.some((block) => mirrors(block, structuredContent))
+    || copiesBlocks(structuredContent, content)
     ? undefined
     : structuredContent;
 }
