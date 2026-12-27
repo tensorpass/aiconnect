@@ -74,6 +74,23 @@ test('blocks a typed Python tool sends again as structured content are read once
   assert.deepEqual(JSON.parse(toolResultText(more)).structuredContent, more.structuredContent);
 });
 
+test('a link in a text block a typed Python tool sends twice stays a link the answer may give', () => {
+  const url = 'https://books.example/emma';
+  const copy = (text: string) => ({ type: 'text', text, annotations: null, _meta: null });
+  for (const texts of [[url], ['Emma', url], [JSON.stringify({ url }), JSON.stringify({ url: `${url}/2` })]]) {
+    const content = texts.map((text) => ({ type: 'text' as const, text }));
+    const result = { content, structuredContent: { result: texts.map(copy) } };
+    assert.ok(linkAllowed(url, { toolResults: [toolResultText(result)] }), JSON.stringify(texts));
+  }
+});
+
+test('an image from a tool typed ImageContent | None is read once', () => {
+  const image = { type: 'image' as const, data: BYTES, mimeType: 'image/png' };
+  const result = { content: [image], structuredContent: { result: { ...image, annotations: null, _meta: null } } };
+  assert.equal(toolResultContent(result, true).length, 1);
+  assert.ok(!toolResultText(result).includes(BYTES));
+});
+
 test('structured content that holds more than the text blocks is kept beside them', () => {
   const content = [{ type: 'text' as const, text: 'Open' }];
   for (const structuredContent of [{ result: ['Open', null] }, { result: [['Open']] }, { result: 'Open', until: 18 }]) {
