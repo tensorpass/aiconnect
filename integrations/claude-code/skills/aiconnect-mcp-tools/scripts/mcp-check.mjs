@@ -9,6 +9,7 @@
 // valid arguments. The exit code is 0 when every rule holds and every call answers as expected.
 
 import { readFile } from 'node:fs/promises';
+import { heldAddresses } from './heldAddresses.mjs';
 import { longNumbers } from './longNumbers.mjs';
 import { createMcpClient } from './mcpClient.mjs';
 
@@ -93,12 +94,20 @@ async function runCall(client, call) {
   const outcome = outcomeOf(answer);
   const expected = call.expect ?? (outcome === 'failure' ? 'results' : outcome);
   const long = longNumbers(answer.text);
-  const ok = outcome === expected && answer.text.length <= MAX_RESULT_BYTES && !long.length;
+  const held = heldAddresses(answer.text);
+  const ok = outcome === expected && answer.text.length <= MAX_RESULT_BYTES && !long.length && !held.length;
   const preview = (answer.text || JSON.stringify(answer.error)).replace(/\s+/g, ' ').slice(0, 160);
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${call.tool} ${JSON.stringify(call.args ?? {})}  ${outcome}, `
     + `${answer.text.length} bytes, ${Date.now() - started} ms\n      ${preview}`);
   if (long.length) {
     console.log(`      ${call.tool} returns ${long.join(', ')}, too long for JavaScript to hold exactly: use shorter ids`);
+  }
+  if (held.length) {
+    const shown = held.map((field) => `${field.at}: ${JSON.stringify(field.value.slice(0, 80))}`).join(', ');
+    console.log(`      ${call.tool} returns ${shown}, an address the answer guard holds back: an answer that copies it`
+      + ` stops, since a field counts as the tool's own only when the whole string is one address that starts with`
+      + ` http:// or https://. Return every web address as a whole address that starts with https://, and an email`
+      + ` address bare rather than as a mailto: link`);
   }
   return ok;
 }
