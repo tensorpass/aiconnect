@@ -146,7 +146,10 @@ function wireResponseFormat(format?: ResponseFormat) {
     return { type: 'json_object' };
   }
   const { name = SCHEMA_NAME, schema, strict } = format;
-  return { type: 'json_schema', json_schema: { name, schema, strict } };
+  // Both OpenAI readers can carry guidance for the answer separately from the schema's own description.
+  const description = 'description' in format && typeof format.description === 'string'
+    ? format.description : undefined;
+  return { type: 'json_schema', json_schema: { name, schema, strict, description } };
 }
 
 // Fields left undefined are dropped by the JSON encoding.

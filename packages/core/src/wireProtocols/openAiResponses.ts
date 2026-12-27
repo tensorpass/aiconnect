@@ -42,7 +42,7 @@ interface InputPart {
 }
 
 interface TextSettings {
-  format?: { type: string; name?: string; schema?: JsonSchema; strict?: boolean };
+  format?: { type: string; name?: string; description?: string; schema?: JsonSchema; strict?: boolean };
 }
 
 interface InputItem {
@@ -327,7 +327,8 @@ function readFormat(format: NonNullable<ResponsesBody['text']>['format']): Respo
   }
   if (format.type === 'json_schema') {
     const schema = requiredObject(format.schema, 'text.format.schema');
-    return { type: 'json', name: format.name, schema, strict: format.strict };
+    const { name, description, strict } = format;
+    return { type: 'json', name, schema, strict, ...(typeof description === 'string' ? { description } : {}) };
   }
   throw unsupported(`the ${format.type} response format`);
 }

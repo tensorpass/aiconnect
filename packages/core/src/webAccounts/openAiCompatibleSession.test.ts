@@ -4,6 +4,9 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createOpenAI } from '@ai-sdk/openai';
+import { generateText, jsonSchema, Output } from 'ai';
+import { createWalletFetch } from '../wireProtocols/walletFetch.ts';
 import { runConversation } from '../toolLoop.ts';
 import type { ChatStart, ToolSource } from '../types.ts';
 import { webSession } from './openAiCompatibleSession.ts';
@@ -53,6 +56,35 @@ const TEXT_ANSWER = [
   { choices: [{ delta: { content: 'Piranesi.' }, finish_reason: 'stop' }] },
   { choices: [], usage: { prompt_tokens: 12, completion_tokens: 3, prompt_tokens_details: { cached_tokens: 2 } } },
 ];
+
+// Two dates have the same schema. Only the format's description tells the provider which one to return.
+for (const route of ['responses', 'chat'] as const) {
+  test(`the Vercel AI SDK's output description reaches the web account through ${route}`, async () => {
+    const descriptions = ['Return the order date', 'Return the delivery date', undefined];
+    const { fetch, calls } = played(descriptions.map(() => stream([
+      { choices: [{ delta: { content: '{"date":"2026-12-17"}' }, finish_reason: 'stop' }] },
+    ])));
+    const session = webSession(config(fetch));
+    const openai = createOpenAI({
+      apiKey: 'aiwallet',
+      fetch: createWalletFetch(async () => ({ status: 'connected', providerName: 'OpenRouter', session })),
+    });
+    const schema = {
+      type: 'object', description: 'One date', required: ['date'], additionalProperties: false,
+      properties: { date: { type: 'string', description: 'Use YYYY-MM-DD' } },
+    } satisfies Parameters<typeof jsonSchema>[0];
+    for (const description of descriptions) {
+      await generateText({
+        model: openai[route]('gpt-4o'), maxRetries: 0, prompt: 'Ordered 2026-12-17, arriving 2026-12-22.',
+        output: Output.object({ name: 'OrderDate', description, schema: jsonSchema(schema) }),
+      });
+    }
+    assert.deepEqual(calls.map(({ body }) => body.response_format), descriptions.map((description) => ({
+      type: 'json_schema',
+      json_schema: { name: 'OrderDate', schema, strict: true, ...(description === undefined ? {} : { description }) },
+    })));
+  });
+}
 
 test('a chat streams its text after naming who answers, and returns the whole answer with its usage', async () => {
   const { fetch, calls } = played([stream(TEXT_ANSWER)]);
