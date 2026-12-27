@@ -33,7 +33,7 @@ import { withLastStepInstructions } from './lastStep.ts';
 import { answerCallArguments, isArgumentObject } from './toolArguments.ts';
 import { toolError } from './toolError.ts';
 import {
-  NOT_AN_OBJECT, interruptedResultOf, resumeWaiting, runAllowedCall, runToolCall, waitingCalls,
+  NOT_AN_OBJECT, interruptedResultOf, isAllowedAnyway, resumeWaiting, runAllowedCall, runToolCall, waitingCalls,
 } from './toolLoopCalls.ts';
 import type { ResumedWait } from './toolLoopCalls.ts';
 import { toolResultsForModel } from './toolResults.ts';
@@ -410,7 +410,8 @@ function unheldResults(calls: ToolCall[]): ChatMessage[] {
 
 // The calls the conversation's last answer holds with no result, as a page that loaded while they ran leaves them.
 // The source's `resume` says at once which ones it holds: each of those passes the approval gate and gets its result
-// from the source. Every other call, and every call when the source has no `resume`, gets the interrupted result with
+// from the source, but for a call the visitor allowed anyway, which passed no gate when it ran and gets its result with
+// none. Every other call, and every call when the source has no `resume`, gets the interrupted result with
 // no card, since the tool may have acted.
 async function answerWaitingCalls(run: ConversationRun,
   catalog: (source: ToolSource) => Promise<ToolDefinition[]>): Promise<void> {
@@ -421,9 +422,18 @@ async function answerWaitingCalls(run: ConversationRun,
     const resumed = tools ? resumeWaiting(tools, waiting, run, failed.signal) : new Map<string, null>();
     const held = waiting.filter((call) => resumed.get(call.id));
     run.added.push(...unheldResults(waiting.filter((call) => !resumed.get(call.id))));
-    if (tools && held.length > 0) {
+    const allowed = held.filter((call) => isAllowedAnyway(call, messages));
+    const gated = held.filter((call) => !allowed.includes(call));
+    if (tools) {
+      for (const call of allowed) {
+        const result = await runToolCall(tools, call, run, { resumed: resumed.get(call.id)?.waited });
+        run.options.guard?.remember([result]);
+        run.added.push(result);
+      }
+    }
+    if (tools && gated.length > 0) {
       const definitions = await untilStopped(catalog(tools), run.signal);
-      run.added.push(...await answerToolCalls(run, held, { source: tools, definitions }, resumed));
+      run.added.push(...await answerToolCalls(run, gated, { source: tools, definitions }, resumed));
     }
   } catch (error) {
     // The waits already started would otherwise go on after the turn has rejected. A reason that is no `AbortError`

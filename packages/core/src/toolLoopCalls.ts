@@ -31,6 +31,8 @@ async function keptResult(result: string | ToolResultPart[], images: boolean): P
 interface CallRun {
   approvalToken?: string;
   resumed?: Promise<string | ToolResultPart[]>;
+  // The id the conversation holds the call under, when it differs from the id the hooks see.
+  callId?: string;
 }
 
 // A call an earlier run left without a result, which the source holds: the wait for its result, and the controller
@@ -86,7 +88,7 @@ export function waitingCalls(messages: ChatMessage[]): ToolCall[] {
 // again before the tool starts, since the hook may stop the run: a call stopped before `onToolCall` never started, as
 // the chat's record reads it, and one stopped by the hook reads as started with no result.
 export async function runToolCall(tools: ToolSource, call: ToolCall, run: ConversationRun,
-  { approvalToken, resumed }: CallRun = {}): Promise<ToolMessage> {
+  { approvalToken, resumed, callId = call.id }: CallRun = {}): Promise<ToolMessage> {
   const { options: hooks, signal } = run;
   const images = hooks.toolImages === true;
   signal?.throwIfAborted();
@@ -95,7 +97,7 @@ export async function runToolCall(tools: ToolSource, call: ToolCall, run: Conver
   let content: string | ToolResultPart[];
   try {
     const { conversationId } = hooks;
-    const callOptions = { signal, images, callId: call.id, ...(approvalToken ? { approvalToken } : {}),
+    const callOptions = { signal, images, callId, ...(approvalToken ? { approvalToken } : {}),
       ...(conversationId && { conversationId }) };
     const result = await untilStopped(resumed ?? tools.callTool(call.name, call.arguments, callOptions), signal);
     content = await untilStopped(keptResult(result, images), signal);
@@ -107,10 +109,25 @@ export async function runToolCall(tools: ToolSource, call: ToolCall, run: Conver
   return { role: 'tool', toolCallId: call.id, name: call.name, content };
 }
 
+// Whether a call an earlier run left waiting is one the visitor allowed anyway: the run added it under the id of a call
+// of the conversation with the allowed suffix, with that call's tool and arguments. The visitor already allowed it
+// once the safety check blocked it, so once the page loads again its result comes from the source with no gate, as its
+// run had none: the classifier would block it again and cancel the task the visitor allowed.
+export function isAllowedAnyway(call: ToolCall, messages: readonly ChatMessage[]): boolean {
+  if (!call.id.endsWith(ALLOWED_SUFFIX)) {
+    return false;
+  }
+  const blockedId = call.id.slice(0, -ALLOWED_SUFFIX.length);
+  const sameArguments = JSON.stringify(call.arguments);
+  return messages.some((message) => message.role === 'assistant' && message.toolCalls?.some((each) =>
+    each.id === blockedId && each.name === call.name && JSON.stringify(each.arguments) === sameArguments));
+}
+
 // The call a safety check blocked and the visitor allowed anyway, run once with the arguments the visitor saw. The
 // conversation already holds the block under the call's id, so the run adds the call again under an id of its own,
-// which providers require to be unique, while the interface's hooks see the call it showed. A call whose arguments are
-// not an object runs nothing and reads the refusal, as it does in an answer (toolLoop.ts).
+// which providers require to be unique, while the interface's hooks see the call it showed. The source runs it under
+// that id too, so a task it records is found again under the id a page that loads later finds waiting. A call whose
+// arguments are not an object runs nothing and reads the refusal, as it does in an answer (toolLoop.ts).
 export async function runAllowedCall(run: ConversationRun, tools: ToolSource, call: ToolCall): Promise<void> {
   const sent = { ...call, id: `${call.id}${ALLOWED_SUFFIX}` };
   run.added.push({ role: 'assistant', content: '', toolCalls: [sent] });
@@ -119,7 +136,7 @@ export async function runAllowedCall(run: ConversationRun, tools: ToolSource, ca
     return;
   }
   run.watch?.toolCalled();
-  const result = await runToolCall(tools, call, run);
+  const result = await runToolCall(tools, call, run, { callId: sent.id });
   run.options.guard?.remember([result]);
   run.added.push({ ...result, toolCallId: sent.id });
   if (run.approvalMemory) {
