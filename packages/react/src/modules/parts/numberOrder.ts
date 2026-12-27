@@ -38,6 +38,10 @@ const HOME_PHONE = /^0[1-9]\d*([ -])\d{2,}(?:\1\d{2,})*$/;
 const PHONE_ABROAD =
   /^(?:\+\d+|(?:\+[17]|(?:\+|00)[2-689]\d{1,2})[ -][1-9]\d*(?:([ -])\d{2,}(?:\1\d{2,})*)?)$/;
 
+// Kuwait, Qatar, Bahrain and Oman write a phone number at home as two groups of four digits, with no 0 before them.
+// Two years side by side, as in `2025 2026`, have this form too, so a pair that starts with 19 or 20 stays in the text.
+const GULF_PHONE = /^(?!19|20)[1-79]\d{3} \d{4}$/;
+
 // Fewer digits may be a date, such as `01-12-2026`, and more are a phone number with another number after it, such as
 // `021 63 12 45 24`. So 11 digits, or 13 with a country code, are one number only when the last four or more stand
 // together, as in Egypt's `010 1234 5678`.
@@ -77,7 +81,7 @@ export function numbersApart(runs: InlineRun[]): InlineRun[] {
         && !JOINED_BEFORE.test(text.charAt(index - 1)) && !JOINED_AFTER.test(text.charAt(after))
         && (HEBREW.test(letter)
           ? isPhone(number) && !HYPHENS_ALONE.test(number)
-          : isPhone(number) || GROUPED_AMOUNT.test(number))
+          : isPhone(number) || GULF_PHONE.test(number) || GROUPED_AMOUNT.test(number))
       ) {
         pieces.push({ kind: 'text', text: text.slice(end, index) }, { kind: 'text', text: number, isolated: true });
         end = after;

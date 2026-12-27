@@ -69,6 +69,16 @@ test('the written forms of the numbering plans are phone numbers', () => {
   }
 });
 
+test('the eight digits of a Gulf phone number are cut out whole, with no country code before them', () => {
+  // Kuwait, Qatar, Bahrain and Oman.
+  for (const phone of ['2245 1234', '9912 3456', '4412 3456', '1712 3456', '7912 3456']) {
+    assert.deepEqual(isolated(`اتصل بنا على ${phone} يوميا`), [phone]);
+  }
+  assert.deepEqual(isolated('هاتف 2245 1234 أو واتساب 9912 3456'), ['2245 1234', '9912 3456']);
+  assertStays(['2025 2026', '1999 2000', '2245 1234 10', '1234 5678 9012 3456', '2245-1234', '5000-6000']);
+  assert.deepEqual(isolated('מחיר 2245 1234'), []);
+});
+
 test('an amount grouped by spaces is cut out whole, with its decimals', () => {
   for (const amount of ['12 900', '1 250,50', '1 250.5', '1 234 567', '5 200']) {
     assert.deepEqual(isolated(`السعر ${amount} دج`), [amount]);
