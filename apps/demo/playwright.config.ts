@@ -1,6 +1,6 @@
 // The demo's end to end tests, on the demo's dev server with no wallet installed: what a visitor without AI
 // Wallet is offered on each device. The wallet's own end to end tests run in the wallet's repository. Phones
-// are emulated in Chromium from Playwright's device list, since the step reads the user agent alone.
+// use Playwright's device profiles where tests exercise the phone layout or user agent.
 
 import { defineConfig } from '@playwright/test';
 
@@ -16,6 +16,11 @@ export default defineConfig({
   // A test left with .only would skip every other test, so CI refuses it.
   forbidOnly: Boolean(process.env.CI),
   reporter: 'list',
-  use: { baseURL: ORIGIN, browserName: 'chromium', trace: 'retain-on-failure' },
+  use: { baseURL: ORIGIN, trace: 'retain-on-failure' },
+  projects: [
+    { name: 'chromium', use: { browserName: 'chromium' } },
+    { name: 'firefox', use: { browserName: 'firefox' } },
+    { name: 'webkit', use: { browserName: 'webkit' } },
+  ],
   webServer: { command: `vite --port ${PORT} --strictPort`, url: ORIGIN, reuseExistingServer: false },
 });

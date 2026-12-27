@@ -85,7 +85,10 @@ test('a refund runs once the visitor types the authenticator code, and a wrong c
   expect(model.toolResult('r2')).toMatch(/the visitor declined this action, so it did not run/);
 });
 
-test('a passkey from Chrome\'s virtual authenticator registers, then confirms a refund', async ({ page, context }) => {
+test('a passkey from Chrome\'s virtual authenticator registers, then confirms a refund', async ({
+  browserName, page, context,
+}) => {
+  test.skip(browserName !== 'chromium', 'The virtual authenticator uses Chromium DevTools.');
   const cdp = await context.newCDPSession(page);
   await cdp.send('WebAuthn.enable');
   const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: {

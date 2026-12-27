@@ -5,6 +5,7 @@
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { pressTab } from './keyboard.ts';
 
 const PRESSES = 8;
 
@@ -27,7 +28,7 @@ test('Tab and Shift and Tab go round the connect window and never leave it', asy
   await openWindow(page);
   for (const key of ['Tab', 'Shift+Tab']) {
     for (let press = 0; press < PRESSES; press += 1) {
-      await page.keyboard.press(key);
+      await pressTab(page, key === 'Shift+Tab');
       expect(await focusInCard(page), `${key} ${press + 1}`).toBe(true);
     }
   }
@@ -35,13 +36,13 @@ test('Tab and Shift and Tab go round the connect window and never leave it', asy
 
 test('Shift and Tab from the card, which takes the focus on open, goes to its last control', async ({ page }) => {
   const { dialog } = await openWindow(page);
-  await page.keyboard.press('Shift+Tab');
+  await pressTab(page, true);
   await expect(dialog.getByRole('button', { name: 'How it works' })).toBeFocused();
 });
 
 test('Escape and the close button give the focus back to the button that opened the window', async ({ page }) => {
   const { opener, dialog } = await openWindow(page);
-  await page.keyboard.press('Tab');
+  await pressTab(page);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(opener).toBeFocused();

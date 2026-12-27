@@ -1,18 +1,13 @@
 // A control that leaves the page once used hands the focus it held to the module's field, as Stop does
 // (stopFocus.e2e.ts): a suggested question, Try again after a failed answer, Try again after the plans failed to
 // load, a file's Remove, and the dictation bar's Cancel and Done. Each is pressed from the keyboard. The gateway of
-// a signed in TensorPass account is played; the dictation hears Chromium's fake microphone and a played speech
+// a signed in TensorPass account is played; the dictation hears the browser's test microphone and a played speech
 // recognition that writes "A calm book".
 
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './microphoneTest.ts';
 import type { Locator, Page } from '@playwright/test';
 import { playGateway, signedIn, SITE_KEY } from './playedGateway.ts';
-
-// Chromium's fake microphone, granted to the page, for the dictation.
-test.use({
-  launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] },
-  permissions: ['microphone'],
-});
 
 // Moves the focus to the control and presses Enter on it, as a keyboard visitor does.
 async function pressFromKeyboard(control: Locator) {
@@ -100,7 +95,8 @@ test.describe('dictation', () => {
           setTimeout(() => this.onresult?.({ results }));
         }
         stop() {
-          setTimeout(() => this.onend?.());
+          // Keep transcription pending until the test has observed the disabled Done button.
+          Object.assign(window, { finishTranscription: () => this.onend?.() });
         }
         abort() {
           setTimeout(() => this.onend?.());
@@ -126,7 +122,11 @@ test.describe('dictation', () => {
 
       await dictate.click();
       await expect(page.locator('.aic-dictation-words')).toHaveText('A calm book');
-      await pressFromKeyboard(page.getByRole('button', { name: 'Done' }));
+      const done = page.getByRole('button', { name: 'Done' });
+      await pressFromKeyboard(done);
+      await expect(done).toBeDisabled();
+      await expect(done).toBeFocused();
+      await page.evaluate(() => (window as unknown as { finishTranscription: () => void }).finishTranscription());
       await expect(page.locator(field)).toHaveValue('A calm book');
       await expect(page.locator(field)).toBeFocused();
     });

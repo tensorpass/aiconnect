@@ -1,4 +1,4 @@
-// The ripple of the popup's floating button while the chat answers, read in Chromium's computed styles with the
+// The ripple of the popup's floating button while the chat answers, read in the browser's computed styles with the
 // visitor's motion preference emulated. The two rings are the button's ::before and ::after, which the reduced
 // motion rule's `.aic-fab *` does not match, so launchers.css names them: under reduced motion they stand still, and
 // without it they ripple. Reading the computed style catches a later rule that wins in the cascade.

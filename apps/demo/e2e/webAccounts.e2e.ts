@@ -98,7 +98,8 @@ async function playGateway(context: BrowserContext, played: Played, outcome: 'ap
 
 // Opens the connect window, checks the sign ins it offers in their order, and signs in to the account.
 async function signIn(page: Page, account: string, offered: string[]) {
-  await page.getByRole('button', { name: 'Connect your AI' }).click();
+  // Keyboard activation gives the opener focus even where clicking a button does not.
+  await page.getByRole('button', { name: 'Connect your AI' }).press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Connect your AI' });
   await expect(dialog.getByText('Use your ChatGPT, Claude or Gemini plan here')).toBeVisible();
   await expect(dialog.getByText('Or use an account here')).toBeVisible();

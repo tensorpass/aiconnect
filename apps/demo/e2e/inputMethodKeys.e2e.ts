@@ -10,6 +10,8 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
+test.skip(({ browserName }) => browserName !== 'chromium', 'IME events use Chromium DevTools.');
+
 const KEYS = {
   Enter: { code: 'Enter', windowsVirtualKeyCode: 13 },
   Escape: { code: 'Escape', windowsVirtualKeyCode: 27 },

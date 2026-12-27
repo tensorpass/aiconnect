@@ -7,7 +7,8 @@
 // beside the React modules, a popup of the script and the React panel share the page's hold, so closing the
 // panel first leaves the page held under the popup until the popup closes.
 
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './mobileTest.ts';
 import type { Locator, Page } from '@playwright/test';
 
 const FORMS = [
@@ -57,7 +58,8 @@ function rootStyle(page: Page) {
 }
 
 test.describe('on a phone of 360 pixels', () => {
-  test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
+  test.skip(({ browserName }) => browserName !== 'chromium', 'The touch swipe uses Chromium DevTools.');
+  test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, mobileEmulation: true });
 
   for (const { form, opener, layer } of FORMS) {
     test(`the ${form} holds the page behind it, and closing gives the page back`, async ({ page }) => {
@@ -104,7 +106,7 @@ test.describe('on a screen of 820 pixels', () => {
 // The React package of the playground and the elements script each carry their own copy of the lock, and the
 // visitor closes the React panel before the elements popup opened over it. Both copies share the page's hold.
 test.describe('on a phone of 360 pixels with the elements script beside the React modules', () => {
-  test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
+  test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, mobileEmulation: true });
 
   test('the page stays held until the module closed last closes, though it opened last', async ({ page }) => {
     await page.goto('/?module=panel');

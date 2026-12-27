@@ -13,9 +13,10 @@
 // that thinks for 3 minutes with its keepalives keeps its answer, with the page's clock moved on by Playwright.
 // After Block on Chrome's prompt to access apps on the device, played through the Permissions API, the step tells
 // the visitor how to allow the site and offers Use TensorPass again once they do.
-// Chrome on Android is emulated in Chromium from Playwright's device list.
+// Chrome on Android is emulated from Playwright's device list.
 
-import { devices, expect, test } from '@playwright/test';
+import { devices, expect } from '@playwright/test';
+import { phone, test } from './mobileTest.ts';
 import type { Page } from '@playwright/test';
 import { handOverOf, PlayedSquatter, PlayedTensorPassApp } from './playedTensorPassApp.ts';
 import type { PlayedOptions, PlayedRequest, RequestPlay } from './playedTensorPassApp.ts';
@@ -26,13 +27,7 @@ const PAGE = `${ORIGIN}/?module=inline`;
 const FIRST_PORT = 47760;
 const LINK = { connected: true, providerName: 'Claude', model: 'claude-sonnet-4-5' };
 
-test.use({
-  userAgent: PIXEL.userAgent,
-  viewport: PIXEL.viewport,
-  deviceScaleFactor: PIXEL.deviceScaleFactor,
-  isMobile: PIXEL.isMobile,
-  hasTouch: PIXEL.hasTouch,
-});
+test.use(phone(PIXEL));
 
 // The address the page opens: Chromium on a computer has no app for an intent address and stays on the page,
 // so the test reads the navigation the page asked for from the DevTools protocol.
@@ -140,6 +135,7 @@ function thinkerOf(thought: Promise<void>): RequestPlay {
 // The app of the hand over Use TensorPass makes on the page, with `options`, and the function that lets the chat
 // go on: its second half, or with `thinks` its whole answer.
 async function handOverToPlayedApp(page: Page, options: PlayedOptions, thinks = false) {
+  test.skip(test.info().project.use.browserName !== 'chromium', 'The intent navigation needs Chromium DevTools.');
   await page.goto(PAGE);
   const address = await handOverAddress(page, () => page.getByRole('button', { name: 'Use TensorPass' }).click());
   const handOver = handOverOf(address);

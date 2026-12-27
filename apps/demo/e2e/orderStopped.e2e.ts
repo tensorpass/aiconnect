@@ -5,7 +5,7 @@
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { playGateway, signedIn, SITE_KEY } from './playedGateway.ts';
+import { GATEWAY, playGateway, signedIn, SITE_KEY } from './playedGateway.ts';
 import type { PlayedAnswer, PlayedPlan, PlayedRequest } from './playedGateway.ts';
 
 const ORDER = { calls: [{ id: 'o1', name: 'place_order', arguments: { title: 'Piranesi' } }] };
@@ -107,17 +107,37 @@ test('an answer the visitor stopped after the order ran keeps the order', async 
   await reloadAndAsk(page, requests);
 });
 
+// Hold the second answer in the page. A network request held by a route can fail before pagehide
+// in Firefox and WebKit, which ends the answer before the page can save a running turn.
+async function holdOrderAnswer(page: Page) {
+  await page.addInitScript((endpoint) => {
+    const send = window.fetch;
+    let answers = 0;
+    window.fetch = async (...args) => {
+      const response = await send(...args);
+      if (response.url === endpoint) {
+        answers += 1;
+        if (answers === 2) {
+          return new Promise<Response>(() => undefined);
+        }
+      }
+      return response;
+    };
+  }, GATEWAY + '/v1/chat/completions');
+}
+
 test('an answer running as the visitor leaves the page after the order ran keeps the order', async ({
   page, context,
 }) => {
-  const { plan, requests } = playedShop('Your order 1 is placed.', true);
+  const { plan, requests } = playedShop('Your order 1 is placed.');
   await playGateway(context, plan);
   await signedIn(page);
+  await holdOrderAnswer(page);
   await askOrder(page);
+  await expect.poll(() => requests.some(ordered)).toBe(true);
   await expect(page.locator('.aic-tool[data-status="done"]')).toHaveCount(1);
   expect(await placedOrders(page)).toHaveLength(1);
   await page.goto('/approvals.html');
-  plan.hold = false;
   await page.goto(CHAT_PAGE);
   await expect(page.locator('.aic-question').first()).toHaveText(new RegExp(`${QUESTION}$`));
   await expect(page.locator('.aic-turn').last()).toContainText('Answer stopped');

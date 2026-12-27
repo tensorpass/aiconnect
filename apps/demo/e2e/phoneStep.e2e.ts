@@ -4,7 +4,8 @@
 // Android uses the TensorPass app (androidLocalConnection.e2e.ts). A question sent before the hand over to Safari
 // rides in the Safari link's fragment and comes back in Safari as a draft the visitor sends.
 
-import { devices, expect, test } from '@playwright/test';
+import { devices, expect } from '@playwright/test';
+import { phone, test } from './mobileTest.ts';
 import type { Page } from '@playwright/test';
 
 const IPHONE = devices['iPhone 15'];
@@ -13,15 +14,6 @@ const CHROME_IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) Apple
 const APP_LINK = 'https://tensorpass.app/open?url=';
 const ORIGIN = 'http://localhost:4615';
 const DRAFT = 'Cancel my last order';
-
-// Phones are emulated in Chromium, whatever browser the device list names.
-const phone = (device: typeof IPHONE, userAgent = device.userAgent) => ({
-  userAgent,
-  viewport: device.viewport,
-  deviceScaleFactor: device.deviceScaleFactor,
-  isMobile: device.isMobile,
-  hasTouch: device.hasTouch,
-});
 
 async function openConnectWindow(page: Page) {
   await page.goto('/');

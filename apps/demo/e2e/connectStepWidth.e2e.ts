@@ -4,7 +4,8 @@
 // chat and the search bar, in the five languages with Hebrew and Arabic from right to left, in the connect window,
 // on an iPhone browser that gets two links, on Android, and in the Web Components.
 
-import { devices, expect, test } from '@playwright/test';
+import { devices, expect } from '@playwright/test';
+import { phone, test } from './mobileTest.ts';
 import type { Locator, Page } from '@playwright/test';
 
 const COMPUTER = { width: 1280, height: 800 };
@@ -13,12 +14,6 @@ const CHROME_IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) Apple
 const LANGUAGES = ['en', 'fr', 'he', 'ar', 'zh'];
 
 type Form = 'popup' | 'panel' | 'page' | 'inline' | 'search';
-
-// Phones are emulated in Chromium, whatever browser the device list names.
-const phone = (device: typeof devices['iPhone 15'], userAgent = device.userAgent) => ({
-  userAgent, viewport: device.viewport, deviceScaleFactor: device.deviceScaleFactor, isMobile: device.isMobile,
-  hasTouch: device.hasTouch,
-});
 
 // Opens the module and shows its connection step. The search bar shows it once a question is sent.
 async function openStep(page: Page, form: Form, lang = 'en'): Promise<Locator> {
@@ -60,7 +55,7 @@ test.describe('on a computer', () => {
   test.use({ viewport: COMPUTER });
 
   for (const form of ['popup', 'panel', 'page', 'inline', 'search'] as const) {
-    test(`${form}: Add to Chrome fills the width of the sign in`, async ({ page }) => {
+    test(`${form}: the install link fills the width of the sign in`, async ({ page }) => {
       const card = await openStep(page, form);
       await expectOneColumn(installOf(card), signInOf(card));
     });

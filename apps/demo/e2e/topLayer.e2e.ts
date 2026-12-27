@@ -7,7 +7,8 @@
 // takes the whole screen, and Back and Escape close it. The layers the chat opens above itself show above it: the
 // lightbox of a question's image, and a modal <dialog> opened after it, as the connect window is.
 
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './mobileTest.ts';
 import type { Locator, Page } from '@playwright/test';
 
 const TRAPS = [
@@ -131,7 +132,7 @@ async function recordWatchers(page: Page) {
 }
 
 test.describe('on a phone of 360 pixels', () => {
-  test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
+  test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, mobileEmulation: true });
 
   for (const module of MODULES) {
     test(`the ${module.name} under a backdrop filter takes the whole screen, and Back and Escape close it`, async ({

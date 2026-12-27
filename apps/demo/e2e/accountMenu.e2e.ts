@@ -9,6 +9,7 @@
 import { expect, test } from '@playwright/test';
 import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { CORS } from './playedGateway.ts';
+import { pressTab } from './keyboard.ts';
 
 const WALLET_ANSWER = 'From the wallet.';
 const WEB_ANSWER = 'From OpenRouter.';
@@ -226,7 +227,7 @@ for (const { width, watcher } of [{ width: 1280, watcher: 'no close watcher' }, 
 
     await page.keyboard.press('Enter');
     await expect(items.first()).toBeFocused();
-    await page.keyboard.press('Tab');
+    await pressTab(page);
     await expect(page.getByRole('menu')).toHaveCount(0);
     await expect(page.locator('.aic-popup').getByRole('button', { name: 'Close' })).toBeFocused();
 

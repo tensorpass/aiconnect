@@ -1,17 +1,12 @@
-// The dictation under forced colours, such as Windows High Contrast, read in Chromium's computed styles with forced
+// The dictation under forced colours, such as Windows High Contrast, read in the browser's computed styles with forced
 // colours emulated. Forced colours give every background the canvas colour, so the waveform bars keep a system colour
 // of their own and the listening box turns its edge to the system's colour for a selected item (dictation.css), in
 // the inline chat and in the search bar. Reading the computed style catches a later rule that wins in the cascade.
-// The dictation hears Chromium's fake microphone and a played speech recognition.
+// The dictation hears the browser's test microphone and a played speech recognition.
 
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './microphoneTest.ts';
 import type { Page } from '@playwright/test';
-
-// Chromium's fake microphone, granted to the page, for the dictation.
-test.use({
-  launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] },
-  permissions: ['microphone'],
-});
 
 const MODULES = [
   { module: 'inline', box: '.aic-field' },
