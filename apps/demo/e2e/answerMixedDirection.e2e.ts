@@ -37,7 +37,7 @@ for (const [lang, { answer }] of Object.entries(ANSWERS)) {
     await page.keyboard.press('Enter');
     const shown = page.locator('.aic-answer');
     await expect(shown.locator('li')).toHaveCount(1);
-    for (const text of await shown.locator('p, bdi').all()) {
+    for (const text of await shown.locator('p, .aic-answer-heading, bdi').all()) {
       expect(await beginsAtRight(text), await text.textContent() ?? '').toBeGreaterThan(0);
     }
     await expect(shown.locator('ol')).toHaveCSS('direction', 'rtl');

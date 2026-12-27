@@ -79,7 +79,7 @@ test('a <br> breaks the line of a paragraph, a heading and a list item', () => {
   const lineBreak = { kind: 'text', text: '\n' };
   assert.deepEqual(answerBlocks('Open<br>daily\n\n## Menu<br/>today\n\n- 1 user<BR>5 GB'), [
     { kind: 'paragraph', runs: [{ kind: 'text', text: 'Open' }, lineBreak, { kind: 'text', text: 'daily' }] },
-    { kind: 'heading', runs: [{ kind: 'text', text: 'Menu' }, lineBreak, { kind: 'text', text: 'today' }] },
+    { kind: 'heading', level: 2, runs: [{ kind: 'text', text: 'Menu' }, lineBreak, { kind: 'text', text: 'today' }] },
     {
       kind: 'list', ordered: false, dir: 'ltr',
       items: [{ runs: [{ kind: 'text', text: '1 user' }, lineBreak, { kind: 'text', text: '5 GB' }] }],
@@ -128,7 +128,9 @@ test('a backslash stays where CommonMark draws it: escaped, closing a block, in 
   assert.deepEqual(paragraph('Road\\\n\nLagos')[0], [{ kind: 'text', text: 'Road\\' }]);
   assert.deepEqual(paragraph('Road\\\n| a | b |\n| - | - |')[0], [{ kind: 'text', text: 'Road\\' }]);
   assert.deepEqual(paragraph('Road\\'), [[{ kind: 'text', text: 'Road\\' }]]);
-  assert.deepEqual(answerBlocks('## Road\\\nLagos')[0], { kind: 'heading', runs: [{ kind: 'text', text: 'Road\\' }] });
+  assert.deepEqual(answerBlocks('## Road\\\nLagos')[0], {
+    kind: 'heading', level: 2, runs: [{ kind: 'text', text: 'Road\\' }],
+  });
   assert.deepEqual(answerBlocks('```\na\\\nb\n```'), [{ kind: 'code', language: '', text: 'a\\\nb' }]);
 });
 
@@ -203,12 +205,14 @@ test('a divider ends the paragraph or the list above it, and the list after it s
 });
 
 test('a line of = or - right under a paragraph makes the paragraph a heading, as CommonMark reads it', () => {
-  const heading = { kind: 'heading', runs: [{ kind: 'text', text: 'Shipping' }] };
   const after = { kind: 'paragraph', runs: [{ kind: 'text', text: 'Orders ship in 3 days.' }] };
-  for (const underline of ['---', '===', '-', '=', '-----  ', '   ===']) {
+  for (const [underline, level] of [
+    ['---', 2], ['===', 1], ['-', 2], ['=', 1], ['-----  ', 2], ['   ===', 1],
+  ] as const) {
+    const heading = { kind: 'heading', level, runs: [{ kind: 'text', text: 'Shipping' }] };
     assert.deepEqual(answerBlocks(`Shipping\n${underline}\nOrders ship in 3 days.`), [heading, after], underline);
   }
-  assert.deepEqual(answerBlocks('Two calm\nbooks\n==='), [{ kind: 'heading', runs: [
+  assert.deepEqual(answerBlocks('Two calm\nbooks\n==='), [{ kind: 'heading', level: 1, runs: [
     { kind: 'text', text: 'Two calm' },
     { kind: 'text', text: '\n' },
     { kind: 'text', text: 'books' },
@@ -252,7 +256,9 @@ test('while streaming, the hashes of a heading wait for its words', () => {
     assert.deepEqual(answerBlocks(`Shipping takes 3 days.\n\n${partial}`, true), [intro], partial);
     assert.deepEqual(answerBlocks(`Shipping takes 3 days.\n${partial}`, true), [intro], partial);
   }
-  assert.deepEqual(answerBlocks('## Returns', true), [{ kind: 'heading', runs: [{ kind: 'text', text: 'Returns' }] }]);
+  assert.deepEqual(answerBlocks('## Returns', true), [
+    { kind: 'heading', level: 2, runs: [{ kind: 'text', text: 'Returns' }] },
+  ]);
   // Seven hashes open no heading, `#42` is a word, and an answer that ends on its hashes shows them.
   for (const [text, streaming] of [['#######', true], ['#42', true], ['##', false]] as const) {
     assert.deepEqual(answerBlocks(text, streaming), [{ kind: 'paragraph', runs: [{ kind: 'text', text }] }], text);

@@ -51,3 +51,15 @@ test('the answer is closed to the browser\'s translator while it streams, and op
   assert.match(draw(text, false, true), /^<div class="aic-answer" translate="no">/);
   assert.doesNotMatch(draw(text), /translate=/);
 });
+
+test('each Markdown heading renders as a heading element at its level from h2 to h6', () => {
+  assert.match(draw('# Summary'), /<h2 class="aic-answer-heading">Summary<\/h2>/);
+  assert.match(draw('## Root cause'), /<h3 class="aic-answer-heading">Root cause<\/h3>/);
+  assert.match(draw('### Step 1'), /<h4 class="aic-answer-heading">Step 1<\/h4>/);
+  assert.match(draw('#### Notes'), /<h5 class="aic-answer-heading">Notes<\/h5>/);
+  assert.match(draw('##### Deep'), /<h6 class="aic-answer-heading">Deep<\/h6>/);
+  assert.match(draw('###### Deepest'), /<h6 class="aic-answer-heading">Deepest<\/h6>/);
+  assert.match(draw('Title\n==='), /<h2 class="aic-answer-heading">Title<\/h2>/);
+  assert.match(draw('Title\n---'), /<h3 class="aic-answer-heading">Title<\/h3>/);
+  assert.match(draw('## Piranesi هي الأنسب لك'), /<h3 class="aic-answer-heading" dir="rtl">Piranesi هي الأنسب لك<\/h3>/);
+});

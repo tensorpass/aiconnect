@@ -20,12 +20,12 @@
    (textDirection.ts), so its numbers stay in one column. A browser gives a list item the alignment of
    its parent as a fixed side (text-align: match-parent), which Safari and Chrome up to 133 at least
    resolve to "right" in a right to left module, so an item aligns to its own start. */
-.aic-answer p,
+.aic-answer :is(p, .aic-answer-heading),
 .aic-question {
   unicode-bidi: plaintext;
 }
 
-.aic-answer p[dir] {
+.aic-answer :is(p, .aic-answer-heading)[dir] {
   unicode-bidi: isolate;
 }
 
@@ -33,7 +33,7 @@
   text-align: start;
 }
 
-.aic-answer p {
+.aic-answer :is(p, .aic-answer-heading) {
   margin: 0;
   white-space: pre-wrap;
 }
@@ -41,7 +41,10 @@
 .aic-answer .aic-answer-heading {
   margin-block-start: 4px;
   color: var(--aic-ink);
+  font-family: inherit;
+  font-size: inherit;
   font-weight: 800;
+  line-height: inherit;
 }
 
 .aic-answer :is(strong, b) {

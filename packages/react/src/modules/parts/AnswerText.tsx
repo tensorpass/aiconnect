@@ -18,6 +18,9 @@ import type { Direction } from './textDirection.ts';
 
 type ListBlock = Extract<AnswerBlock, { kind: 'list' }>;
 
+// The chat frame uses h2 for its title, so answer headings start at h2 and map deeper levels up to h6.
+const HEADING_TAGS = ['h2', 'h3', 'h4', 'h5', 'h6'] as const;
+
 interface BlockProps {
   block: AnswerBlock;
   caret: ReactNode;
@@ -52,9 +55,12 @@ const Block = memo(function Block({ block, caret, around }: BlockProps) {
   if (block.kind === 'list') {
     return <AnswerList block={block} caret={caret} />;
   }
-  const className = block.kind === 'heading' ? 'aic-answer-heading' : undefined;
   const dir = around ? mixedDirection(block.runs, around) : block.dir;
-  return <p className={className} dir={dir}><Runs runs={block.runs} caret={caret} /></p>;
+  if (block.kind === 'heading') {
+    const Tag = HEADING_TAGS[Math.min(block.level - 1, HEADING_TAGS.length - 1)];
+    return <Tag className="aic-answer-heading" dir={dir}><Runs runs={block.runs} caret={caret} /></Tag>;
+  }
+  return <p dir={dir}><Runs runs={block.runs} caret={caret} /></p>;
 });
 
 // The list names one direction (listDirection in textDirection.ts), so its numbers or bullets stay in one column.

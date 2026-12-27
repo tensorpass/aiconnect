@@ -31,10 +31,12 @@ export interface ListItem {
   blocks?: AnswerBlock[];
 }
 
+export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
+
 export type AnswerBlock =
   // A paragraph or a heading names its direction where its first letter does not give it (nameMixedDirection).
   | { kind: 'paragraph'; runs: InlineRun[]; dir?: Direction }
-  | { kind: 'heading'; runs: InlineRun[]; dir?: Direction }
+  | { kind: 'heading'; level: HeadingLevel; runs: InlineRun[]; dir?: Direction }
   // A list's direction is that of the text above it, or of its own first letter (listDirection).
   | { kind: 'list'; ordered: boolean; start?: number; items: ListItem[]; dir?: 'rtl' | 'ltr' }
   | { kind: 'code'; language: string; text: string }
@@ -50,7 +52,7 @@ export type AnswerBlock =
 // The `s` flag lets a heading's words and a fence's info hold a lone `\r` or a line separator: without it `(.*)$`
 // failed on one at the end of a line and tried again from every split of the spaces or marks before it, 90 ms on a
 // line of 16,000 of them.
-const HEADING = /^\s*#{1,6}\s+(.*)$/s;
+const HEADING = /^\s*(#{1,6})\s+(.*)$/s;
 // A divider, as CommonMark reads one (a thematic break): three or more of the same mark, with spaces between
 // them or not, indented by three spaces at most. It is read before a list item, since `* * *` and `- - -`
 // start as bullets.
@@ -58,7 +60,7 @@ const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 // A line of `=` or of `-` with no space between them, right under a paragraph, makes that paragraph a
 // heading (a setext heading in CommonMark). It is read before the divider, since CommonMark gives `---`
 // under a paragraph to the heading.
-const UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/;
+const UNDERLINE = /^ {0,3}(?:(=+)|(-+))[ \t]*$/;
 // A fence of three backticks or tildes or more opens a code block, the first word after it naming the
 // code's language. A backtick fence's line holds no other backtick, as in CommonMark.
 const FENCE = /^([ \t]*)(\x60{3,}|~{3,})(.*)$/s;
@@ -95,9 +97,12 @@ function addLine(state: LinesState, line: string, above: string): void {
   const { blocks, afterBlank } = state;
   const last = blocks.at(-1);
   const inParagraph = last?.kind === 'paragraph' && !afterBlank;
-  if (inParagraph && UNDERLINE.test(line)) {
-    blocks[blocks.length - 1] = { kind: 'heading', runs: last.runs };
-    return;
+  if (inParagraph) {
+    const underline = UNDERLINE.exec(line);
+    if (underline) {
+      blocks[blocks.length - 1] = { kind: 'heading', level: underline[1] ? 1 : 2, runs: last.runs };
+      return;
+    }
   }
   if (RULE.test(line)) {
     blocks.push({ kind: 'rule' });
@@ -110,7 +115,8 @@ function addLine(state: LinesState, line: string, above: string): void {
   }
   const heading = HEADING.exec(line);
   if (heading) {
-    blocks.push({ kind: 'heading', runs: inlineRuns(withoutClosingHashes(heading[1])) });
+    const level = heading[1].length as HeadingLevel;
+    blocks.push({ kind: 'heading', level, runs: inlineRuns(withoutClosingHashes(heading[2])) });
     return;
   }
   const open = addItemLine(blocks, state.open, { text: line, above, afterBlank });

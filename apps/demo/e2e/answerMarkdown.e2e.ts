@@ -87,6 +87,7 @@ test('headings, recipe steps, cell breaks, nested emphasis, escapes and autolink
 
   const text = page.locator('.aic-answer');
   await expect(text.locator('.aic-answer-heading')).toHaveText('Shipping');
+  await expect(text.getByRole('heading', { level: 3, name: 'Shipping' })).toBeVisible();
   const steps = text.locator('ol > li');
   await expect(steps).toHaveCount(2);
   await expect(steps.nth(0)).toHaveText('Preheat\nSet the oven to 200°C.');
@@ -116,7 +117,7 @@ test('Arabic questions, headings and paragraphs align right, while Latin text st
   await page.addStyleTag({ content: 'li { text-align: left; }' });
   await ask(page, 'ما هي الخطوات اللازمة لإعداد هذه الوصفة في المنزل؟\nشكرا');
 
-  const blocks = page.locator('.aic-question, .aic-answer p, .aic-answer li');
+  const blocks = page.locator('.aic-question, .aic-answer p, .aic-answer .aic-answer-heading, .aic-answer li');
   await expect(blocks.last()).toHaveText('En français.');
   // Measure the last line's words, not the direction inherited from the module: unicode-bidi can draw them the
   // other way. The question's box fits its longest line, so only its short last line shows a side.
