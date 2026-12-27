@@ -7,7 +7,7 @@ import type { ToolResultPart } from '../types.ts';
 import { listedHost } from './answerLinks.ts';
 import type { GuardPolicy } from './policy.ts';
 
-const SALT_BYTES = 6;
+const SALT_BYTES = 16;
 
 export function newSalt(): string {
   const bytes = new Uint8Array(SALT_BYTES);

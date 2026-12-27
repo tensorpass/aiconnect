@@ -4,9 +4,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { linkAllowed } from './answerGuard.ts';
-import { systemPrompt } from './envelopes.ts';
+import { newSalt, systemPrompt } from './envelopes.ts';
 
 const SALT = 'a7b3f9e2c1d4';
+
+test('the salt is 16 random bytes written as 32 hex characters', () => {
+  const salt = newSalt();
+  assert.match(salt, /^[a-f0-9]{32}$/);
+  assert.notEqual(salt, newSalt());
+});
 
 // The prompt's rule about links, for a site that lists `hosts`.
 function linkRuleOf(hosts: string[]): string {
