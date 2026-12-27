@@ -121,6 +121,24 @@ test('without <main> or <article>, the body is kept without the site header and 
   assert.equal(htmlToText(html), 'Open daily.');
 });
 
+test('a page without <main> that shows several articles, such as a home page of post cards, keeps all of them', () => {
+  const html = '<body><header><h1>Bright Plumbing</h1></header><div class="hero"><p>Boilers fixed the same day.</p></div>'
+    + '<article><header><h2>How to bleed a radiator</h2></header><p>Five steps to a warmer room.</p></article>'
+    + '<article><header><h2>Why a boiler loses pressure</h2></header><p>Three causes to check.</p></article>'
+    + '<section><h2>Prices</h2><p>A call-out costs £60.</p></section><footer>Legal</footer></body>';
+  assert.equal(htmlToText(html), 'Boilers fixed the same day.\n\n## How to bleed a radiator\n\nFive steps to a warmer room.'
+    + '\n\n## Why a boiler loses pressure\n\nThree causes to check.\n\n## Prices\n\nA call-out costs £60.');
+});
+
+test('a page without <main> keeps its one article as its main content, its comments and side cards aside', () => {
+  const post = '<article><header><h1>How to bleed a radiator</h1></header><p>Five steps to a warmer room.</p>'
+    + '<article><p>Thanks, it worked.</p></article></article>';
+  const related = '<aside><article><h2>Why a boiler loses pressure</h2></article></aside>';
+  const expected = '# How to bleed a radiator\n\nFive steps to a warmer room.\n\nThanks, it worked.';
+  assert.equal(htmlToText(`<body><div>Menu</div>${post}${related}</body>`), expected);
+  assert.equal(htmlToText(`<body>${related}<div>Menu</div>${post}</body>`), expected);
+});
+
 test('elements a browser ends elsewhere are read the way a browser reads them', () => {
   // A script's `</script>` inside an escaped `<!--<script>` does not end it, so the script runs to the second
   // `</script>` and the `-->` after it is text, which a browser shows too.

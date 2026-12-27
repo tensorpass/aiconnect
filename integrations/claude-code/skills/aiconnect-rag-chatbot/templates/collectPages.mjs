@@ -75,8 +75,24 @@ function isHidden(node) {
     || isHidingStyle(attribs.style ?? '');
 }
 
+// The site's own header and footer, those outside any sectioning element, as a browser reads them. A <header> inside
+// an <article> or a <section> holds that part's title, such as the title of each post card on a home page.
+const SECTIONING = new Set(['article', 'aside', 'main', 'nav', 'section']);
+
+function isSiteFrame(node) {
+  if (!SITE_FRAME.has(node.nodeName)) {
+    return false;
+  }
+  for (let parent = node.parentNode; parent; parent = parent.parentNode) {
+    if (SECTIONING.has(parent.nodeName)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function isLeftOut(node, dropSiteFrame) {
-  return isHidden(node) || CHROME.has(node.nodeName) || (dropSiteFrame && SITE_FRAME.has(node.nodeName));
+  return isHidden(node) || CHROME.has(node.nodeName) || (dropSiteFrame && isSiteFrame(node));
 }
 
 function isShownText(node) {
@@ -138,8 +154,38 @@ function render(root, dropSiteFrame) {
   return parts.join('');
 }
 
+// The visible <article> elements that sit in no other one, so the comments a post nests in its article count as
+// part of it. A card in a <nav> or an <aside>, such as a related post, is left out of the text and is not counted.
+function outerArticles(root) {
+  const found = [];
+  const pending = [root];
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (!node.childNodes || isHidden(node) || node.nodeName === 'nav' || node.nodeName === 'aside') {
+      continue;
+    }
+    if (node.nodeName === 'article') {
+      found.push(node);
+    } else {
+      pushChildren(pending, node, (child) => child);
+    }
+  }
+  return found;
+}
+
+// The page's main content: its <main>, else its <article> when it has one. A page with several, such as a home page
+// or a blog index that shows its posts as cards, has no article that is all of its content: its body is read.
+function mainContent(document) {
+  const main = findFirst(document, 'main');
+  if (main) {
+    return main;
+  }
+  const articles = outerArticles(document);
+  return articles.length === 1 ? articles[0] : null;
+}
+
 function textOf(document) {
-  const main = findFirst(document, 'main') ?? findFirst(document, 'article');
+  const main = mainContent(document);
   const text = main ? render(main, false) : render(findFirst(document, 'body') ?? document, true);
   return text
     .split('\n')
@@ -164,7 +210,7 @@ function titleOf(document) {
 }
 
 // Plain text with Markdown headings, so the index cuts passages under the right heading. The page's main content
-// is its first <main> or <article>, or else its body without the site's header and footer.
+// is its first <main>, or its one <article>, or else its body without the site's header and footer.
 export function htmlToText(html) {
   return textOf(parse(html));
 }
