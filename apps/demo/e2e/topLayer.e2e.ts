@@ -56,13 +56,19 @@ async function visit(page: Page, { name, path }: Module) {
   }
 }
 
+// Waits for the layer's opening animation to end. The animation moves the layer with a transform, so until it ends a
+// fixed box inside the layer, such as the lightbox, is laid out against the layer in place of the window.
+function openingEnded(layer: Locator) {
+  return layer.evaluate((node) => Promise.all(node.getAnimations().map((animation) => animation.finished)));
+}
+
 // Opens the module, waits for its opening animation and reads its box. The layer must sit in the top layer.
 async function openedBox(page: Page, module: Module) {
   const layer = module.layer(page);
   await module.opener(page).click();
   await expect(layer).toBeVisible();
   expect(await layer.evaluate((node) => node.matches(':popover-open'))).toBe(true);
-  await layer.evaluate((node) => Promise.all(node.getAnimations().map((animation) => animation.finished)));
+  await openingEnded(layer);
   const box = await layer.boundingBox();
   return box ? [box.x, box.y, box.width, box.height].map(Math.round) : [];
 }
@@ -167,6 +173,7 @@ test('the lightbox of a question\'s image shows above the panel in the top layer
   await page.goto('/?module=panel&attachments');
   await trap(page, '.shop-head', 'backdrop-filter: blur(8px)');
   await page.locator('.aic-launcher').click();
+  await openingEnded(page.locator('.aic-panel'));
   await page.locator('.aic-composer input[type="file"]').setInputFiles({
     name: 'cover.png', mimeType: 'image/png', buffer: PIXEL,
   });
