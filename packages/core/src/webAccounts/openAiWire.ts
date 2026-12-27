@@ -209,7 +209,9 @@ export class AnswerAssembly {
     for (const delta of choice?.delta?.tool_calls ?? []) {
       const partial = this.partialOf(delta);
       partial.id ||= delta.id ?? '';
-      partial.name += delta.function?.name ?? '';
+      // A name comes whole, on the first delta of its call: OpenAI never splits one, and a provider that repeats the
+      // id, the type and the name on every delta, as vLLM does, repeats the same name.
+      partial.name ||= delta.function?.name ?? '';
       partial.arguments += delta.function?.arguments ?? '';
     }
     // OpenAI streams a refused answer's words in `refusal`, with no content.
@@ -218,12 +220,15 @@ export class AnswerAssembly {
     return text;
   }
 
-  // The call a delta continues: the one of its `index` when the provider numbers its calls, else the one of its
-  // `id`. A delta with neither, or with a number or an id no call has yet, starts a call.
+  // The call a delta continues: the last one of its `index` when the provider numbers its calls, else the one of its
+  // `id`. A delta with neither, or with a number or an id no call has yet, starts a call, and so does a delta whose
+  // own id differs from the id of the call of its number: a provider that gives every call the same index, as
+  // OpenRouter's Qwen models give -1, sends each call whole with an id of its own.
   private partialOf(delta: ToolCallDelta): PartialCall {
     const known = delta.index === undefined
       ? this.partials.find((partial) => delta.id && partial.id === delta.id)
-      : this.partials.find((partial) => partial.index === delta.index);
+      : this.partials.findLast((partial) => partial.index === delta.index
+        && !(delta.id && partial.id && partial.id !== delta.id));
     if (known) {
       return known;
     }
