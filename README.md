@@ -1,12 +1,14 @@
 # AI Connect: the SDK for website AI that runs on your visitors' AI accounts
 
-[![npm](https://img.shields.io/npm/v/@tensorpass/aiconnect)](https://www.npmjs.com/package/@tensorpass/aiconnect)
+[![npm SDK](https://img.shields.io/npm/v/@tensorpass/aiconnect)](https://www.npmjs.com/package/@tensorpass/aiconnect)
 [![Licence](https://img.shields.io/github/license/tensorpass/aiconnect)](LICENSE)
-[![Chrome Web Store](https://img.shields.io/chrome-web-store/v/gkmgamdkmlidbjfmheeghkcjdofdafge?label=Chrome%20Web%20Store)](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge)
-[![Firefox Add-ons](https://img.shields.io/amo/v/ai-wallet?label=Firefox%20Add-ons)](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/)
-[![App Store](https://img.shields.io/itunes/v/6840627315?label=App%20Store)](https://apps.apple.com/app/tensorpass/id6840627315)
+[![AI Wallet for Chrome](https://img.shields.io/chrome-web-store/v/gkmgamdkmlidbjfmheeghkcjdofdafge?label=Chrome%20Web%20Store)](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge)
+[![AI Wallet for Firefox](https://img.shields.io/amo/v/ai-wallet?label=Firefox%20Add-ons)](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/)
+[![TensorPass app for iOS](https://img.shields.io/itunes/v/6840627315?label=App%20Store)](https://apps.apple.com/app/tensorpass/id6840627315)
 [![CI](https://github.com/tensorpass/aiconnect/actions/workflows/ci.yml/badge.svg)](https://github.com/tensorpass/aiconnect/actions/workflows/ci.yml)
 [![npm downloads](https://img.shields.io/npm/dm/@tensorpass/aiconnect)](https://www.npmjs.com/package/@tensorpass/aiconnect)
+
+The version badges above cover separate components: the npm badge is the AI Connect SDK, the Chrome and Firefox badges are AI Wallet for each browser, and the App Store badge is the TensorPass app. The SDK and AI Wallet are versioned separately; version numbers in this README refer to the SDK unless stated otherwise.
 
 **Add an AI chat to your website that answers on each visitor's own ChatGPT, Claude or Gemini plan. Your site pays nothing per answer and holds no provider key.**
 
