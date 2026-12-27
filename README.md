@@ -14,6 +14,8 @@
 
 ## Try it in one minute
 
+No install and no sign-in needed to try it: on any site with a site key, a visitor without AI Wallet gets 3 free answers in 24 hours.
+
 1. Add AI Wallet to your browser from the [Chrome Web Store](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge) (Chrome, Edge, Brave, Opera) or [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/). On an iPhone or an iPad, install the [TensorPass app](https://apps.apple.com/app/tensorpass/id6840627315) from the App Store, which adds AI Wallet to Safari. On Android, Chrome and the other Chromium browsers offer Use TensorPass, which reaches the [TensorPass app](https://play.google.com/store/apps/details?id=app.tensorpass.aiwallet) from Google Play, and Firefox for Android adds AI Wallet from Firefox Add-ons.
 2. Connect an AI account in the wallet: ChatGPT, Claude, Gemini, Grok, OpenRouter, an API key, or TensorPass's own plan.
 3. Open https://tensorpass.app and ask the chat a question. The answer runs on your account and reads the docs through the site's MCP server.
