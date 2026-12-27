@@ -24,12 +24,21 @@ try {
   ], { cwd: directory, stdio: 'inherit' });
   execFileSync(process.execPath, ['--input-type=module', '--eval', `
     import assert from 'node:assert/strict';
+    import { statSync } from 'node:fs';
+    import { fileURLToPath } from 'node:url';
     import { createElement } from 'react';
     import { renderToString } from 'react-dom/server';
     import { AiConnect } from '@tensorpass/aiconnect';
     import { AiConnectProvider, ConnectButton } from '@tensorpass/aiconnect-react';
+    import { builtInLauncherMessages } from '@tensorpass/aiconnect-react/launcher';
     import { Composer, PartsProvider } from '@tensorpass/aiconnect-react/parts';
     await import('@tensorpass/aiconnect/guards');
+    const { approvalPolicyOf } = await import('@tensorpass/aiconnect/approval');
+    assert.equal(approvalPolicyOf('ask').mode, 'ask');
+    const { McpToolSource } = await import('@tensorpass/aiconnect/mcp');
+    assert.equal(typeof McpToolSource, 'function');
+    const { attachmentsOn } = await import('@tensorpass/aiconnect/attachments');
+    assert.equal(attachmentsOn({}), true);
     await import('@tensorpass/aiconnect/callback');
     const { issueApprovalToken, verifyApprovalToken, MemoryApprovalTokenStore } =
       await import('@tensorpass/aiconnect/approval-token');
@@ -43,7 +52,29 @@ try {
     const { LOCAL_CONNECT_SOURCES, LOCAL_PORTS } = await import('@tensorpass/aiconnect/local-connection');
     assert.deepEqual(LOCAL_CONNECT_SOURCES, LOCAL_PORTS.map((port) => 'ws://127.0.0.1:' + port));
     await import('@tensorpass/aiconnect-design/brand-mark');
-    await import('@tensorpass/aiconnect-react/launcher');
+    const { tintOf } = await import('@tensorpass/aiconnect-design/card-tints');
+    assert.ok(tintOf('chatgpt').surface);
+    const { roomLevel } = await import('@tensorpass/aiconnect-design/room-color');
+    assert.equal(roomLevel(0.8), 'plenty');
+    const { OPENROUTER_ICON } = await import('@tensorpass/aiconnect-design/provider-marks');
+    assert.match(OPENROUTER_ICON, /^data:image\\/svg\\+xml,/);
+    assert.ok(builtInLauncherMessages.en.title);
+    for (const asset of [
+      '@tensorpass/aiconnect-design/tokens.css',
+      '@tensorpass/aiconnect-react/styles.css',
+      '@tensorpass/aiconnect-react/parts.css',
+      '@tensorpass/aiconnect-react/launchers.css',
+      '@tensorpass/aiconnect-react/pcmWorklet.js',
+      '@tensorpass/aiconnect-elements/aiconnect-elements.js',
+      '@tensorpass/aiconnect-elements/aiconnect-loader.js',
+      '@tensorpass/aiconnect-elements/aiconnect-callback.js',
+      '@tensorpass/aiconnect-elements/aiconnect-mcp.js',
+      '@tensorpass/aiconnect-elements/aiconnect-pdf.js',
+      '@tensorpass/aiconnect-elements/aiconnect-pcm-worklet.js',
+    ]) {
+      const resolved = fileURLToPath(import.meta.resolve(asset));
+      assert.ok(statSync(resolved).size > 0, asset + ' must resolve to a non-empty file');
+    }
     const html = renderToString(createElement(AiConnectProvider, { client: new AiConnect() },
       createElement(ConnectButton)));
     assert(html.length > 0, 'React components must render on the server');
