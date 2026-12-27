@@ -20,6 +20,14 @@
 
 ## Add it to your site
 
+Not sure which install path fits your site? This table points to the right quickstart below:
+
+| If your site is... | Use... | Start here |
+| --- | --- | --- |
+| Built with React | The React components from npm | [Quickstart with React](#quickstart-with-react) |
+| Plain HTML, static or server-rendered without React | The Web Components, one script tag and one element | [Web Components quickstart](#web-components-quickstart-for-sites-without-react) |
+| A WordPress site | The WordPress plugin, or the Web Components | [WordPress and Shopify](#wordpress-and-shopify) |
+
 Start by getting a TensorPass site key for your website (see [The site key](#the-site-key)). One command creates it, after you sign in to TensorPass in the browser it opens. The command needs [Node.js](https://nodejs.org), which brings `npx`. Without Node.js, create the same key on the page Your sites at https://plan.tensorpass.app/sites.
 
 ```bash
