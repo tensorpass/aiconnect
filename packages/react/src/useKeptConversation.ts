@@ -29,6 +29,10 @@
 // it and keeps nothing over it, and takes it back or forgets it once the site tells. The chat starts again as its
 // visitor leaves (`useConversationEnd`, useAiChat.ts), which forgets the record.
 //
+// A page the browser prerenders waits for the visitor to open it. Until then its sessionStorage is a copy made as the
+// prerender began, so it would show a conversation the visitor went on with or forgot since, and write its own over the
+// tab's as it goes. A waiting call would also run on, on a page the visitor may never open.
+//
 // A chat whose tool source can resume a call (`ToolSource.resume`) takes the calls of the last answer back waiting for
 // their result, for the chat to ask the source for them (chatRun.ts); any other chat gives them the interrupted result.
 // The source finds the task of a call under the id of the conversation (`conversationId`), which the chat draws as the
@@ -199,6 +203,17 @@ function takeBack(key: string, answering: Answerer, kept: KeptChat, conversation
   return true;
 }
 
+// Runs `act` once the visitor sees the page: at once, or as they open a page the browser prerendered, when the tab's
+// own sessionStorage replaces the page's copy. Returns what ends the wait.
+function onceOpened(act: () => void): () => void {
+  if (typeof document === 'undefined' || !(document as Document & { prerendering?: boolean }).prerendering) {
+    act();
+    return () => undefined;
+  }
+  document.addEventListener('prerenderingchange', act, { once: true });
+  return () => document.removeEventListener('prerenderingchange', act);
+}
+
 // Claims the key for this chat of the page, takes back what an earlier page kept the first time the page connects,
 // and forgets it when a page that was connected loses its AI (`LOST`). A wallet that is locked or failed, a page that
 // has not connected yet, and the end of the free answers keep it. A visitor the site tells later is read then.
@@ -226,10 +241,14 @@ function useTakeBack({ key, client, visitor }: KeptChat, latest: RefObject<KeptC
         forgetSaved(key);
       }
     };
-    void client.settledState().then((state) => live && follow(state));
-    const unsubscribe = client.subscribe(follow);
+    let unsubscribe = () => {};
+    const endWait = onceOpened(() => {
+      void client.settledState().then((state) => live && follow(state));
+      unsubscribe = client.subscribe(follow);
+    });
     return () => {
       live = false;
+      endWait();
       unsubscribe();
       release();
     };
