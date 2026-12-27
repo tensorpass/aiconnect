@@ -366,7 +366,8 @@ final class AIConnect_Mcp {
 			// get_the_title() turns a straight apostrophe into the entity &#8217;, which wp_specialchars_decode() leaves.
 			'title'   => html_entity_decode( get_the_title( $post ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
 			'url'     => get_permalink( $post ),
-			'date'    => get_post_time( 'Y-m-d', true, $post ),
+			// The day in the site's time zone, as the site shows it. An evening in New York is the next day in UTC.
+			'date'    => get_post_time( 'Y-m-d', false, $post ),
 			'excerpt' => wp_trim_words( self::plain_text( self::shown_excerpt( $post ) ), self::EXCERPT_WORDS, '…' ),
 		) + AIConnect_WooCommerce::product_fields( $post );
 	}
