@@ -112,6 +112,17 @@ test('the MCP server serves the published posts and pages only', async () => {
   await client.close();
 });
 
+// The site shows a post published at 20:30 in New York under that day, and the tools gave the day in UTC, the next one.
+test('the MCP tools give a post the date the site shows', async ({ request }) => {
+  const client = await mcpClient();
+  const [post] = JSON.parse(toolText(await client.callTool({ name: 'search_posts', arguments: { query: 'oven' } })));
+  await client.close();
+  expect(post.title).toBe('Oven night');
+  expect(post.date).toBe('2026-12-20');
+  // The posts page of the site.
+  expect(await (await request.get(SITE)).text()).toContain('<time datetime="2026-12-20T20:30:00-05:00">');
+});
+
 test('the MCP tools refuse arguments of the wrong type instead of casting them', async ({ request }) => {
   // Sent as raw JSON-RPC, since the MCP client refuses these arguments itself. PHP casts true and a
   // non-empty array to 1, so get_post used to answer with post 1, and an array query warned and searched
