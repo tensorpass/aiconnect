@@ -314,6 +314,20 @@ test('a search finds the pages with some of its words, and a long page\'s passag
   await client.close();
 });
 
+// The search for some of a query's words leaves out a word of two letters and stopped when it had one word left, so a
+// shopper who asked a shop for "shirt XL" read that nothing matches, while a search for "shirt" finds the shirt.
+test('a search with one word left finds the pages that hold it, unless the word is a common one', async () => {
+  const client = await mcpClient();
+  const search = async (query: string) => toolText(
+    await client.callTool({ name: 'search_posts', arguments: { query } }),
+  );
+  const pages: { title: string }[] = JSON.parse(await search('refund UK'));
+  expect(pages.map((page) => page.title)).toEqual(['Class questions']);
+  // "the" stands on nearly every page and says nothing about its subject.
+  expect(await search('the UK')).toBe('No post or page matches "the UK". Try other words.');
+  await client.close();
+});
+
 // Burmese, Hindi, Bengali, Tamil and Thai write their vowels as combining marks, and the search cut each word at its
 // marks, so a Burmese query of three words, two of them on the page, found nothing.
 test('a search keeps the combining marks of a word, so a Burmese query finds a page with two words', async () => {
