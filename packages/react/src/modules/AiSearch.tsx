@@ -2,12 +2,12 @@
 // answer streams in a card under it, with the tools it ran, the site's own result cards and the account
 // that answers. The site's own line and the TensorPass credit, when the site gives them, close the module.
 // Each search starts a new conversation; Escape or the bar's clear button empties the bar and the answer, and so does
-// the end of the sign in that answered it.
+// the end of the sign in that answered it or of the visitor's on the site.
 
 import { useCallback, useId, useRef } from 'react';
 import type { FormEvent, KeyboardEvent, RefObject } from 'react';
 import { useAiConnect } from '../AiConnectProvider.tsx';
-import { useSignInEnd } from '../useAiChat.ts';
+import { useConversationEnd } from '../useAiChat.ts';
 import { fieldDirection } from './fieldDirection.ts';
 import { isImeKey } from './inputMethod.ts';
 import { ModuleField } from './useFocusHandoff.ts';
@@ -62,10 +62,10 @@ function SearchResult(view: TurnView & { chat: ModuleChat }) {
 
 // useSearchBar holds the search bar's text and its keys. Enter searches and starts a new conversation, and Escape or
 // the clear button empties the bar and the answer. The bar's question goes with the sign in that ends, as its answer
-// does, so the next visitor of the tab does not search it again with their own account.
-function useSearchBar(chat: ModuleChat) {
+// does, and with the visitor who leaves the site's account, so the next one of the tab does not search it again.
+function useSearchBar(chat: ModuleChat, visitor: AiSearchProps['visitor']) {
   const [text, setText] = useDraftText(chat.draft);
-  useSignInEnd(useCallback(() => setText(''), [setText]));
+  useConversationEnd(visitor, useCallback(() => setText(''), [setText]));
   const search = (question: string) => {
     setText(question);
     chat.reset();
@@ -152,7 +152,7 @@ export function AiSearch({ ref, ...props }: AiSearchProps) {
   const { moduleMessages } = useAiConnect();
   // A search answers one question at a time, so it keeps none across pages, even from props spread in for a chat.
   const chat = useModuleChat({ ...props, variant: null });
-  const bar = useSearchBar(chat);
+  const bar = useSearchBar(chat, props.visitor);
   // The search field, which the module's controls hand the focus to when they leave.
   const input = useRef<HTMLInputElement>(null);
   useModuleHandle(ref, bar.search);

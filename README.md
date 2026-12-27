@@ -665,6 +665,7 @@ While a module takes the whole screen, Back on an Android phone closes it and le
 | `credit` | The TensorPass mark and the line "AI features powered by TensorPass" under the question box, in the page's language, linked to TensorPass with your host as the source. `{ href }` points the link at your own page. Inside the TensorPass app, where the visitor already is, it is left out. |
 | `footer` | Your own line under the question box, such as a privacy note, drawn before the credit. Nothing is drawn without it. |
 | `attachments` | Images, PDFs and text files the visitor drops, pastes or attaches, and dictation. `{}` takes every kind. A file the visitor attaches, such as a list someone else wrote, can ask the model for a tool call, as a tool's result can, so a site that turns attachments on and has a tool that writes data or spends money needs an approval rule for that tool (see [Tool approval](#tool-approval)). |
+| `visitor` | Who is signed in to your site's accounts: your own ID for them, `null` when nobody is, and left out while your page does not know yet. A visitor who signs out, or whom another one replaces, leaves no conversation and no approval behind. The Web Components take `visitor="<id>"`, and `visitor=""` when nobody is signed in. See [Sites with their own accounts](#sites-with-their-own-accounts). |
 | `analytics` | A name for the module's actions in your click analytics. |
 
 The [modules guide](https://tensorpass.app/docs/modules) documents each form and its opening options.
@@ -680,6 +681,28 @@ Every chat keeps its conversation for the rest of the tab's visit. On a site whe
 5. The files the visitor attached are kept as their name and size, without their data, and so are the images your tools returned. An answer that failed before the model asked for any tool is left out. An answer that failed, was stopped, was blocked by the guards or was still running when the visitor left keeps the calls and results saved before, so the next page's model reads that an order was placed. An answer the guards blocked is kept as your safe answer. Each turn is kept with the messages it added to the conversation, so the next page shows the turns its model reads, whatever became of their calls: run, declined, refused by a `deny` rule or interrupted. Past one million characters, the oldest turns give way with their messages.
 6. The conversation is forgotten when the visitor presses New chat, and when a page that was connected during the visit loses the connection: the visitor signs out of a web account or disconnects your site in the wallet. A sign out of a web account on any page of the tab or in another tab, a sign in its provider ended and another sign in that replaced it forget every conversation the tab kept for that sign in, on the first page under `AiConnectProvider` that sees it, whatever chat that page shows. The modules and `useAiChat` start the chat again as the sign in that answered it ends. A second sign in ends nothing while it runs: a visitor who cancels it keeps the chat, and the chat starts again once the new sign in is stored. The chat drops its turns and stops the answer it was running, and the modules empty the text and the files of their question box and the question of the search bar. The session of the sign in that ended sends no request after it ended, so a tool loop still running sends the next visitor's account none of the conversation. A chat React kept hidden in an `Activity`, as Next.js does with Cache Components, starts again once it is shown. A chat on a page the browser gives back from its back/forward cache starts again as the page shows. A page that has not connected yet keeps the conversation and takes it back once it connects. A page that loads while the wallet is locked answers `disconnected` until the visitor unlocks it, and an Android phone answers `noWallet` until the TensorPass app answers the page. The browser keeps `sessionStorage` on disk with the tab, so a tab reopened with Ctrl+Shift+T or Cmd+Shift+T, and a browser that restores its last session, take the conversation back.
 `useAiChat` returns `restored`, true once the page took a conversation back. A turn whose answer failed before the model asked for any tool carries `failed: true`.
+
+### Sites with their own accounts
+
+Two people can use one computer after each other with the same AI Wallet, or both with the free answers. The AI account is then the same for both, so a site whose visitors sign in tells the chat who is signed in with `visitor`.
+
+```tsx
+// `session` is undefined while the page reads it, and `session.user` is null when nobody is signed in.
+<AiChatPanel system={system} mcp="/api/mcp" visitor={session && (session.user?.id ?? null)} />
+```
+
+```html
+<aiconnect-chat variant="panel" mcp="/api/mcp" system="…" visitor="u_4821"></aiconnect-chat>
+<aiconnect-chat variant="panel" mcp="/api/mcp" system="…" visitor=""></aiconnect-chat> <!-- nobody is signed in -->
+```
+
+1. The record names the visitor it was kept for, and a page gives it back to that visitor alone. A page with another visitor, or with none, forgets it. This holds in every tab of your site as its page loads, and after a session that ended with no sign out.
+2. On a page that stays, the chat starts again as its visitor signs out or another one signs in. It drops its turns, the calls the visitor chose to always approve, the question not sent yet and its files, and it stops the answer it was running.
+3. A conversation started before the visitor signed in goes on with them.
+4. While `visitor` is left out, the page shows and sends nothing of a conversation kept for someone, and leaves it for the page that tells. Give `null` once your page knows that nobody is signed in.
+5. Give `visitor` on every page that shows the chat, with an ID that means nothing outside your site. It stays in the browser: the chat keeps it in the tab's `sessionStorage` and sends it to no model and no server.
+
+`useAiChat` and the search bar take the same `visitor`. The WordPress plugin gives it by itself.
 
 ## Theming with the `--aic-*` tokens
 
