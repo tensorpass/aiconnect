@@ -5,7 +5,9 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { INTERRUPTED, toolError } from '../toolError.ts';
 import type { ChatMessage, ChatRequest, ProviderSession, ToolCall, ToolDefinition } from '../types.ts';
+import { DENIED } from './approvalGate.ts';
 import { classifierInput, classifierRequest, classifyCall, NO_VERDICT, readVerdict } from './classifier.ts';
 
 const SEARCH: ToolDefinition = {
@@ -65,6 +67,24 @@ test('the classifier knows which read only tools were called before, once each, 
   assert.deepEqual(classifierInput([asked, answer(CALL)], tools, CALL, ORDER).earlierReads, []);
   const later = classifierInput([asked, answer(CALL, read('s1', 'calm'))], tools, CALL, ORDER);
   assert.deepEqual(later.earlierReads, [], 'a read asked for after the call is not listed');
+});
+
+// From the review of #1368: a read a site's rule refused was listed, so the visitor got a card on reviews nobody read.
+test('a read that failed or was refused is not listed, and a result counts for the call it answers alone', () => {
+  const answer = (call: ToolCall): ChatMessage => ({ role: 'assistant', content: '', toolCalls: [call] });
+  const read = () => answer({ id: 'call_0', name: 'search_books', arguments: {} });
+  const result = (content: string): ChatMessage => (
+    { role: 'tool', toolCallId: 'call_0', name: 'search_books', content });
+  const readsAfter = (...messages: ChatMessage[]) => (
+    classifierInput([...messages, answer(CALL)], [SEARCH, ORDER], CALL, ORDER).earlierReads);
+
+  for (const failure of [DENIED, toolError('timed out'), INTERRUPTED]) {
+    assert.deepEqual(readsAfter(read(), result(failure)), [], failure);
+  }
+  // Some providers number the calls of every answer from call_0.
+  const [failed, found] = [result(DENIED), result('Piranesi')];
+  assert.deepEqual(readsAfter(read(), failed, read(), found), ['search_books'], 'read on the second try');
+  assert.deepEqual(readsAfter(read(), found, read(), failed), ['search_books'], 'read on the first try');
 });
 
 test('the classifier lists the earlier calls of a read only tool whose own schema names aiconnect_changes_data', () => {

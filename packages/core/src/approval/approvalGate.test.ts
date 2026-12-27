@@ -52,9 +52,20 @@ test('in Auto, a call that depends on a result the classifier cannot see runs on
   async () => {
     const { context, cards, updates } = handedToVisitor('approve');
     assert.deepEqual(await gateToolCall(context, CALL), {});
-    assert.deepEqual(cards.map(({ call, reason, fellBack }) => [call.id, reason, fellBack]), [['o1', 'mode', false]]);
+    assert.deepEqual(cards.map(({ call, reason, fellBack }) => [call.id, reason, fellBack]), [['o1', 'rule', false]]);
     assert.deepEqual(updates, ['o1:approved']);
   });
+
+// From the review of #1368 by GharsallahDev: "Always approve in this chat" on the card of one copy let a later order of
+// 10 run with no card and no check.
+test('that card offers no "Always approve", so each later call is checked again', async () => {
+  const { context, cards, updates } = handedToVisitor('approveKind');
+  await gateToolCall(context, CALL);
+  await gateToolCall(context, { ...CALL, id: 'o2', arguments: { title: 'Piranesi', copies: 10 } });
+  assert.deepEqual(cards.map(({ call }) => call.id), ['o1', 'o2']);
+  assert.deepEqual(updates, ['o1:declined', 'o2:declined'], 'a site\'s own card that answers it runs nothing');
+  assert.equal(context.memory.approvedKinds.size, 0);
+});
 
 test('a visitor who declines that card runs nothing, and Auto does not count it as a block', async () => {
   const { context, cards, updates } = handedToVisitor('decline');

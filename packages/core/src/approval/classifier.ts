@@ -1,13 +1,14 @@
 // The Auto mode's classifier: one short request to the visitor's own model, answered with a JSON verdict, for a call
 // that nothing earlier in the decision order settled. It reads what Claude Code's classifier reads
 // (https://www.anthropic.com/engineering/claude-code-auto-mode): the site's instructions, the visitor's own words, the
-// calls made so far that were not read only, the names of the read only tools called so far, and the proposed call with
-// its tool's description and annotations. The tools' results and the model's own text stay out, so words planted in a
-// result or an argument the model wrote cannot talk a call through. When the visitor made the action depend on what
-// such a result says, the classifier cannot judge it and hands the call to the visitor, on the card Ask shows (#1045).
-// A request that fails or a verdict that does not read counts as a block.
+// calls made so far that were not read only, the names of the read only tools that gave a result, and the proposed call
+// with its tool's description and annotations. The tools' results and the model's own text stay out, so words planted
+// in a result or an argument the model wrote cannot talk a call through. When the visitor made the action depend on
+// what such a result says, the classifier cannot judge it and hands the call to the visitor, on a card (#1045). A
+// request that fails or a verdict that does not read counts as a block.
 
 import { textOf } from '../chatContent.ts';
+import { isToolError } from '../toolError.ts';
 import type {
   ChatMessage, ChatRequest, ProviderSession, ResponseFormat, ToolAnnotations, ToolCall, ToolDefinition,
 } from '../types.ts';
@@ -22,8 +23,8 @@ export interface ClassifierInput {
   visitorMessages: string[];
   // The calls made before this one whose tools are not annotated read only, with their arguments.
   earlierCalls: { name: string; arguments: Record<string, unknown> }[];
-  // The read only tools called before this one, each named once. Their arguments and results stay out, so the
-  // classifier knows that something was read and never what it said.
+  // The read only tools called before this one, each named once, without the calls that failed or were refused. Their
+  // arguments and results stay out, so the classifier knows that something was read and never what it said.
   earlierReads?: string[];
   call: { name: string; arguments: Record<string, unknown> };
   tool: { name: string; title?: string; description: string; annotations?: ToolAnnotations };
@@ -89,10 +90,27 @@ function callsBefore(messages: ChatMessage[], call: ToolCall): ToolCall[] {
   return [...answers.slice(0, latest).flat(), ...own.slice(0, own.findIndex((each) => each.id === call.id))];
 }
 
+// The calls whose result says that they failed or were refused. A result answers the latest call with its id before it,
+// for the same reason.
+function failedCalls(messages: ChatMessage[]): Set<ToolCall> {
+  const latest = new Map<string, ToolCall>();
+  const failed = new Set<ToolCall>();
+  for (const message of messages) {
+    if (message.role === 'assistant') {
+      message.toolCalls?.forEach((call) => latest.set(call.id, call));
+    }
+    const answered = message.role === 'tool' && isToolError(textOf(message.content)) && latest.get(message.toolCallId);
+    if (answered) {
+      failed.add(answered);
+    }
+  }
+  return failed;
+}
+
 // classifierInput gathers the visitor's messages, the earlier calls that were not read only and the names of the read
-// only tools called before, from the conversation the model reads. A tool counts as read only when the decision order
-// lets it run with no card (checkedReadOnly), so the earlier calls of a tool labelled read only whose own schema names
-// aiconnect_changes_data stay in the input.
+// only tools that gave a result before, from the conversation the model reads. A tool counts as read only when the
+// decision order lets it run with no card (checkedReadOnly), so the earlier calls of a tool labelled read only whose
+// own schema names aiconnect_changes_data stay in the input.
 export function classifierInput(
   messages: ChatMessage[], tools: ToolDefinition[], call: ToolCall, tool: ToolDefinition,
 ): ClassifierInput {
@@ -104,7 +122,9 @@ export function classifierInput(
   const before = callsBefore(messages, call);
   const earlierCalls = before.filter((earlier) => !readOnly.has(earlier.name))
     .map(({ name, arguments: args }) => ({ name, arguments: args }));
-  const earlierReads = [...new Set(before.map((earlier) => earlier.name).filter((name) => readOnly.has(name)))];
+  const failed = failedCalls(messages);
+  const reads = before.filter((earlier) => readOnly.has(earlier.name) && !failed.has(earlier));
+  const earlierReads = [...new Set(reads.map((earlier) => earlier.name))];
   const { name, title, description, annotations } = tool;
   return {
     system, visitorMessages, earlierCalls, earlierReads, call: { name: call.name, arguments: call.arguments },

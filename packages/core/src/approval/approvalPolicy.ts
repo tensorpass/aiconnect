@@ -70,8 +70,9 @@ export interface ApprovalRequest {
   // The tool as the site's source listed it, with its title and annotations.
   tool: ToolDefinition;
   // `rule` when a rule of the site asks for this tool, which a kind approved for the conversation does not skip,
-  // so the card offers no `approveKind`, and `readOnlyClaim` for a call the model said changes data although its tool
-  // is labelled read only, which offers none either.
+  // so the card offers no `approveKind`, and for a call the Auto classifier handed to the visitor, whose later calls it
+  // still checks. `readOnlyClaim` for a call the model said changes data although its tool is labelled read only, which
+  // offers none either.
   reason: 'rule' | 'mode' | 'readOnlyClaim';
   // True when Auto switched to Ask after too many blocks.
   fellBack: boolean;

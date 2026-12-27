@@ -127,7 +127,7 @@ test('a card left to expire is not shown again for the same call, and a changed 
   assert.deepEqual(ran, ['c3']);
 });
 
-// In Auto, a call that depends on what a tool read waits on the card Ask shows (#1045), so its answer is kept too.
+// In Auto, a call that depends on what a tool read waits on a card (#1045), so its answer is kept too.
 test('in Auto, a card the classifier handed to the visitor is not shown again once declined or expired', async () => {
   const verdict: ChatMessage = says('{"allow":false,"ask":true,"reason":"The refund depends on the policy."}');
   for (const [first, refusal] of [['decline', DECLINED], ['never', expired(5)]] as const) {

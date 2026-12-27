@@ -183,8 +183,9 @@ async function askVisitor(context: GateContext, request: ApprovalRequest): Promi
   return RUN;
 }
 
-// The classifier's verdict carried out. A call it hands to the visitor waits on the card Ask shows and counts as no
-// block, since the classifier found nothing against it.
+// The classifier's verdict carried out. A call it hands to the visitor waits on a card and counts as no block, since
+// the classifier found nothing against it. The card reads as a rule's, with no `approveKind`, since the visitor settles
+// one condition there and the classifier still checks the tool's later calls.
 async function classify(context: GateContext, call: ToolCall, tool: ToolDefinition): Promise<GateOutcome> {
   const input = classifierInput(context.messages, context.offered, call, tool);
   const verdict = await classifyCall(context.classifier, input, context.signal);
@@ -193,7 +194,7 @@ async function classify(context: GateContext, call: ToolCall, tool: ToolDefiniti
     return RUN;
   }
   if (verdict.ask) {
-    return askVisitor(context, { call, tool, reason: 'mode', fellBack: false, signal: context.signal });
+    return askVisitor(context, { call, tool, reason: 'rule', fellBack: false, signal: context.signal });
   }
   noteBlock(context.memory);
   context.approval.onUpdate?.(call, { status: 'blocked', reason: verdict.reason }, tool);
