@@ -25,6 +25,7 @@ wp core install --url=http://localhost:5046 --title='Sourdough Club' --admin_use
   --admin_password="$WP_ADMIN_PASSWORD" --admin_email=admin@example.com --skip-email
 wp rewrite structure '/%postname%/'
 wp plugin activate aiconnect
+wp option update timezone_string America/New_York
 wp option update aiconnect_dev_id CkGjwUJL7S9F2FYyvFnh1ShgznwmoafdqD2BXZMzNnca
 wp post create --post_type=post --post_status=publish --post_title='Feeding a sourdough starter' \
   --post_content='<!-- wp:paragraph --><p>Feed the starter twice a day with equal weights of flour and water.</p><!-- /wp:paragraph -->'
@@ -34,6 +35,9 @@ wp post create --post_type=post --post_status=publish --post_title='Cold proofin
   --post_content='<!-- wp:paragraph --><p>Proof the dough at 4 degrees for 14 hours.</p><!-- /wp:paragraph -->'
 wp post create --post_type=post --post_status=draft --post_title='Draft about rye bread' \
   --post_content='This draft stays out of the tools.'
+# A post published on an evening of the site's time zone, which is the next day in UTC.
+wp post create --post_type=post --post_status=publish --post_title='Oven night' --post_date='2026-12-20 20:30:00' \
+  --post_content='<!-- wp:paragraph --><p>The club baked until late with the new oven.</p><!-- /wp:paragraph -->'
 # A straight apostrophe in the title, which WordPress turns into the entity &#8217;.
 wp post create --post_type=post --post_status=publish --post_title="Don't rush the proof" \
   --post_content='<!-- wp:paragraph --><p>Autolyse the flour and water for an hour before you add salt.</p><!-- /wp:paragraph -->'
