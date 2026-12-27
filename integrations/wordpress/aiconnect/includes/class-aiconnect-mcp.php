@@ -214,8 +214,13 @@ final class AIConnect_Mcp {
 	 */
 	private static function any_word_matches( string $query, int $limit, callable $read ): array {
 		$words = self::query_words( $query );
-		if ( count( $words ) < 2 ) {
+		if ( ! $words ) {
 			return array();
+		}
+		if ( 1 === count( $words ) ) {
+			// WordPress leaves a common word such as "the" out of a search and searches for it only when it stands
+			// alone, so "the UK" would list every post that holds "the". Written twice, such a word finds nothing.
+			$words = array( $words[0] . ' ' . $words[0] );
 		}
 		$held = array();
 		foreach ( $words as $word ) {
