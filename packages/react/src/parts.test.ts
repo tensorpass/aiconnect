@@ -130,10 +130,11 @@ test('a phone number and a price written with spaces keep their order in an Arab
     locale: 'ar',
     children: createElement(parts.AnswerText, { text, streaming: false, linkAllowed: NO_LINKS }),
   }));
-  const isolated = (text: string) => [...draw(text).matchAll(/<bdi>(.*?)<\/bdi>/g)].map((match) => match[1]);
+  const isolated = (text: string) => [...draw(text).matchAll(/<bdo dir="ltr">(.*?)<\/bdo>/g)].map((match) => match[1]);
   assert.deepEqual(isolated('اتصل بنا على 0555 12 34 56، السعر 12 900 دج.'), ['0555 12 34 56', '12 900']);
-  assert.match(draw('السعر 12 900 دج.'), /<p>السعر <bdi>12 900<\/bdi> دج\.<\/p>/);
-  assert.match(draw('الهاتف: **اتصل على +213555123456**'), /<strong>اتصل على <bdi>\+213555123456<\/bdi><\/strong>/);
+  assert.match(draw('السعر 12 900 دج.'), /<p>السعر <bdo dir="ltr">12 900<\/bdo> دج\.<\/p>/);
+  assert.match(draw('الهاتف: **اتصل على +213555123456**'), /<strong>اتصل على <bdo dir="ltr">\+213555123456<\/bdo><\/strong>/);
+  assert.match(draw('رقم هاتفك هو ٠١٠ ١٢٣٤ ٥٦٧٨، لكنه'), /<p>رقم هاتفك هو <bdo dir="ltr">٠١٠ ١٢٣٤ ٥٦٧٨<\/bdo>، لكنه<\/p>/);
   assert.deepEqual(isolated('| الاسم | الهاتف |\n|---|---|\n| سعاد | 0555 12 34 56 |'), ['0555 12 34 56']);
   assert.deepEqual(isolated('**WhatsApp** : *0555 12 34 56*، **الهاتف** : *0666 12 34 56*'), ['0666 12 34 56']);
   assert.match(draw('يصل الطلب خلال 5 أيام.'), /<p>يصل الطلب خلال 5 أيام\.<\/p>/);

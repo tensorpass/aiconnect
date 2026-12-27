@@ -1,21 +1,24 @@
 // The numbers of an answer that a right to left text would draw out of order. Between Arabic or Hebrew words the
 // browser lays out the groups of `0555 12 34 56` from right to left and moves the plus of `+213555123456` to its
 // other end. A phone number and an amount whose thousands are set apart by spaces become runs of their own here,
-// marked `isolated`, for AnswerRuns.tsx to draw each in a <bdi>: it holds no letter, so the browser draws it left to
-// right. A number missed here looks as it would without this file, but two numbers cut out as one change places, such
-// as a date and the count after it. So a number is cut out only when the whole of it is written as a phone number or
-// an amount is.
+// marked `isolated`, for AnswerRuns.tsx to draw each in a <bdo dir="ltr">, which keeps its characters in the order
+// they are written. A <bdi> keeps the digits 0 to 9 in order, but not `010 1234 5678` written in Arabic digits: the
+// browser lays out their groups from right to left even in a left to right <bdi>. A number missed here looks as it
+// would without this file, but two numbers cut out as one change places, such as a date and the count after it. So a
+// number is cut out only when the whole of it is written as a phone number or an amount is.
 
 import type { InlineRun } from './answerInline.ts';
 import { firstStrongDirection } from './textDirection.ts';
 
 // What is read of a line: a letter, a line break, or a number with every number that one space, one hyphen or a sign
 // joins to it, so none is judged or cut halfway: the whole of `01-12-2026 10` or of `14:30 100` is neither a phone
-// number nor an amount. A flag and signs such as U+1F195 count as letters: the browser reads them as Latin ones, and
-// the marks of RIGHT_TO_LEFT_MARK as Arabic or Hebrew ones. Each character can be read in one way only, so a long line
-// is read once.
+// number nor an amount. A number is written in the digits 0 to 9 or in Arabic digits, which `\d` does not match. A
+// flag and signs such as U+1F195 count as letters: the browser reads them as Latin ones, and the marks of
+// RIGHT_TO_LEFT_MARK as Arabic or Hebrew ones. Each character can be read in one way only, so a long line is read once.
 const LETTER_OR_NUMBER =
-  /[\p{L}\u{1F110}-\u{1F1FF}\u05BE\u05C0\u05C3\u05C6\u05F3\u05F4\u061B\u061E\u061F\u06D4\n]|(\+?\d+(?:[.,:/]\d+)*(?:[ \u2010\u2011-]\d+(?:[.,:/]\d+)*)*)/gu;
+  /[\p{L}\u{1F110}-\u{1F1FF}\u05BE\u05C0\u05C3\u05C6\u05F3\u05F4\u061B\u061E\u061F\u06D4\n]|(\+?[\d\u0660-\u0669]+(?:[.,:/][\d\u0660-\u0669]+)*(?:[ \u2010\u2011-][\d\u0660-\u0669]+(?:[.,:/][\d\u0660-\u0669]+)*)*)/gu;
+// The Arabic digits, read as the digits 0 to 9 they stand for, so the forms below read a number in either.
+const ARABIC_DIGIT = /[\u0660-\u0669]/g;
 // The marks a browser reads as right to left, such as the Arabic question mark: after `WhatsApp؟` a number is in a
 // right to left text again.
 const RIGHT_TO_LEFT_MARK = /[\u05BE\u05C0\u05C3\u05C6\u05F3\u05F4\u061B\u061E\u061F\u06D4]/;
@@ -70,14 +73,15 @@ export function numbersApart(runs: InlineRun[]): InlineRun[] {
     let end = 0;
     for (const { 0: read, 1: number, index } of text.matchAll(LETTER_OR_NUMBER)) {
       const after = index + read.length;
+      const western = (number ?? '').replace(ARABIC_DIGIT, (digit) => String(digit.charCodeAt(0) - 0x0660));
       if (!number) {
         letter = read === '\n' ? '' : read;
       } else if (
         run.kind === 'text' && (!letter || RIGHT_TO_LEFT_MARK.test(letter) || firstStrongDirection(letter) === 'rtl')
         && !JOINED_BEFORE.test(text.charAt(index - 1)) && !JOINED_AFTER.test(text.charAt(after))
         && (HEBREW.test(letter)
-          ? isPhone(number) && !HYPHENS_ALONE.test(number)
-          : isPhone(number) || GROUPED_AMOUNT.test(number))
+          ? isPhone(western) && !HYPHENS_ALONE.test(western)
+          : isPhone(western) || GROUPED_AMOUNT.test(western))
       ) {
         pieces.push({ kind: 'text', text: text.slice(end, index) }, { kind: 'text', text: number, isolated: true });
         end = after;
