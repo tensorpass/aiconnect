@@ -144,13 +144,15 @@ const isSameColumn = (one: Box, other: Box) =>
 const LABEL_REACH = 6;
 
 // Whether the text is near enough to the field on its line to stand for it, counting the fields between them as no
-// distance.
+// distance. A sign such as the "$" of an amount belongs to the first field after it only.
 function isLabelOf(label: Label, field: Box, boxes: Box[]): boolean {
   const [from, to] = label.left < field.left ? [label.right, field.left] : [field.right, label.left];
   const between = boxes
     .filter((box) => box !== field && isOnLine(box, label))
     .reduce((sum, box) => sum + Math.max(0, Math.min(box.right, to) - Math.max(box.left, from)), 0);
-  return to - from - between <= LABEL_REACH * label.height;
+  // A worded label may still reach a later field on the line; a sign may not, unless it stands after the field.
+  const isNext = label.isWorded || between === 0 || label.left >= field.left;
+  return isNext && to - from - between <= LABEL_REACH * label.height;
 }
 
 // The place on the line of the field: after the text that starts before it, else before the text that follows it. A
@@ -206,11 +208,33 @@ function placeOf(field: Field, box: Box, boxes: Box[], labels: Label[]): Place |
 // What the form itself says the field is, unless it holds no letter or digit and so says nothing.
 const descriptionOf = ({ alternativeText = '' }: Field) => (isWorded(alternativeText) ? alternativeText.trim() : '');
 
+// The descriptions that more than one field name uses, such as "Format mm/dd/yyyy" on each date.
+// A radio group keeps one name, so its buttons do not make its description shared.
+function sharedDescriptionsOf(fields: Field[]): Set<string> {
+  const names = new Map<string, string>();
+  const shared = new Set<string>();
+  for (const field of fields) {
+    const description = descriptionOf(field);
+    if (!description) {
+      continue;
+    }
+    const seen = names.get(description);
+    if (seen === undefined) {
+      names.set(description, field.fieldName);
+    } else if (seen !== field.fieldName) {
+      shared.add(description);
+    }
+  }
+  return shared;
+}
+
 // The value under the description of its field, else its name. The buttons of a radio group share its name, so each one
-// says its choice.
-function namedValue(field: Field, value: string): string {
+// says its choice. Fields that share a description say their name too.
+function namedValue(field: Field, value: string, shared: Set<string>): string {
   const { fieldName, radioButton, buttonValue } = field;
-  return `${descriptionOf(field) || fieldName}: ${value}${radioButton && buttonValue ? ` ${buttonValue}` : ''}`;
+  const description = descriptionOf(field);
+  const name = description && shared.has(description) ? `${description} (${fieldName})` : description || fieldName;
+  return `${name}: ${value}${radioButton && buttonValue ? ` ${buttonValue}` : ''}`;
 }
 
 const isFilled = (value: string) => Boolean(value) && value !== EMPTY_BOX;
@@ -237,6 +261,7 @@ export async function filledPage(page: PdfPage, content: PageItem[]): Promise<Fi
   const labels = labelsOf(page, items);
   const boxes = fields.map(({ box }) => box);
   const texts = items.map(({ str }) => str);
+  const shared = sharedDescriptionsOf(fields.map(({ field }) => field));
   const unplaced: string[] = [];
   fields
     .filter(({ box, value }) => value && !isWritten(value, box, labels))
@@ -246,7 +271,7 @@ export async function filledPage(page: PdfPage, content: PageItem[]): Promise<Fi
     .sort((one, other) => (one.place?.distance ?? 0) - (other.place?.distance ?? 0))
     .forEach(({ field, value, place }) => {
       if (!place) {
-        unplaced.push(namedValue(field, value));
+        unplaced.push(namedValue(field, value, shared));
       } else if (place.isBefore) {
         texts[place.index] = `${value} ${texts[place.index]}`;
       } else {

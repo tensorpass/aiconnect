@@ -452,3 +452,23 @@ test('the choice of a radio group, saved on the group, reaches the model', async
   const { text: unlabelled } = await sent(form(TITLE, buttons, '', [group]));
   assert.equal(unlabelled, `${HEAD}travel: [ ] Train\ntravel: [x] Car`);
 });
+
+test('the sign of an amount does not take the value of the next box', async () => {
+  const content = TITLE + write(50, 700, 'State tax') + write(200, 700, 'State number')
+    + write(50, 680, '$') + write(50, 660, '$');
+  const { text: received } = await sent(form(content, [
+    text('f1', '60 678 190 692', '900.00'), text('f2', '60 658 190 672', ''),
+    text('f3', '200 678 330 692', 'CA 1234567'), text('f4', '200 658 330 672', ''),
+  ]));
+  assert.equal(received, `${HEAD}State tax State number\n$ 900.00\n$\nf3: CA 1234567`);
+});
+
+test('fields that share a description are told apart by their names', async () => {
+  const format = '/TU (Format mm/dd/yyyy)';
+  const { text: received } = await sent(form(TITLE, [
+    text('Date_Received', '50 600 200 620', '12/01/2026', format),
+    text('Place_Served_Date', '50 500 200 520', '12/09/2026', format),
+  ]));
+  const [first, second] = ['Format mm/dd/yyyy (Date_Received)', 'Format mm/dd/yyyy (Place_Served_Date)'];
+  assert.equal(received, `${HEAD}${first}: 12/01/2026\n${second}: 12/09/2026`);
+});
