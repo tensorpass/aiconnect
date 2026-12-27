@@ -78,6 +78,38 @@ test('two answers of one question that ask under the same id get ids of their ow
     assert.deepEqual(idsOf(requests.at(-1)!.messages), paired);
   });
 
+test('two calls without ids in one answer keep separate results when the first fails', async () => {
+  const { tools } = shop();
+  const source: ToolSource = {
+    ...tools,
+    callTool: async (name, args) => {
+      if (args.title === FIRST.title) {
+        throw new Error('out of stock');
+      }
+      return tools.callTool(name, args);
+    },
+  };
+  const toolCalls = [FIRST, SECOND].map((order) => ({ id: '', name: 'place_order', arguments: order }));
+  const requests: ChatRequest[] = [];
+  const session: ProviderSession = {
+    providerId: 'test', model: 'm',
+    chat: async (request) => {
+      requests.push(request);
+      if (requests.length === 1) {
+        return { message: { role: 'assistant', content: '', toolCalls }, finishReason: 'toolCalls', model: 'm' };
+      }
+      return { message: { role: 'assistant', content: 'Done.' }, finishReason: 'stop', model: 'm' };
+    },
+  };
+  await runConversation({ session, tools: source, messages: QUESTION });
+  const sent = requests[1].messages;
+  assert.deepEqual(idsOf(sent), ['call call_0', 'call call_1', 'result call_0', 'result call_1']);
+  assert.deepEqual(sent.slice(-2), [
+    { role: 'tool', toolCallId: 'call_0', name: 'place_order', content: 'Tool error: out of stock' },
+    { role: 'tool', toolCallId: 'call_1', name: 'place_order', content: 'order 1 placed' },
+  ]);
+});
+
 test('an answer that repeats the id of a call an earlier question asked for gets one of its own', async () => {
   const { tools, ran } = shop();
   const earlier: ChatMessage[] = [
