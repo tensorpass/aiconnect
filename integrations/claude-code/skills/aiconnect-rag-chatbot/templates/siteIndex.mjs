@@ -22,9 +22,12 @@ const STOP_WORDS = new Set([
   'את', 'של', 'על', 'עם', 'זה', 'מה', 'איך', 'יש', 'לא', 'גם', 'או',
 ]);
 const HEBREW_PREFIXES = /^[והבלמשכ](?=[֐-׿]{3,})/u;
+// Three letters at least stay before the ending, so "hanya" (only) and "punya" (to have) are left whole.
+const INDONESIAN_ENDING = /(?<=\p{L}{3})nya$/u;
 
 // Words as the index stores them: lower case, accents removed, an English plural reduced to its singular,
-// and in Hebrew the word with and without its one letter prefix (ה, ו, ב, ל, מ, ש, כ).
+// in Hebrew the word with and without its one letter prefix (ה, ו, ב, ל, מ, ש, כ), and in Indonesian the word with
+// and without its ending "-nya" ("the" or "its"), so "harga" (price) and "harganya" (the price) find each other.
 // The Turkish "ı" is a letter without an accent to remove, and its capital "I" becomes "i", so it is stored as "i".
 /** @param {string} text @returns {string[]} */
 export function tokenize(text) {
@@ -36,6 +39,9 @@ export function tokenize(text) {
     }
     if (HEBREW_PREFIXES.test(word)) {
       return [word, word.replace(HEBREW_PREFIXES, '')];
+    }
+    if (INDONESIAN_ENDING.test(word)) {
+      return [word, ...singularForms(word.replace(INDONESIAN_ENDING, ''))];
     }
     return singularForms(word);
   });
