@@ -208,7 +208,7 @@ For an interface of your own, use `useAiChat`, which holds the conversation and 
 // src/Chat.tsx
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { McpToolSource } from '@tensorpass/aiconnect';
+import { McpToolSource } from '@tensorpass/aiconnect/mcp';
 import { ConnectButton, useAiChat } from '@tensorpass/aiconnect-react';
 
 const SYSTEM = 'You recommend books from this site\'s catalog. Always search the catalog before recommending.';
@@ -476,7 +476,7 @@ On Shopify, AI Connect comes as an app with a theme app extension: the merchant 
 Your site serves its tools from an MCP server, and the visitor's model calls them from the page. `McpToolSource` is the MCP client of `@tensorpass/aiconnect`. It connects over Streamable HTTP on first use and reads the tool list at each question, so a visitor who signs in gets the tools of their account. A result of text blocks gives their text. When the model reads images, a result with an image gives parts, one per block: a text block as its text, an image block as the image, any other block and the `structuredContent` no text block holds as their JSON. Otherwise, a result with an image, a sound, a resource link, an embedded resource or `structuredContent` gives one JSON document that holds every block, with the size and type of an image, a sound or a binary resource in place of its data, which the model does not receive.
 
 ```ts
-import { McpToolSource } from '@tensorpass/aiconnect';
+import { McpToolSource } from '@tensorpass/aiconnect/mcp';
 
 const tools = new McpToolSource('/api/mcp', 'Bookshop');
 ```

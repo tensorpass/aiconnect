@@ -4,8 +4,9 @@
 // server at /api/shop-actions, which runs each one only with its approval token, and the emptying of the cart, which
 // that server labels read only although it writes.
 
-import { McpToolSource, toolError } from '@tensorpass/aiconnect';
+import { toolError } from '@tensorpass/aiconnect';
 import type { ToolSource } from '@tensorpass/aiconnect';
+import type { McpToolSource } from '@tensorpass/aiconnect/mcp';
 import { BOOK_TOOLS } from './bookCatalog.ts';
 import { ORDER_TOOL, PLACE_ORDER, readOrder } from './bookOrder.ts';
 import type { BookOrder } from './bookOrder.ts';
@@ -32,15 +33,22 @@ export const shopTools: ToolSource = {
 
 const ACTIONS = new Set([REFUND_ORDER, DELETE_ORDER, EMPTY_CART]);
 let actions: McpToolSource | undefined;
-const actionSource = () => {
-  actions ??= new McpToolSource('/api/shop-actions', 'bookshop');
+// The import stays dynamic, so Vite keeps this MCP client and its schema library out of the bundle a visit that
+// never asks for a refund, a deletion or an emptied cart loads.
+const actionSource = async () => {
+  if (!actions) {
+    const { McpToolSource } = await import('@tensorpass/aiconnect/mcp');
+    actions = new McpToolSource('/api/shop-actions', 'bookshop');
+  }
   return actions;
 };
 
 // The shop's tools with its refund and its deletion.
 export const shopToolsWithActions: ToolSource = {
-  listTools: async (options) => [...await shopTools.listTools(options), ...await actionSource().listTools(options)],
-  callTool: (name, args, options) => (ACTIONS.has(name)
-    ? actionSource().callTool(name, args, options)
+  listTools: async (options) => [
+    ...await shopTools.listTools(options), ...await (await actionSource()).listTools(options),
+  ],
+  callTool: async (name, args, options) => (ACTIONS.has(name)
+    ? (await actionSource()).callTool(name, args, options)
     : shopTools.callTool(name, args, options)),
 };

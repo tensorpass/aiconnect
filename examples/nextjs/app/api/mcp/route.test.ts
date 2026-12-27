@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { McpToolSource } from '@tensorpass/aiconnect';
+import { McpToolSource } from '@tensorpass/aiconnect/mcp';
 import { DELETE, GET, POST } from './route.ts';
 
 const MCP_URL = 'http://localhost:3000/api/mcp';
