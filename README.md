@@ -351,6 +351,12 @@ The element's `renderToolResults` property draws your own cards for a turn's too
 
 The node becomes a child of the element, so your page's own styles reach it. Fill it with `textContent`, since a tool's result may hold text a visitor wrote. The element calls the function again at each piece of the answer. The card in place stays, with the focus and what the visitor typed in it, while the function draws the same markup from the same results. A function that throws draws nothing and leaves the error in the console.
 
+A chat that opens over the page (`panel`, `popup` or `page`) announces each change of its `open` state with an `aiconnect-toggle` event on the element. The event bubbles and is composed, so it crosses shadow roots and reaches a listener on the document, and its `detail` is `{ open, restored }`. The visitor's changes, with the button, the close button and Escape, are announced, and so are the page's own, with `show()`, `hide()`, the `open` property or the `open` attribute. `restored` is true only when the chat opens again because the visitor left it open on the previous page, and every other event has `restored: false`. A write that changes nothing announces nothing, and neither does an `open` written in the markup. The inline form has no open state, so it announces nothing, and neither does a change made while the element is out of the page or a change of `variant`. A page that follows the state from the events should read the element's `open` property after it changes the variant.
+
+```js
+document.addEventListener('aiconnect-toggle', ({ detail }) => console.log(`${detail.open ? 'opened' : 'closed'}, restored: ${detail.restored}`));
+```
+
 A page built with plain JavaScript and a bundler can use `AiConnect` and `runConversation` without React. The [JavaScript quickstart](https://tensorpass.app/docs/quickstart/javascript) shows how to build the connect button and the chat yourself.
 
 ## Visitors without AI Wallet: web accounts
