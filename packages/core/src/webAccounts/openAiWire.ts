@@ -240,11 +240,16 @@ export class AnswerAssembly {
   // `content_filter`, and a call cut before its arguments would read as a call with none. Throws for a tool call whose
   // arguments the shared parser refuses. `earlier` holds the messages the request carried, whose call ids the answer's
   // calls avoid.
-  response(earlier: readonly ChatMessage[] = []): ChatResponse {
+  response(earlier: readonly ChatMessage[] = [], tools?: readonly ToolDefinition[]): ChatResponse {
     const partials = CUT_REASONS.has(this.reason ?? '') ? [] : this.partials;
-    const toolCalls: ToolCall[] = partials.map((partial, index) => ({
-      id: partial.id || `call_${index}`, name: partial.name, arguments: parseToolArguments(partial.arguments),
-    }));
+    const toolCalls: ToolCall[] = partials.map((partial, index) => {
+      const schema = tools?.find((tool) => tool.name === partial.name)?.inputSchema;
+      return {
+        id: partial.id || `call_${index}`,
+        name: partial.name,
+        arguments: parseToolArguments(partial.arguments, schema),
+      };
+    });
     const finishReason = toolCalls.length ? 'toolCalls' : FINISH_REASONS[this.reason ?? ''] ?? 'stop';
     return {
       message: withUniqueCallIds(

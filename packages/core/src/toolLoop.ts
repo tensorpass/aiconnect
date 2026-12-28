@@ -381,13 +381,14 @@ async function answerToolCalls(run: ConversationRun, calls: ToolCall[], tools: O
 
 // The model's answer with the arguments of each call read once (toolArguments.ts), so the conversation keeps the object
 // the gate and the tool read.
-function withReadArguments(message: AssistantMessage): AssistantMessage {
+function withReadArguments(message: AssistantMessage, offered?: readonly ToolDefinition[]): AssistantMessage {
   if (!message.toolCalls?.length) {
     return message;
   }
-  const toolCalls = message.toolCalls.map((call) => (
-    { ...call, arguments: answerCallArguments(call.arguments) as ToolCall['arguments'] }
-  ));
+  const toolCalls = message.toolCalls.map((call) => {
+    const schema = offered?.find((tool) => tool.name === call.name)?.inputSchema;
+    return { ...call, arguments: answerCallArguments(call.arguments, schema) as ToolCall['arguments'] };
+  });
   return { ...message, toolCalls };
 }
 
@@ -475,7 +476,7 @@ export async function runConversation(options: ConversationOptions): Promise<Cha
     const outOfSteps = Boolean(tools) && step === maxSteps - 1 && hasToolResults(run);
     const response = await askModel(run, offered, outOfSteps);
     refuseCutToolCalls(response);
-    const message = withReadArguments(response.message);
+    const message = withReadArguments(response.message, offered);
     if (!tools || !offered || !message.toolCalls?.length) {
       refuseEmptyAnswer(run, response);
       run.added.push(concluding(message));

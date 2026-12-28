@@ -129,3 +129,50 @@ test('an allowed call whose arguments are not an object runs nothing', async () 
     assert.deepEqual(resultsOf(added), [NOT_AN_OBJECT], String(args));
   }
 });
+
+test('a leading value# tag is stripped from text and array tool arguments before hooks, gate and callTool',
+  async () => {
+    const ran: { name: string; args: Record<string, unknown> }[] = [];
+    const shown: ToolCall[] = [];
+    const tools: ToolSource = {
+      listTools: async () => [
+        {
+          name: 'suggest_meal',
+          description: 'Suggest a meal',
+          inputSchema: { type: 'object', properties: { dishes: { type: 'string' } } },
+        },
+        {
+          name: 'suggest_meal_list',
+          description: 'Suggest a meal from a list',
+          inputSchema: { type: 'object', properties: { dishes: { type: 'array', items: { type: 'string' } } } },
+        },
+      ],
+      callTool: async (name, args) => {
+        ran.push({ name, args });
+        return 'ok';
+      },
+    };
+    const calls: ToolCall[] = [
+      { id: 'c1', name: 'suggest_meal', arguments: { dishes: '<value#d5b6c149>\nm1=2 a1=2 b1=4 d1=1' } },
+      { id: 'c2', name: 'suggest_meal_list', arguments: { dishes: '<value#d5b6c149>\n["m1","a1"]' } },
+    ];
+    const added = await runConversation({
+      session: played([{ role: 'assistant', content: '', toolCalls: calls }]),
+      tools,
+      messages: QUESTION,
+      onToolCall: (call) => shown.push(call),
+    });
+    assert.deepEqual(ran, [
+      { name: 'suggest_meal', args: { dishes: 'm1=2 a1=2 b1=4 d1=1' } },
+      { name: 'suggest_meal_list', args: { dishes: ['m1', 'a1'] } },
+    ]);
+    assert.deepEqual(shown.map((call) => call.arguments), [
+      { dishes: 'm1=2 a1=2 b1=4 d1=1' },
+      { dishes: ['m1', 'a1'] },
+    ]);
+    const answer = added[0] as ChatMessage & { role: 'assistant' };
+    assert.deepEqual(answer.toolCalls?.map((call) => call.arguments), [
+      { dishes: 'm1=2 a1=2 b1=4 d1=1' },
+      { dishes: ['m1', 'a1'] },
+    ]);
+  });

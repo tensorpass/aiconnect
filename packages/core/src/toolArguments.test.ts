@@ -62,3 +62,76 @@ test('the JSON text of an object in an answer is read into the object, and any o
     assert.deepEqual(answerCallArguments(value), value, inspect(value));
   }
 });
+
+test('a leading value# tag is stripped from text arguments, nested values included', () => {
+  assert.deepEqual(
+    parseToolArguments('{"dishes":"<value#d5b6c149>\\nm1=2 a1=2 b1=4 d1=1"}'),
+    { dishes: 'm1=2 a1=2 b1=4 d1=1' },
+  );
+  assert.deepEqual(
+    parseToolArguments('{"path":"<value#87948cf1> /docs/quickstart/wordpress"}'),
+    { path: '/docs/quickstart/wordpress' },
+  );
+  assert.deepEqual(
+    parseToolArguments('{"query":"<value#aaaa1111> <value#bbbb2222> WordPress chat"}'),
+    { query: 'WordPress chat' },
+  );
+  assert.deepEqual(
+    parseToolArguments('{"query":"<value#87948cf1>"}'),
+    { query: '' },
+  );
+  assert.deepEqual(
+    parseToolArguments('{"nested":{"items":["<value#d5b6c149> m1","a1"]}}'),
+    { nested: { items: ['m1', 'a1'] } },
+  );
+  // A tag that is not at the start of a value stays as the model wrote it.
+  assert.deepEqual(
+    parseToolArguments('{"query":"about <value#87948cf1> token"}'),
+    { query: 'about <value#87948cf1> token' },
+  );
+});
+
+test('a value# tag in front of a JSON array or other non-string argument is recovered using inputSchema', () => {
+  const arraySchema = {
+    type: 'object',
+    properties: {
+      dishes: { type: 'array', items: { type: 'string' } },
+      count: { type: 'integer' },
+      confirm: { type: 'boolean' },
+      filter: { type: 'object', properties: { tag: { type: 'string' } } },
+    },
+  };
+  assert.deepEqual(
+    parseToolArguments(
+      JSON.stringify({
+        dishes: '<value#d5b6c149>\n["<value#d5b6c149> m1","a1"]',
+        count: '<value#d5b6c149> 3',
+        confirm: '<value#d5b6c149> true',
+        filter: '<value#d5b6c149> {"tag":"<value#d5b6c149> spicy"}',
+      }),
+      arraySchema,
+    ),
+    { dishes: ['m1', 'a1'], count: 3, confirm: true, filter: { tag: 'spicy' } },
+  );
+  // Invalid JSON or a wrong JSON type stays as the tag-stripped string so the tool reports the error.
+  assert.deepEqual(
+    parseToolArguments('{"dishes":"<value#d5b6c149>\\nnot json"}', arraySchema),
+    { dishes: 'not json' },
+  );
+  assert.deepEqual(
+    parseToolArguments('{"dishes":"<value#d5b6c149>\\n123"}', arraySchema),
+    { dishes: '123' },
+  );
+  // A string schema or union allowing string is never JSON-parsed.
+  const stringOrArray = {
+    type: 'object',
+    properties: {
+      text: { type: 'string' },
+      either: { type: ['array', 'string'] },
+    },
+  };
+  assert.deepEqual(
+    parseToolArguments('{"text":"<value#d5b6c149> [1,2]","either":"<value#d5b6c149> [1,2]"}', stringOrArray),
+    { text: '[1,2]', either: '[1,2]' },
+  );
+});
