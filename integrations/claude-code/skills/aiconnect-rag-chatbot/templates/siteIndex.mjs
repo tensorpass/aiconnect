@@ -21,14 +21,19 @@ const STOP_WORDS = new Set([
   'la', 'le', 'les', 'un', 'une', 'pour', 'que', 'qui', 'sur', 'dans', 'par', 'pas', 'vous', 'nous', 'je',
   'את', 'של', 'על', 'עם', 'זה', 'מה', 'איך', 'יש', 'לא', 'גם', 'או',
 ]);
+const UZBEK_LETTER_MARK = /(?<=[og])['‘’`´ʻʼ](?=\p{L})(?!s(?!\p{L}))/giu;
 const HEBREW_PREFIXES = /^[והבלמשכ](?=[֐-׿]{3,})/u;
 
 // Words as the index stores them: lower case, accents removed, an English plural reduced to its singular,
 // and in Hebrew the word with and without its one letter prefix (ה, ו, ב, ל, מ, ש, כ).
 // The Turkish "ı" is a letter without an accent to remove, and its capital "I" becomes "i", so it is stored as "i".
+// The Uzbek "oʻ" and "gʻ" are letters written with a mark that pages and keyboards spell differently (ʻ, ', ‘, ’, `),
+// so they are stored as "o" and "g". An English possessive (dog's) keeps its mark, which cuts the word there.
+// Any other "ʻ" or "ʼ", as in "maʼlumot", counts as the apostrophe a keyboard types.
 /** @param {string} text @returns {string[]} */
 export function tokenize(text) {
-  const plain = String(text).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('ı', 'i');
+  const spelled = String(text).replace(UZBEK_LETTER_MARK, '').replace(/[ʻʼ]/g, '\'');
+  const plain = spelled.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('ı', 'i');
   const words = plain.match(/[\p{L}\p{N}]+/gu) ?? [];
   return words.flatMap((word) => {
     if (STOP_WORDS.has(word) || word.length < 2) {
