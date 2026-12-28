@@ -69,6 +69,27 @@ export function HostChat({ turns, busy, onSend, onStop }: HostChatProps) {
 
 A file the visitor attaches, such as a list someone else wrote, can ask the model for a tool call, as a tool's result can, so a host that takes files and has a tool that writes data or spends money needs an approval rule for that tool ([tool approval](https://github.com/tensorpass/aiconnect#tool-approval)).
 
+## Try the React quickstart's tool
+
+Once you've defined `demoTools` in the [React quickstart](https://tensorpass.app/docs/quickstart/react#try-it-without-a-server), you can check `search_books` before connecting a model. Add this loop at the end of `src/demoTools.ts` and temporarily add `import './demoTools';` to `src/main.tsx` so the browser runs it.
+
+```ts
+for (const maxPages of [246, 247, 272]) {
+  const raw = await demoTools.callTool('search_books', { mood: 'calm', maxPages });
+  console.log(maxPages, raw);
+}
+```
+
+Open the app and check the raw JSON in the browser console. The page limit includes books exactly that long.
+
+| `maxPages` | Matching titles |
+| --- | --- |
+| 246 | None (`[]`) |
+| 247 | Gilead |
+| 272 | Piranesi, Gilead |
+
+Remove the loop and the temporary import before passing `demoTools` to `useAiChat`. If chat suggests *Piranesi* for a 247-page limit, check what `callTool` received. The sample ignores a string like `"247"`. Replay the call with the same arguments and compare the raw result with the assistant's reply and what the app displays.
+
 ## Requirements and documentation
 
 It needs React 19 or later. Docs: https://tensorpass.app/docs. React quickstart: https://tensorpass.app/docs/quickstart/react. Next.js quickstart: https://tensorpass.app/docs/quickstart/nextjs.
