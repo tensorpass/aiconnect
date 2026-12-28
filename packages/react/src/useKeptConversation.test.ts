@@ -584,3 +584,17 @@ test('a turn stopped after a rule denied its only call keeps its own exchange, s
   assert.deepEqual((cells.values[turnsCell] as ChatTurn[]).map(({ question }) => question),
     ['Which book?', 'Delete my account', 'And another one?']);
 });
+
+test('a chat that leaves the page while its answer streams gives the question to the next page\'s chat', async (t) => {
+  openTab(t);
+  connect({ providerId: 'aiwallet', model: 'm', chat: ({ onText }) => new Promise(() => onText?.('Try Pira')) });
+  const chat = useRenderedChat(options);
+  await settle();
+  void chat.send('Which calm book?');
+  await settle();
+  connect(bookSession('Try Circe.').session);
+  useRenderedChat(options);
+  await settle();
+  assert.deepEqual((cells.values[turnsCell] as ChatTurn[]).map(({ question, answer: text, stopped }) => (
+    [question, text, stopped])), [['Which calm book?', 'Try Pira', true]]);
+});
