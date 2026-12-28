@@ -257,3 +257,32 @@ test('a ticket with no id settles its own card and no other card of the conversa
   assert.deepEqual(state[0].tools.map((tool) => tool.approval?.status ?? 'none'),
     ['declined', 'none', 'cosigned', 'cosigning']);
 });
+
+test('Stop while the site checks the factor leaves the card unanswered', async () => {
+  const { tools, ran } = shop();
+  connect(callingSession(REFUND).session);
+  let check: AbortSignal | undefined;
+  const policy: ApprovalPolicy = {
+    mode: 'trust', rules: [{ tool: 'refund_order', effect: 'verify' }], factor: 'code',
+    verifyAction: ({ signal }) => new Promise((_resolve, reject) => {
+      check = signal;
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    }),
+  };
+  const chat = useAiChat({ system: 'You run a shop.', tools, approval: policy });
+  const sent = chat.send('Refund order 7');
+  await until(() => Boolean(turns().at(-1)?.tools[0]?.decide));
+  turns()[0].tools[0].decide?.({ code: '123456' });
+  await until(() => check !== undefined);
+  assert.equal(turns()[0].tools[0].approval?.checking, true);
+
+  chat.stop();
+  await sent;
+
+  assert.deepEqual(ran, []);
+  const [{ approval, decide }] = turns()[0].tools;
+  assert.equal(decide, undefined);
+  assert.equal(approval?.checking, undefined);
+  assert.equal(approval?.status, 'pending');
+  assert.equal(approval?.step, 'verify');
+});

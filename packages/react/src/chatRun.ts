@@ -93,8 +93,13 @@ function turnWrites({ setTurns, transcript, keep }: WriteTargets, live: () => bo
 // The writes of a run on `targets`. A run stopped while it waited for the run it stopped to end starts stopped.
 function runWrites(signal: AbortSignal, targets: WriteTargets): RunWrites {
   const flagStopped = () => targets.setTurns((current) => updateLast(current, (turn) => ({
-    // A card that waited has nothing left to answer, so it loses `decide`.
-    ...turn, stopped: true, tools: turn.tools.map((activity) => ({ ...activity, decide: undefined })),
+    // A card that waited has nothing left to answer, so it loses `decide`, and the line of a factor being checked,
+    // since the check stopped with the answer.
+    ...turn, stopped: true, tools: turn.tools.map((activity) => ({
+      ...activity,
+      ...(activity.approval?.checking && { approval: { ...activity.approval, checking: undefined } }),
+      decide: undefined,
+    })),
   })));
   if (signal.aborted) {
     flagStopped();

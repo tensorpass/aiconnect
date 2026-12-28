@@ -85,6 +85,26 @@ test('a refund runs once the visitor types the authenticator code, and a wrong c
   expect(model.toolResult('r2')).toMatch(/the visitor declined this action, so it did not run/);
 });
 
+test('Stop while the site checks the code leaves the card not answered, after a reload too', async ({
+  page, context,
+}) => {
+  await openShop(page, context, { 'Refund order 7': { calls: [refund('r1', 7)] } }, 'factor=code');
+  // The site's check stays open for as long as the page does.
+  await page.route('**/api/approval/verify', () => undefined);
+  await ask(page, 'Refund order 7');
+  const card = page.locator('.aic-approval[data-step="verify"]');
+  await card.getByRole('textbox', { name: 'Code' }).fill(totpCode(DEMO_TOTP_SECRET, Date.now()));
+  await card.getByRole('button', { name: 'Confirm' }).click();
+  const status = card.locator('.aic-approval-status');
+  await expect(status).toHaveText('Checking');
+
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(page.locator('.aic-turn').last()).toContainText('Answer stopped');
+  await expect(status).toHaveText('Not answered');
+  await page.reload();
+  await expect(status).toHaveText('Not answered');
+});
+
 test('a passkey from Chrome\'s virtual authenticator registers, then confirms a refund', async ({ page, context }) => {
   const cdp = await context.newCDPSession(page);
   await cdp.send('WebAuthn.enable');
