@@ -48,7 +48,9 @@ export function FreeLeft() {
   );
 }
 
-// The visitor's own AI: AI Wallet as the extension or the app for this device, then the page's other accounts.
+// The visitor's own AI: AI Wallet as the extension or the app for this device, with the line for a visitor who
+// already added it, since Safari hides the wallet from a site until the visitor allows it there, then the page's
+// other accounts.
 function OwnAi() {
   const { client, messages, webMessages } = useAiConnect();
   const access = useLocalAccess(client);
@@ -69,6 +71,7 @@ function OwnAi() {
           {step.handOver}
         </button>
       ) : null}
+      {step.aside ? <p className="aic-hint">{step.aside}</p> : null}
       {others.map((account) => (
         <button key={account} type="button" className="aic-web-button" onClick={() => void client.signIn(account)}>
           <AccountMark account={account} />

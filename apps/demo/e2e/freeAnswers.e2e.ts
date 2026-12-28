@@ -95,6 +95,29 @@ test.describe('a visitor signed in to nothing', () => {
 
 });
 
+test.describe('a visitor in Safari on an iPhone who already has the TensorPass app', () => {
+  // Safari's user agent on an iPhone, where a site cannot find AI Wallet until the visitor allows it there.
+  test.use({
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) '
+      + 'Version/18.5 Mobile/15E148 Safari/604.1',
+  });
+
+  test('the invitation says where to allow AI Wallet, under the button that gets the app', async ({
+    page, context,
+  }) => {
+    await playFreeAnswers(context, { left: 0, calls: [] as string[] });
+    await asVisitorBrowser(page);
+    await page.goto(`/?module=inline&siteKey=${SITE_KEY}`);
+    await ask(page, 'A calm book');
+
+    const invitation = page.locator('.aic-invite');
+    await expect(invitation.getByRole('link', { name: 'Get the TensorPass app' })).toBeVisible();
+    await expect(invitation.locator('.aic-hint')).toHaveText(
+      'Already added? Tap the Page Menu button in Safari\'s address bar, tap AI Wallet and choose Always Allow on '
+      + 'Every Website.');
+  });
+});
+
 test.describe('a visitor whose free answers end in the middle of an answer', () => {
   test.use({ userAgent: CHROME });
 
