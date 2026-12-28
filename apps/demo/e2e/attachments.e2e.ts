@@ -148,3 +148,27 @@ test('the chat refuses a file one byte over maxBytes and sends only the question
   const question = 'When does the shop open?';
   expect(await send(question)).toBe(question);
 });
+
+// The plain CSV of Excel on a Windows computer in Russian, which is written in Windows-1251. Capital letters before
+// "»" and "ё" are pairs of bytes that UTF-8 reads as letters of its own.
+const PRICE_LIST = 'Товар;Поставщик;Цена\r\nЧёрный чай;ООО «ЗАРЯ»;1 200\r\nДоставка по Алматы;ИП Ким;900\r\n';
+
+const windows1251 = (text: string) => Buffer.from(Array.from(text, (letter) => {
+  const signs: Record<string, number> = { '«': 0xab, '»': 0xbb, 'ё': 0xb8 };
+  const code = letter.charCodeAt(0);
+  return signs[letter] ?? (code < 0x80 ? code : code - 0x350);
+}));
+
+test.describe('a visitor whose browser lists Russian', () => {
+  test.use({ locale: 'ru-RU' });
+
+  test('sends the price list Excel saved in Windows-1251 with its letters', async ({ page }) => {
+    const send = await openChat(page);
+    await choose(page, 'prices.csv', 'text/csv', windows1251(PRICE_LIST));
+    const question = 'Сколько стоит чёрный чай?';
+    expect(await send(question)).toEqual([
+      { type: 'text', text: question },
+      { type: 'text', text: expect.stringContaining(PRICE_LIST) },
+    ]);
+  });
+});

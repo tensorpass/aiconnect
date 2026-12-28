@@ -9,6 +9,7 @@ import type { ContentPart, FilePart, ImagePart, ReadableParts } from '../types.t
 import type { AttachmentKind } from './attachmentPolicy.ts';
 import { blobDataUrl, preparedImage, UnreadableFileError } from './imagePrep.ts';
 import { readPdf } from './pdfPrep.ts';
+import { decodeText } from './textEncoding.ts';
 
 export interface PreparedAttachment {
   name: string;
@@ -41,30 +42,15 @@ async function pdfDataUrl(file: File, mediaType: string): Promise<string> {
   return blobDataUrl(file.slice(0, file.size, mediaType));
 }
 
-// Any letter past ASCII but U+FFFD, which stands for each byte the reading as UTF-8 could not place.
-const READ_PAST_ASCII = /[^\p{ASCII}\uFFFD]/u;
-
-function isUtf8(bytes: ArrayBuffer): boolean {
-  try {
-    new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-// The text of a file. The browser does not say how a picked file is written, and `File.text()` reads it as UTF-8, so
-// the plain CSV that Excel saves on Windows lost each accent and each euro sign. A file whose every letter past ASCII
-// is lost that way is read as Windows-1252, the encoding the HTML Standard suggests for a text that names none in most
-// languages (https://html.spec.whatwg.org/multipage/parsing.html#determining-the-character-encoding). A UTF-8 file with
-// a damaged part keeps its other letters, so it stays UTF-8.
+// The text of a file, read with the languages of the visitor's browser, then the one the page is written in.
+// `File.text()` keeps the reading of a file that opens with a byte order mark, which each browser does its own way.
 async function fileText(file: File): Promise<string> {
   const text = await file.text();
-  if (!text.includes('\uFFFD') || READ_PAST_ASCII.test(text)) {
+  if (!text.includes('\uFFFD')) {
     return text;
   }
-  const bytes = await file.arrayBuffer();
-  return isUtf8(bytes) ? text : new TextDecoder('windows-1252').decode(bytes);
+  const { navigator: visitor, document: page } = globalThis as Partial<typeof globalThis>;
+  return decodeText(await file.arrayBuffer(), [...visitor?.languages ?? [], page?.documentElement?.lang ?? '']);
 }
 
 export async function prepareAttachment(
