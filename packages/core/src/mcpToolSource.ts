@@ -38,6 +38,7 @@ import { stoppedByVisitor, TASKS_EXTENSION } from './mcpTasks/taskShapes.ts';
 import type { CallOutcome, TaskState, ToolCallParams } from './mcpTasks/taskShapes.ts';
 import { toolResultContent, toolResultText } from './mcpToolResult.ts';
 import { answerLost } from './neverAnswered.ts';
+import { dropOnceRead } from './readNotice.ts';
 import { INTERRUPTED, toolError } from './toolError.ts';
 import type {
   ToolAnnotations, ToolCallOptions, ToolDefinition, ToolListOptions, ToolResultPart, ToolResumeOptions, ToolSource,
@@ -372,13 +373,21 @@ export class McpToolSource implements ToolSource {
     return outcome;
   }
 
-  // Waits for the task `taskId` of the call at `call` of the tool `name`, and gives its result as a call would.
+  // Waits for the task `taskId` of the call at `call` of the tool `name`, and gives its result as a call would. The
+  // conversation loop says when it read that result, and the task stays in the record until then (readNotice.ts). A
+  // later call may reuse the call's id, so only this task leaves the record.
   private async resumeHeld(name: string, call: CallAddress, taskId: string,
-    { signal, images = false }: ToolResumeOptions): Promise<string | ToolResultPart[]> {
+    options: ToolResumeOptions): Promise<string | ToolResultPart[]> {
+    const { signal, images = false } = options;
+    const untilRead = dropOnceRead(options, () => {
+      if (this.tasks.get(call) === taskId) {
+        this.tasks.delete(call);
+      }
+    });
     const connection = await this.connected();
     const { client } = connection;
     const task = resumedTask(taskId);
-    const outcome = await this.tracked(call, signal, async () => {
+    const outcome = await this.tracked(untilRead ? null : call, signal, async () => {
       if (offersTasks(client)) {
         return this.checked(name, await awaitTask(this.channelOf(connection), task, signal));
       }

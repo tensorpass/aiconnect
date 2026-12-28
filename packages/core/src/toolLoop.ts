@@ -372,7 +372,7 @@ async function answerToolCalls(run: ConversationRun, calls: ToolCall[], tools: O
     // A refused call never reaches `onToolCall`, so the page opens no paragraph for it, and nor does the guard.
     run.watch?.toolCalled();
     const result = await runToolCall(tools.source, call, run,
-      { approvalToken: approved.approvalToken, resumed: held?.waited });
+      { approvalToken: approved.approvalToken, resumed: held ?? undefined });
     options.guard?.remember([result]);
     results.push(result);
   }

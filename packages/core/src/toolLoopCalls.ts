@@ -5,6 +5,8 @@
 
 import { noteApproval } from './approval/approvalMemory.ts';
 import { eitherSignal } from './eitherSignal.ts';
+import { withReadNotice } from './readNotice.ts';
+import type { ReadNotice } from './readNotice.ts';
 import { isArgumentObject } from './toolArguments.ts';
 import { INTERRUPTED, toolError } from './toolError.ts';
 import type { ConversationRun } from './toolLoop.ts';
@@ -30,13 +32,15 @@ async function keptResult(result: string | ToolResultPart[], images: boolean): P
 // a call an earlier run left without one (`resumed`), which the source's `resume` already started.
 interface CallRun {
   approvalToken?: string;
-  resumed?: Promise<string | ToolResultPart[]>;
+  resumed?: ResumedWait;
 }
 
-// A call an earlier run left without a result, which the source holds: the wait for its result, and the controller
-// that stops that wait with the visitor's Stop, which cancels its task, should the visitor decline the call.
+// A call an earlier run left without a result, which the source holds: the wait for its result, the notice that
+// the conversation holds that result, and the controller that stops the wait with the visitor's Stop, which cancels its
+// task, should the visitor decline the call.
 export interface ResumedWait {
   waited: Promise<string | ToolResultPart[]>;
+  notice: ReadNotice;
   decline: AbortController;
 }
 
@@ -54,10 +58,11 @@ export function resumeWaiting(tools: ToolSource, calls: ToolCall[], run: Convers
     const decline = new AbortController();
     const signal = eitherSignal(eitherSignal(run.signal, decline.signal), failed);
     const { conversationId } = run.options;
-    const waited = tools.resume?.(call.name, call.id, { signal, images, ...(conversationId && { conversationId }) })
-      ?? null;
+    const notice: ReadNotice = {};
+    const options = withReadNotice({ signal, images, ...(conversationId && { conversationId }) }, notice);
+    const waited = tools.resume?.(call.name, call.id, options) ?? null;
     waited?.catch(() => {});
-    waits.set(call.id, waited && { waited, decline });
+    waits.set(call.id, waited && { waited, notice, decline });
   }
   return waits;
 }
@@ -84,7 +89,8 @@ export function waitingCalls(messages: ChatMessage[]): ToolCall[] {
 // A failing tool answers the model with a tool error, while a stopped run ends the conversation, so Stop does not wait
 // for a tool that hangs. A tool may act before its promise settles, so the signal is read before `onToolCall` and
 // again before the tool starts, since the hook may stop the run: a call stopped before `onToolCall` never started, as
-// the chat's record reads it, and one stopped by the hook reads as started with no result.
+// the chat's record reads it, and one stopped by the hook reads as started with no result. The source of a resumed
+// call hears that its result was read once `onToolResult`, which the page saves the result from, has returned.
 export async function runToolCall(tools: ToolSource, call: ToolCall, run: ConversationRun,
   { approvalToken, resumed }: CallRun = {}): Promise<ToolMessage> {
   const { options: hooks, signal } = run;
@@ -97,13 +103,15 @@ export async function runToolCall(tools: ToolSource, call: ToolCall, run: Conver
     const { conversationId } = hooks;
     const callOptions = { signal, images, callId: call.id, ...(approvalToken ? { approvalToken } : {}),
       ...(conversationId && { conversationId }) };
-    const result = await untilStopped(resumed ?? tools.callTool(call.name, call.arguments, callOptions), signal);
+    const answer = resumed?.waited ?? tools.callTool(call.name, call.arguments, callOptions);
+    const result = await untilStopped(answer, signal);
     content = await untilStopped(keptResult(result, images), signal);
   } catch (error) {
     signal?.throwIfAborted();
     content = toolError(error instanceof Error ? error.message : String(error));
   }
   hooks.onToolResult?.(call, toolResultStandIn(content));
+  resumed?.notice.onRead?.();
   return { role: 'tool', toolCallId: call.id, name: call.name, content };
 }
 

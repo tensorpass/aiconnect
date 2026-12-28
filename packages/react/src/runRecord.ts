@@ -133,7 +133,7 @@ export class RunRecord {
   // The end of a run that failed or stopped: the calls of the last answer that neither started nor were blocked leave
   // it, and each call that started without a result gets the interrupted result, a resumed one included, unless the
   // run leaves them waiting (`leavesWaiting`): a chat that left the page leaves them to the page that shows it next,
-  // which asks the source to resume them.
+  // and a run that failed leaves them to Try again, which ask the source to resume them.
   interrupted(leavesWaiting = false): void {
     const reply = this.lastReply;
     this.lastReply = null;

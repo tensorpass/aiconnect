@@ -19,6 +19,7 @@ import type {
 } from '@tensorpass/aiconnect';
 import { partsForModel, UNKNOWN_READS } from '@tensorpass/aiconnect/attachments';
 import { runApproval, withActivity } from './chatApproval.ts';
+import { waitingCalls, withInterruptedResults } from './interruptedCalls.ts';
 import { failureText } from './messages.ts';
 import type { FailureMessages, ModuleMessages } from './messages.ts';
 import { recordedGuard, recordedSession, RunRecord } from './runRecord.ts';
@@ -268,9 +269,11 @@ async function settledReads(run: QuestionRun, context: SendContext): Promise<Rea
 // model reads what the tools did, such as an order placed, and Try again continues the turn from their results in
 // place of running them again; the turn keeps their calls and loses the words written since. A question that added
 // nothing to the conversation leaves its turn failed, and Try again asks it again. A run that continues a turn, after
-// Allow anyway or Try again, continues an exchange the conversation already holds.
+// Allow anyway or Try again, continues an exchange the conversation already holds. A failure such as a tool list that
+// did not load tells nothing of the calls the run waited for, so a source that can resume them leaves them waiting:
+// Try again, or the next page, asks it for their results.
 function showFailure(cause: unknown, run: QuestionRun, context: SendContext) {
-  run.record.interrupted();
+  run.record.interrupted(run.tools?.resume !== undefined);
   if (run.record.asked && !run.record.kept) {
     run.writes.updateTurn((turn) => ({ ...turn, failed: true }));
   } else {
@@ -313,12 +316,14 @@ const withoutAllowAnyway = (turn: ChatTurn): ChatTurn => (turn.tools.some((activ
 
 // Opens the run's turn. A question's turn holds the messages from the end of the transcript on, since the run
 // before it has ended and written all it keeps, whatever its calls became: run, refused by a rule, declined,
-// interrupted or never started.
+// interrupted or never started. A call a failed run left waiting gets the interrupted result here, since the question
+// takes the place of Try again and a provider may refuse a call with no result.
 function openTurn({ setTurns, transcript, turnStarts }: SendContext, opening: TurnOpening): void {
   if ('continued' in opening) {
     setTurns((current) => updateLast(current, opening.continued));
     return;
   }
+  transcript.current = withInterruptedResults(transcript.current);
   turnStarts.current = [...turnStarts.current, transcript.current.length];
   setTurns((current) => [...current.map(withoutAllowAnyway), opening.asked]);
 }
@@ -396,9 +401,11 @@ export function sendQuestion(question: AskedQuestion, context: SendContext): Pro
 }
 
 // Continues the last turn from the conversation the model reads, with the tools offered, and with `allowedCall` run
-// first when there is one.
+// first when there is one. The calls a failed run left waiting are the conversation's own, so the record knows them as
+// resumed.
 function continueLast(context: SendContext, change: (turn: ChatTurn) => ChatTurn, allowedCall?: ToolCall) {
   return runOnChat(context, { continued: change }, async (run) => {
+    run.record.resuming(waitingCalls(context.transcript.current));
     await settledReads(run, context);
     keepAnswer(run, await runConversation({ ...conversationOf(run, context.transcript.current), allowedCall }));
   });
