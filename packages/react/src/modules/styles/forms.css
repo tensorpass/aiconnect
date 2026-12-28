@@ -59,6 +59,14 @@
   box-shadow: var(--aic-m-raise);
 }
 
+/* Chromium and Firefox apply `overscroll-behavior: contain` to a box with nothing to scroll too. Set in the page, an
+   empty conversation or a question box of one line would then stop the wheel and hold the page the visitor scrolls
+   past, so both contain their scroll only while they have one (Conversation.tsx and Composer.tsx). The other forms
+   lie over the page, so they keep `contain` as it is. */
+.aic-inline :is(.aic-log, .aic-field-input):not([data-scrolls]) {
+  overscroll-behavior: auto;
+}
+
 .aic-panel {
   --aic-m-slide: 28px;
   position: fixed;
@@ -79,13 +87,42 @@
   left: 0;
 }
 
+/* The opening buttons while their chat is open: the launcher is pressed in, and the floating button's mark turns into
+   a close mark. */
+.aic-launcher[aria-expanded='true'] {
+  background: var(--aic-fill, color-mix(in srgb, var(--aic-ink) 7%, var(--aic-surface)));
+  box-shadow: 0 0 0 1px var(--aic-border);
+  transform: none;
+}
+
+.aic-fab-mark,
+.aic-fab-close {
+  transition: opacity 200ms ease, transform 280ms var(--aic-m-ease);
+}
+
+.aic-fab-close {
+  display: grid;
+  opacity: 0;
+  transform: rotate(-90deg) scale(0.6);
+}
+
+.aic-fab[data-open] .aic-fab-mark {
+  opacity: 0;
+  transform: rotate(90deg) scale(0.6);
+}
+
+.aic-fab[data-open] .aic-fab-close {
+  opacity: 1;
+  transform: none;
+}
+
 .aic-popup {
   position: fixed;
   right: 20px;
-  bottom: calc(max(20px, env(safe-area-inset-bottom)) + 74px);
+  bottom: calc(max(20px, env(safe-area-inset-bottom)) + 64px);
   z-index: var(--aic-layer);
   width: min(var(--aic-popup-width), calc(100vw - 32px));
-  height: min(var(--aic-popup-height), calc(100dvh - 120px));
+  height: min(var(--aic-popup-height), calc(100dvh - 110px));
   overflow: hidden;
   border: 1px solid var(--aic-border);
   border-radius: var(--aic-radius);

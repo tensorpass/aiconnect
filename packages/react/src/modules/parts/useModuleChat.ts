@@ -14,10 +14,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { answeringState } from '@tensorpass/aiconnect';
 import type { ApprovalSetting, ConnectionState, GuardPolicy, ToolSource } from '@tensorpass/aiconnect';
 import { useAiConnect } from '../../AiConnectProvider.tsx';
-import { useChatKeptUnder, useSignInEnd } from '../../useAiChat.ts';
+import { useChatKeptUnder, useConversationEnd } from '../../useAiChat.ts';
 import { useConversationKey } from '../../useKeptConversation.ts';
+import type { SiteVisitor } from '../../siteVisitor.ts';
 import type { ChatVariant } from '../../savedConversation.ts';
 import type { AskedQuestion, ChatTurn } from '../../useAiChat.ts';
+import { loadMcp } from './mcpModule.ts';
 import { SignInStarts } from './signInStarts.ts';
 
 export interface ModuleChatOptions {
@@ -27,6 +29,7 @@ export interface ModuleChatOptions {
   guards?: GuardPolicy;
   toolImages?: boolean;
   approval?: ApprovalSetting;
+  visitor?: SiteVisitor;
   // The module's form, which names the key its conversation is kept under, or null for one that keeps none.
   variant: ChatVariant | null;
 }
@@ -41,7 +44,7 @@ const SETTLING = new Set<ConnectionState['status']>(['checking', 'connecting']);
 function mcpTools(url: string): ToolSource {
   let source: Promise<ToolSource> | null = null;
   const connected = () => {
-    source ??= import('@tensorpass/aiconnect/mcp').then(({ McpToolSource }) => new McpToolSource(url), (error) => {
+    source ??= loadMcp().then(({ McpToolSource }) => new McpToolSource(url), (error) => {
       source = null;
       throw error;
     });
@@ -197,10 +200,13 @@ function useFreeEnd({ refusal, turns, dropFailedTurn }: FreeEndChat,
   }, []);
 }
 
-export function useModuleChat({ system, tools, mcp, guards, toolImages, approval, variant }: ModuleChatOptions) {
+export function useModuleChat(options: ModuleChatOptions) {
+  const { system, tools, mcp, guards, toolImages, approval, visitor, variant } = options;
   const toolSource = useMemo(() => tools ?? (mcp ? mcpTools(mcp) : undefined), [tools, mcp]);
   const keptAs = useConversationKey(variant, system);
-  const { chat, continueTurn } = useChatKeptUnder({ system, tools: toolSource, guards, toolImages, approval }, keptAs);
+  const { chat, continueTurn } = useChatKeptUnder(
+    { system, tools: toolSource, guards, toolImages, approval, visitor }, keptAs,
+  );
   const starts = useSignInStarts();
   const { pendingQuestion, ask: askNow, forget } = usePendingQuestion(chat.send, starts);
   const [draft, dropDraft] = useCarriedDraft();
@@ -217,14 +223,14 @@ export function useModuleChat({ system, tools, mcp, guards, toolImages, approval
     resetChat();
     forget();
   }, [dropWait, resetChat, forget]);
-  // The chat starts again as the sign in that answered it ends (useAiChat.ts), and the question it kept, the wait
-  // for a sign in and the question a hand over carried go with it.
-  const signInEnded = useCallback(() => {
+  // The chat starts again as the sign in that answered it ends or its visitor leaves the site's account (useAiChat.ts),
+  // and the question it kept, the wait for a sign in and the question a hand over carried go with it.
+  const dropQuestions = useCallback(() => {
     dropWait();
     forget();
     dropDraft();
   }, [dropWait, forget, dropDraft]);
-  useSignInEnd(signInEnded);
+  useConversationEnd(visitor, dropQuestions);
 
   // Try again. A turn that failed before any of its tools ran is asked again in its place through `ask`, which
   // connects the site first when the visitor's AI left the page; the chat continues a turn whose tools ran.

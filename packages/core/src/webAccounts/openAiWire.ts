@@ -5,7 +5,8 @@
 // first of `call_0`, `call_1` and so on that the conversation does not hold (callIds.ts).
 // OpenRouter and TensorPass's plan gateway both answer in it. A tool message holds text only in OpenAI's protocol, so
 // the text of a tool result that holds images stays in its tool message, and its images follow the run of tool
-// messages in one user message, each result's images under a line naming its call.
+// messages in one user message, each result's images under a line naming its call. The reasoning a model wrote before
+// its tool calls goes back with them (reasoningDetails.ts).
 
 import type {
   ChatMessage, ChatRequest, ChatResponse, ContentPart, FinishReason, ResponseFormat, ToolCall, ToolChoice,
@@ -14,6 +15,8 @@ import type {
 import { withUniqueCallIds } from '../callIds.ts';
 import { parseToolArguments } from '../toolArguments.ts';
 import { toolResultText } from '../toolResults.ts';
+import { addReasoning } from './reasoningDetails.ts';
+import type { ReasoningDetail, SessionReasoning } from './reasoningDetails.ts';
 
 // The name OpenAI requires on a JSON schema, for a site that gave its schema none.
 const SCHEMA_NAME = 'answer';
@@ -46,7 +49,12 @@ export interface Chunk {
   model?: string;
   usage?: WireUsage;
   choices?: {
-    delta?: { content?: string | null; refusal?: string | null; tool_calls?: ToolCallDelta[] };
+    delta?: {
+      content?: string | null;
+      refusal?: string | null;
+      tool_calls?: ToolCallDelta[];
+      reasoning_details?: unknown;
+    };
     finish_reason?: string | null;
   }[];
 }
@@ -67,7 +75,7 @@ function wireContent(content: string | ContentPart[]) {
   return typeof content === 'string' ? content : content.map(wirePart);
 }
 
-function wireMessage(message: ChatMessage): Record<string, unknown> {
+function wireMessage(message: ChatMessage, reasoning?: SessionReasoning): Record<string, unknown> {
   if (message.role === 'tool') {
     const content = typeof message.content === 'string' ? message.content : toolResultText(message.content);
     return { role: 'tool', tool_call_id: message.toolCallId, content };
@@ -81,6 +89,7 @@ function wireMessage(message: ChatMessage): Record<string, unknown> {
         type: 'function',
         function: { name: call.name, arguments: JSON.stringify(call.arguments) },
       })),
+      reasoning_details: reasoning?.read(message.toolCalls),
     };
   }
   return { role: message.role, content: wireContent(message.content) };
@@ -98,7 +107,7 @@ function toolImagesMessage(results: ToolMessage[]): Record<string, unknown> | nu
 }
 
 // The messages as the body writes them, each run of tool messages followed by the images of its results.
-function wireMessages(messages: ChatMessage[]): Record<string, unknown>[] {
+function wireMessages(messages: ChatMessage[], reasoning?: SessionReasoning): Record<string, unknown>[] {
   const written: Record<string, unknown>[] = [];
   let run: ToolMessage[] = [];
   const endRun = () => {
@@ -114,7 +123,7 @@ function wireMessages(messages: ChatMessage[]): Record<string, unknown>[] {
     } else {
       endRun();
     }
-    written.push(wireMessage(message));
+    written.push(wireMessage(message, reasoning));
   }
   endRun();
   return written;
@@ -141,13 +150,15 @@ function wireResponseFormat(format?: ResponseFormat) {
 }
 
 // Fields left undefined are dropped by the JSON encoding.
-export function requestBody(model: string, request: ChatRequest): Record<string, unknown> {
+export function requestBody(
+  model: string, request: ChatRequest, reasoning?: SessionReasoning,
+): Record<string, unknown> {
   const options = request.options ?? {};
   return {
     model,
     stream: true,
     stream_options: { include_usage: true },
-    messages: wireMessages(request.messages),
+    messages: wireMessages(request.messages, reasoning),
     tools: request.tools?.length ? request.tools.map(wireTool) : undefined,
     tool_choice: wireToolChoice(options.toolChoice),
     // Sent only with tools, since a provider refuses it without them.
@@ -168,11 +179,12 @@ interface PartialCall {
   arguments: string;
 }
 
-// The answer as its chunks arrive: the text, the tool calls, the finish reason, the model and the usage
-// the provider reports on its last chunk.
+// The answer as its chunks arrive: the text, the reasoning, the tool calls, the finish reason, the model and the
+// usage the provider reports on its last chunk.
 export class AnswerAssembly {
   content = '';
   model: string;
+  readonly reasoning: ReasoningDetail[] = [];
   private reason: string | undefined;
   private usage: WireUsage | undefined;
   private readonly partials: PartialCall[] = [];
@@ -193,6 +205,7 @@ export class AnswerAssembly {
     this.usage = chunk.usage ?? this.usage;
     const choice = chunk.choices?.[0];
     this.reason = choice?.finish_reason || this.reason;
+    addReasoning(this.reasoning, choice?.delta?.reasoning_details);
     for (const delta of choice?.delta?.tool_calls ?? []) {
       const partial = this.partialOf(delta);
       partial.id ||= delta.id ?? '';

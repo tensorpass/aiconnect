@@ -8,7 +8,9 @@
 // Every tab of the site shares the stored tokens, and a refresh token used twice ends the sign in, so a
 // renewal runs under a lock the tabs share and reads the store again first: another tab may have renewed.
 // It reads the store once more when the gateway answers, since a sign in saves without the lock.
-// A renewal the gateway limits, or one the page cannot send, keeps the credential and fails with its code.
+// A renewal the gateway limits, one the page cannot send, or one the gateway leaves unanswered for 30 seconds keeps
+// the credential and fails with its code. The time limit also gives the lock back, so a request that hangs in one tab
+// does not hold the questions of every tab.
 //
 // A site built by a developer of the Partner Program carries the developer's `devId`, their Solana or Bitcoin
 // payout address. The sign in sends it as `dev_id`, so a new account keeps it beside the site, and every call to
@@ -16,6 +18,7 @@
 // checks the address and pays the developer their share of the subscribers the site brought.
 
 import type { WalletFailureCode } from '../failures.ts';
+import { untilStopped } from '../untilStopped.ts';
 import { WalletRequestError } from '../walletProvider.ts';
 import type { CredentialStore, SignedOut, WebAccount, WebAccountContext } from './webAccount.ts';
 import { jsonOf, replyMessage, WEB_ACCOUNT_NAMES } from './webAccount.ts';
@@ -32,6 +35,12 @@ const NAME = WEB_ACCOUNT_NAMES.tensorpass;
 // A token this close to its end is renewed before the call.
 const RENEW_BEFORE_MS = 60_000;
 const RENEW_LOCK = 'aiconnect:tensorpass-renewal';
+// How long a renewal may take, its body included: the limit of a free answer's pass (freeAnswers.ts), asked of the
+// same gateway. The gateway may have spent the refresh token of a renewal cut here, and the next one then signs the
+// visitor out, so the limit leaves a slow gateway ample time.
+const RENEWAL_LIMIT_MS = 30_000;
+// The status of a gateway that did not answer in time.
+const TIMED_OUT = 504;
 
 export interface TensorPassOptions extends WebAccountContext {
   gateway: string;
@@ -97,6 +106,33 @@ function replaced(store: CredentialStore, sent: TensorPassCredential): boolean {
   return heldIn(store)?.refreshToken !== sent.refreshToken;
 }
 
+// The gateway's answer to a renewal: the new credential, or null for a refresh token it refuses.
+async function askRenewal(
+  endpoint: TokenEndpoint, held: TensorPassCredential, signal: AbortSignal,
+): Promise<TensorPassCredential | null> {
+  const response = await postForm(endpoint, '/oauth/token', {
+    grant_type: 'refresh_token', refresh_token: held.refreshToken,
+  }, signal);
+  return response.status === 400 || response.status === 401 ? null : tokensOf(response);
+}
+
+// The same answer within the time limit. The wait itself follows the limit, since a body cut by it would read as an
+// answer without tokens, which says the visitor is signed out (`tokensOf`).
+async function renewalWithin(
+  endpoint: TokenEndpoint, held: TensorPassCredential,
+): Promise<TensorPassCredential | null> {
+  const limit = AbortSignal.timeout(RENEWAL_LIMIT_MS);
+  try {
+    return await untilStopped(askRenewal(endpoint, held, limit), limit);
+  } catch (failure) {
+    if (limit.aborted) {
+      throw new WalletRequestError(`${NAME}: the renewal got no answer in ${RENEWAL_LIMIT_MS / 1_000} seconds`,
+        TIMED_OUT, undefined, 'provider_down');
+    }
+    throw failure;
+  }
+}
+
 // The stored credential renewed, or null once the gateway refuses the refresh token: the visitor signs in
 // again. A credential that replaced the one sent is returned as it is. `stale` is the access token the
 // caller found too old or refused.
@@ -106,20 +142,15 @@ function renewer(endpoint: TokenEndpoint, store: CredentialStore, onSignedOut: S
     if (!held || (held.accessToken !== stale && held.expiresAt - RENEW_BEFORE_MS > Date.now())) {
       return held;
     }
-    // A renewal the page could not send leaves the credential as it was, and fails as a chat call does.
-    const response = await postForm(endpoint, '/oauth/token', {
-      grant_type: 'refresh_token', refresh_token: held.refreshToken,
-    });
-    if (response.status === 400 || response.status === 401) {
-      if (replaced(store, held)) {
-        return heldIn(store);
-      }
-      onSignedOut(held);
-      return null;
-    }
-    const renewed = await tokensOf(response);
+    // A renewal the page could not send, or that got no answer in time, leaves the credential as it was, and fails as
+    // a chat call does.
+    const renewed = await renewalWithin(endpoint, held);
     if (replaced(store, held)) {
       return heldIn(store);
+    }
+    if (!renewed) {
+      onSignedOut(held);
+      return null;
     }
     // The same sign in goes on, so the conversations the tab kept for it stay its own.
     store.renew(renewed);
