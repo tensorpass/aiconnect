@@ -135,3 +135,25 @@ test('a value# tag in front of a JSON array or other non-string argument is reco
     { text: '[1,2]', either: '[1,2]' },
   );
 });
+
+test('a JSON string with no leading value# tag stays a string when the schema asks for another type', () => {
+  const schema = {
+    type: 'object',
+    properties: {
+      dishes: { type: 'array', items: { type: 'string' } },
+      count: { type: 'integer' },
+    },
+  };
+  assert.deepEqual(
+    parseToolArguments('{"dishes":"[\\"m1\\",\\"a1\\"]","count":"3"}', schema),
+    { dishes: '["m1","a1"]', count: '3' },
+  );
+});
+
+test('a cleaned argument object keeps an own __proto__ key', () => {
+  const out = parseToolArguments('{"__proto__":{"polluted":true},"q":"<value#d5b6c149> hi"}');
+  assert.equal(Object.prototype.hasOwnProperty.call(out, '__proto__'), true);
+  assert.deepEqual(Object.getOwnPropertyDescriptor(out, '__proto__')?.value, { polluted: true });
+  assert.equal(out.q, 'hi');
+  assert.equal(Object.getPrototypeOf(out), Object.prototype);
+});

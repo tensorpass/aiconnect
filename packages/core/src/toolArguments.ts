@@ -71,8 +71,10 @@ function matchesSchemaType(value: unknown, types: string[]): boolean {
 
 function cleanStringValue(value: string, schema: Record<string, unknown> | undefined): unknown {
   const cleaned = value.replace(VALUE_TAG_PREFIX, '');
+  const hadTag = cleaned !== value;
   const types = schemaTypes(schema);
-  if (types.length > 0 && !types.includes('string')) {
+  // A string that never carried the tag stays a string, even when the schema asks for another JSON type.
+  if (hadTag && types.length > 0 && !types.includes('string')) {
     try {
       const parsed: unknown = JSON.parse(cleaned);
       if (matchesSchemaType(parsed, types)) {
@@ -111,7 +113,7 @@ function cleanArgumentValue(value: unknown, schema: Record<string, unknown> | un
       if (cleaned !== value[key]) {
         changed = true;
       }
-      next[key] = cleaned;
+      Object.defineProperty(next, key, { value: cleaned, enumerable: true, writable: true, configurable: true });
     }
     return changed ? next : value;
   }
