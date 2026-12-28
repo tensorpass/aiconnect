@@ -165,28 +165,20 @@ test('a call the source never started as a task resumes as null, at once and wit
 
 const PAGES = { type: 'object', properties: { pages: { type: 'number' } }, required: ['pages'] };
 
-test('a task\'s result is checked against the tool\'s output schema, and fails as an ordinary call\'s does',
-  async (t) => {
-    openTab(t);
-    const cases = [
-      { structured: { pages: 12 }, fails: null },
-      { structured: undefined, fails: /has an output schema but did not return structured content/ },
-      { structured: { pages: 'twelve' }, fails: /does not match the tool's output schema/ },
-    ];
-    for (const { structured, fails } of cases) {
-      const server = modernTaskServer({ outputSchema: PAGES });
-      const source = await sourceOn(await listening(server.http, t));
-      const call = source.callTool('report', {});
-      await server.created;
-      await settle();
-      server.finish('Report ready', structured);
-      if (fails) {
-        await assert.rejects(call, fails);
-      } else {
-        assert.match(String(await call), /"structuredContent":\{"pages":12\}/);
-      }
-    }
-  });
+test('a task\'s result reads as the server sent it, whether or not it matches the tool\'s output schema', async (t) => {
+  openTab(t);
+  for (const structured of [{ pages: 12 }, { pages: 'twelve' }, undefined]) {
+    const server = modernTaskServer({ outputSchema: PAGES });
+    const source = await sourceOn(await listening(server.http, t));
+    const call = source.callTool('report', {});
+    await server.created;
+    await settle();
+    server.finish('Report ready', structured);
+    const read = String(await call);
+    assert.match(read, /Report ready/);
+    assert.deepEqual(structured && JSON.parse(read).structuredContent, structured);
+  }
+});
 
 test('a 2026-07-28 task followed on its subscription costs one tasks/get, read as the server acknowledged it',
   async (t) => {

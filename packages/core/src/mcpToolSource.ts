@@ -19,18 +19,18 @@
 // `tools/call`. The visitor's Stop cancels a task, and a signal aborted for another reason, as a chat that leaves the
 // page, stops the waiting and leaves the task to run and in the record. A call whose answer was lost on its way
 // (neverAnswered.ts), as when the visitor leaves the page while the server places an order, reads as interrupted too:
-// told that the tool failed, the model may place the order again.
+// told that the tool failed, the model may place the order again. For the same reason a result reaches the model as the
+// server sent it, whether or not it matches the output schema the server lists for the tool (`uncheckedTool`).
 
 import {
   Client, SdkError, SdkErrorCode, SdkHttpError, StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
-import { DefaultJsonSchemaValidator } from '@modelcontextprotocol/client/_shims';
+import type { Tool } from '@modelcontextprotocol/client';
 import { APPROVAL_TOKEN_META } from './approvalTokenMeta.ts';
 import { IDEMPOTENCY_KEY_META } from './idempotencyKeyMeta.ts';
 import { mcpServerConnected } from './mcpAnnouncement.ts';
 import { legacyResult, runsAsTask, startTask } from './mcpTasks/legacyTasks.ts';
 import { awaitTask, callOnChannel } from './mcpTasks/modernTasks.ts';
-import { OutputCheck } from './mcpTasks/outputCheck.ts';
 import { TaskChannel } from './mcpTasks/taskChannel.ts';
 import { TaskRecord } from './mcpTasks/taskRecord.ts';
 import type { CallAddress } from './mcpTasks/taskRecord.ts';
@@ -107,6 +107,14 @@ function endConnection(connection: Connection): void {
 // The SDK shows the progress nowhere, so neither its token nor its message reaches the model or the visitor.
 function heardProgress(): void {}
 
+// The definition an ordinary call gives the MCP client for a tool that lists an output schema: the tool without that
+// schema. The client checks a result against it once the tool did its work, and throws away one that does not match, so
+// an order whose row held one field more than its schema was placed and read as failed. The model reads the result as
+// text and needs no shape. A tool with no output schema has nothing to check, so the client keeps its own definition.
+function uncheckedTool(tool: Tool | undefined): { toolDefinition?: Tool } {
+  return tool?.outputSchema ? { toolDefinition: { ...tool, outputSchema: undefined } } : {};
+}
+
 // The options of a tool call. Each progress notification restarts the call's 60 seconds, and no total limit is set
 // (`maxTotalTimeout`), as the owner decided for tools that run 30 minutes or more: the visitor's Stop and the 60
 // seconds of silence bound a call.
@@ -175,12 +183,9 @@ export class McpToolSource implements ToolSource {
   private readonly fetch: McpFetch | undefined;
   private readonly announces: boolean;
   private connection: Promise<Connection> | null = null;
-  // How each tool of the last catalog runs as a task on a server of 2025-11-25: `optional`, `required` or neither.
-  private readonly taskSupport = new Map<string, string | undefined>();
+  // The tools of the last catalog by name, as the server listed them.
+  private listed = new Map<string, Tool>();
   private readonly tasks: TaskRecord;
-  // The validator the MCP client checks an ordinary call's result with, which checks a task's result the same way.
-  private readonly validator = new DefaultJsonSchemaValidator();
-  private readonly output = new OutputCheck(this.validator);
   // The count of the visitor's sign ins and sign outs the site reported, and the one the last list was read in.
   private authorization = 0;
   private listedFor = 0;
@@ -210,8 +215,7 @@ export class McpToolSource implements ToolSource {
   }
 
   private async connect(): Promise<Connection> {
-    const client = new Client(this.clientInfo,
-      { versionNegotiation: { mode: 'auto' }, jsonSchemaValidator: this.validator });
+    const client = new Client(this.clientInfo, { versionNegotiation: { mode: 'auto' } });
     await client.connect(new StreamableHTTPClientTransport(new URL(this.url), { fetch: this.fetch }));
     if (this.announces) {
       mcpServerConnected(this.url);
@@ -269,11 +273,7 @@ export class McpToolSource implements ToolSource {
     const cacheMode = authorization === this.listedFor ? 'use' : 'refresh';
     const { tools } = await this.request((client) => client.listTools(undefined, { signal, cacheMode }));
     this.listedFor = authorization;
-    this.output.remember(tools);
-    this.taskSupport.clear();
-    for (const tool of tools) {
-      this.taskSupport.set(tool.name, (tool as { execution?: { taskSupport?: string } }).execution?.taskSupport);
-    }
+    this.listed = new Map(tools.map((tool) => [tool.name, tool]));
     return tools.map((tool) => {
       // MCP 2025-06-18 gave tools a title of their own. Servers of earlier revisions have it among the annotations,
       // so that revision has a client read `annotations.title` before it falls back to the name. A title that is
@@ -314,13 +314,16 @@ export class McpToolSource implements ToolSource {
   private async outcome(plan: CallPlan): Promise<CallOutcome> {
     const connection = await this.connected();
     if (offersTasks(connection.client)) {
-      return this.checked(plan.name, await callOnChannel(this.channelOf(connection), plan));
+      return callOnChannel(this.channelOf(connection), plan);
     }
-    if (runsAsTask(connection.client, this.taskSupport.get(plan.name))) {
-      return this.checked(plan.name, await this.asLegacyTask(plan));
+    const tool = this.listed.get(plan.name);
+    // How a server of 2025-11-25 runs the tool as a task: `optional`, `required` or neither.
+    const { taskSupport } = (tool as { execution?: { taskSupport?: string } } | undefined)?.execution ?? {};
+    if (runsAsTask(connection.client, taskSupport)) {
+      return this.asLegacyTask(plan);
     }
-    const result = await this.request((client) => unlessSilent(client.callTool(plan.params, callOptions(plan.signal)),
-      plan.signal));
+    const options = { ...callOptions(plan.signal), ...uncheckedTool(tool) };
+    const result = await this.request((client) => unlessSilent(client.callTool(plan.params, options), plan.signal));
     return result && { result };
   }
 
@@ -363,27 +366,18 @@ export class McpToolSource implements ToolSource {
     return readOutcome(outcome, images);
   }
 
-  // The outcome of a call that did not come through `Client.callTool`, its result checked against the tool's output
-  // schema as that method checks an ordinary call's (mcpTasks/outputCheck.ts).
-  private checked(name: string, outcome: CallOutcome): CallOutcome {
-    if (outcome && 'result' in outcome) {
-      this.output.check(name, outcome.result);
-    }
-    return outcome;
-  }
-
-  // Waits for the task `taskId` of the call at `call` of the tool `name`, and gives its result as a call would.
-  private async resumeHeld(name: string, call: CallAddress, taskId: string,
+  // Waits for the task `taskId` of the call at `call`, and gives its result as a call would.
+  private async resumeHeld(call: CallAddress, taskId: string,
     { signal, images = false }: ToolResumeOptions): Promise<string | ToolResultPart[]> {
     const connection = await this.connected();
     const { client } = connection;
     const task = resumedTask(taskId);
     const outcome = await this.tracked(call, signal, async () => {
       if (offersTasks(client)) {
-        return this.checked(name, await awaitTask(this.channelOf(connection), task, signal));
+        return awaitTask(this.channelOf(connection), task, signal);
       }
       const legacy = client.getServerCapabilities()?.tasks !== undefined;
-      return legacy ? this.checked(name, await legacyResult(client, task, signal)) : null;
+      return legacy ? legacyResult(client, task, signal) : null;
     });
     return readOutcome(outcome, images);
   }
@@ -392,9 +386,9 @@ export class McpToolSource implements ToolSource {
   // `options.conversationId`, as for a call that ran as an ordinary call, a call of another conversation or a call of
   // no conversation, which the source records nothing for; the loop then gives the call the interrupted result with
   // no card. Otherwise it waits for that task, recorded on this page or an earlier one, with no `tools/call`, and gives
-  // its result checked against the output schema of the tool `name`. A task the server no longer knows, and a server
-  // that no longer runs tools as tasks, give the interrupted result. Aborting `signal` with the visitor's Stop cancels
-  // the task, and any other reason stops the wait.
+  // its result. A task the server no longer knows, and a server that no longer runs tools as tasks, give the
+  // interrupted result. Aborting `signal` with the visitor's Stop cancels the task, and any other reason stops the
+  // wait.
   resume(name: string, callId: string, options: ToolResumeOptions = {}): Promise<string | ToolResultPart[]> | null {
     const { conversationId } = options;
     if (conversationId === undefined) {
@@ -402,6 +396,6 @@ export class McpToolSource implements ToolSource {
     }
     const call = { callId, conversationId };
     const taskId = this.tasks.get(call);
-    return taskId === null ? null : this.resumeHeld(name, call, taskId, options);
+    return taskId === null ? null : this.resumeHeld(call, taskId, options);
   }
 }
