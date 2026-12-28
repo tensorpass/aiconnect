@@ -44,16 +44,36 @@ function hasOwnWords(text: string): boolean {
   return own > count(text, /[a-z][^\P{L}a-z]|[^\P{L}a-z][a-z]/giu);
 }
 
-// Whether the bytes are a UTF-8 text with a damaged part, which keeps most of its letters past ASCII. A text in a code
-// page loses most of them, but not all: "Ч" and "ё", side by side in Windows-1251, are the two bytes of a UTF-8 letter.
-function isDamagedUtf8(text: string): boolean {
-  return count(text, /[^\p{ASCII}\uFFFD]/gu) >= count(text, /\uFFFD/g);
+// Whether the bytes are a UTF-8 text, whole or with a damaged part, which has at least as many whole letters as broken
+// ones. A letter counts by its shape, a first byte and the right number of bytes after it, so an emoji that an older
+// program wrote in two halves (CESU-8) counts too, though a strict reading refuses it. A text in a code page has few
+// such letters, but some: "Ч" and "ё", side by side in Windows-1251, have the shape of one.
+function isUtf8(bytes: Uint8Array): boolean {
+  let whole = 0;
+  let broken = 0;
+  for (let at = 0; at < bytes.length;) {
+    const first = bytes[at];
+    at += 1;
+    if (first < 0x80) {
+      continue;
+    }
+    let missing = first < 0xc2 || first > 0xf4 ? -1 : 1 + Number(first >= 0xe0) + Number(first >= 0xf0);
+    for (; missing > 0 && (bytes[at] & 0xc0) === 0x80; at += 1) {
+      missing -= 1;
+    }
+    if (missing === 0) {
+      whole += 1;
+    } else {
+      broken += 1;
+    }
+  }
+  return whole >= broken;
 }
 
 // The text of the bytes, for a visitor who reads `languages`, the first one first.
 export function decodeText(bytes: ArrayBuffer, languages: readonly string[]): string {
   const text = new TextDecoder().decode(bytes);
-  if (!text.includes('\uFFFD') || isDamagedUtf8(text) || decoded(bytes, 'utf-8') !== null) {
+  if (isUtf8(new Uint8Array(bytes))) {
     return text;
   }
   for (const language of languages) {

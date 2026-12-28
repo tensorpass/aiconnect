@@ -47,3 +47,14 @@ test('a UTF-8 text with a damaged end stays UTF-8 for a visitor who reads its sc
   const cut = Buffer.from('Чёрный чай;1 200 €').subarray(0, -1).toString('hex');
   assert.equal(read(cut, 'ru'), 'Чёрный чай;1 200 \uFFFD');
 });
+
+test('a short UTF-8 text stays UTF-8 when what an older program wrote in it is not strict UTF-8', () => {
+  for (const [name, bytes] of [
+    ['an emoji in two halves, as CESU-8 writes it', 'eda0bdedb880'],
+    ['half an emoji', 'eda0bd'],
+    ['the marks of letters lost before, and a cut letter', 'efbfbdefbfbdefbfbdefbfbdc3'],
+  ]) {
+    const text = read(Buffer.from('Qué día ').toString('hex') + bytes, 'es', 'ru');
+    assert.ok(text.startsWith('Qué día \uFFFD'), `${name}: ${text}`);
+  }
+});
