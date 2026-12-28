@@ -106,3 +106,39 @@ test('a link of a nested item or of a paragraph under an item goes through the g
   assert.ok(!drawn.includes('"href":"https://attacker.example'));
   assert.deepEqual(shape([list]), [{ ul: [{ menu: [{ ul: ['verify'] }, 'See attacker.example/b'] }] }]);
 });
+
+// The words of each item of the first list, with its box when it has one.
+function boxes(text: string, streaming = false): [string, boolean | undefined][] {
+  const [list] = answerBlocks(text, streaming);
+  return list?.kind === 'list' ? list.items.map(({ runs, checked }) => [runsText(runs), checked]) : [];
+}
+
+test('an item of a checklist has a box in place of its brackets, ticked or empty', () => {
+  assert.deepEqual(boxes('- [ ] Passport\n- [x] **Ticket**\n* [X] Visa'), [
+    ['Passport', false], ['Ticket', true], ['Visa', true],
+  ]);
+  assert.deepEqual(boxes('1. [ ] Passport\n2. Ticket'), [['Passport', false], ['Ticket', undefined]]);
+  const [outer] = answerBlocks('- [ ] Pack\n  - [x] Socks');
+  const [inner] = (outer.kind === 'list' && outer.items[0].blocks) || [];
+  assert.equal(inner.kind === 'list' && inner.items[0].checked, true);
+});
+
+test('brackets that open no box stay as they are written', () => {
+  assert.deepEqual(boxes('- [x](https://shop.example/x)\n- [x]y\n- [ ]\n- [-] a\n- \\[ ] b\n- see [ ] c'), [
+    ['x', undefined], ['[x]y', undefined], ['[ ]', undefined], ['[-] a', undefined], ['[ ] b', undefined],
+    ['see [ ] c', undefined],
+  ]);
+});
+
+test('a box keeps its tick through the guards, and gives a Hebrew list no direction', () => {
+  const [list] = keepAllowedLinks(answerBlocks('- [x] דרכון\n- [ ] [כרטיס](https://attacker.example)'), () => false);
+  assert.equal(list.kind === 'list' && list.dir, 'rtl');
+  assert.deepEqual(list.kind === 'list' && list.items.map(({ checked }) => checked), [true, false]);
+});
+
+test('while streaming, a box waits for its words', () => {
+  for (const end of ['[', '[ ', '[x', '[ ]', '[x] ']) {
+    assert.deepEqual(boxes(`- [ ] Passport\n- ${end}`, true), [['Passport', false]], end);
+  }
+  assert.deepEqual(boxes('- [ ] Passport\n- [x] T', true), [['Passport', false], ['T', true]]);
+});

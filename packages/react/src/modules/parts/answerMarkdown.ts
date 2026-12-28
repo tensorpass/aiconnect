@@ -25,9 +25,13 @@ import type { TableAlign, TableSource } from './tableMarkdown.ts';
 import { nameMixedDirection, withDirection } from './textDirection.ts';
 import type { Direction } from './textDirection.ts';
 
-/** A list item: its words, and the blocks written under them, the lists nested in it and the paragraphs after them. */
+/**
+ * A list item: its words, and the blocks written under them, the lists nested in it and the paragraphs after them.
+ * An item of a checklist says whether its box is ticked.
+ */
 export interface ListItem {
   runs: InlineRun[];
+  checked?: boolean;
   blocks?: AnswerBlock[];
 }
 
@@ -66,6 +70,8 @@ const PARTIAL_FENCE = /^[ \t]*(\x60{1,2}|~{1,2})$/;
 const PARTIAL_RULE = /^ {0,3}([-*_])(?:[ \t]*\1)?[ \t]*$/;
 // The hashes of a heading whose space and words have not arrived.
 const PARTIAL_HEADING = /^\s*#{1,6}$/;
+// The box of a checklist's item, whole or not, whose words have not arrived.
+const PARTIAL_BOX = /^\s*(?:[-*+•]|\d+[.)])\s+\[(?:[ xX]\]?\s*)?$/;
 const QUOTE = /^ {0,3}>/;
 // A line that starts with a pipe, which may be the header row of a table whose delimiter row has not arrived.
 const TABLE_ROW = /^ {0,3}\|/;
@@ -137,8 +143,8 @@ export function keepAllowedLinks(blocks: AnswerBlock[], allowed: (href: string) 
     return run.kind === 'link' ? runs(run.runs) : [run];
   });
   const row = (cells: InlineRun[][]): InlineRun[][] => cells.map(runs);
-  const item = ({ runs: words, blocks: inner }: ListItem): ListItem => ({
-    runs: runs(words), ...(inner ? { blocks: keepAllowedLinks(inner, allowed) } : {}),
+  const item = ({ runs: words, blocks: inner, ...rest }: ListItem): ListItem => ({
+    ...rest, runs: runs(words), ...(inner ? { blocks: keepAllowedLinks(inner, allowed) } : {}),
   });
   return blocks.map((block): AnswerBlock => {
     switch (block.kind) {
@@ -250,11 +256,12 @@ function addQuote(blocks: AnswerBlock[], { lines, streaming, depth }: Reading, a
 }
 
 // Whether the last line may be the start of a fence (one or two backticks or tildes), of a divider or a
-// heading's underline (one or two dashes, asterisks or underscores), of a heading (one to six hashes), or of a
-// table's marks.
+// heading's underline (one or two dashes, asterisks or underscores), of a heading (one to six hashes), of the box
+// of a checklist's item, or of a table's marks.
 function endsInPartialMark(lines: string[]): boolean {
   const last = lines.at(-1) ?? '';
-  return PARTIAL_FENCE.test(last) || PARTIAL_RULE.test(last) || PARTIAL_HEADING.test(last) || waitsForTable(lines);
+  return PARTIAL_FENCE.test(last) || PARTIAL_RULE.test(last) || PARTIAL_HEADING.test(last)
+    || PARTIAL_BOX.test(last) || waitsForTable(lines);
 }
 
 /** Where a block starts: its line, and whether a blank line or the start of the text came right before it. */

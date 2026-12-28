@@ -97,6 +97,50 @@
   list-style: circle;
 }
 
+/* The box of a checklist's item, drawn here, and named by its element too, so a site's own checkbox styles do not
+   change it. It takes the place of the bullet, and follows the number of a numbered item. The tick is made of
+   borders, which forced colours keep, and is placed out of the line, so a ticked box sits as high as an empty one. */
+.aic-answer ul > li:has(> .aic-check) {
+  list-style: none;
+}
+
+.aic-answer li > input.aic-check {
+  appearance: none;
+  position: relative;
+  display: inline-block;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  margin-inline-end: 6px;
+  padding: 0;
+  border: 1.5px solid var(--aic-muted);
+  border-radius: 4px;
+  background: none;
+  box-shadow: none;
+  opacity: 1;
+  vertical-align: -2px;
+}
+
+.aic-answer ul > li > input.aic-check {
+  margin-inline-start: -20px;
+}
+
+.aic-answer li > input.aic-check:checked::before {
+  content: '';
+  position: absolute;
+  top: 0.5px;
+  left: 3px;
+  box-sizing: content-box;
+  width: 3px;
+  height: 6px;
+  border: solid var(--aic-ink);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
 .aic-answer hr {
   width: 100%;
   height: 0;

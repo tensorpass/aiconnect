@@ -51,3 +51,18 @@ test('the answer is closed to the browser\'s translator while it streams, and op
   assert.match(draw(text, false, true), /^<div class="aic-answer" translate="no">/);
   assert.doesNotMatch(draw(text), /translate=/);
 });
+
+test('the box of a checklist is a checkbox the visitor cannot change, named by the words of its item', () => {
+  const drawn = draw('- [x] Passport\n- [ ] Ticket\n- Visa');
+  const items = [...drawn.matchAll(/<li>(<input [^>]*>)?<bdi(?: id="([^"]+)")?>([^<]+)<\/bdi><\/li>/g)];
+  assert.deepEqual(items.map(([, , , words]) => words), ['Passport', 'Ticket', 'Visa']);
+  const [[, ticked, tickedId], [, empty, emptyId], [, none, noId]] = items;
+  assert.match(ticked, /type="checkbox"/);
+  assert.match(ticked, /disabled=""/);
+  assert.match(ticked, / checked=""/);
+  assert.ok(ticked.includes(`aria-labelledby="${tickedId}"`));
+  assert.doesNotMatch(empty, / checked=/);
+  assert.ok(empty.includes(`aria-labelledby="${emptyId}"`));
+  assert.notEqual(tickedId, emptyId);
+  assert.deepEqual([none, noId], [undefined, undefined]);
+});

@@ -5,7 +5,7 @@
 // again only from its last blocks (answerReading.ts), and a block that did not change is not drawn again. While more
 // is coming the answer is closed to the browser's translator, and open to it once it ends.
 
-import { memo, useMemo, useState } from 'react';
+import { memo, useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { AnswerBlock } from './answerMarkdown.ts';
 import { createAnswerReader } from './answerReading.ts';
@@ -61,13 +61,18 @@ const Block = memo(function Block({ block, caret, around }: BlockProps) {
 // An item's words sit in a bdi, which reads their own direction, so a Latin name in a Hebrew list keeps its
 // punctuation at its end without moving that column. The bdi names the direction of a Hebrew sentence that opens with
 // such a name (mixedDirection). The lists and paragraphs written under an item's words are drawn inside the item, and
-// the caret follows the last of them.
+// the caret follows the last of them. The box of a checklist's item is a checkbox the visitor cannot change, named by
+// the item's words, so a screen reader says whether it is ticked in the visitor's own language.
 function AnswerList({ block, caret }: { block: ListBlock; caret: ReactNode }) {
-  const items = block.items.map(({ runs, blocks }, index) => {
+  const id = useId();
+  const items = block.items.map(({ runs, blocks, checked }, index) => {
     const itemCaret = index === block.items.length - 1 ? caret : null;
     return (
       <li key={index}>
-        <bdi dir={mixedDirection(runs, block.dir)}>
+        {checked === undefined ? null : (
+          <input type="checkbox" className="aic-check" checked={checked} disabled aria-labelledby={`${id}${index}`} />
+        )}
+        <bdi id={checked === undefined ? undefined : `${id}${index}`} dir={mixedDirection(runs, block.dir)}>
           <Runs runs={runs} caret={blocks ? null : itemCaret} />
         </bdi>
         {blocks?.map((inner, at) => (

@@ -20,6 +20,9 @@ type ListBlock = Extract<AnswerBlock, { kind: 'list' }>;
 // `\r` or a line separator: without it `(.*)$` failed on one at the end of a line and tried again from every
 // split of the spaces before it, 90 ms on a line of 16,000 spaces.
 const ITEM = /^(\s*)([-*+•]|(\d+)[.)])(\s+)(.*)$/s;
+// The box that opens the words of a checklist's item, empty or ticked, as GFM reads one: a space and words follow it,
+// so a link labelled `x` and a box alone stay as they are written.
+const BOX = /^\[([ xX])\]\s+(?=\S)/;
 const INDENT = /^\s*/;
 const TAB_STOP = 4;
 // Past four spaces after the marker, the item's words start one space after it, as in CommonMark, and the other
@@ -110,6 +113,14 @@ function addToList(blocks: AnswerBlock[], line: ListItemLine, item: ListItem, ar
   return list;
 }
 
+// The item of a line's words. A box leaves the words, so the `x` in it does not give the list its direction.
+function itemOf(text: string): ListItem {
+  const box = BOX.exec(text);
+  return box
+    ? { runs: inlineRuns(text.slice(box[0].length)), checked: box[1] !== ' ' }
+    : { runs: inlineRuns(text) };
+}
+
 /**
  * Adds the item `line` opens to the blocks: inside the deepest open item whose words its marker reaches, or to the
  * outermost list. Returns the items open after it. A list written under an item takes the direction of the list
@@ -118,7 +129,7 @@ function addToList(blocks: AnswerBlock[], line: ListItemLine, item: ListItem, ar
 export function addListItem(blocks: AnswerBlock[], open: OpenItem[], line: ListItemLine): OpenItem[] {
   const path = openIn(blocks, open);
   const depth = depthAt(path, line.indent);
-  const item: ListItem = { runs: inlineRuns(line.text) };
+  const item = itemOf(line.text);
   if (depth === 0) {
     return [{ list: addToList(blocks, line, item), item, column: line.column }];
   }
