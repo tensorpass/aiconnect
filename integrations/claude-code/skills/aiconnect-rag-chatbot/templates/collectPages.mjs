@@ -251,9 +251,12 @@ function excludedPrefixes(exclude) {
 export async function collectPages({ sitemapUrl, origin, exclude = [] }) {
   const excluded = excludedPrefixes(exclude);
   const pages = [];
-  for (const location of await sitemapUrls(sitemapUrl)) {
+  const paths = (await sitemapUrls(sitemapUrl)).map((location) => {
     const { pathname, search } = new URL(location);
-    const path = pathname + search;
+    return pathname + search;
+  });
+  // A sitemap may list a page more than once, and each copy would take a place in the search results.
+  for (const path of new Set(paths)) {
     if (excluded.some((prefix) => readablePath(path).startsWith(prefix))) {
       continue;
     }

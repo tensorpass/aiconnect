@@ -64,3 +64,8 @@ test('an excluded path may name a query string, for a site that serves every pag
   const hebrew = await collect(['/index.php?q=%D7%97%D7%A9%D7%91%D7%95%D7%9F', '/delivery'], ['/index.php?q=חשבון']);
   assert.deepEqual(hebrew.map(({ url }) => url), ['/delivery']);
 });
+
+test('a page the sitemap lists more than once is read and indexed once', async () => {
+  const pages = await collect(['/delivery', '/product?id=1', '/delivery', '/product?id=1']);
+  assert.deepEqual(pages.map(({ url }) => url), ['/delivery', '/product?id=1']);
+});
