@@ -119,3 +119,138 @@ test.describe('on an iPhone', () => {
     await expect(page.locator('.aic-question')).toHaveText([/A calm book for tonight$/]);
   });
 });
+
+test('pre-tool wallet answer_stopped with partial text survives reload, switches locale, and retries without duplicate',
+  async ({ page }) => {
+    let shouldStop = true;
+    let walletCalls = 0;
+    await page.exposeFunction('__qaPreToolStop', () => {
+      walletCalls += 1;
+      return shouldStop;
+    });
+    await page.addInitScript(() => {
+      Object.assign(window, {
+        aiwallet: {
+          isAIWallet: true,
+          host: 'extension',
+          onLink: () => () => undefined,
+          request: async (
+            method: string,
+            _params: { messages: { role: string }[] },
+            onEvent?: (event: unknown) => void,
+          ) => {
+            if (method === 'status' || method === 'connect') {
+              return { connected: true, providerName: 'Claude', model: 'claude-test' };
+            }
+            if (method !== 'chat') {
+              return {};
+            }
+            const stop = await (window as unknown as { __qaPreToolStop: () => Promise<boolean> }).__qaPreToolStop();
+            onEvent?.({ kind: 'start', providerName: 'Claude', model: 'claude-test' });
+            if (stop) {
+              onEvent?.({ kind: 'text', delta: 'Partial book draft...' });
+              throw Object.assign(new Error('raw-pretool-secret-1781'), { code: 'answer_stopped' });
+            }
+            const text = 'Try Piranesi.';
+            onEvent?.({ kind: 'text', delta: text });
+            return { message: { role: 'assistant', content: text }, finishReason: 'stop', model: 'claude-test' };
+          },
+        },
+      });
+    });
+
+    await page.goto('/?module=inline&lang=en');
+    await page.getByRole('textbox', { name: 'Ask a question' }).fill('A calm book for tonight');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(page.locator('.aic-error')).toContainText('The answer was stopped in AI Wallet.');
+    expect(walletCalls).toBe(1);
+    const stored = await page.evaluate(() => Object.values(sessionStorage).join('\n'));
+    expect(stored).not.toContain('raw-pretool-secret-1781');
+
+    // Reload in French: active locale notice is rebuilt, no hidden auto-call.
+    await page.goto('/?module=inline&lang=fr');
+    await expect(page.locator('.aic-question')).toHaveText([/A calm book for tonight$/]);
+    await expect(page.locator('.aic-error')).toContainText('La réponse a été arrêtée dans AI Wallet.');
+    await expect(page.locator('.aic-error').getByRole('button', { name: 'Réessayer' })).toBeVisible();
+    expect(walletCalls).toBe(1);
+
+    // Navigate away and back to English, then click Try again: one coherent turn, no duplicate question.
+    await page.goto('/approvals.html');
+    await page.goto('/?module=inline&lang=en');
+    await expect(page.locator('.aic-error')).toContainText('The answer was stopped in AI Wallet.');
+    shouldStop = false;
+    await page.locator('.aic-error').getByRole('button', { name: 'Try again' }).click();
+    await expect(page.locator('.aic-answer').last()).toHaveText('Try Piranesi.');
+    await expect(page.locator('.aic-error')).toHaveCount(0);
+    await expect(page.locator('.aic-question')).toHaveText([/A calm book for tonight$/]);
+    await expect(page.locator('.aic-turn')).toHaveCount(1);
+    expect(walletCalls).toBe(2);
+  });
+
+const RED_PIXEL = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+test('pre-tool wallet answer_stopped with attachment hides Try again after reload without altered resend',
+  async ({ page }) => {
+    const walletRequests: unknown[] = [];
+    await page.exposeFunction('__qaRecordAttachRequest', (params: unknown) => {
+      walletRequests.push(params);
+    });
+    await page.addInitScript(() => {
+      Object.assign(window, {
+        aiwallet: {
+          isAIWallet: true,
+          host: 'extension',
+          onLink: () => () => undefined,
+          request: async (method: string, params: unknown, onEvent?: (event: unknown) => void) => {
+            if (method === 'status' || method === 'connect') {
+              return {
+                connected: true, providerName: 'Claude', model: 'claude-test', reads: { image: true, pdf: false },
+              };
+            }
+            if (method !== 'chat') {
+              return {};
+            }
+            const record = (window as unknown as {
+              __qaRecordAttachRequest: (p: unknown) => Promise<void>;
+            }).__qaRecordAttachRequest;
+            await record(params);
+            onEvent?.({ kind: 'start', providerName: 'Claude', model: 'claude-test' });
+            throw Object.assign(new Error('raw-attach-stop-1781'), { code: 'answer_stopped' });
+          },
+        },
+      });
+    });
+
+    await page.goto('/?module=inline&attachments&lang=en');
+    await page.locator('.aic-composer input[type="file"]').setInputFiles(
+      { name: 'cover.png', mimeType: 'image/png', buffer: RED_PIXEL },
+    );
+    await expect(page.locator('.aic-chip')).toHaveCount(1);
+    await page.getByRole('textbox', { name: 'Ask a question' }).fill('What book is this?');
+    await page.getByRole('button', { name: 'Send' }).click();
+
+    await expect(page.locator('.aic-error')).toContainText('The answer was stopped in AI Wallet.');
+    await expect(page.locator('.aic-error').getByRole('button', { name: 'Try again' })).toBeVisible();
+    expect(walletRequests).toHaveLength(1);
+    expect(JSON.stringify(walletRequests[0])).toMatch(/data:image\/webp;base64,[A-Za-z0-9+/=]{20,}/);
+
+    // Live pre-reload retry must still send the actual attachment bytes without duplicating the turn.
+    await page.locator('.aic-error').getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(() => walletRequests.length).toBe(2);
+    await expect(page.locator('.aic-error')).toContainText('The answer was stopped in AI Wallet.');
+    expect(JSON.stringify(walletRequests[1])).toMatch(/data:image\/webp;base64,[A-Za-z0-9+/=]{20,}/);
+    await expect(page.locator('.aic-turn')).toHaveCount(1);
+    const stored = await page.evaluate(() => Object.values(sessionStorage).join('\n'));
+    expect(stored).not.toContain('base64');
+
+    // Real reload: attachment bytes were stripped on save, so Try again must be hidden (honest recovery).
+    await page.reload();
+    await expect(page.locator('.aic-question')).toHaveText([/What book is this\?/]);
+    await expect(page.locator('.aic-question-chips .aic-chip')).toHaveAttribute('title', 'cover.png');
+    await expect(page.locator('.aic-error')).toContainText('The answer was stopped in AI Wallet.');
+    await expect(page.locator('.aic-error').getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    expect(walletRequests).toHaveLength(2);
+  });

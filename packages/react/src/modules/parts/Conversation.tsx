@@ -12,6 +12,7 @@ import { useAiConnect } from '../../AiConnectProvider.tsx';
 import { ConnectRing } from '../../ConnectRing.tsx';
 import { useFocusHandoff } from '../useFocusHandoff.ts';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
+import { hasStrippedAttachment } from '../../useAiChat.ts';
 import type { ChatTurn } from '../../useAiChat.ts';
 import { QuestionAttachments } from './attachments/AttachmentRows.tsx';
 import { ConnectStep } from './ConnectStep.tsx';
@@ -103,13 +104,19 @@ function EmptyConversation({ intro, suggestions, onPick }: EmptyConversationProp
 }
 
 // The last answer's error and Try again, which asks again and takes the error away; the field gets the focus.
-export function AnswerError({ error, onRetry }: { error: string; onRetry: () => void }) {
+// When `onRetry` is left out, as for a failed turn whose attachments lost their bytes across a reload, only the
+// notice shows so the visitor is never offered an inert button or a resend without their files.
+export function AnswerError({ error, onRetry }: { error: string; onRetry?: () => void }) {
   const { moduleMessages } = useAiConnect();
   const handoff = useFocusHandoff<HTMLButtonElement>();
   return (
     <div className="aic-error" role="alert">
       <p>{error}</p>
-      <button ref={handoff} type="button" className="aic-text-button" onClick={onRetry}>{moduleMessages.retry}</button>
+      {onRetry ? (
+        <button ref={handoff} type="button" className="aic-text-button" onClick={onRetry}>
+          {moduleMessages.retry}
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -208,7 +215,7 @@ export function Conversation({ chat, intro, suggestions, ...view }: Conversation
       {invites ? <FreeInvitation /> : null}
       {offersPlans ? <PlanOffer onActive={chat.retry} weekUsed={chat.refusal === 'free_week_used'} /> : null}
       {chat.error && !offersPlans && !(invites && endedFree(chat.refusal)) ? (
-        <AnswerError error={chat.error} onRetry={chat.retry} />
+        <AnswerError error={chat.error} onRetry={hasStrippedAttachment(chat.turns.at(-1)) ? undefined : chat.retry} />
       ) : null}
     </div>
   );

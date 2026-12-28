@@ -418,3 +418,86 @@ test('keepOpen preserves a resumable call when the panel opens', () => {
   assert.equal(after.open, true);
   assert.deepEqual(after.exchanges, before.exchanges);
 });
+
+test('only explicit answer_stopped keeps a trailing failed turn and cancellation code, never other failures', () => {
+  const answered = exchange('First?', 'One.');
+  const partial: ChatTurn = { ...turn('Second?', 'Half'), failed: true, attachments: [cover] };
+  const olderFailed: ChatTurn = { ...turn('Broken?', ''), failed: true };
+  const turns = [olderFailed, turn('First?', 'One.'), partial];
+  const transcript = [system, ...answered];
+  const stopped = keptConversation({
+    turns, transcript, starts: [1, 1, 3], busy: false, failure: 'answer_stopped',
+  });
+  assert.equal(stopped.failure, 'answer_stopped');
+  assert.deepEqual(stopped.turns.map(({ question, answer, failed }) => ({ question, answer, failed })), [
+    { question: 'First?', answer: 'One.', failed: undefined },
+    { question: 'Second?', answer: 'Half', failed: true },
+  ]);
+  assert.deepEqual(stopped.exchanges, [answered, []]);
+  assert.equal(stopped.turns[1].attachments?.[0].part.url, '');
+
+  for (const code of ['answer_interrupted', 'wallet_stopped', 'provider_down', null] as const) {
+    const other = keptConversation({ turns, transcript, starts: [1, 1, 3], busy: false, failure: code });
+    assert.equal(other.failure, undefined, `${String(code)} is not persisted`);
+    assert.deepEqual(other.turns.map(({ question }) => question), ['First?']);
+  }
+
+  const streaming = keptConversation({
+    turns: [turn('First?', 'One.'), turn('Next?', 'Going')],
+    transcript, starts: [1, 3], busy: true, failure: 'answer_stopped',
+  });
+  assert.equal(streaming.failure, undefined, 'a streaming run is kept as stopped, not answer_stopped');
+  assert.equal(streaming.turns[1].stopped, true);
+
+  const empty = keptConversation({
+    turns: [], transcript: [system], starts: [], busy: false, failure: 'answer_stopped',
+  });
+  assert.equal(empty.failure, undefined, 'an empty conversation keeps no failure');
+});
+
+test('answer_stopped round-trips through storage, stays off empty records, and rejects other failure codes', () => {
+  const storage = mapStorage();
+  const call = { id: 'o1', name: 'place_order', arguments: { title: 'Piranesi' } };
+  const ordered: ChatTurn = {
+    question: 'Order Piranesi', answer: '', tools: [{ call, result: '{"order":1}' }],
+  };
+  const orderExchange: ChatMessage[] = [
+    { role: 'user', content: 'Order Piranesi' },
+    { role: 'assistant', content: '', toolCalls: [call] },
+    { role: 'tool', toolCallId: 'o1', name: 'place_order', content: '{"order":1}' },
+  ];
+  const saved: SavedConversation = {
+    turns: [ordered], exchanges: [orderExchange], open: false, account: null, failure: 'answer_stopped',
+  };
+  writeConversation(SHOP, saved, storage);
+  assert.equal(readConversation(SHOP, storage)?.failure, 'answer_stopped');
+  keepOpen(SHOP, true, storage);
+  const afterOpen = readConversation(SHOP, storage);
+  assert.equal(afterOpen?.open, true);
+  assert.equal(afterOpen?.failure, 'answer_stopped');
+
+  // When the latest stopped turn does not fit the size limit, even with a smaller earlier turn, failure is omitted.
+  const truncated = storedText({
+    ...saved,
+    turns: [turn('Hi', 'Ok'), { ...turn('Long?', 'x'.repeat(300)), failed: true }],
+    exchanges: [exchange('Hi', 'Ok'), []],
+  }, 240);
+  const parsedTruncated = JSON.parse(truncated!) as SavedConversation;
+  assert.deepEqual(parsedTruncated.turns, []);
+  assert.equal(parsedTruncated.failure, undefined);
+
+  // Old format-2 records without failure still read back cleanly.
+  storage.setItem(SHOP, JSON.stringify({
+    format: 2, open: true, account: null, turns: [turn('Old?', 'Fine.')], exchanges: [exchange('Old?', 'Fine.')],
+  }));
+  assert.equal(readConversation(SHOP, storage)?.failure, undefined);
+  assert.deepEqual(readConversation(SHOP, storage)?.turns.map(({ question }) => question), ['Old?']);
+
+  // Any other failure code in storage is rejected and forgotten.
+  storage.setItem(SHOP, JSON.stringify({
+    format: 2, open: true, account: null, failure: 'provider_down',
+    turns: [turn('Old?', 'Fine.')], exchanges: [exchange('Old?', 'Fine.')],
+  }));
+  assert.equal(readConversation(SHOP, storage), null);
+  assert.equal(storage.getItem(SHOP), null);
+});

@@ -14,6 +14,7 @@ import type { AnswerFailure, ChatTurn, UseAiChatOptions } from './useAiChat.ts';
 import {
   answer, bookSession, builtInFailureMessages, cells, connect, runCleanups, useAiChat, useModuleCells,
 } from './chatHook.testing.ts';
+const { hasStrippedAttachment } = await import('./useAiChat.ts');
 
 // A session whose first chat runs until it is stopped, then ends as `stopped` says: with the text it had, as a
 // session may, or with the stop's error, as the built in sessions do. Its later chats answer at once.
@@ -522,4 +523,53 @@ test('a failed answer keeps the very error the session threw as its cause', asyn
   const failure = cells.values[7] as AnswerFailure;
   assert.equal(failure.cause, refused);
   assert.equal(failure.code, 'account_no_credit');
+});
+
+test('dropFailedTurn drops a wallet-stopped pre-tool turn with partial text so retry leaves one turn', async () => {
+  let stops = true;
+  const session: ProviderSession = {
+    providerId: 'aiwallet', model: 'm',
+    chat: async (request) => {
+      if (stops) {
+        stops = false;
+        request.onText?.('Halfway answer');
+        throw new WalletRequestError('Stopped in wallet', 499, undefined, 'answer_stopped');
+      }
+      return answer(request, 'Full answer.');
+    },
+  };
+  const { chat, turns } = useConnectedChat(session);
+  await chat.send('Write a poem');
+  assert.deepEqual(turns().map(({ question, answer: text, failed }) => [question, text, failed]),
+    [['Write a poem', 'Halfway answer', true]]);
+  chat.dropFailedTurn();
+  await chat.send('Write a poem');
+  assert.deepEqual(turns().map(({ question, answer: text, failed }) => [question, text, failed]),
+    [['Write a poem', 'Full answer.', undefined]]);
+});
+
+test('dropFailedTurn keeps an unrelated failure with partial text under its existing contract', async () => {
+  const session: ProviderSession = {
+    providerId: 'aiwallet', model: 'm',
+    chat: async (request) => {
+      request.onText?.('Partial before outage');
+      throw new WalletRequestError('Provider down', 503, undefined, 'provider_down');
+    },
+  };
+  const { chat, turns } = useConnectedChat(session);
+  await chat.send('Hello?');
+  chat.dropFailedTurn();
+  assert.deepEqual(turns().map(({ question, answer: text, failed }) => [question, text, failed]),
+    [['Hello?', 'Partial before outage', true]]);
+});
+
+test('hasStrippedAttachment flags only failed pre-tool turns with stripped file bytes', () => {
+  const live: PreparedAttachment = { name: 'cover.png', kind: 'image', size: 12, bytes: 12,
+    part: { type: 'image', url: 'data:image/png;base64,AA==' } };
+  const stripped: PreparedAttachment = { ...live, part: { type: 'image', url: '' } };
+  const base: ChatTurn = { question: 'What is in this?', answer: '', tools: [] };
+  assert.equal(hasStrippedAttachment({ ...base, failed: true, attachments: [stripped] }), true);
+  assert.equal(hasStrippedAttachment({ ...base, question: '', failed: true, attachments: [stripped] }), true);
+  assert.equal(hasStrippedAttachment({ ...base, failed: true, attachments: [live] }), false);
+  assert.equal(hasStrippedAttachment({ ...base, failed: false, attachments: [stripped] }), false);
 });

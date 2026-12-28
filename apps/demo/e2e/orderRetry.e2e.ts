@@ -142,3 +142,119 @@ test('the page after a reload takes back the turn whose order ran, and its model
   expect(roles(requests[1])).toEqual(['system', 'user', 'assistant', 'tool', 'user']);
   expect(String(requests[1].messages[3].content)).toMatch(/"order":1,"title":"Piranesi"/);
 });
+
+interface WalletChatMessage {
+  role: string;
+  content: unknown;
+  toolCallId?: string;
+}
+
+// Installs a deterministic simulated wallet (no real orders; place_order runs in /src/shopTools.ts in memory).
+async function installSimulatedStopWallet(
+  page: Page,
+  recordChat: (messages: WalletChatMessage[]) => boolean,
+) {
+  await page.exposeFunction('__qaRecordWalletChat', recordChat);
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      aiwallet: {
+        isAIWallet: true,
+        host: 'extension',
+        onLink: () => () => undefined,
+        request: async (
+          method: string,
+          params: { messages: WalletChatMessage[] },
+          onEvent?: (event: unknown) => void,
+        ) => {
+          if (method === 'status' || method === 'connect') {
+            return { connected: true, providerName: 'Claude', model: 'claude-test' };
+          }
+          if (method !== 'chat') {
+            return {};
+          }
+          const shouldStop = await (window as unknown as {
+            __qaRecordWalletChat: (m: WalletChatMessage[]) => Promise<boolean>;
+          }).__qaRecordWalletChat(params.messages);
+          const last = params.messages.at(-1)!;
+          onEvent?.({ kind: 'start', providerName: 'Claude', model: 'claude-test' });
+          if (last.role === 'tool') {
+            if (shouldStop) {
+              onEvent?.({ kind: 'text', delta: 'Unsettled draft after order' });
+              throw Object.assign(new Error('raw-wallet-stop-secret-1781'), { code: 'answer_stopped' });
+            }
+            const text = 'Your order 1 is placed.';
+            onEvent?.({ kind: 'text', delta: text });
+            return { message: { role: 'assistant', content: text }, finishReason: 'stop', model: 'claude-test' };
+          }
+          if (String(last.content) === 'Order one Piranesi') {
+            return {
+              message: {
+                role: 'assistant',
+                content: 'Ordering.',
+                toolCalls: [{ id: 'o1', name: 'place_order', arguments: { title: 'Piranesi' } }],
+              },
+              finishReason: 'toolCalls',
+              model: 'claude-test',
+            };
+          }
+          const sawOrder = params.messages.some((message) => message.toolCallId === 'o1');
+          const text = sawOrder ? 'Order 1 is placed.' : 'No order found.';
+          onEvent?.({ kind: 'text', delta: text });
+          return { message: { role: 'assistant', content: text }, finishReason: 'stop', model: 'claude-test' };
+        },
+      },
+    });
+  });
+}
+
+test('simulated order + wallet-side answer_stopped survives two reloads, keeps write count at 1, and retries cleanly',
+  async ({ page }) => {
+    const walletRequests: WalletChatMessage[][] = [];
+    let stopAfterTool = true;
+    await installSimulatedStopWallet(page, (messages) => {
+      walletRequests.push(messages);
+      return stopAfterTool;
+    });
+
+    await page.goto('/?module=inline&approval=ask');
+    await page.getByRole('textbox', { name: 'Ask a question' }).fill('Order one Piranesi');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Always approve in this chat' }).click();
+
+    await expect(page.locator('.aic-error')).toContainText('The answer was stopped in AI Wallet.');
+    await expect(retryButton(page)).toBeVisible();
+    // Prove 1 actual write before reload; each fresh document resets placedOrders and must stay at 0.
+    expect(await placedOrders(page)).toHaveLength(1);
+    const storedBeforeReload = await page.evaluate(() => Object.values(sessionStorage).join('\n'));
+    expect(storedBeforeReload).not.toContain('raw-wallet-stop-secret-1781');
+    const callsBeforeReload = walletRequests.length;
+
+    for (let reload = 0; reload < 2; reload += 1) {
+      await page.reload();
+      await expect(page.locator('.aic-question')).toHaveText([/Order one Piranesi$/]);
+      await expect(page.locator('.aic-tool[data-status="done"]')).toHaveCount(1);
+      await expect(page.locator('.aic-error')).toContainText('The answer was stopped in AI Wallet.');
+      await expect(retryButton(page)).toBeVisible();
+      expect(walletRequests).toHaveLength(callsBeforeReload);
+      expect(await placedOrders(page)).toHaveLength(0);
+    }
+
+    stopAfterTool = false;
+    await retryButton(page).click();
+    await expect(page.locator('.aic-answer').last()).toContainText('Your order 1 is placed.');
+    await expect(page.locator('.aic-error')).toHaveCount(0);
+    await expect(page.locator('.aic-turn')).toHaveCount(1);
+    await expect(page.locator('.aic-question')).toHaveText([/Order one Piranesi$/]);
+    expect(await placedOrders(page)).toHaveLength(0);
+    // Verify exactly one retry request carrying the original tool result without re-running place_order.
+    expect(walletRequests).toHaveLength(callsBeforeReload + 1);
+    const retryRequest = walletRequests[callsBeforeReload];
+    expect(retryRequest.map((message) => message.role)).toEqual(['system', 'user', 'assistant', 'tool']);
+    expect(String(retryRequest.at(-1)!.content)).toMatch(/"order":1,"title":"Piranesi"/);
+
+    await page.getByRole('textbox', { name: 'Ask a question' }).fill('Did my order go through?');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.aic-answer').last()).toHaveText('Order 1 is placed.');
+    expect(walletRequests).toHaveLength(callsBeforeReload + 2);
+    expect(await placedOrders(page)).toHaveLength(0);
+  });

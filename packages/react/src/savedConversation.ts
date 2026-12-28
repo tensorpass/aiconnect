@@ -36,16 +36,17 @@
 // the transcript, which the chat knows from where each turn's messages begin (`RunningConversation.starts`): a turn
 // that added none, as a question the guard stopped or an answer stopped before the model asked for a tool, keeps an
 // empty one. The files the visitor attached and the images the tools returned give way to notes, since one photo
-// would fill the storage; their chips keep their name and size. A turn that failed stays out, and an answer still
-// streaming when the page left is kept as stopped. A call the page left before its result came reads back with the
-// interrupted result (interruptedCalls.ts), unless the chat's tool source can resume it: the calls of the last answer
-// then read back waiting for their result. A call that repeats the id of an earlier answer's call, as 0.1.26 could
-// keep one, reads back under an id of its own (keptCallIds.ts). Past `SAVED_CONVERSATION_LIMIT` characters the oldest
-// turns give way with their exchanges. A conversation that does not read back, or that another version of this format
-// wrote, is dropped.
+// would fill the storage; their chips keep their name and size. A turn that failed stays out, except the last turn
+// when the visitor stopped the answer in the wallet (`answer_stopped`), which stays with that code alone. An answer
+// still streaming when the page left is kept as stopped. A call the page left before its result came reads back with
+// the interrupted result (interruptedCalls.ts), unless the chat's tool source can resume it: the calls of the last
+// answer then read back waiting for their result. A call that repeats the id of an earlier answer's call, as 0.1.26
+// could keep one, reads back under an id of its own (keptCallIds.ts). Past `SAVED_CONVERSATION_LIMIT` characters the
+// oldest turns give way with their exchanges. A conversation that does not read back, or that another version of this
+// format wrote, is dropped.
 
 import { forgetConversationTasks, toolResultsForModel } from '@tensorpass/aiconnect';
-import type { ChatMessage, ConnectionState, WebAccountId } from '@tensorpass/aiconnect';
+import type { ChatMessage, ConnectionState, WalletFailureCode, WebAccountId } from '@tensorpass/aiconnect';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import { withInterruptedResults } from './interruptedCalls.ts';
 import { withKeptCallIdsUnique } from './keptCallIds.ts';
@@ -58,6 +59,10 @@ export const CONVERSATION_FORMAT = 2;
 export const SAVED_CONVERSATION_LIMIT = 1_000_000;
 
 const KEY_PREFIX = 'aiconnect:chat:';
+
+// The failure code a kept conversation preserves across pages: only an explicit wallet-side stop, never an interrupted
+// stream, a provider error, or any raw error text or cause.
+export type KeptFailureCode = 'answer_stopped';
 
 export interface SavedConversation {
   turns: ChatTurn[];
@@ -76,6 +81,9 @@ export interface SavedConversation {
   conversationId?: string;
   // The visitor signed in to the site as the conversation was kept, absent when nobody was or the site did not tell.
   visitor?: string;
+  // The wallet stopped the last answer (`answer_stopped`), so the next page shows the notice in its own language and
+  // offers Try again. Absent for every other failure and for an empty conversation.
+  failure?: KeptFailureCode;
 }
 
 interface StoredConversation extends SavedConversation {
@@ -89,6 +97,8 @@ export interface RunningConversation {
   transcript: ChatMessage[];
   starts: number[];
   busy: boolean;
+  // The failure code of the last answer, kept only when it is `answer_stopped`.
+  failure?: WalletFailureCode | null;
 }
 
 function attempt<T>(work: () => T): T | null {
@@ -145,15 +155,21 @@ function turnWithoutFiles(turn: ChatTurn): ChatTurn {
 }
 
 // The conversation as it is kept: each turn with its exchange, the failed ones left out with theirs, which hold no
-// message, an answer still streaming flagged as stopped, and the files and the tools' images as notes.
-export function keptConversation({ turns, transcript, starts, busy }: RunningConversation):
-  Pick<SavedConversation, 'turns' | 'exchanges'> {
+// message — except a last turn the wallet explicitly stopped (`answer_stopped`) — an answer still streaming flagged as
+// stopped, and the files and the tools' images as notes.
+export function keptConversation({ turns, transcript, starts, busy, failure }: RunningConversation):
+  Pick<SavedConversation, 'turns' | 'exchanges' | 'failure'> {
+  const walletStopped = !busy && failure === 'answer_stopped';
   const ended = busy && turns.length > 0 ? turns.with(-1, { ...turns.at(-1)!, stopped: true }) : turns;
   const messages = toolResultsForModel(transcript, false)
     .map((message) => (message.role === 'user' ? withoutAttachments(message) : message));
   const kept = ended.map((turn, index) => ({ turn, exchange: messages.slice(starts[index], starts[index + 1]) }))
-    .filter(({ turn }) => !turn.failed);
-  return { turns: kept.map(({ turn }) => turnWithoutFiles(turn)), exchanges: kept.map(({ exchange }) => exchange) };
+    .filter(({ turn }, index) => !turn.failed || (walletStopped && index === ended.length - 1));
+  return {
+    turns: kept.map(({ turn }) => turnWithoutFiles(turn)),
+    exchanges: kept.map(({ exchange }) => exchange),
+    ...(walletStopped && kept.length > 0 && { failure: 'answer_stopped' as const }),
+  };
 }
 
 // The serialized pieces of one list of the stored record, and the characters they take once joined by commas.
@@ -183,11 +199,12 @@ function joined(head: Omit<StoredConversation, 'turns' | 'exchanges'>, turns: st
 // message is serialized once, and none past the first turn that does not fit, so a long conversation costs the size
 // it keeps. Null when the record does not fit even empty of them.
 export function storedText(conversation: SavedConversation, limit = SAVED_CONVERSATION_LIMIT): string | null {
-  const { turns, exchanges, open, account, signInId, free, conversationId, visitor } = conversation;
-  const head = {
+  const { turns, exchanges, open, account, signInId, free, conversationId, visitor, failure } = conversation;
+  const baseHead = {
     format: CONVERSATION_FORMAT, account, ...(signInId && { signInId }), open, ...(free === true && { free }),
     ...(conversationId && { conversationId }), ...(visitor && { visitor }),
   };
+  const head = failure === 'answer_stopped' && turns.length > 0 ? { ...baseHead, failure } : baseHead;
   const base = joined(head, [], []).length;
   const keptTurns = new JoinedList();
   const keptExchanges = new JoinedList();
@@ -199,6 +216,10 @@ export function storedText(conversation: SavedConversation, limit = SAVED_CONVER
     }
     keptTurns.add(turnText);
     keptExchanges.add(exchangeText);
+  }
+  if (keptTurns.pieces.length === 0) {
+    const empty = joined(baseHead, [], []);
+    return empty.length > limit ? null : empty;
   }
   return base > limit ? null : joined(head, keptTurns.pieces, keptExchanges.pieces);
 }
@@ -251,6 +272,7 @@ function isStored(value: unknown): value is StoredConversation {
     && (value.signInId === undefined || typeof value.signInId === 'string')
     && (value.conversationId === undefined || typeof value.conversationId === 'string')
     && (value.visitor === undefined || typeof value.visitor === 'string')
+    && (value.failure === undefined || value.failure === 'answer_stopped')
     && Array.isArray(value.turns) && value.turns.every(isTurn)
     && Array.isArray(value.exchanges) && value.exchanges.length === value.turns.length
     && value.exchanges.every(isExchange);
@@ -270,14 +292,15 @@ export function readConversation(key: string, storage: Storage | null = tabStora
     forgetSaved(key, storage);
     return null;
   }
-  const { open, account, signInId, free, conversationId, visitor } = stored;
+  const { open, account, signInId, free, conversationId, visitor, failure } = stored;
   const { turns, exchanges } = withKeptCallIdsUnique(stored);
   const last = exchanges.length - 1;
   const completed = exchanges.map(
     (exchange, index) => withInterruptedResults(exchange, leavesWaiting && index === last),
   );
   return { turns, exchanges: completed, open, account, ...(signInId && { signInId }), ...(free === true && { free }),
-    ...(conversationId && { conversationId }), ...(visitor && { visitor }) };
+    ...(conversationId && { conversationId }), ...(visitor && { visitor }),
+    ...(failure === 'answer_stopped' && turns.length > 0 && { failure }) };
 }
 
 // Who answers a page: the web account, or null for the wallet, the id of its sign in, null for the wallet and the free

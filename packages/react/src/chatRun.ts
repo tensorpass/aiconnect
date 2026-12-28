@@ -218,6 +218,8 @@ export interface SendContext {
   restarts: RefObject<number>;
   running: RefObject<RunningAnswer | null>;
   setTurns: Dispatch<SetStateAction<ChatTurn[]>>;
+  // The latest failure, read synchronously before a new question clears it.
+  failure: RefObject<AnswerFailure | null>;
   setFailure: Dispatch<SetStateAction<AnswerFailure | null>>;
   setBusy: Dispatch<SetStateAction<boolean>>;
   copy: ModuleMessages;
@@ -314,13 +316,22 @@ const withoutAllowAnyway = (turn: ChatTurn): ChatTurn => (turn.tools.some((activ
 // Opens the run's turn. A question's turn holds the messages from the end of the transcript on, since the run
 // before it has ended and written all it keeps, whatever its calls became: run, refused by a rule, declined,
 // interrupted or never started.
-function openTurn({ setTurns, transcript, turnStarts }: SendContext, opening: TurnOpening): void {
+function openTurn(
+  { setTurns, transcript, turnStarts }: SendContext, opening: TurnOpening, walletStopped: boolean,
+): void {
   if ('continued' in opening) {
     setTurns((current) => updateLast(current, opening.continued));
     return;
   }
   turnStarts.current = [...turnStarts.current, transcript.current.length];
-  setTurns((current) => [...current.map(withoutAllowAnyway), opening.asked]);
+  setTurns((current) => {
+    const prior = current.map(withoutAllowAnyway);
+    if (walletStopped && prior.length > 0) {
+      const last = prior.at(-1)!;
+      prior[prior.length - 1] = { ...last, stopped: true, failed: undefined };
+    }
+    return [...prior, opening.asked];
+  });
 }
 
 // Runs `work` as the chat's one running answer and writes its outcome: the answer, the guard's safe answer, or the
@@ -365,8 +376,9 @@ async function runAnswer(context: SendContext, answer: RunningAnswer, opening: T
   work: (run: QuestionRun) => Promise<void>): Promise<void> {
   const { connection, guard, tools, approval, setFailure, conversationId } = context;
   const { signal } = answer.controller;
+  const walletStopped = context.failure.current?.code === 'answer_stopped';
   setFailure(null);
-  openTurn(context, opening);
+  openTurn(context, opening, walletStopped);
   const writes = runWrites(signal, context);
   const turn = lastTurnHooks(writes.updateTurn, guard);
   const record = new RunRecord({ write: writes.lasting.record, settle: turn.settle, unsettle: turn.unsettle });

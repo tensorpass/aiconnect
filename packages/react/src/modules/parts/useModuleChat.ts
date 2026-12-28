@@ -14,7 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { answeringState } from '@tensorpass/aiconnect';
 import type { ApprovalSetting, ConnectionState, GuardPolicy, ToolSource } from '@tensorpass/aiconnect';
 import { useAiConnect } from '../../AiConnectProvider.tsx';
-import { useChatKeptUnder, useConversationEnd } from '../../useAiChat.ts';
+import { hasStrippedAttachment, useChatKeptUnder, useConversationEnd } from '../../useAiChat.ts';
 import { useConversationKey } from '../../useKeptConversation.ts';
 import type { SiteVisitor } from '../../siteVisitor.ts';
 import type { ChatVariant } from '../../savedConversation.ts';
@@ -234,9 +234,13 @@ export function useModuleChat(options: ModuleChatOptions) {
 
   // Try again. A turn that failed before any of its tools ran is asked again in its place through `ask`, which
   // connects the site first when the visitor's AI left the page; the chat continues a turn whose tools ran.
+  // A failed turn whose attachments lost their bytes across a reload is not asked again without them.
   const retry = useCallback(() => {
     const last = turns.at(-1);
     if (last?.failed) {
+      if (hasStrippedAttachment(last)) {
+        return;
+      }
       dropFailedTurn();
       ask(last.question, last.attachments);
     } else if (last) {

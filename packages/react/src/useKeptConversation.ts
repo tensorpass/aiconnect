@@ -43,8 +43,10 @@ import {
   belongsTo, claimConversation, conversationKey, forgetSaved, keptConversation, newConversationId, readConversation,
   webSignInOf, writeConversation,
 } from './savedConversation.ts';
-import type { Answerer, ChatVariant, SavedConversation } from './savedConversation.ts';
-import type { RunningAnswer } from './chatRun.ts';
+import type { Answerer, ChatVariant, KeptFailureCode, SavedConversation } from './savedConversation.ts';
+import type { AnswerFailure, RunningAnswer } from './chatRun.ts';
+import { failureText } from './messages.ts';
+import type { FailureMessages } from './messages.ts';
 import { visitorClaim } from './siteVisitor.ts';
 import type { SiteVisitor } from './siteVisitor.ts';
 import type { ChatTurn } from './useAiChat.ts';
@@ -78,15 +80,19 @@ export interface KeptChat {
   activeGuard: RefObject<ChatGuard | null>;
   setGuard: Dispatch<SetStateAction<ChatGuard | null>>;
   setTurns: Dispatch<SetStateAction<ChatTurn[]>>;
+  failureMessages: FailureMessages;
+  setFailure: Dispatch<SetStateAction<AnswerFailure | null>>;
   running: KeptRun;
 }
 
-// What the chat shows and runs: its turns as rendered and as written last, whether an answer runs, and the answer
-// itself.
+// What the chat shows and runs: its turns as rendered and as written last, whether an answer runs, the last answer's
+// failure as rendered and as written last, and the answer itself.
 interface KeptRun {
   turns: ChatTurn[];
   busy: boolean;
+  failure: AnswerFailure | null;
   latestTurns: RefObject<ChatTurn[]>;
+  latestFailure: RefObject<AnswerFailure | null>;
   answer: RefObject<RunningAnswer | null>;
 }
 
@@ -119,23 +125,42 @@ function startsOf(exchanges: ChatMessage[][]): number[] {
   });
 }
 
+// Rebuilds a kept wallet-stop notice in this page's active language, with no serialized error or cause.
+function restoredFailure(code: KeptFailureCode, messages: FailureMessages, client: AiConnect): AnswerFailure {
+  const connection = answeringState(client.state);
+  const host = connection?.account ? null : client.walletHost;
+  return {
+    text: failureText({ code }, { account: connection?.providerName ?? '', host, messages }),
+    code,
+    cause: null,
+  };
+}
+
 // Puts a kept conversation back, before any question this page already sent, under this page's instructions, each
 // turn with its exchange, and goes on under its id. Its guard reads what the visitor wrote and what the tools
-// returned, so the answers taken back draw their links.
+// returned, so the answers taken back draw their links. A kept wallet-stop notice returns only when this page has not
+// asked a newer question, and any trailing failed turn is dropped when prepended ahead of one.
 function putBack(saved: SavedConversation, kept: KeptChat, conversationRef: RefObject<string | null>): void {
   conversationRef.current = saved.conversationId ?? conversationRef.current;
-  const messages = saved.exchanges.flat();
+  const hasCurrent = kept.running.latestTurns.current.length > 0;
+  const dropTrailingFailed = hasCurrent && saved.turns.at(-1)?.failed === true;
+  const turns = dropTrailingFailed ? saved.turns.slice(0, -1) : saved.turns;
+  const exchanges = dropTrailingFailed ? saved.exchanges.slice(0, -1) : saved.exchanges;
+  const messages = exchanges.flat();
   kept.transcript.current = [
     { role: 'system', content: kept.system }, ...messages, ...kept.transcript.current.slice(1),
   ];
   kept.turnStarts.current = [
-    ...startsOf(saved.exchanges), ...kept.turnStarts.current.map((start) => start + messages.length),
+    ...startsOf(exchanges), ...kept.turnStarts.current.map((start) => start + messages.length),
   ];
   const guard = kept.activeGuard.current ?? createChatGuard(kept.guards);
   guard.remember(kept.transcript.current);
   kept.activeGuard.current = guard;
   kept.setGuard(guard);
-  kept.setTurns((current) => [...saved.turns, ...current]);
+  kept.setTurns((current) => [...turns, ...current]);
+  if (!hasCurrent && turns.length > 0 && saved.failure === 'answer_stopped') {
+    kept.setFailure(restoredFailure(saved.failure, kept.failureMessages, kept.client));
+  }
 }
 
 // Keeps the conversation with the account that answers it and that account's sign in, from the turns as written last.
@@ -153,8 +178,9 @@ function save(key: string, kept: KeptChat, answered: Answered, conversationId: s
   const running = kept.running.answer.current;
   const asKept = running?.asKept;
   const shown = asKept && turns.length > 0 ? turns.with(-1, asKept(turns.at(-1)!)) : turns;
+  const failure = running === null ? kept.running.latestFailure.current?.code ?? null : null;
   const conversation = keptConversation({ turns: shown, busy: running !== null, transcript: kept.transcript.current,
-    starts: kept.turnStarts.current });
+    starts: kept.turnStarts.current, failure });
   const { account, signInId, free } = answering;
   writeConversation(key,
     { ...conversation, open, account, ...(signInId && { signInId }), ...(free && { free }), conversationId,
@@ -243,7 +269,7 @@ function useTakeBack({ key, client, visitor }: KeptChat, latest: RefObject<KeptC
 // `keep`, which a running answer calls each time it writes into the conversation, so that write is kept at once,
 // whether the page closes or the chat leaves it right after, and the ref of the sign in the conversation was kept for
 // last, undefined before the chat kept any.
-function useSaving({ key, visitor, running: { turns, busy } }: KeptChat, latest: RefObject<KeptChat>,
+function useSaving({ key, visitor, running: { turns, busy, failure } }: KeptChat, latest: RefObject<KeptChat>,
   { answeredRef, ownsRef, conversationRef }: KeptProgress) {
   const keptForRef = useRef<string | null | undefined>(undefined);
   const keep = useCallback(() => {
@@ -259,7 +285,7 @@ function useSaving({ key, visitor, running: { turns, busy } }: KeptChat, latest:
     if (!busy) {
       keep();
     }
-  }, [keep, turns, busy, visitor]);
+  }, [keep, turns, busy, failure, visitor]);
   useEffect(() => {
     if (!key || typeof window === 'undefined') {
       return undefined;
