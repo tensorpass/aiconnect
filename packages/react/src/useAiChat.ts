@@ -165,7 +165,7 @@ type ChatState = ReturnType<typeof useChatState>;
 // moment, unless an answer runs or the chat left the page.
 function useRunContext(options: UseAiChatOptions, chat: ChatState, left: RefObject<boolean>,
   { keep, conversationId }: { keep: () => void; conversationId: () => string | undefined }) {
-  const { client, moduleMessages, failureMessages } = useAiConnect();
+  const { client, locale, moduleMessages, failureMessages } = useAiConnect();
   const { tools, guards, toolImages = true, approval } = options;
   const { transcriptRef, turnStartsRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef } = chat;
   const { setGuard, setTurns, setFailure, setBusy, latestTurnsRef } = chat;
@@ -187,9 +187,9 @@ function useRunContext(options: UseAiChatOptions, chat: ChatState, left: RefObje
     const conversation = conversationId();
     return { connection, toolImages, guard: activeGuardRef.current, tools, approval: chatApproval,
       transcript: transcriptRef, turns: latestTurnsRef, turnStarts: turnStartsRef, keep, restarts: restartsRef,
-      running: runningRef, setTurns, setFailure, setBusy, copy: moduleMessages,
+      running: runningRef, setTurns, setFailure, setBusy, copy: moduleMessages, locale,
       failures: { client, messages: failureMessages }, ...(conversation && { conversationId: conversation }) };
-  }, [client, tools, guards, toolImages, approval, moduleMessages, failureMessages, left, keep, conversationId,
+  }, [client, locale, tools, guards, toolImages, approval, moduleMessages, failureMessages, left, keep, conversationId,
     transcriptRef, latestTurnsRef, turnStartsRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef, setGuard,
     setTurns, setFailure, setBusy]);
 }

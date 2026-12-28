@@ -108,6 +108,6 @@ export function connect(session: ProviderSession, link: Partial<ConnectionState 
   const state = { status: 'connected', providerName: 'Claude', model: 'm', session, reads, ...link };
   const client = { state, settledState: async () => state, subscribe: () => () => undefined } as unknown as AiConnect;
   cells.context = {
-    client, state, moduleMessages: builtInModuleMessages.en, failureMessages: builtInFailureMessages.en,
+    client, state, locale: 'en', moduleMessages: builtInModuleMessages.en, failureMessages: builtInFailureMessages.en,
   };
 }

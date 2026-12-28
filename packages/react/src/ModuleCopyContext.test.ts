@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { moduleCopyOf } from './ModuleCopyContext.ts';
-import { builtInModuleMessages } from './moduleMessages.ts';
+import { builtInModuleMessages, guardInjectionMessage } from './moduleMessages.ts';
 import type { Locale } from './pickerMessages.ts';
 
 test('a shipped code gives its own words, and no code gives English', (t) => {
@@ -49,10 +49,9 @@ test('a code the modules do not ship gives English and a console error that name
   assert.equal(error.mock.calls[0].arguments[0], 'AI Connect speaks en, fr, he, ar, zh, not xx.');
 });
 
-test('security-blocked question copy is shipped in every language and remains overridable', () => {
+test('security-blocked question copy is internal and shipped in every language', () => {
   for (const locale of ['en', 'fr', 'he', 'ar', 'zh'] as const) {
-    assert.ok(builtInModuleMessages[locale].guardInjection);
+    assert.ok(guardInjectionMessage(locale));
+    assert.equal('guardInjection' in builtInModuleMessages[locale], false);
   }
-  assert.equal(moduleCopyOf('en', { guardInjection: 'Please rephrase this.' }).moduleMessages.guardInjection,
-    'Please rephrase this.');
 });

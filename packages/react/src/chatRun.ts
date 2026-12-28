@@ -20,7 +20,8 @@ import type {
 import { partsForModel, UNKNOWN_READS } from '@tensorpass/aiconnect/attachments';
 import { runApproval, withActivity } from './chatApproval.ts';
 import { failureText } from './messages.ts';
-import type { FailureMessages, ModuleMessages } from './messages.ts';
+import type { FailureMessages, Locale, ModuleMessages } from './messages.ts';
+import { guardInjectionMessage } from './moduleMessages.ts';
 import { recordedGuard, recordedSession, RunRecord } from './runRecord.ts';
 import { withinRequestBudget } from './transcriptBudget.ts';
 import { lastTurnHooks } from './turnHooks.ts';
@@ -165,10 +166,10 @@ function conversationOf(run: QuestionRun, messages: ChatMessage[]): Conversation
 // the run saved before it, so the model reads the exchange without the text it should not have written; a stopped
 // question never reaches it. The answer the guard stopped leaves the conversation, its calls never having run. The
 // turn keeps the words of the answers saved before, and the safe answer takes the place of the words written since.
-function showStop(stop: GuardStop, run: QuestionRun, copy: ModuleMessages) {
+function showStop(stop: GuardStop, run: QuestionRun, copy: ModuleMessages, locale: Locale) {
   const refusal = stop.reason === 'too-long'
     ? copy.guardTooLong
-    : stop.reason === 'injection' ? (copy.guardInjection ?? copy.guardQuestion) : copy.guardQuestion;
+    : stop.reason === 'injection' ? guardInjectionMessage(locale) : copy.guardQuestion;
   const safeAnswer = run.guard.policy.safeAnswer ?? (stop.stage === 'question' ? refusal : copy.guardAnswer);
   run.record.interrupted();
   const takeBack = run.turn.takeBackText();
@@ -223,6 +224,7 @@ export interface SendContext {
   setFailure: Dispatch<SetStateAction<AnswerFailure | null>>;
   setBusy: Dispatch<SetStateAction<boolean>>;
   copy: ModuleMessages;
+  locale: Locale;
   failures: { client: AiConnect; messages: FailureMessages };
   // The id of the conversation the chat keeps (useKeptConversation.ts), absent for a chat that keeps none.
   conversationId?: string;
@@ -298,7 +300,7 @@ function showEnd(reason: unknown, run: QuestionRun, context: SendContext) {
   if (run.signal.aborted) {
     showStopped(run);
   } else if (reason instanceof GuardStop) {
-    showStop(reason, run, context.copy);
+    showStop(reason, run, context.copy, context.locale);
   } else {
     showFailure(reason, run, context);
   }

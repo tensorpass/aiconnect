@@ -43,9 +43,6 @@ export interface ModuleMessages extends LauncherMessages, ApprovalMessages {
   retry: string;
   // Shown in place of a question or an answer the chat's guards stopped, unless the site sets its own.
   guardQuestion: string;
-  // Shown in place of a question stopped by the built-in injection guard. Optional so existing site message objects
-  // remain compatible; the built-in copy fills it when a site does not provide one.
-  guardInjection?: string;
   guardAnswer: string;
   // Shown when a question, or an attached text, is over the length cap, so the visitor can shorten it.
   guardTooLong: string;
@@ -119,7 +116,6 @@ const enModules: ModuleWords = {
   pendingText: 'Your question is ready. Connect your AI to see the answer.',
   retry: 'Try again',
   guardQuestion: 'This chat answers questions about the site. Ask about what you are looking for here.',
-  guardInjection: 'This question was blocked for security reasons. Try asking it another way.',
   guardAnswer: 'This answer was held back because it broke the site\'s rules. Try asking another way.',
   guardTooLong: 'This is too long to send. Shorten your question or the attached text and try again.',
   attach: 'Attach files',
@@ -179,7 +175,6 @@ const frModules: ModuleWords = {
   pendingText: 'Votre question est prête. Connectez votre IA pour voir la réponse.',
   retry: 'Réessayer',
   guardQuestion: 'Cette conversation répond aux questions sur le site. Demandez ce que vous cherchez ici.',
-  guardInjection: 'Cette question a été bloquée pour des raisons de sécurité. Essayez de la poser autrement.',
   guardAnswer: 'Cette réponse a été retenue, car elle enfreignait les règles du site. Reformulez votre question.',
   guardTooLong: 'C\'est trop long pour être envoyé. Raccourcissez votre question ou le texte joint, puis réessayez.',
   attach: 'Joindre des fichiers',
@@ -240,7 +235,6 @@ const heModules: ModuleWords = {
   pendingText: 'השאלה שלכם מוכנה. חברו את הבינה המלאכותית שלכם כדי לראות את התשובה.',
   retry: 'ניסיון נוסף',
   guardQuestion: 'הצ׳אט הזה עונה על שאלות על האתר. שאלו על מה שאתם מחפשים כאן.',
-  guardInjection: 'השאלה הזו נחסמה מטעמי אבטחה. נסו לשאול אותה בדרך אחרת.',
   guardAnswer: 'התשובה הזו נעצרה כי היא חרגה מהכללים של האתר. נסו לשאול אחרת.',
   guardTooLong: 'ההודעה ארוכה מדי לשליחה. קצרו את השאלה או את הטקסט המצורף ונסו שוב.',
   attach: 'צירוף קבצים',
@@ -300,7 +294,6 @@ const arModules: ModuleWords = {
   pendingText: 'سؤالك جاهز. اربط الذكاء الاصطناعي الخاص بك لرؤية الإجابة.',
   retry: 'إعادة المحاولة',
   guardQuestion: 'تجيب هذه المحادثة عن أسئلة حول الموقع. اسأل عمّا تبحث عنه هنا.',
-  guardInjection: 'حُجب هذا السؤال لأسباب أمنية. جرّب طرحه بطريقة أخرى.',
   guardAnswer: 'حُجبت هذه الإجابة لأنها خالفت قواعد الموقع. جرّب صياغة سؤالك بطريقة أخرى.',
   guardTooLong: 'الرسالة أطول من أن تُرسل. اختصر سؤالك أو النص المرفق وحاول مرة أخرى.',
   attach: 'إرفاق ملفات',
@@ -360,7 +353,6 @@ const zhModules: ModuleWords = {
   pendingText: '你的问题已准备好。连接你的 AI 即可查看回答。',
   retry: '重试',
   guardQuestion: '这个对话回答有关本网站的问题。请询问你在这里要找的内容。',
-  guardInjection: '这个问题因安全原因被拦截。请换一种方式提问。',
   guardAnswer: '这个回答因违反网站规则而被拦下。请换一种方式提问。',
   guardTooLong: '内容太长，无法发送。请缩短你的问题或附加的文本后重试。',
   attach: '添加文件',
@@ -395,3 +387,17 @@ const zhModules: ModuleWords = {
 export const builtInModuleMessages: Record<Locale, ModuleWords> = {
   en: enModules, fr: frModules, he: heModules, ar: arModules, zh: zhModules,
 };
+
+// This notice is deliberately not part of ModuleMessages: a rare guard reason gets the built-in localized copy,
+// not another public per-reason customization option.
+const guardInjectionMessages: Record<Locale, string> = {
+  en: 'This question was blocked for security reasons. Try asking it another way.',
+  fr: 'Cette question a été bloquée pour des raisons de sécurité. Essayez de la poser autrement.',
+  he: 'השאלה הזו נחסמה מטעמי אבטחה. נסו לשאול אותה בדרך אחרת.',
+  ar: 'حُجب هذا السؤال لأسباب أمنية. جرّب طرحه بطريقة أخرى.',
+  zh: '这个问题因安全原因被拦截。请换一种方式提问。',
+};
+
+export function guardInjectionMessage(locale: Locale): string {
+  return guardInjectionMessages[locale];
+}
