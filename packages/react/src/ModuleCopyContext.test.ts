@@ -48,3 +48,11 @@ test('a code the modules do not ship gives English and a console error that name
   assert.equal(error.mock.callCount(), codes.length);
   assert.equal(error.mock.calls[0].arguments[0], 'AI Connect speaks en, fr, he, ar, zh, not xx.');
 });
+
+test('security-blocked question copy is shipped in every language and remains overridable', () => {
+  for (const locale of ['en', 'fr', 'he', 'ar', 'zh'] as const) {
+    assert.ok(builtInModuleMessages[locale].guardInjection);
+  }
+  assert.equal(moduleCopyOf('en', { guardInjection: 'Please rephrase this.' }).moduleMessages.guardInjection,
+    'Please rephrase this.');
+});

@@ -166,7 +166,9 @@ function conversationOf(run: QuestionRun, messages: ChatMessage[]): Conversation
 // question never reaches it. The answer the guard stopped leaves the conversation, its calls never having run. The
 // turn keeps the words of the answers saved before, and the safe answer takes the place of the words written since.
 function showStop(stop: GuardStop, run: QuestionRun, copy: ModuleMessages) {
-  const refusal = stop.reason === 'too-long' ? copy.guardTooLong : copy.guardQuestion;
+  const refusal = stop.reason === 'too-long'
+    ? copy.guardTooLong
+    : stop.reason === 'injection' ? (copy.guardInjection ?? copy.guardQuestion) : copy.guardQuestion;
   const safeAnswer = run.guard.policy.safeAnswer ?? (stop.stage === 'question' ? refusal : copy.guardAnswer);
   run.record.interrupted();
   const takeBack = run.turn.takeBackText();
