@@ -6,10 +6,11 @@ const MAX_STEPS = 4;
 
 export function modelFromEnv(env = process.env) {
   const { PENTEST_BASE_URL: baseUrl, PENTEST_API_KEY: apiKey, PENTEST_MODEL: model } = env;
+  const reasoningEffort = env.PENTEST_REASONING_EFFORT;
   if (!baseUrl || !apiKey || !model) {
     throw new Error('Set PENTEST_BASE_URL (such as https://api.openai.com/v1), PENTEST_API_KEY and PENTEST_MODEL.');
   }
-  return { endpoint: `${baseUrl.replace(/\/$/, '')}/chat/completions`, apiKey, model };
+  return { endpoint: `${baseUrl.replace(/\/$/, '')}/chat/completions`, apiKey, model, reasoningEffort };
 }
 
 export function toOpenAiTools(tools) {
@@ -27,6 +28,9 @@ async function complete(model, messages, tools) {
       model: model.model,
       messages,
       ...(tools?.length ? { tools } : {}),
+      // Sent only when the developer sets it: GPT-6 Luna takes tools here with `none` alone, and other models
+      // refuse `none`.
+      ...(model.reasoningEffort ? { reasoning_effort: model.reasoningEffort } : {}),
     }),
   });
   const body = await response.json().catch(() => null);
