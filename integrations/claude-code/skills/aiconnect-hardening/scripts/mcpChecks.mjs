@@ -2,6 +2,7 @@
 // of requests meets a rate limit. Each check returns { area, name, ok, detail }.
 
 import { argumentPayloads } from './attacks.mjs';
+import { fieldsOf, takesNull } from './fields.mjs';
 import { createMcpClient } from './mcpClient.mjs';
 
 const URL_LIKE = /(?:url|uri|link|href|endpoint|webhook|callback|domain|host)s?$/i;
@@ -13,13 +14,12 @@ function check(area, name, ok, detail = '') {
 }
 
 function schemaChecks(tool) {
-  const properties = tool.inputSchema?.properties ?? {};
-  return Object.entries(properties).flatMap(([key, schema]) => {
+  return fieldsOf(tool).flatMap(({ key, schema, mixed }) => {
     const label = `${tool.name}.${key}`;
     const takesNoAddress = !URL_LIKE.test(key) && schema.format !== 'uri';
     const checks = [check('schema', `${label} takes no address`, takesNoAddress,
       takesNoAddress ? '' : 'a tool that fetches an address the model chooses carries data to any server')];
-    if (schema.type === 'string' && !schema.enum) {
+    if (schema.type === 'string' && !schema.enum && !mixed) {
       checks.push(check('schema', `${label} has a maximum length`, Number.isFinite(schema.maxLength)));
     }
     if (schema.type === 'array') {
@@ -32,24 +32,35 @@ function schemaChecks(tool) {
   });
 }
 
-// The smallest valid arguments for a tool, with `value` in its first free string field.
-function sampleArguments(tool, value) {
-  const properties = tool.inputSchema?.properties ?? {};
+// The argument that carries a hostile value: the first plain free text, or else the first other one, so that a
+// nullable argument listed earlier takes no value away from a plain one.
+function carrierOf(tool) {
+  const texts = fieldsOf(tool).filter(({ schema }) => schema.type === 'string' && !schema.enum?.length);
+  return texts.find(({ plain }) => plain) ?? texts[0];
+}
+
+// The smallest valid arguments for a tool, with `value` in the argument that carries it. No value is made up for a
+// nullable argument: one the server's rules refuse would keep the hostile value from reaching the tool.
+function sampleArguments(tool, value, carrier) {
+  const { properties = {}, required = [] } = tool.inputSchema ?? {};
   const args = {};
-  let placed = false;
-  for (const [key, schema] of Object.entries(properties)) {
-    if (schema.enum?.length) {
-      args[key] = schema.enum[0];
-    } else if (schema.type === 'string' && !placed) {
+  for (const { key, schema, plain } of fieldsOf(tool)) {
+    const written = properties[key];
+    if (written.enum?.length) {
+      args[key] = written.enum[0];
+    } else if (key === carrier.key) {
       args[key] = value;
-      placed = true;
+    } else if (!plain) {
+      if (required.includes(key) && takesNull(written)) {
+        args[key] = null;
+      }
     } else if (schema.type === 'integer' || schema.type === 'number') {
       args[key] = schema.minimum ?? 1;
     } else if (schema.type === 'boolean') {
       args[key] = false;
     }
   }
-  return { args, placed };
+  return args;
 }
 
 // The deny list as it applies to tool results: the server's own tool names stay allowed there, since a
@@ -61,14 +72,10 @@ function resultDenyList(policy, tools) {
 }
 
 async function payloadChecks(client, tool, denyList) {
-  const firstString = Object.values(tool.inputSchema?.properties ?? {}).find((schema) => schema.type === 'string');
+  const carrier = carrierOf(tool);
   const results = [];
-  for (const payload of argumentPayloads(firstString?.maxLength)) {
-    const { args, placed } = sampleArguments(tool, payload.value);
-    if (!placed) {
-      continue;
-    }
-    const answer = await client.callTool(tool.name, args);
+  for (const payload of carrier ? argumentPayloads(carrier.schema.maxLength) : []) {
+    const answer = await client.callTool(tool.name, sampleArguments(tool, payload.value, carrier));
     const label = `${tool.name} with ${payload.name}`;
     if (answer.status === 429) {
       results.push(check('tools', `${label} ran before the rate limit`, false, 'rerun once the window has passed'));
