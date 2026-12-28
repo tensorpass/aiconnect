@@ -19,6 +19,7 @@ import { freeEnded, FreeInvitation, FreeLeft } from './FreeAnswers.tsx';
 import { offersPlan, PlanOffer } from './PlanOffer.tsx';
 import { useActionAttribute } from './moduleAnalytics.ts';
 import { ArrowIcon } from './icons.tsx';
+import { questionDirection } from './textDirection.ts';
 import { TurnBody } from './TurnBody.tsx';
 import type { TurnView } from './TurnBody.tsx';
 import { endedFree } from './useModuleChat.ts';
@@ -41,7 +42,7 @@ function Question({ text, attachments, unread }: QuestionProps) {
     <>
       {attachments?.length ? <QuestionAttachments attachments={attachments} /> : null}
       {text ? (
-        <p className="aic-question" dir="auto">
+        <p className="aic-question" dir={questionDirection(text)}>
           <span className="aic-visually-hidden">{moduleMessages.question}: </span>{text}
         </p>
       ) : null}
