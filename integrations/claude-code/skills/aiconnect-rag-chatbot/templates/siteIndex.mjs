@@ -21,14 +21,19 @@ const STOP_WORDS = new Set([
   'la', 'le', 'les', 'un', 'une', 'pour', 'que', 'qui', 'sur', 'dans', 'par', 'pas', 'vous', 'nous', 'je',
   'את', 'של', 'על', 'עם', 'זה', 'מה', 'איך', 'יש', 'לא', 'גם', 'או',
 ]);
+// Letters that NFKD does not split into a letter and an accent, as they are typed on a keyboard without them.
+// The Turkish "ı" is one: its capital "I" becomes "i", so it is stored as "i".
+const TYPED_AS = { ı: 'i', œ: 'oe', æ: 'ae', ß: 'ss', ø: 'o', ł: 'l', đ: 'd' };
+const TYPED_AS_PATTERN = new RegExp(`[${Object.keys(TYPED_AS).join('')}]`, 'g');
+
 const HEBREW_PREFIXES = /^[והבלמשכ](?=[֐-׿]{3,})/u;
 
-// Words as the index stores them: lower case, accents removed, an English plural reduced to its singular,
-// and in Hebrew the word with and without its one letter prefix (ה, ו, ב, ל, מ, ש, כ).
-// The Turkish "ı" is a letter without an accent to remove, and its capital "I" becomes "i", so it is stored as "i".
+// Words as the index stores them: lower case, accents removed, a letter such as "œ" written as "oe", an
+// English plural reduced to its singular, and in Hebrew the word with and without its one letter prefix (ה, ו, ב, ל, מ, ש, כ).
 /** @param {string} text @returns {string[]} */
 export function tokenize(text) {
-  const plain = String(text).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('ı', 'i');
+  const plain = String(text).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(TYPED_AS_PATTERN, (letter) => TYPED_AS[letter]);
   const words = plain.match(/[\p{L}\p{N}]+/gu) ?? [];
   return words.flatMap((word) => {
     if (STOP_WORDS.has(word) || word.length < 2) {
