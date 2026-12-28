@@ -1,0 +1,171 @@
+/* The view a visitor picks their AI in: a row for each AI, its mark at the start, and the step that says how to get
+   the AI Wallet extension for the AIs that go through it. In a conversation it sits on the invitation's ground
+   (webAccounts.css), and in the connect window on the card itself. */
+.aic-choices {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  font-family: var(--aic-font);
+  text-align: start;
+}
+
+.aic-choice-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aic-choice-list li {
+  margin: 0;
+}
+
+.aic-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--aic-field-edge);
+  border-radius: 12px;
+  background: var(--aic-surface);
+  color: var(--aic-ink);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: start;
+  cursor: pointer;
+}
+
+.aic-choice:hover {
+  border-color: var(--aic-ink);
+}
+
+.aic-choice:focus-visible {
+  outline: 2px solid var(--aic-focus);
+  outline-offset: 3px;
+}
+
+.aic-choice[data-primary] {
+  border-color: var(--aic-accent);
+  background: var(--aic-accent);
+  color: var(--aic-accent-ink);
+}
+
+.aic-choice-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--aic-chip);
+  color: var(--aic-chip-ink);
+}
+
+.aic-choice-mark :is(img, svg) {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+.aic-choice-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.aic-choice-name small {
+  display: block;
+  margin-top: 1px;
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0.8;
+}
+
+.aic-choice-tag {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--aic-ground);
+  color: var(--aic-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.aic-choice-more {
+  justify-self: center;
+}
+
+.aic-get {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+
+.aic-get-title {
+  margin: 0;
+  color: var(--aic-ink);
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  outline: none;
+  text-wrap: balance;
+}
+
+.aic-get-text {
+  margin: 0;
+  color: var(--aic-muted);
+  font-size: 14px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.aic-get-steps {
+  display: grid;
+  gap: 8px;
+  margin: 2px 0 4px;
+  padding: 0;
+  color: var(--aic-ink);
+  counter-reset: aic-get;
+  font-size: 14px;
+  line-height: 1.45;
+  list-style: none;
+}
+
+.aic-get-steps li {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  counter-increment: aic-get;
+}
+
+.aic-get-steps li::before {
+  content: counter(aic-get);
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--aic-chip);
+  box-shadow: 0 0 0 1px var(--aic-border);
+  color: var(--aic-chip-ink);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.aic-get .aic-button {
+  justify-self: stretch;
+  margin: 0;
+}
+
+.aic-get .aic-text-button {
+  justify-self: center;
+}

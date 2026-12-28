@@ -1,37 +1,50 @@
+// The command line's own options, run as a developer runs it, in a process of its own: what it prints, on which
+// stream, and the exit code a script reads.
+
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 
-const program = fileURLToPath(new URL('./main.ts', import.meta.url));
+const MAIN = path.join(import.meta.dirname, 'main.ts');
 
-function run(args: string[]): Promise<{ code: number | null; signal: NodeJS.Signals | null; stderr: string }> {
-  return new Promise((resolve) => {
-    const child = spawn(process.execPath, [program, ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
-    let stderr = '';
-    child.stderr.setEncoding('utf8');
-    child.stderr.on('data', (chunk: string) => {
-      stderr += chunk;
-    });
-    // A missing value used to start the ten-minute sign-in. Stop the child if it does not exit on its own.
-    const killer = setTimeout(() => child.kill(), 3_000);
-    child.on('close', (code, signal) => {
-      clearTimeout(killer);
-      resolve({ code, signal, stderr });
-    });
+// A `site-key` that misses the option starts a sign in and waits ten minutes for it, so the timeout ends that run.
+function runCli(...args: string[]) {
+  const { status, stdout, stderr } = spawnSync(process.execPath, [MAIN, ...args], {
+    encoding: 'utf8', timeout: 10_000,
+  });
+  return { status, stdout, stderr };
+}
+
+for (const args of [
+  ['--help'], ['-h'], ['site-key', '--help'], ['site-key', '-h', '--no-browser'], ['local-sources', '--help'],
+  ['site-key', 'shop.example', '--no-browser', '--help'],
+]) {
+  test(`aiconnect ${args.join(' ')} prints the usage on stdout and succeeds`, () => {
+    const { status, stdout, stderr } = runCli(...args);
+    assert.deepEqual({ status, stderr }, { status: 0, stderr: '' });
+    assert.match(stdout, /^Usage: npx @tensorpass\/aiconnect site-key <domain>/);
   });
 }
 
-test('a flag in place of --gateway is a missing value', async () => {
-  const result = await run(['site-key', 'shop.example', '--gateway', '--no-browser']);
-  assert.equal(result.stderr, 'missing value for --gateway\n');
-  assert.equal(result.signal, null);
-  assert.equal(result.code, 1);
+test('a command line it cannot run still prints the usage on stderr and fails', () => {
+  for (const args of [[], ['unknown'], ['site-key']]) {
+    const { status, stdout, stderr } = runCli(...args);
+    assert.deepEqual({ status, stdout }, { status: 2, stdout: '' }, args.join(' '));
+    assert.match(stderr, /^Usage: /);
+  }
 });
 
-test('a trailing --gateway is a missing value', async () => {
-  const result = await run(['site-key', 'shop.example', '--gateway']);
-  assert.equal(result.stderr, 'missing value for --gateway\n');
-  assert.equal(result.signal, null);
-  assert.equal(result.code, 1);
+test('a flag in place of --gateway is a missing value', () => {
+  const { status, stdout, stderr } = runCli('site-key', 'shop.example', '--gateway', '--no-browser');
+  assert.equal(stderr, 'missing value for --gateway\n');
+  assert.equal(stdout, '');
+  assert.equal(status, 1);
+});
+
+test('a trailing --gateway is a missing value', () => {
+  const { status, stdout, stderr } = runCli('site-key', 'shop.example', '--gateway');
+  assert.equal(stderr, 'missing value for --gateway\n');
+  assert.equal(stdout, '');
+  assert.equal(status, 1);
 });

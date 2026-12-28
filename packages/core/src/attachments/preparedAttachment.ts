@@ -41,6 +41,32 @@ async function pdfDataUrl(file: File, mediaType: string): Promise<string> {
   return blobDataUrl(file.slice(0, file.size, mediaType));
 }
 
+// Any letter past ASCII but U+FFFD, which stands for each byte the reading as UTF-8 could not place.
+const READ_PAST_ASCII = /[^\p{ASCII}\uFFFD]/u;
+
+function isUtf8(bytes: ArrayBuffer): boolean {
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// The text of a file. The browser does not say how a picked file is written, and `File.text()` reads it as UTF-8, so
+// the plain CSV that Excel saves on Windows lost each accent and each euro sign. A file whose every letter past ASCII
+// is lost that way is read as Windows-1252, the encoding the HTML Standard suggests for a text that names none in most
+// languages (https://html.spec.whatwg.org/multipage/parsing.html#determining-the-character-encoding). A UTF-8 file with
+// a damaged part keeps its other letters, so it stays UTF-8.
+async function fileText(file: File): Promise<string> {
+  const text = await file.text();
+  if (!text.includes('\uFFFD') || READ_PAST_ASCII.test(text)) {
+    return text;
+  }
+  const bytes = await file.arrayBuffer();
+  return isUtf8(bytes) ? text : new TextDecoder('windows-1252').decode(bytes);
+}
+
 export async function prepareAttachment(
   file: File, kind: AttachmentKind, mediaType: string,
 ): Promise<PreparedAttachment> {
@@ -53,7 +79,7 @@ export async function prepareAttachment(
     const part: FilePart = { type: 'file', name: file.name, url: await pdfDataUrl(file, mediaType) };
     return { ...facts, part, bytes: file.size, source: file };
   }
-  const text = encodeBase64Text(await file.text());
+  const text = encodeBase64Text(await fileText(file));
   const part: FilePart = { type: 'file', name: file.name, url: `data:${mediaType};base64,${text}` };
   return { ...facts, part, bytes: partBytes(part) };
 }
@@ -69,6 +95,10 @@ export function readsAttachment(kind: AttachmentKind, reads: ReadableParts): boo
   return kind !== 'image' || reads.image;
 }
 
+// The characters the attachments of one question may take once its scanned pages are drawn, out of the 8 million the
+// wallet takes in one request. Drawn at the size models read, 20 dense pages would pass that limit on their own.
+const QUESTION_LENGTH = 5_000_000;
+
 export interface ModelParts {
   parts: ContentPart[];
   // Images and pages the model will not see.
@@ -78,11 +108,16 @@ export interface ModelParts {
 export async function partsForModel(attachments: PreparedAttachment[], reads: ReadableParts): Promise<ModelParts> {
   const parts: ContentPart[] = [];
   let unread = 0;
+  const drawnPdfs = attachments.filter(({ kind, source }) => kind === 'pdf' && !reads.pdf && source);
+  const wholeLength = attachments
+    .filter((attachment) => !drawnPdfs.includes(attachment) && (attachment.kind !== 'image' || reads.image))
+    .reduce((sum, { part }) => sum + part.url.length, 0);
+  const scansLength = (QUESTION_LENGTH - wholeLength) / drawnPdfs.length;
   for (const attachment of attachments) {
     if (attachment.kind === 'image' && !reads.image) {
       unread += 1;
     } else if (attachment.kind === 'pdf' && !reads.pdf && attachment.source) {
-      const pdf = await readPdf(attachment.source, attachment.name, reads.image);
+      const pdf = await readPdf(attachment.source, attachment.name, reads.image, scansLength);
       parts.push(...pdf.parts);
       unread += pdf.unread;
     } else {

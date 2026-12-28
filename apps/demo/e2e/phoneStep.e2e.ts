@@ -5,7 +5,7 @@
 // rides in the Safari link's fragment and comes back in Safari as a draft the visitor sends.
 
 import { devices, expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 const IPHONE = devices['iPhone 15'];
 const CHROME_IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) '
@@ -23,18 +23,25 @@ const phone = (device: typeof IPHONE, userAgent = device.userAgent) => ({
   hasTouch: device.hasTouch,
 });
 
+// Picks ChatGPT, which goes through AI Wallet, in the connect window or in a module.
+const pickChatGpt = (scope: Page | Locator, name = 'Continue with ChatGPT') => (
+  scope.getByRole('button', { name }).first().click()
+);
+
 async function openConnectWindow(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: 'Connect your AI' }).click();
-  return page.getByRole('dialog', { name: 'Connect your AI' });
+  const dialog = page.getByRole('dialog', { name: 'Connect your AI' });
+  await pickChatGpt(dialog);
+  return dialog;
 }
 
 test.describe('Safari on an iPhone', () => {
   test.use(phone(IPHONE));
 
-  test('the connect window offers the AI Wallet app', async ({ page }) => {
+  test('the connect window offers the TensorPass app', async ({ page }) => {
     const dialog = await openConnectWindow(page);
-    await expect(dialog.getByText('Use your AI on this device')).toBeVisible();
+    await expect(dialog.getByText('ChatGPT connects through the TensorPass app')).toBeVisible();
     const app = dialog.getByRole('link', { name: 'Get the TensorPass app' });
     await expect(app).toHaveAttribute('href', 'https://tensorpass.app/wallet?browser=safari');
     await expect(dialog.getByRole('link')).toHaveCount(1);
@@ -60,7 +67,7 @@ test.describe('Safari on an iPad with a desktop user agent', () => {
     // Chromium emulation does not report the iPad's five touch points.
     await page.addInitScript(() => Object.defineProperty(navigator, 'maxTouchPoints', { get: () => 5 }));
     const dialog = await openConnectWindow(page);
-    await expect(dialog.getByText('Use your AI on this device')).toBeVisible();
+    await expect(dialog.getByText('ChatGPT connects through the TensorPass app')).toBeVisible();
     await expect(dialog.getByText(/keeps your AI accounts on this device/)).toBeVisible();
     await expect(dialog.getByRole('link', { name: 'Get the TensorPass app' }))
       .toHaveAttribute('href', 'https://tensorpass.app/wallet?browser=safari');
@@ -70,13 +77,13 @@ test.describe('Safari on an iPad with a desktop user agent', () => {
 test.describe('Chrome on an iPhone with iOS 17', () => {
   test.use(phone(IPHONE, CHROME_IOS));
 
-  test('the connect window opens the page in Safari or in AI Wallet, in the same tab', async ({ page }) => {
+  test('the connect window opens the page in Safari or in TensorPass, in the same tab', async ({ page }) => {
     const dialog = await openConnectWindow(page);
-    await expect(dialog.getByText('Continue in Safari or in AI Wallet')).toBeVisible();
+    await expect(dialog.getByText('ChatGPT connects through the TensorPass app')).toBeVisible();
     const safari = dialog.getByRole('link', { name: 'Open in Safari' });
     await expect(safari).toHaveAttribute('href', `x-safari-${ORIGIN}/`);
     await expect(safari).not.toHaveAttribute('target');
-    const app = dialog.getByRole('link', { name: 'Open in AI Wallet' });
+    const app = dialog.getByRole('link', { name: 'Open in TensorPass' });
     await expect(app).toHaveAttribute('href', `${APP_LINK}${encodeURIComponent(`${ORIGIN}/`)}`);
     await expect(app).not.toHaveAttribute('target');
   });
@@ -84,10 +91,11 @@ test.describe('Chrome on an iPhone with iOS 17', () => {
   test('a module offers the same two links in its language', async ({ page }) => {
     const address = `${ORIGIN}/?module=inline&lang=fr`;
     await page.goto(address);
-    await expect(page.getByText('Continuez dans Safari ou dans AI Wallet')).toBeVisible();
+    await pickChatGpt(page, 'Continuer avec ChatGPT');
+    await expect(page.getByText('ChatGPT se connecte avec l\'app TensorPass')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Ouvrir dans Safari' }))
       .toHaveAttribute('href', `x-safari-${address}`);
-    await expect(page.getByRole('link', { name: 'Ouvrir dans AI Wallet' }))
+    await expect(page.getByRole('link', { name: 'Ouvrir dans TensorPass' }))
       .toHaveAttribute('href', `${APP_LINK}${encodeURIComponent(address)}`);
   });
 
@@ -97,17 +105,19 @@ test.describe('Chrome on an iPhone with iOS 17', () => {
     await page.locator('textarea[name=question]').fill(DRAFT);
     // On a phone Return adds a line, and the send button sends.
     await page.getByRole('button', { name: 'Send' }).tap();
+    await pickChatGpt(page);
     await expect(page.getByRole('link', { name: 'Open in Safari' }))
       .toHaveAttribute('href', `x-safari-${address}#aiconnect-draft=${encodeURIComponent(DRAFT)}`);
-    await expect(page.getByRole('link', { name: 'Open in AI Wallet' }))
+    await expect(page.getByRole('link', { name: 'Open in TensorPass' }))
       .toHaveAttribute('href', `${APP_LINK}${encodeURIComponent(address)}`);
   });
 
   test('a Web Components module offers the same two links', async ({ page }) => {
     await page.goto('/elements.html');
     const inline = page.locator('aiconnect-chat[variant=inline]');
+    await pickChatGpt(inline);
     await expect(inline.getByRole('link', { name: 'Open in Safari' }).first()).toBeVisible();
-    await expect(inline.getByRole('link', { name: 'Open in AI Wallet' }).first())
+    await expect(inline.getByRole('link', { name: 'Open in TensorPass' }).first())
       .toHaveAttribute('href', `${APP_LINK}${encodeURIComponent(`${ORIGIN}/elements.html`)}`);
   });
 });
@@ -115,11 +125,11 @@ test.describe('Chrome on an iPhone with iOS 17', () => {
 test.describe('Chrome on an iPhone with iOS 16', () => {
   test.use(phone(IPHONE, CHROME_IOS.replace('OS 17_5', 'OS 16_7')));
 
-  test('the connect window opens the page in AI Wallet alone', async ({ page }) => {
+  test('the connect window opens the page in TensorPass alone', async ({ page }) => {
     const dialog = await openConnectWindow(page);
-    await expect(dialog.getByText('Continue in AI Wallet')).toBeVisible();
+    await expect(dialog.getByText('ChatGPT connects through the TensorPass app')).toBeVisible();
     await expect(dialog.getByRole('link')).toHaveCount(1);
-    await expect(dialog.getByRole('link', { name: 'Open in AI Wallet' })).toBeVisible();
+    await expect(dialog.getByRole('link', { name: 'Open in TensorPass' })).toBeVisible();
   });
 });
 
@@ -132,8 +142,8 @@ test.describe('Firefox on Android', () => {
 
   test('the connect window adds the wallet from Firefox Add-ons', async ({ page }) => {
     const dialog = await openConnectWindow(page);
-    await expect(dialog.getByText('Add AI Wallet to Firefox and this site answers', { exact: false })).toBeVisible();
-    const install = dialog.getByRole('link', { name: 'Add to Firefox' });
+    await expect(dialog.getByText('ChatGPT connects through AI Wallet')).toBeVisible();
+    const install = dialog.getByRole('link', { name: 'Add the extension to Firefox' });
     await expect(install).toHaveAttribute('href', 'https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/');
     await expect(install).toHaveAttribute('target', '_blank');
   });
@@ -145,7 +155,7 @@ test.describe('A web view on Android', () => {
   test('the connect window keeps the wallet\'s page', async ({ page }) => {
     const dialog = await openConnectWindow(page);
     await expect(dialog.getByText('Add AI Wallet to your browser', { exact: false })).toBeVisible();
-    const install = dialog.getByRole('link', { name: 'Install AI Wallet' });
+    const install = dialog.getByRole('link', { name: 'Install the extension' });
     await expect(install).toHaveAttribute('href', 'https://tensorpass.app/wallet');
     await expect(dialog.getByRole('button', { name: 'Use TensorPass' })).toHaveCount(0);
   });

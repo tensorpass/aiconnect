@@ -22,7 +22,8 @@ import { addItemLine, addListItem, listItem } from './answerList.ts';
 import type { OpenItem } from './answerList.ts';
 import { readTable, waitsForTable } from './tableMarkdown.ts';
 import type { TableAlign, TableSource } from './tableMarkdown.ts';
-import { withDirection } from './textDirection.ts';
+import { nameMixedDirection, withDirection } from './textDirection.ts';
+import type { Direction } from './textDirection.ts';
 
 /** A list item: its words, and the blocks written under them, the lists nested in it and the paragraphs after them. */
 export interface ListItem {
@@ -31,8 +32,9 @@ export interface ListItem {
 }
 
 export type AnswerBlock =
-  | { kind: 'paragraph'; runs: InlineRun[] }
-  | { kind: 'heading'; runs: InlineRun[] }
+  // A paragraph or a heading names its direction where its first letter does not give it (nameMixedDirection).
+  | { kind: 'paragraph'; runs: InlineRun[]; dir?: Direction }
+  | { kind: 'heading'; runs: InlineRun[]; dir?: Direction }
   // A list's direction is that of the text above it, or of its own first letter (listDirection).
   | { kind: 'list'; ordered: boolean; start?: number; items: ListItem[]; dir?: 'rtl' | 'ltr' }
   | { kind: 'code'; language: string; text: string }
@@ -62,6 +64,8 @@ const UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/;
 const FENCE = /^([ \t]*)(\x60{3,}|~{3,})(.*)$/s;
 const PARTIAL_FENCE = /^[ \t]*(\x60{1,2}|~{1,2})$/;
 const PARTIAL_RULE = /^ {0,3}([-*_])(?:[ \t]*\1)?[ \t]*$/;
+// The hashes of a heading whose space and words have not arrived.
+const PARTIAL_HEADING = /^\s*#{1,6}$/;
 const QUOTE = /^ {0,3}>/;
 // A line that starts with a pipe, which may be the header row of a table whose delimiter row has not arrived.
 const TABLE_ROW = /^ {0,3}\|/;
@@ -246,10 +250,11 @@ function addQuote(blocks: AnswerBlock[], { lines, streaming, depth }: Reading, a
 }
 
 // Whether the last line may be the start of a fence (one or two backticks or tildes), of a divider or a
-// heading's underline (one or two dashes, asterisks or underscores), or of a table's marks.
+// heading's underline (one or two dashes, asterisks or underscores), of a heading (one to six hashes), or of a
+// table's marks.
 function endsInPartialMark(lines: string[]): boolean {
   const last = lines.at(-1) ?? '';
-  return PARTIAL_FENCE.test(last) || PARTIAL_RULE.test(last) || waitsForTable(lines);
+  return PARTIAL_FENCE.test(last) || PARTIAL_RULE.test(last) || PARTIAL_HEADING.test(last) || waitsForTable(lines);
 }
 
 /** Where a block starts: its line, and whether a blank line or the start of the text came right before it. */
@@ -317,7 +322,12 @@ export function readLines(reading: Reading, above: AnswerBlock[] = [], afterBlan
     at += readLine(state, at);
     if (state.blocks.length > count) {
       starts.push(start);
+      // The block above has all its lines once another one opens.
+      nameMixedDirection(state.blocks, count - 1);
     }
+  }
+  if (starts.length > 0) {
+    nameMixedDirection(state.blocks, state.blocks.length - 1);
   }
   if (state.code) {
     closeCode(state.code);

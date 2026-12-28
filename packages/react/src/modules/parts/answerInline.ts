@@ -11,8 +11,9 @@
 import { leadsToSitePage } from '@tensorpass/aiconnect';
 
 // A text run marked `isolated` is drawn apart from the text around it, in the direction of its first letter: a path
-// segment of an address in another script. A link marked `address` is labelled with its own address and is drawn
-// left to right whatever the direction of the answer around it.
+// segment of an address in another script, or a number that numberOrder.ts marks, which has no letter and reads left
+// to right. A link marked `address` is labelled with its own address and is drawn left to right whatever the
+// direction of the answer around it.
 export type InlineRun =
   | { kind: 'text'; text: string; isolated?: true }
   | { kind: 'strong'; runs: InlineRun[] }
@@ -21,12 +22,27 @@ export type InlineRun =
   | { kind: 'link'; runs: InlineRun[]; href: string; address?: true };
 
 // A bare address ends before a space, a closing bracket, a quote or an asterisk, and never on the
-// punctuation that closes a sentence: the same address the answer guard reads (WEB_ADDRESS in core). Its
+// punctuation that closes a sentence: the address the answer guard reads (WEB_ADDRESS in core), which keeps the
+// marks outside ASCII, so each link drawn is checked again on its own (keepAllowedLinks in answerMarkdown.ts). Its
 // parentheses come in pairs, as in Wikipedia's `/wiki/Mercury_(planet)`, so a closing parenthesis with no
 // opening one ends it. The address is read in pieces that each end on a letter or a pair, so the pair is
 // tried as the address's end before its opening parenthesis is.
+//
+// The marks that close a sentence or a clause, in the scripts whose own marks a model writes right after an address:
+// Ethiopic, Arabic and Urdu, Devanagari, and Chinese and Japanese. Read as part of the address, the full stop of
+// `https://shop.example/menu።` sent the visitor to a page the site does not have. Chinese and Japanese go on with no
+// space after the mark, so the first one ends the address wherever it stands; an address that holds one as an escape
+// keeps it. A Latin mark is common inside an address, Amharic's word separator, U+1361, joins words in one, and the
+// titles of the Chinese Wikipedia hold the wide colon, U+FF1A, so those end it only where nothing of the address
+// follows. Two of Amharic's separator are often typed for a full stop.
+const SCRIPT_MARKS = '\u1362\u1363\u1364\u1365\u1366\u1367'
+  + '\u060c\u061b\u061f\u06d4'
+  + '\u0964\u0965'
+  + '\u3001\u3002\uff0c\uff1b\uff01\uff1f';
+const CLOSING_MARKS = `.,;:!?\u1361\uff1a${SCRIPT_MARKS}`;
 const ADDRESS_PAIR = String.raw`\([^\s()\]>"'\x60*]*\)`;
-const BARE_ADDRESS = String.raw`(?:[^\s()\]>"'\x60*]*(?:${ADDRESS_PAIR}|[^\s)\]>"'\x60*.,;:!?]))+`;
+const ADDRESS_RUN = String.raw`[^\s()\]>"'\x60*${SCRIPT_MARKS}]*`;
+const BARE_ADDRESS = String.raw`(?:${ADDRESS_RUN}(?:${ADDRESS_PAIR}|[^\s)\]>"'\x60*${CLOSING_MARKS}]))+`;
 // A link's destination is read as the answer guard reads it (MARKDOWN_DESTINATION in core's answerGuard.ts), so
 // the module draws no address the guard did not check: no space and no `>`, its parentheses in pairs, an
 // unpaired opening one kept and an unpaired closing one ending it. `(?=(…))\k<…>` takes the guard's whole
@@ -75,6 +91,9 @@ for (const mark of '\\*\x60![hHwW<') {
 const WEB_OR_MAIL = /^(https?:\/\/|mailto:)/i;
 const SCHEME = /^https?:\/\//i;
 const LABEL_LENGTH = 40;
+// What stands for the segments or the characters a shortened address label leaves out.
+const ELIDED = '…';
+const lengthOf = (text: string): number => [...text].length;
 const LINE_BREAK_RUN: InlineRun = { kind: 'text', text: '\n' };
 
 // Whether `href` stays on the page's own site, read as the conversation's guards read it.
@@ -132,12 +151,13 @@ function readablePath(path: string): string {
 }
 
 // The runs of a label that holds a character outside ASCII: each segment holding one is drawn apart, since the
-// link's single direction would draw `shop.example/عروض/2024/12` with its numbers before the Arabic word.
+// link's single direction would draw `shop.example/عروض/2024/12` with its numbers before the Arabic word. The … of a
+// shortened label draws in the link's direction with the slashes around it.
 function segmentRuns(label: string): InlineRun[] {
   const runs: InlineRun[] = [];
   let cursor = 0;
   for (const { 0: segment, index } of label.matchAll(SEGMENT)) {
-    if (!ASCII.test(segment)) {
+    if (!ASCII.test(segment) && segment !== ELIDED) {
       if (index > cursor) {
         runs.push({ kind: 'text', text: label.slice(cursor, index) });
       }
@@ -148,14 +168,39 @@ function segmentRuns(label: string): InlineRun[] {
   return cursor < label.length ? [...runs, { kind: 'text', text: label.slice(cursor) }] : runs;
 }
 
+// A label longer than LABEL_LENGTH characters keeps its host and its last segment, which names the page, and the
+// segments after the host that fit, with … in place of the others: `tensorpass.app/docs/modules/web-components`
+// reads `tensorpass.app/docs/…/web-components`. Cutting at the limit wrote `tensorpass.app/docs/modules/web-compone…`,
+// with the sentence's full stop after it. A label whose host and last segment alone pass the limit is cut at its
+// end, between whole characters.
+function shortened(host: string, path: string): string {
+  const whole = `${host}${path}`;
+  if (lengthOf(whole) <= LABEL_LENGTH) {
+    return whole;
+  }
+  const segments = path.split('/').filter(Boolean);
+  const end = `/${ELIDED}/${segments.at(-1)}`;
+  if (segments.length > 1 && lengthOf(`${host}${end}`) <= LABEL_LENGTH) {
+    let kept = host;
+    for (const segment of segments.slice(0, -1)) {
+      if (lengthOf(`${kept}/${segment}${end}`) > LABEL_LENGTH) {
+        break;
+      }
+      kept = `${kept}/${segment}`;
+    }
+    return `${kept}${end}`;
+  }
+  return `${[...whole].slice(0, LABEL_LENGTH - 1).join('')}${ELIDED}`;
+}
+
 // A bare address as a reader scans it: the host without www, as the URL parser writes it, and the path with its
-// letters decoded, cut at LABEL_LENGTH characters.
+// letters decoded, shortened past LABEL_LENGTH characters.
 function addressLabel(href: string): InlineRun[] {
   const url = new URL(href);
-  const whole = `${url.host.replace(/^www\./i, '')}${readablePath(url.pathname).replace(/\/$/, '')}`;
-  const characters = [...whole];
-  const label = characters.length > LABEL_LENGTH ? `${characters.slice(0, LABEL_LENGTH - 1).join('')}…` : whole;
-  return ASCII.test(whole) ? [{ kind: 'text', text: label }] : segmentRuns(label);
+  const host = url.host.replace(/^www\./i, '');
+  const path = readablePath(url.pathname).replace(/\/$/, '');
+  const label = shortened(host, path);
+  return ASCII.test(`${host}${path}`) ? [{ kind: 'text', text: label }] : segmentRuns(label);
 }
 
 // A CommonMark autolink to the web or to mail, as in `<https://example.com/menu>`: its whole address is the one the
@@ -169,8 +214,19 @@ const AUTOLINK = /<((?:https?|mailto):[^\s<>]+)>/iy;
 // words hold it, and a line of any length is read once. Any other tag stays text.
 const LINE_BREAK = /<br\s*\/?>/iy;
 
+// Whether `address` parses as a URL. `URL.canParse` does this in one call, but Safari gained it only in 17.0
+// and Chromium in 120, and a visitor on an older browser still has to read the answer, so the constructor is
+// asked instead and its refusal read as no, as the core's address reader asks it for `URL.parse`.
+function parses(address: string): boolean {
+  try {
+    return Boolean(new URL(address));
+  } catch {
+    return false;
+  }
+}
+
 function autolinkRun(address: string): InlineRun | null {
-  if (!URL.canParse(address)) {
+  if (!parses(address)) {
     return null;
   }
   if (SCHEME.test(address)) {
@@ -182,7 +238,7 @@ function autolinkRun(address: string): InlineRun | null {
 
 function addressRun(address: string): InlineRun {
   const href = SCHEME.test(address) ? address : `https://${address}`;
-  return URL.canParse(href)
+  return parses(href)
     ? { kind: 'link', runs: addressLabel(href), href, address: true }
     : { kind: 'text', text: address };
 }

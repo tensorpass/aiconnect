@@ -4,9 +4,10 @@
 // once with `tasks/get`, since a state sent before the acknowledgement reached no stream, and that read is let to end
 // even when the stream ends first.
 
-import { DEFAULT_REQUEST_TIMEOUT_MSEC, SdkHttpError, SUBSCRIPTION_ID_META_KEY } from '@modelcontextprotocol/client';
+import { DEFAULT_REQUEST_TIMEOUT_MSEC, SUBSCRIPTION_ID_META_KEY } from '@modelcontextprotocol/client';
 import type { JSONRPCNotification } from '@modelcontextprotocol/client';
 import { eitherSignal } from '../eitherSignal.ts';
+import { neverAnswered } from '../neverAnswered.ts';
 import type { TaskChannel } from './taskChannel.ts';
 import { readTask, taskEnd } from './taskShapes.ts';
 import type { TaskEnd, TaskState } from './taskShapes.ts';
@@ -18,17 +19,9 @@ const ACKNOWLEDGEMENT_WAIT_MS = DEFAULT_REQUEST_TIMEOUT_MSEC;
 const ACKNOWLEDGED = 'notifications/subscriptions/acknowledged';
 
 // How a subscription ended: with the task's end; its stream dropped after the server acknowledged the task; one of its
-// requests did not reach the server; the server refused it, left the task out of its acknowledgement or acknowledged
-// nothing in time; or the server no longer knows the task.
-export type Watched = TaskEnd | 'dropped' | 'unreached' | 'refused' | 'unknown';
-
-const SERVER_ERROR = 500;
-
-// Whether a request failed before the server could answer it, so the failure says nothing of the task: `fetch` rejects
-// with a TypeError when the network fails, and a gateway answers with a 5xx status while the server behind it restarts.
-function neverAnswered(error: unknown): boolean {
-  return error instanceof TypeError || (error instanceof SdkHttpError && (error.status ?? 0) >= SERVER_ERROR);
-}
+// requests did not reach the server; the server refused it or acknowledged nothing in time; the server left the task
+// out of its acknowledgement, as a server that pushes no state does; or it no longer knows the task.
+export type Watched = TaskEnd | 'dropped' | 'unreached' | 'refused' | 'unfollowed' | 'unknown';
 
 type Params = { _meta?: Record<string, unknown>; notifications?: { taskIds?: unknown } } | undefined;
 
@@ -115,7 +108,8 @@ export class TaskSubscription {
     }
   }
 
-  // A notification of this subscription: its acknowledgement, which must name the task, or a state of the task.
+  // A notification of this subscription: its acknowledgement, which names the task when the server follows it, or a
+  // state of the task.
   private heard(notification: JSONRPCNotification, signal: AbortSignal): void {
     const subscription = subscriptionOf(notification);
     const ours = subscription === undefined || subscription === this.id;
@@ -124,7 +118,7 @@ export class TaskSubscription {
       clearTimeout(this.acknowledgement);
       const named = (notification.params as Params)?.notifications?.taskIds;
       if (!Array.isArray(named) || !named.includes(this.taskId)) {
-        this.settle('refused');
+        this.settle('unfollowed');
         return;
       }
       this.reading = this.read(signal);

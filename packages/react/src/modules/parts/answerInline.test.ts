@@ -42,6 +42,44 @@ test('a bare address becomes a link labelled with its host and path, without the
   ]);
 });
 
+test('a bare address ends before the mark that closes the sentence in Amharic, Arabic, Urdu, Hindi and Chinese', () => {
+  const href = 'https://shop.example/menu';
+  const link = { kind: 'link', runs: [{ kind: 'text', text: 'shop.example/menu' }], href, address: true };
+  for (const mark of ['\u1362', '\u1363', '\u1367', '\u1361\u1361', '\u060c', '\u061b', '\u061f', '\u06d4', '\u0964',
+    '\u3002', '\uff0c', '\uff1a', '\uff01', '\uff1f']) {
+    assert.deepEqual(inlineRuns(`${href}${mark}`), [link, { kind: 'text', text: mark }], mark);
+    assert.deepEqual(inlineRuns(`${href}${mark} next`), [link, { kind: 'text', text: `${mark} next` }], mark);
+  }
+});
+
+test('a bare address ends before that mark when the text goes on with no space, as Chinese and Japanese do', () => {
+  const href = 'https://shop.example/menu';
+  const link = { kind: 'link', runs: [{ kind: 'text', text: 'shop.example/menu' }], href, address: true };
+  for (const rest of ['\uff0c\u7136\u540e\u70b9\u51fb', '\u3002\u6b21\u306b', '\u1362\u1240\u1325\u120e']) {
+    assert.deepEqual(inlineRuns(`\u8bf7\u770b${href}${rest}`), [
+      { kind: 'text', text: '\u8bf7\u770b' }, link, { kind: 'text', text: rest },
+    ], rest);
+  }
+  const escaped = 'https://zh.wikipedia.org/wiki/%E4%BD%A0%E5%A5%BD%EF%BC%8C%E6%9D%8E';
+  const [run] = inlineRuns(`${escaped}\u3002`);
+  assert.equal(run.kind === 'link' && run.href, escaped);
+});
+
+test('a wide colon inside an address, as in a title of the Chinese Wikipedia, stays part of it', () => {
+  const film = 'https://zh.wikipedia.org/wiki/\u590d\u4ec7\u8005\u8054\u76df\uff1a\u7ec8\u5c40\u4e4b\u6218';
+  const [run] = inlineRuns(`${film}\u3002`);
+  assert.equal(run.kind === 'link' && run.href, film);
+});
+
+test('the word separator of Amharic inside an address, or a mark in its angle brackets, stays part of it', () => {
+  const inside = 'https://shop.example/\u1230\u120b\u121d\u1361\u12d3\u1208\u121d';
+  const [bare] = inlineRuns(inside);
+  assert.equal(bare.kind === 'link' && bare.href, inside);
+  const ending = 'https://shop.example/menu\u1362';
+  const [angled] = inlineRuns(`<${ending}>`);
+  assert.equal(angled.kind === 'link' && angled.href, ending);
+});
+
 test('a title after a link is not part of its address, so a pair of parentheses stays whole', () => {
   const href = 'https://en.wikipedia.org/wiki/Mercury_(planet)';
   assert.deepEqual(inlineRuns(`[Mercury](${href} "planet")`), [
@@ -129,6 +167,20 @@ test('an address in angle brackets is a link without its brackets, and another s
   }
 });
 
+test('a bare address and an autolink draw in a browser without URL.canParse, such as Safari before 17.0', (t) => {
+  const lines = [
+    'Start here: https://www.example.com/menu.',
+    'Or www.example.com/menu, or <https://example.com/menu>, or <mailto:help@example.com>.',
+    'A plain line with no address.',
+    '<https:> stays text.',
+  ];
+  const drawn = lines.map((line) => inlineRuns(line));
+  const native = Object.getOwnPropertyDescriptor(URL, 'canParse')!;
+  Reflect.deleteProperty(URL, 'canParse');
+  t.after(() => Object.defineProperty(URL, 'canParse', native));
+  assert.deepEqual(lines.map((line) => inlineRuns(line)), drawn);
+});
+
 test('the address of an autolink the module draws is the one the answer guard read', () => {
   const answer = 'See <https://cafe.example/menu> and <https://cafe.example/a_(b>.';
   const hrefs = inlineRuns(answer).flatMap((run) => (run.kind === 'link' ? [run.href] : []));
@@ -157,13 +209,37 @@ test('a <br> breaks the line inside bold words and a link\'s words, and any othe
   }
 });
 
-test('a long address is cut in its label and kept whole in its link', () => {
+test('a long address label keeps its host, its first segments and its last, and its link the whole address', () => {
   const href = 'https://example.com/sales/2026/modern-and-contemporary-art/lot-118?ref=chat';
   const [run] = inlineRuns(href);
   assert.equal(run.kind === 'link' && run.href, href);
-  assert.deepEqual(run.kind === 'link' && run.runs, [
-    { kind: 'text', text: 'example.com/sales/2026/modern-and-conte…' },
+  assert.deepEqual(run.kind === 'link' && run.runs, [{ kind: 'text', text: 'example.com/sales/2026/…/lot-118' }]);
+});
+
+// The label's text, for an address whose label is drawn as one run.
+const labelText = (href: string): string => {
+  const [run] = inlineRuns(href);
+  assert.ok(run.kind === 'link' && run.runs.length === 1 && run.runs[0].kind === 'text', href);
+  return run.kind === 'link' && run.runs[0].kind === 'text' ? run.runs[0].text : '';
+};
+
+test('an address label keeps the name of its page whole, where it lost the end of the word', () => {
+  const runs = inlineRuns('See https://tensorpass.app/docs/modules/web-components.');
+  assert.deepEqual(runs.map((run) => (run.kind === 'link' ? run.runs : run)), [
+    { kind: 'text', text: 'See ' },
+    [{ kind: 'text', text: 'tensorpass.app/docs/…/web-components' }],
+    { kind: 'text', text: '.' },
   ]);
+});
+
+test('an address label of 40 characters stays whole, and one of 41 is shortened', () => {
+  assert.equal(labelText(`https://example.com/docs/${'b'.repeat(23)}`), `example.com/docs/${'b'.repeat(23)}`);
+  assert.equal(labelText(`https://example.com/docs/${'b'.repeat(24)}`), `example.com/…/${'b'.repeat(24)}`);
+});
+
+test('an address whose host and last segment pass the limit is cut at its end', () => {
+  assert.equal(labelText(`https://example.com/a/${'b'.repeat(40)}`), `example.com/a/${'b'.repeat(25)}…`);
+  assert.equal(labelText(`https://example.com/${'b'.repeat(40)}`), `example.com/${'b'.repeat(27)}…`);
 });
 
 // The runs of an address label: its ASCII text, and each segment in another script drawn apart.
@@ -241,6 +317,11 @@ test('an address and an autolink are links labelled with their address, and a li
 
 test('an address label keeps its host as the browser encodes it', () => {
   assert.deepEqual(labelOf('https://www.аpple.example/menu'), [ascii('xn--pple-43d.example/menu')]);
+});
+
+test('a long address in another script keeps its last segment whole and drawn apart after the …', () => {
+  assert.deepEqual(labelOf('https://shop.example/عروض-الشتاء-الكبرى/2026/كتب-هادئة-للمساء'),
+    [ascii('shop.example/…/'), apart('كتب-هادئة-للمساء')]);
 });
 
 test('a long address in another script is cut between whole characters', () => {

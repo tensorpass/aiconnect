@@ -4,24 +4,27 @@
 
 import { createContext, useContext } from 'react';
 import { builtInModuleMessages } from './moduleMessages.ts';
-import type { ModuleMessages } from './moduleMessages.ts';
+import type { ModuleMessages, ModuleWords } from './moduleMessages.ts';
 import type { Locale } from './pickerMessages.ts';
 
 export interface ModuleCopy {
   // The page's language, which also formats sizes and numbers.
   locale: Locale;
-  moduleMessages: ModuleMessages;
+  moduleMessages: ModuleWords;
 }
 
 export const ModuleCopyContext = createContext<ModuleCopy | null>(null);
 
 // The language of the copy for the host's code. The prop is typed to the codes the modules ship, and a page in
 // JavaScript may still pass another, such as `ar-EG` from `navigator.language`: reading its copy threw
-// "Cannot read properties of undefined (reading 'dir')" and React unmounted the page. Such a code gets English
-// and a console error that names the codes, as the Web Components' locale attribute does.
+// "Cannot read properties of undefined (reading 'dir')" and React unmounted the page. A tag with a region is
+// read as its language, as the Web Components' locale attribute reads it, so `ar-EG` gives the Arabic copy and
+// its right to left layout. A code whose language the modules do not ship gets English and a console error
+// that names the codes.
 function shippedLocale(locale: string): Locale {
-  if (Object.hasOwn(builtInModuleMessages, locale)) {
-    return locale as Locale;
+  const language = String(locale).trim().split(/[-_]/, 1)[0].toLowerCase();
+  if (Object.hasOwn(builtInModuleMessages, language)) {
+    return language as Locale;
   }
   console.error(`AI Connect speaks ${Object.keys(builtInModuleMessages).join(', ')}, not ${locale}.`);
   return 'en';

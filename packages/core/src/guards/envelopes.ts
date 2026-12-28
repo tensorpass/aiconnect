@@ -52,7 +52,8 @@ export function attachmentEnvelope(salt: string, name: string, text: string): st
 function linkRule(policy: GuardPolicy): string {
   const hosts = new Set((policy.allowedLinkHosts ?? []).map(listedHost).filter((host) => host !== null));
   const others = hosts.size ? `, to pages of ${[...hosts].join(', ')}` : '';
-  return `Link only to pages of this site${others}, or to addresses the site's tools returned, copied exactly.`;
+  return `Link only to pages of this site${others}, or to addresses the site's tools returned, copied exactly.`
+    + ' Write each link as [title of the page](address), and never show an address or a path on its own.';
 }
 
 function conversationRules(salt: string, policy: GuardPolicy): string[] {
