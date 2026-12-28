@@ -19,7 +19,8 @@
 // account's sign in answered starts again once that sign in ends on this page or in another tab, and once another sign
 // in replaces it (`useSignInEnd`). It drops its turns and stops its running answer. A second sign in that the visitor
 // opens and cancels leaves the chat as it was. The session of the sign in that ended sends no request after it
-// (webAccountSource.ts of the core), so the next account receives no request of the conversation.
+// (webAccountSource.ts of the core), so the next account receives no request of the conversation. A chat whose site
+// gives its signed in visitor starts again in the same way once that visitor leaves (`useConversationEnd`).
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { RefObject, SetStateAction } from 'react';
@@ -37,6 +38,8 @@ import { useCosignWatch } from './cosignWatch.ts';
 import { waitingCalls } from './interruptedCalls.ts';
 import { signInEnded } from './savedConversation.ts';
 import type { AnswerFailure, ChatApproval, RunningAnswer, SendContext } from './chatRun.ts';
+import { visitorLeft } from './siteVisitor.ts';
+import type { SiteVisitor } from './siteVisitor.ts';
 import { useConversationKey, useKeptConversation } from './useKeptConversation.ts';
 
 export type { AnswerFailure } from './chatRun.ts';
@@ -101,6 +104,10 @@ export interface UseAiChatOptions {
   // Tool approval, off unless the site sets it: `ask`, `auto`, `trust`, or a policy with the site's rules
   // (@tensorpass/aiconnect/approval). A site that sets nothing runs every tool as soon as the model asks.
   approval?: ApprovalSetting;
+  // Who is signed in to the site's own accounts: an ID of the site's for them, null when nobody is, and left out
+  // while the site does not know yet. The conversation and the approvals of a visitor who signs out, or whom another
+  // one replaces, are forgotten. A site without accounts leaves it out.
+  visitor?: SiteVisitor;
 }
 
 // Before the first question there is no answer, so no link to draw.
@@ -266,7 +273,7 @@ function useTakeBacks(chat: ChatState, system: string, forget: () => void) {
 // again as it is shown, before the page paints, and compares it with the last one it saw. A second sign in tells
 // nothing while it runs, so the chat compares the state after it with the one before it: a visitor who cancels it
 // goes on with the sign in that answered. A sign out that leaves the wallet's check on the page starts it at once.
-export function useSignInEnd(end: () => void): void {
+function useSignInEnd(end: () => void): void {
   const { client } = useAiConnect();
   const previous = useRef<ConnectionState>(client.state);
   useLayoutEffect(() => {
@@ -284,11 +291,30 @@ export function useSignInEnd(end: () => void): void {
   }, [client, end]);
 }
 
+// Runs `end` once the visitor signed in to the site's own accounts leaves (siteVisitor.ts), before the page paints.
+function useVisitorEnd(visitor: SiteVisitor, end: () => void): void {
+  const previous = useRef(visitor);
+  useLayoutEffect(() => {
+    const before = previous.current;
+    previous.current = visitor;
+    if (visitorLeft(before, visitor)) {
+      end();
+    }
+  }, [visitor, end]);
+}
+
+// Runs `end` once the person the conversation belongs to leaves: the sign in of the web account that answered it
+// ends, or the visitor signed in to the site does.
+export function useConversationEnd(visitor: SiteVisitor, end: () => void): void {
+  useSignInEnd(end);
+  useVisitorEnd(visitor, end);
+}
+
 // The chat, with its conversation kept under `key` (useKeptConversation.ts), or under none when it is null. The
 // modules give a key of their own form, and their Try again continues a turn whose tools ran before its answer failed
 // with `continueTurn`, which `useAiChat` leaves out.
 export function useChatKeptUnder(options: UseAiChatOptions, key: string | null) {
-  const { system, guards } = options;
+  const { system, guards, visitor } = options;
   const { client, state } = useAiConnect();
   const chat = useChatState(system);
   const { transcriptRef, turnStartsRef, runningRef, activeGuardRef, setGuard, setTurns } = chat;
@@ -296,7 +322,7 @@ export function useChatKeptUnder(options: UseAiChatOptions, key: string | null) 
   const stop = useCallback(() => runningRef.current?.controller.abort(), [runningRef]);
   const left = useLeftPage(useCallback(() => runningRef.current?.controller.abort(PAGE_LEFT), [runningRef]));
   const { restored, forget, keep, conversationId } = useKeptConversation({ key, client, system, guards,
-    transcript: transcriptRef,
+    visitor, transcript: transcriptRef,
     turnStarts: turnStartsRef, resumes: options.tools?.resume !== undefined, activeGuard: activeGuardRef, setGuard,
     setTurns, running: { turns, busy, latestTurns: latestTurnsRef, answer: runningRef } });
   const contextOf = useRunContext(options, chat, left, { keep, conversationId });
@@ -304,8 +330,9 @@ export function useChatKeptUnder(options: UseAiChatOptions, key: string | null) 
   useResumedCalls(restored, chat, contextOf, left);
   useCosignWatch(turns, setTurns, options.approval);
   const { reset, dropFailedTurn } = useTakeBacks(chat, system, forget);
-  // The turns, the running answer and the conversation the tab kept belong to the sign in that answered them.
-  useSignInEnd(reset);
+  // The turns, the running answer, the approvals and the conversation the tab kept belong to the sign in that answered
+  // them and to the visitor signed in to the site.
+  useConversationEnd(visitor, reset);
 
   const answering = answeringState(state);
   const aiChat = {
