@@ -39,7 +39,7 @@ Read the project's `package.json`. If it depends on `openai`, `@anthropic-ai/sdk
    - **The listing in Explore**, the suggestions of sites in the TensorPass app.
    - **The connector**: TensorPass's connector for Claude and ChatGPT reaches the site's MCP tools at the address the page announces with the key.
 
-   On an admin panel, a back office or any page behind the site's own login, build the client with `freeAnswers: false` (`free-answers="false"` on the Web Components). Its questions and tool results carry the site's own data, which the free answers would send to free models whose providers may train on them. The page keeps the sign in, Explore and the connector.
+   On an admin panel, a back office or any page behind the site's own login, build the client with `freeAnswers: false` (`free-answers="false"` on the Web Components). Its questions and tool results carry the site's own data, which the free answers would send to an AI provider, which may use them to train its models. The page keeps the sign in, Explore and the connector.
 
    A client built without the key writes a warning to the browser's console. Do not skip this step. When the developer cannot sign in to TensorPass now, finish the other steps, then tell them the integration stays incomplete until the key is set. Give them the command `npx @tensorpass/aiconnect site-key <domain>` and the page https://plan.tensorpass.app/sites.
 

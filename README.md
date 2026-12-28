@@ -408,7 +408,7 @@ A site without a site key gets no free answers, and its visitors see the install
 
 TensorPass's gateway counts and limits the free answers on its side, where no page can change them, and the site key works only from its own domain.
 
-An admin panel, a back office or any page behind the site's own login turns the free answers off with `freeAnswers: false`. Its questions and its tools' results carry the site's own data, customers' orders or internal notes, and the free answers send them to free models whose providers may train on them. With `freeAnswers: false` the page keeps everything else the key gives: Sign in with TensorPass, Explore and the connector. A visitor signed in to nothing sees the install step and the sign ins, as on a site without a key. The Web Components take it as `free-answers="false"` on the element or `data-free-answers="false"` on their script tag.
+An admin panel, a back office or any page behind the site's own login turns the free answers off with `freeAnswers: false`. Its questions and its tools' results carry the site's own data, customers' orders or internal notes, and the free answers send them to an AI provider, which may use them to train its models. With `freeAnswers: false` the page keeps everything else the key gives: Sign in with TensorPass, Explore and the connector. A visitor signed in to nothing sees the install step and the sign ins, as on a site without a key. The Web Components take it as `free-answers="false"` on the element or `data-free-answers="false"` on their script tag.
 
 ```ts
 const client = new AiConnect({ siteKey: 'tpk_...', freeAnswers: false });
