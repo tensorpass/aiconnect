@@ -139,6 +139,23 @@ test('a page without <main> keeps its one article as its main content, its comme
   assert.equal(htmlToText(`<body>${related}<div>Menu</div>${post}</body>`), expected);
 });
 
+test('a page wrapped in a <form>, as ASP.NET WebForms does, keeps each of its articles', () => {
+  const html = '<body><form method="post"><div>Menu</div><article><h2>How to bleed a radiator</h2>'
+    + '<p>Five steps to a warmer room.</p></article><article><h2>Why a boiler loses pressure</h2>'
+    + '<p>Three causes to check.</p></article><input type="search"><button>Search</button></form></body>';
+  assert.equal(htmlToText(html), 'Menu\n\n## How to bleed a radiator\n\nFive steps to a warmer room.'
+    + '\n\n## Why a boiler loses pressure\n\nThree causes to check.');
+});
+
+test('a deep page of headers is read in a time in proportion to its length', () => {
+  const pages = ['<section>' + '<header>'.repeat(50000), '<div>'.repeat(50000) + '<header></header>'.repeat(50000)];
+  const before = cpuUsage();
+  for (const html of pages) {
+    htmlToText(`<body>${html}</body>`);
+  }
+  assert.ok(cpuUsage(before).user < 10e6);
+});
+
 test('elements a browser ends elsewhere are read the way a browser reads them', () => {
   // A script's `</script>` inside an escaped `<!--<script>` does not end it, so the script runs to the second
   // `</script>` and the `-->` after it is text, which a browser shows too.

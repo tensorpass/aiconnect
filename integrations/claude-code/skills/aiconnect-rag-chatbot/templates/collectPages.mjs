@@ -75,24 +75,20 @@ function isHidden(node) {
     || isHidingStyle(attribs.style ?? '');
 }
 
-// The site's own header and footer, those outside any sectioning element, as a browser reads them. A <header> inside
-// an <article> or a <section> holds that part's title, such as the title of each post card on a home page.
+// The site's own header and footer are those outside any sectioning element, as a browser reads them. A <header>
+// inside an <article> or a <section> holds that part's title, such as the title of each post card on a home page.
 const SECTIONING = new Set(['article', 'aside', 'main', 'nav', 'section']);
 
-function isSiteFrame(node) {
-  if (!SITE_FRAME.has(node.nodeName)) {
+// `holders` are the elements that hold the page's articles when its body is read: a <form> among them, as ASP.NET
+// WebForms wraps a page in, is the page's content and not a form to leave out.
+function isLeftOut(node, { dropSiteFrame, inSection, holders }) {
+  if (isHidden(node)) {
+    return true;
+  }
+  if (holders?.has(node)) {
     return false;
   }
-  for (let parent = node.parentNode; parent; parent = parent.parentNode) {
-    if (SECTIONING.has(parent.nodeName)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function isLeftOut(node, dropSiteFrame) {
-  return isHidden(node) || CHROME.has(node.nodeName) || (dropSiteFrame && isSiteFrame(node));
+  return CHROME.has(node.nodeName) || (dropSiteFrame && !inSection && SITE_FRAME.has(node.nodeName));
 }
 
 function isShownText(node) {
@@ -128,11 +124,13 @@ function findFirst(root, name) {
 // The text of `root`, a blank line before each block and each heading turned into a Markdown heading. A heading
 // with no text, such as a logo image in an <h1>, becomes a blank line rather than a lone `#`. A tag inside a heading
 // adds no space, so H<sub>2</sub>O stays one word.
-function render(root, dropSiteFrame) {
+// Whether a node sits in a heading or in a sectioning element is carried down the stack, so no node climbs its
+// ancestors and a page is read in a time in proportion to its length.
+function render(root, dropSiteFrame, holders = null) {
   const parts = [];
-  const pending = [{ node: root, inHeading: false }];
+  const pending = [{ node: root, inHeading: false, inSection: false }];
   while (pending.length > 0) {
-    const { node, closeFrom, inHeading } = pending.pop();
+    const { node, closeFrom, inHeading, inSection } = pending.pop();
     const gap = inHeading && !BLOCKS.has(node.nodeName) ? '' : ' ';
     if (closeFrom !== undefined) {
       const level = HEADING.exec(node.nodeName)?.[1];
@@ -144,11 +142,12 @@ function render(root, dropSiteFrame) {
       }
     } else if (node.nodeName === '#text') {
       parts.push(isShownText(node) ? node.value : ' ');
-    } else if (node.childNodes && !isLeftOut(node, dropSiteFrame)) {
+    } else if (node.childNodes && !isLeftOut(node, { dropSiteFrame, inSection, holders })) {
       parts.push(BLOCKS.has(node.nodeName) ? '\n\n' : gap);
       pending.push({ node, closeFrom: parts.length, inHeading });
       const within = inHeading || HEADING.test(node.nodeName);
-      pushChildren(pending, node, (child) => ({ node: child, inHeading: within }));
+      const sectioned = inSection || SECTIONING.has(node.nodeName);
+      pushChildren(pending, node, (child) => ({ node: child, inHeading: within, inSection: sectioned }));
     }
   }
   return parts.join('');
@@ -173,20 +172,34 @@ function outerArticles(root) {
   return found;
 }
 
-// The page's main content: its <main>, else its <article> when it has one. A page with several, such as a home page
-// or a blog index that shows its posts as cards, has no article that is all of its content: its body is read.
-function mainContent(document) {
+// The elements that hold one of the articles, each found once: a climb stops at an element already found.
+function holdersOf(articles) {
+  const holders = new Set();
+  for (const article of articles) {
+    for (let node = article.parentNode; node && !holders.has(node); node = node.parentNode) {
+      holders.add(node);
+    }
+  }
+  return holders;
+}
+
+// The text of the page's main content: its <main>, else its <article> when it has one. A page with several, such as
+// a home page or a blog index that shows its posts as cards, has no article that is all of its content: its body is
+// read, with every element that holds the articles.
+function mainText(document) {
   const main = findFirst(document, 'main');
   if (main) {
-    return main;
+    return render(main, false);
   }
   const articles = outerArticles(document);
-  return articles.length === 1 ? articles[0] : null;
+  if (articles.length === 1) {
+    return render(articles[0], false);
+  }
+  return render(findFirst(document, 'body') ?? document, true, holdersOf(articles));
 }
 
 function textOf(document) {
-  const main = mainContent(document);
-  const text = main ? render(main, false) : render(findFirst(document, 'body') ?? document, true);
+  const text = mainText(document);
   return text
     .split('\n')
     .map((line) => line.replace(/\s+/g, ' ').trim())
