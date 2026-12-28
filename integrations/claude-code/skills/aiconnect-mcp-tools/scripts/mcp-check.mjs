@@ -9,6 +9,7 @@
 // valid arguments. The exit code is 0 when every rule holds and every call answers as expected.
 
 import { readFile } from 'node:fs/promises';
+import { fieldsOf } from './fields.mjs';
 import { longNumbers } from './longNumbers.mjs';
 import { createMcpClient } from './mcpClient.mjs';
 
@@ -17,14 +18,13 @@ const URL_LIKE = /(?:url|uri|link|href|endpoint|webhook|callback)s?$/i;
 const MAX_RESULT_BYTES = 20_000;
 
 function propertyFindings(tool) {
-  const schema = tool.inputSchema ?? {};
-  return Object.entries(schema.properties ?? {}).flatMap(([key, property]) => {
+  return fieldsOf(tool).flatMap(({ key, schema: property, mixed }) => {
     const label = `${tool.name}.${key}`;
     const findings = [];
     if (!property.description) {
       findings.push(`${label} has no description: the model reads only names, descriptions and schemas`);
     }
-    if (property.type === 'string' && !property.enum && !Number.isFinite(property.maxLength)) {
+    if (property.type === 'string' && !property.enum && !mixed && !Number.isFinite(property.maxLength)) {
       findings.push(`${label} has no maxLength`);
     }
     if (property.type === 'array' && !Number.isFinite(property.maxItems)) {
