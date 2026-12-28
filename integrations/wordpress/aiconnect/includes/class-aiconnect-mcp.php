@@ -109,7 +109,7 @@ final class AIConnect_Mcp {
 				'description' => sprintf(
 					'Search the posts and pages of this site. Returns each match with its id, title, address, date and excerpt, those with every word first, then those with the most of them. A text longer than %s characters also gives passage, the part where the words appear, and passage_start, the start to give get_post to read from there. Use get_post with an id to read one in full.',
 					number_format( self::MAX_CONTENT )
-				),
+				) . AIConnect_WooCommerce::sku_note(),
 				'inputSchema' => array(
 					'type'       => 'object',
 					'properties' => array(
@@ -186,13 +186,16 @@ final class AIConnect_Mcp {
 		}
 		$limit   = max( 1, min( self::MAX_RESULTS, $limit ) );
 		$found   = fn( WP_Post $post ) => self::found_entry( $post, $query );
-		$entries = self::read_posts(
-			array(
-				's'              => $query,
-				'posts_per_page' => $limit,
-			),
-			$found
-		);
+		$entries = self::sku_matches( $query, $limit, $found );
+		if ( ! $entries ) {
+			$entries = self::read_posts(
+				array(
+					's'              => $query,
+					'posts_per_page' => $limit,
+				),
+				$found
+			);
+		}
 		if ( ! $entries ) {
 			$entries = self::any_word_matches( $query, $limit, $found );
 		}
@@ -200,6 +203,39 @@ final class AIConnect_Mcp {
 			return self::text( sprintf( 'No post or page matches "%s". Try other words.', $query ) );
 		}
 		return self::text( self::json( $entries ) );
+	}
+
+	/**
+	 * The products a query names by SKU, then the posts that hold every word of it. WordPress searches the title, the
+	 * excerpt and the content, and WooCommerce keeps the SKU in none of them, so a shopper who gave the number the
+	 * product's page shows was told that nothing matches. Nothing when no product any visitor can reach has the SKU.
+	 *
+	 * @param string   $query The visitor's model's query.
+	 * @param int      $limit How many matches to return.
+	 * @param callable $read  Turns the loop's current post into the tool's entry.
+	 */
+	private static function sku_matches( string $query, int $limit, callable $read ): array {
+		$ids      = AIConnect_WooCommerce::ids_by_sku( $query );
+		$products = $ids ? self::read_posts(
+			array(
+				'post__in'       => $ids,
+				'orderby'        => 'post__in',
+				'posts_per_page' => $limit,
+			),
+			$read
+		) : array();
+		if ( ! $products || count( $products ) >= $limit ) {
+			return $products;
+		}
+		$others = self::read_posts(
+			array(
+				's'              => $query,
+				'post__not_in'   => $ids,
+				'posts_per_page' => $limit - count( $products ),
+			),
+			$read
+		);
+		return array_merge( $products, $others );
 	}
 
 	/**

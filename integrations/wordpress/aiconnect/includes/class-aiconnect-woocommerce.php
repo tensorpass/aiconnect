@@ -12,6 +12,9 @@
  * A variable product, such as a shirt in several sizes, also gives its variations when it is read in full, each with
  * its attributes and the price and stock the page shows once a shopper has chosen them.
  *
+ * A product also gives the SKU its page shows, and a search finds it by that number, which WooCommerce keeps outside
+ * the text WordPress searches.
+ *
  * @package AIConnect
  */
 
@@ -29,8 +32,38 @@ final class AIConnect_WooCommerce {
 	// How many variations a product gives at most. A product with more says how many it has.
 	const MAX_VARIATIONS = 50;
 
+	// How many words of a query are looked up as a SKU at most. Each one is a query to the database.
+	const MAX_SKUS = 8;
+
 	/**
-	 * The product's price in the shop's currency and format, its regular and sale price when its page shows the
+	 * The ids of the products whose SKU, or the SKU of one of their variations, a query names: the whole query, or one
+	 * of its words that holds a digit, as in "headlamp TR-4471-B". A word without a digit counts only as the whole
+	 * query, so a shop whose cap has the SKU "cap" does not put it first in every search for a cap. Nothing for a shop
+	 * that turned SKUs off, whose pages show none.
+	 *
+	 * @param string $query The visitor's model's query.
+	 */
+	public static function ids_by_sku( string $query ): array {
+		if ( ! function_exists( 'wc_get_product_id_by_sku' ) || ! wc_product_sku_enabled() ) {
+			return array();
+		}
+		$words = preg_split( '/[\s,;:?!"()#]+/u', $query, -1, PREG_SPLIT_NO_EMPTY );
+		$words = preg_grep( '/\d/', false === $words ? array() : $words );
+		$ids   = array();
+		foreach ( array_slice( array_unique( array( $query, ...$words ) ), 0, 1 + self::MAX_SKUS ) as $sku ) {
+			$product = wc_get_product( wc_get_product_id_by_sku( $sku ) );
+			if ( $product instanceof WC_Product_Variation ) {
+				// A variation has no page of its own, so its product is the match. One the shop disabled is not offered.
+				$ids[] = 'publish' === $product->get_status() ? $product->get_parent_id() : 0;
+			} elseif ( $product ) {
+				$ids[] = $product->get_id();
+			}
+		}
+		return array_values( array_unique( array_filter( $ids ) ) );
+	}
+
+	/**
+	 * The product's SKU when it has one, its price in the shop's currency and format, its regular and sale price when its page shows the
 	 * sale, its stock status, and its stock quantity when its page shows it. Nothing for a post that is not a
 	 * WooCommerce product.
 	 *
@@ -41,7 +74,7 @@ final class AIConnect_WooCommerce {
 		if ( ! $product ) {
 			return array();
 		}
-		return self::price( $product, $product->get_price_html() ) + self::stock( $product );
+		return self::sku( $product->get_sku() ) + self::price( $product, $product->get_price_html() ) + self::stock( $product );
 	}
 
 	/**
@@ -67,13 +100,23 @@ final class AIConnect_WooCommerce {
 	}
 
 	/**
+	 * What the description of search_posts adds on a shop, so the visitor's model searches for a number it is given.
+	 */
+	public static function sku_note(): string {
+		if ( ! function_exists( 'wc_product_sku_enabled' ) || ! wc_product_sku_enabled() ) {
+			return '';
+		}
+		return ' A query that holds the whole SKU of a product, or of one of its variations, gives that product first.';
+	}
+
+	/**
 	 * What the description of get_post adds on a shop, so the visitor's model knows where a size or a color is.
 	 */
 	public static function variations_note(): string {
 		if ( ! function_exists( 'wc_get_product' ) ) {
 			return '';
 		}
-		return ' A product with choices, such as a size or a color, also gives variations: the combinations the shop offers, each with its attributes, price and stock. A combination that is not listed is not offered, unless variations_total says that the product has more than the list.';
+		return ' A product with choices, such as a size or a color, also gives variations: the combinations the shop offers, each with its attributes, SKU, price and stock. A combination that is not listed is not offered, unless variations_total says that the product has more than the list.';
 	}
 
 	private static function product( WP_Post $post ): ?WC_Product {
@@ -106,8 +149,18 @@ final class AIConnect_WooCommerce {
 			$attributes[ self::text( wc_attribute_label( $name, $product ) ) ] = '' === $value ? 'any' : $value;
 		}
 		return array( 'attributes' => $attributes )
+			+ self::sku( $shown['sku'] ?? '' )
 			+ self::price( $variation, '' === $price_html ? $product->get_price_html() : $price_html )
 			+ self::stock( $variation );
+	}
+
+	/**
+	 * The SKU field, for a product or a variation that has one, in a shop whose pages show SKUs.
+	 *
+	 * @param string $sku The SKU.
+	 */
+	private static function sku( string $sku ): array {
+		return '' !== $sku && wc_product_sku_enabled() ? array( 'sku' => $sku ) : array();
 	}
 
 	/**

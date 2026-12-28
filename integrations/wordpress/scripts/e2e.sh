@@ -85,6 +85,17 @@ product --name='Trail Runner Laces' --regular_price=5 --manage_stock=true --stoc
 # e2e/hidden-prices.php hides the price of these two, as a plugin that hides prices does.
 product --name='Trail Runner Gloves' --regular_price=40 --sale_price=30 --manage_stock=true --stock_quantity=5
 product --name='Trail Runner Poles' --regular_price=60
+# Products with a SKU, which WordPress's own search does not read: one, one that only names it in its text, one with a
+# SKU per size, and a draft.
+product --name='Night Headlamp' --regular_price=45 --sku=NH-4471-B
+product --name='Spare Battery' --regular_price=9 --sku=SB-12 --description='Fits the headlamp NH-4471-B.'
+jacket="$(product --name='Rain Jacket' --type=variable --sku=RJ-90 \
+  --attributes='[{"name":"Size","options":["S","M"],"variation":true}]')"
+wp wc product_variation create "$jacket" --user=admin --regular_price=90 --sku=RJ-90-S \
+  --attributes='[{"name":"Size","option":"S"}]'
+wp wc product_variation create "$jacket" --user=admin --regular_price=95 --sku=RJ-90-M \
+  --attributes='[{"name":"Size","option":"M"}]'
+product --name='Unreleased Lamp' --status=draft --regular_price=70 --sku=UL-7000
 
 # The WooCommerce tests, once for each stock display setting of the shop, which the pass names in WP_WOOCOMMERCE.
 for format in always low_amount no_amount; do

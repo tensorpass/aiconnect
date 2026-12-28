@@ -90,6 +90,25 @@ test('a variable product read in full gives each variation with its price and st
   ]));
 });
 
+test('a search for a SKU finds the product whose page shows it', async ({ request }) => {
+  test.skip(STOCK_FORMAT !== 'always', 'scripts/e2e.sh runs this test with the stock quantity always shown');
+  const titles = async (query: string) => {
+    const found = await callTool(request, 'search_posts', { query }) as Entry[];
+    return found.map(({ title }) => title);
+  };
+  // The product comes before the battery, whose text only names the number.
+  for (const query of ['NH-4471-B', 'nh-4471-b', 'headlamp NH-4471-B', 'is NH-4471-B in stock?']) {
+    expect((await titles(query))[0], query).toBe('Night Headlamp');
+  }
+  // The SKU of one size finds the jacket, and get_post says which size it is.
+  const [jacket] = await callTool(request, 'search_posts', { query: 'RJ-90-M' }) as Entry[];
+  expect(jacket).toMatchObject({ title: 'Rain Jacket', sku: 'RJ-90' });
+  const { variations } = await callTool(request, 'get_post', { id: jacket.id }) as { variations: Entry[] };
+  expect(variations.find(({ sku }) => sku === 'RJ-90-M')).toMatchObject({ attributes: { Size: 'M' }, price: '$95.00' });
+  // A draft stays out of the tools, which answer "No post or page matches" in place of JSON.
+  await expect(titles('UL-7000')).rejects.toThrow('No post or');
+});
+
 test('each variation gives the price with the tax of the visitor\'s country', async ({ request }) => {
   test.skip(STOCK_FORMAT !== 'taxes', 'scripts/e2e.sh runs this test with taxes on and visitors located');
   const [shirt] = await callTool(request, 'search_posts', { query: 'Trail Runner Shirt' }) as Entry[];
