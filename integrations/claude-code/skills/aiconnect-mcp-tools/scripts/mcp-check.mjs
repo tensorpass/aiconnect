@@ -6,8 +6,8 @@
 //
 // calls.json lists realistic calls: [{ "tool": "search_events", "args": { "city": "Lyon" }, "expect": "results" }],
 // with "expect" one of results, empty or error. Without it, each tool is called once with sample
-// arguments, and a tool that answers them with an error reads as NOT TESTED. The exit code is 0 when every rule
-// holds and every call answers as expected.
+// arguments. A call that names no "expect" and gets an error reads as NOT TESTED, since the tool refused its
+// arguments and never ran. The exit code is 0 when every rule holds and every call answers as expected.
 
 import { readFile } from 'node:fs/promises';
 import { longNumbers } from './longNumbers.mjs';
@@ -94,14 +94,15 @@ async function runCall(client, call) {
   const outcome = outcomeOf(answer);
   const expected = call.expect ?? (outcome === 'failure' ? 'results' : outcome);
   const long = longNumbers(answer.text);
-  const refused = call.sample && outcome === 'error';
+  const refused = !call.expect && outcome === 'error';
   const ok = !refused && outcome === expected && answer.text.length <= MAX_RESULT_BYTES && !long.length;
   const preview = (answer.text || JSON.stringify(answer.error)).replace(/\s+/g, ' ').slice(0, 160);
   const problem = refused ? 'NOT TESTED' : 'FAIL';
   console.log(`${ok ? 'PASS' : problem}  ${call.tool} ${JSON.stringify(call.args ?? {})}  ${outcome}, `
     + `${answer.text.length} bytes, ${Date.now() - started} ms\n      ${preview}`);
   if (refused) {
-    console.log(`      ${call.tool} answered the sample arguments with an error: pass --calls with realistic ones`);
+    console.log(`      ${call.tool} refused these arguments: pass --calls with realistic ones, and "expect": "error" `
+      + 'on a call meant to be refused');
   }
   if (long.length) {
     console.log(`      ${call.tool} returns ${long.join(', ')}, too long for JavaScript to hold exactly: use shorter ids`);
@@ -141,7 +142,7 @@ async function main() {
   findings.forEach((finding) => console.log(`FAIL  ${finding}`));
   const calls = options.calls
     ? JSON.parse(await readFile(options.calls, 'utf8'))
-    : tools.map((tool) => ({ tool: tool.name, args: smallestArguments(tool), sample: true }));
+    : tools.map((tool) => ({ tool: tool.name, args: smallestArguments(tool) }));
   const outcomes = [];
   for (const call of calls) {
     outcomes.push(await runCall(client, call));
