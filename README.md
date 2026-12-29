@@ -1,5 +1,4 @@
 # AI Connect: the SDK for website AI that runs on your visitors' AI accounts
-Models: Claude
 
 [![npm](https://img.shields.io/npm/v/@tensorpass/aiconnect)](https://www.npmjs.com/package/@tensorpass/aiconnect)
 [![Licence](https://img.shields.io/github/license/tensorpass/aiconnect)](LICENSE)
@@ -329,7 +328,7 @@ npm run typecheck
 npm run dev         # the demo on port 4605
 npm run brand -w @tensorpass/aiconnect-design -- <folder>   # the TensorPass logo files
 ```
-
+  
 ## Security
 
 Report a vulnerability in private to security@tensorpass.app. [SECURITY.md](SECURITY.md) describes the process.
@@ -337,5 +336,9 @@ Report a vulnerability in private to security@tensorpass.app. [SECURITY.md](SECU
 ## Licence
 
 The SDK is open source under the Apache License, Version 2.0 ([LICENSE](LICENSE), with [NOTICE](NOTICE)). The licence covers the whole repository: `packages/`, where each of the four `@tensorpass` packages is published with its own copy of the two files, `apps/demo` and `integrations/wordpress`.
+
+## AI models
+
+Claude Sonnet 5.6: wrote the README changes
 
 The names TensorPass, AI Connect and AI Wallet and the TensorPass mark are trademarks of TensorPass. As section 6 of the licence says, it grants no right to use them beyond naming the origin of the software.
