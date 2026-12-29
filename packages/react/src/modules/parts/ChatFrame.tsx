@@ -1,9 +1,9 @@
-// The frame every chat module shares: a header with the module's title, the account that answers
-// and its buttons, the account menu beside the close button among them, then the conversation, then the
-// question box, then the site's own line and the TensorPass credit when the site gives them. When the site
-// takes attachments, files dropped anywhere on the frame join the question. The text and the files of a question not
-// sent yet go as the sign in that answered the chat ends or its visitor leaves the site's account, as the chat does
-// (useAiChat.ts), so the next visitor of the tab does not send them.
+// The frame every chat module shares: a header with the module's title, the account that answers and its buttons, the
+// account menu beside the close button among them, then the conversation, then the line of the approvals the chat
+// remembers, then the question box, then the site's own line and the TensorPass credit when the site gives them. When
+// the site takes attachments, files dropped anywhere on the frame join the question. The text and the files of a
+// question not sent yet go as the sign in that answered the chat ends or its visitor leaves the site's account, as
+// the chat does (useAiChat.ts), so the next visitor of the tab does not send them.
 
 import { useCallback, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
@@ -25,6 +25,7 @@ import { Conversation } from './Conversation.tsx';
 import { CloseIcon, NewChatIcon } from './icons.tsx';
 import { ModuleAnalytics } from './moduleAnalytics.ts';
 import { ModuleFoot } from './ModuleFoot.tsx';
+import { RememberedApprovals } from './RememberedApprovals.tsx';
 import type { ModuleChat } from './useModuleChat.ts';
 
 export interface ChatFrameProps {
@@ -92,6 +93,7 @@ export function ChatFrame({ module, chat, fieldRef, layer = ALWAYS_SHOWN, ...hea
               toolLabels={module.toolLabels} renderToolResults={module.renderToolResults}
               approvalDetails={module.approvalDetails} />
             {module.approval ? <ApprovalAlert chat={chat} labels={module.toolLabels} /> : null}
+            {module.approval ? <RememberedApprovals chat={chat} /> : null}
             <Composer key={box} busy={chat.busy} held={Boolean(chat.pendingQuestion)}
               placeholder={module.placeholder ?? moduleMessages.placeholder} onSend={chat.ask}
               onStop={chat.stop} fieldRef={fieldRef} attachments={attachments.policy ? attachments : undefined}

@@ -12,6 +12,10 @@ export interface ApprovalMessages {
   decline: string;
   // Approves the tool for the rest of the conversation.
   approveKind: string;
+  // The line over the question box while such a tool is remembered, its button, and the line once they are cleared.
+  approvalsRemembered: string;
+  clearApprovals: string;
+  approvalsCleared: string;
   // The name of an action whose tool the site keeps out of `visibleTools` and gives no label.
   approvalAction: string;
   // The settled call's word beside its tool: waiting, approved, declined, not answered in time, not answered before
@@ -48,6 +52,9 @@ const en: ApprovalMessages = {
   approve: 'Approve',
   decline: 'Decline',
   approveKind: 'Always approve in this chat',
+  approvalsRemembered: 'Actions you always approve run without asking.',
+  clearApprovals: 'Ask me first',
+  approvalsCleared: 'Approvals cleared.',
   approvalAction: 'This action',
   approvalWaiting: 'Waiting for you',
   approvalApproved: 'Approved',
@@ -75,6 +82,9 @@ const fr: ApprovalMessages = {
   approve: 'Valider',
   decline: 'Refuser',
   approveKind: 'Toujours valider dans cette conversation',
+  approvalsRemembered: 'Les actions que vous validez toujours s\'exécutent sans demande.',
+  clearApprovals: 'Me demander d\'abord',
+  approvalsCleared: 'Validations effacées.',
   approvalAction: 'Cette action',
   approvalWaiting: 'En attente de votre réponse',
   approvalApproved: 'Validée',
@@ -103,6 +113,9 @@ const he: ApprovalMessages = {
   approve: 'אישור',
   decline: 'דחייה',
   approveKind: 'לאשר תמיד בשיחה הזו',
+  approvalsRemembered: 'פעולות שאישרת תמיד מתבצעות בלי לשאול.',
+  clearApprovals: 'לשאול אותי קודם',
+  approvalsCleared: 'האישורים נוקו.',
   approvalAction: 'הפעולה הזו',
   approvalWaiting: 'ממתין לתשובתך',
   approvalApproved: 'אושר',
@@ -130,6 +143,9 @@ const ar: ApprovalMessages = {
   approve: 'موافقة',
   decline: 'رفض',
   approveKind: 'الموافقة دائمًا في هذه المحادثة',
+  approvalsRemembered: 'الإجراءات التي وافقت عليها دائمًا تُنفَّذ دون سؤالك.',
+  clearApprovals: 'اسألني أولًا',
+  approvalsCleared: 'تم مسح الموافقات.',
   approvalAction: 'هذا الإجراء',
   approvalWaiting: 'بانتظار ردك',
   approvalApproved: 'تمت الموافقة',
@@ -157,6 +173,9 @@ const zh: ApprovalMessages = {
   approve: '批准',
   decline: '拒绝',
   approveKind: '在本次对话中始终批准',
+  approvalsRemembered: '你始终批准的操作会直接执行，不再询问。',
+  clearApprovals: '先询问我',
+  approvalsCleared: '批准已清除。',
   approvalAction: '此操作',
   approvalWaiting: '等待你的回复',
   approvalApproved: '已批准',

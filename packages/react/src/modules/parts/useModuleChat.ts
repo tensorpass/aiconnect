@@ -214,7 +214,7 @@ export function useModuleChat(options: ModuleChatOptions) {
   const { system, tools, mcp, guards, toolImages, approval, visitor, variant } = options;
   const toolSource = useMemo(() => tools ?? (mcp ? mcpTools(mcp) : undefined), [tools, mcp]);
   const keptAs = useConversationKey(variant, system);
-  const { chat, continueTurn } = useChatKeptUnder(
+  const { chat, continueTurn, remembersApprovals, clearApprovals } = useChatKeptUnder(
     // AnswerText draws a link only where `linkAllowed` says so, and no image and no HTML of an answer.
     { system, tools: toolSource, guards, foreignAddresses: 'text', toolImages, approval, visitor }, keptAs,
   );
@@ -256,7 +256,7 @@ export function useModuleChat(options: ModuleChatOptions) {
   }, [turns, ask, dropFailedTurn, continueTurn]);
 
   const names = usePageNames(system, turns);
-  return { ...chat, ask, reset, retry, pendingQuestion, draft, keptAs, names };
+  return { ...chat, ask, reset, retry, pendingQuestion, draft, keptAs, names, remembersApprovals, clearApprovals };
 }
 
 export type ModuleChat = ReturnType<typeof useModuleChat>;

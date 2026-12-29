@@ -158,6 +158,60 @@
   outline-offset: 2px;
 }
 
+/* The bar over the question box while the chat remembers an approval, and the line once it is cleared. The bar is dark
+   in both themes, and the question box's own rounded top covers its foot. */
+.aic-remembered {
+  flex: none;
+  padding-inline: 12px;
+  color: var(--aic-muted);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.aic-remembered p {
+  margin: 0;
+  padding-block: 6px;
+}
+
+.aic-remembered[data-active] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0 10px;
+  padding-block: 6px 22px;
+  border-radius: 16px 16px 0 0;
+  background: var(--aic-stripe);
+  color: #ffffff;
+}
+
+.aic-remembered[data-active] ~ .aic-composer {
+  margin-top: -16px;
+  padding-top: 14px;
+  border-radius: 16px 16px 0 0;
+  background: var(--aic-surface);
+}
+
+.aic-page .aic-remembered[data-active] ~ .aic-composer {
+  background: var(--aic-ground);
+}
+
+.aic-remembered .aic-text-button {
+  color: var(--aic-cyan);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.aic-remembered .aic-text-button:hover {
+  text-decoration: underline;
+}
+
+.aic-remembered .aic-text-button:focus-visible {
+  outline-color: var(--aic-cyan);
+}
+
 .aic-tool-approved {
   flex: none;
   color: var(--aic-ink);
