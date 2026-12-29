@@ -163,6 +163,48 @@ test('a persisted pageshow during the code exchange leaves the sign in waiting',
   }
 });
 
+test('a late end of a cancelled exchange leaves the next sign in waiting', async () => {
+  const browser = installBrowser({ href: `${ORIGIN}/books` });
+  Object.assign(globalThis, { addEventListener: window.addEventListener.bind(window) });
+  let releaseFirst: () => void = () => undefined;
+  let releaseSecond: () => void = () => undefined;
+  const first = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  const second = new Promise<void>((resolve) => {
+    releaseSecond = resolve;
+  });
+  let calls = 0;
+  const fetch: HttpFetch = async (url) => {
+    calls += 1;
+    await (calls === 1 ? first : second);
+    return exchangeFetch(url);
+  };
+  try {
+    const page = source(new WebAccountStore(mapStorage()), fetch);
+    await page.web.signIn('tensorpass');
+    const state1 = new URL(browser.popups[0].location.href).searchParams.get('state');
+    browser.deliver({ type: 'aiconnect:sign-in', state: state1, code: 'code-1' }, ORIGIN);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    page.web.cancel();
+    await page.web.signIn('tensorpass');
+    const state2 = new URL(browser.popups.at(-1)!.location.href).searchParams.get('state');
+    browser.deliver({ type: 'aiconnect:sign-in', state: state2, code: 'code-2' }, ORIGIN);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    releaseFirst();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    assert.equal(page.web.state().status, 'signingIn');
+    releaseSecond();
+    const connected = await until(page.changes, 'connected');
+    assert.equal(connected.status === 'connected' && connected.account, 'tensorpass');
+  } finally {
+    releaseFirst();
+    releaseSecond();
+    Reflect.deleteProperty(globalThis, 'addEventListener');
+  }
+});
+
 test('a new sign in clears the key page, and a TensorPass sign out revokes its token with no key page', async () => {
   const browser = installBrowser({ href: `${ORIGIN}/` });
   const calls: string[] = [];

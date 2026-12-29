@@ -120,6 +120,7 @@ export class WebAccountSource {
   private pending: Watched | null = null;
   private signingIn: WebAccountId | null = null;
   private finishing = false;
+  private finishId = 0;
   private failure: WebSignInFailure | undefined;
   // The key the last sign out left working, until the next sign in.
   private activeKey: ActiveWebKey | undefined;
@@ -357,6 +358,7 @@ export class WebAccountSource {
   // Trades the code for the credential. An attempt aborted meanwhile sets nothing: a newer sign in or a sign
   // out owns the state.
   private async finish(pending: PendingSignIn, result: SignInResult, signal: AbortSignal): Promise<void> {
+    const finishId = ++this.finishId;
     this.finishing = true;
     try {
       const account = this.accounts.get(pending.account);
@@ -380,7 +382,9 @@ export class WebAccountSource {
         }
       }
     } finally {
-      this.finishing = false;
+      if (this.finishId === finishId) {
+        this.finishing = false;
+      }
     }
   }
 
