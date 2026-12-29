@@ -17,6 +17,7 @@
 // Whether the browser lets the site reach the loopback at all is the visitor's answer to Chrome's prompt
 // (localAccess.ts), which the connect step reads before it hands the page over.
 
+import { againForFirstSeconds } from '../againForFirstSeconds.ts';
 import { carriedDraftOf } from '../handOverDraft.ts';
 import type { WalletProvider } from '../walletProvider.ts';
 import { LocalAccessWatch } from './localAccess.ts';
@@ -277,10 +278,6 @@ function storageOf(page: Window | undefined, kind: 'sessionStorage' | 'localStor
   }
 }
 
-// How long, and at which step, the page drops a landing's fragment that a router wrote back.
-const LANDING_WATCH_MS = 10_000;
-const LANDING_WATCH_STEP_MS = 100;
-
 // The page's address, whose landing fragment goes without adding an entry to the tab's history, and whose return
 // navigation replaces the tab's current entry.
 function addressOf(page: Window): PageAddress {
@@ -290,16 +287,7 @@ function addressOf(page: Window): PageAddress {
     },
     replace: (address) => page.history.replaceState(page.history.state, '', address),
     navigate: (address) => page.location.replace(address),
-    again: (task) => {
-      const until = Date.now() + LANDING_WATCH_MS;
-      const step = () => {
-        task();
-        if (Date.now() < until) {
-          page.setTimeout(step, LANDING_WATCH_STEP_MS);
-        }
-      };
-      page.setTimeout(step, 0);
-    },
+    again: (task) => againForFirstSeconds(task, (step, ms) => page.setTimeout(step, ms)),
   };
 }
 
