@@ -119,6 +119,9 @@ test('superscript cents stay apart from the dollars in search_posts and get_post
   const eveningPost = JSON.parse(toolText(await client.callTool({ name: 'get_post', arguments: { id: evening.id } })));
   expect(evening.excerpt).toBe('The evening class costs $19 99 a person.');
   expect(eveningPost.content).toBe('The evening class costs $19 99 a person.');
+  const moreSearch = await client.callTool({ name: 'search_posts', arguments: { query: 'Visible lead' } });
+  const [more] = JSON.parse(toolText(moreSearch));
+  expect(more.excerpt).toBe('Visible lead costs $19 99 .');
   await client.close();
 });
 
