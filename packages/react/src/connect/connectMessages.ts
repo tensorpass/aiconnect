@@ -73,7 +73,7 @@ const ar: ConnectChoiceMessages = {
   byExtension: 'إضافة',
   byApp: 'تطبيق',
   more: 'مزوّدون آخرون',
-  afterInstall: 'بعد إضافة الأداة، أعد تحميل هذه الصفحة.',
+  afterInstall: 'بعد تثبيت الإضافة، أعد تحميل هذه الصفحة.',
   reload: 'إعادة تحميل الصفحة',
 };
 

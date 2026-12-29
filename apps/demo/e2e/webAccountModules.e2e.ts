@@ -40,6 +40,32 @@ test('an account without a plan gets the plans, and the question is answered onc
   await expect(offer).toHaveCount(0);
 });
 
+// Going Back from checkout in the same web view can restore the page without a focus event.
+test('a page restored from checkout without focus reads the plan and answers the question once', async ({
+  page, context,
+}) => {
+  const plan = { active: false };
+  await playGateway(context, plan);
+  await signedIn(page);
+  await page.goto(`/?module=inline&siteKey=${SITE_KEY}`);
+  await ask(page, 'A calm book');
+  const offer = page.locator('.aic-plan-offer');
+  await expect(offer.locator('.aic-plan-price')).toHaveCount(3);
+
+  let sent = 0;
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().endsWith('/v1/chat/completions')) {
+      sent += 1;
+    }
+  });
+  plan.active = true;
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await expect(page.locator('.aic-answer')).toHaveText('Try Piranesi.');
+  await expect(offer).toHaveCount(0);
+  await expect(page.locator('.aic-question')).toHaveCount(1);
+  expect(sent).toBe(1);
+});
+
 test('the search bar offers the plans to an account without one, and answers once the plan is active', async ({
   page, context,
 }) => {
