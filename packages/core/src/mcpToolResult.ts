@@ -3,10 +3,12 @@
 // a result with images reads as parts, one per block: a text block as its text, an image block as the image, and
 // any other block, and the structured content when no text block already holds it, as its JSON. Any other result
 // reads as one JSON document holding each block, plus the structured content when the blocks do not already hold it.
-// The answer guard reads the addresses of a result in JSON as the tool's own (see `toolFields` in answerLinks.ts),
-// so the address of a resource or of a resource link is a link the answer may give. The model receives no sound and
-// no binary resource: the document says what each one is, and its base64 stays out of the text, so neither the
-// model nor the guard reads it.
+// Structured content that only copies the blocks, as version 1 of the official Python SDK sends for a tool typed to
+// return blocks, is left out of both, so an image's base64 does not reach the model as text. The answer guard reads
+// the addresses of a result in JSON as the tool's own (see `toolFields` in answerLinks.ts), so the address of a
+// resource or of a resource link is a link the answer may give. The model receives no sound and no binary resource:
+// the document says what each one is, and its base64 stays out of the text, so neither the model nor the guard reads
+// it.
 
 import type { CallToolResult, ContentBlock, EmbeddedResource } from '@modelcontextprotocol/client';
 import { dataUrl } from './chatContent.ts';
