@@ -38,7 +38,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import { answeringState, createChatGuard, forgetConversationTasks } from '@tensorpass/aiconnect';
-import type { AiConnect, ChatGuard, ChatMessage, ConnectionState, GuardPolicy } from '@tensorpass/aiconnect';
+import type {
+  AiConnect, ChatGuard, ChatMessage, ConnectionState, ForeignAddresses, GuardPolicy,
+} from '@tensorpass/aiconnect';
 import {
   belongsTo, claimConversation, conversationKey, forgetSaved, keptConversation, newConversationId, readConversation,
   webSignInOf, writeConversation,
@@ -70,6 +72,7 @@ export interface KeptChat {
   client: AiConnect;
   system: string;
   guards?: GuardPolicy;
+  foreignAddresses?: ForeignAddresses;
   // The visitor signed in to the site's own accounts.
   visitor: SiteVisitor;
   transcript: RefObject<ChatMessage[]>;
@@ -153,7 +156,7 @@ function putBack(saved: SavedConversation, kept: KeptChat, conversationRef: RefO
   kept.turnStarts.current = [
     ...startsOf(exchanges), ...kept.turnStarts.current.map((start) => start + messages.length),
   ];
-  const guard = kept.activeGuard.current ?? createChatGuard(kept.guards);
+  const guard = kept.activeGuard.current ?? createChatGuard(kept.guards, { foreignAddresses: kept.foreignAddresses });
   guard.remember(kept.transcript.current);
   kept.activeGuard.current = guard;
   kept.setGuard(guard);

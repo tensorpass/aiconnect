@@ -22,7 +22,7 @@ const client = new AiConnect({ siteKey: 'tpk_...' });
 </AiConnectProvider>
 ```
 
-`credit` draws the TensorPass mark and the line "AI features powered by TensorPass" under the question box, in the page's language, and leaves it out inside the TensorPass app's own browser (`client.walletHost` is `'app'`); a page in Chrome on Android that the app answers over the local connection (`'local'`) keeps it. `footer` adds your own line beside it.
+`credit` draws the line "AI can make mistakes." and the TensorPass mark with "Powered by TensorPass" under the question box, in the page's language, and leaves it out inside the TensorPass app's own browser (`client.walletHost` is `'app'`); a page in Chrome on Android that the app answers over the local connection (`'local'`) keeps it. `footer` adds your own line beside it.
 
 ## Conversation parts without a client
 

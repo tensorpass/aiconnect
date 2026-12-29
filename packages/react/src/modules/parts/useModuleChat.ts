@@ -21,6 +21,7 @@ import type { ChatVariant } from '../../savedConversation.ts';
 import type { AskedQuestion, ChatTurn } from '../../useAiChat.ts';
 import { loadMcp } from './mcpModule.ts';
 import { SignInStarts } from './signInStarts.ts';
+import { usePageNames } from './usePageNames.ts';
 
 export interface ModuleChatOptions {
   system: string;
@@ -150,6 +151,15 @@ function useCarriedDraft(): [string, () => void] {
 // The refusals that end TensorPass's free answers on the page (freeAnswers.ts of the core).
 const FREE_ENDED = new Set<string>(['free_used', 'free_busy', 'free_refused']);
 
+// The refusals that say something is used up, which the chat tells the visitor without the red of a failure.
+const USED_UP = new Set<string>([
+  ...FREE_ENDED, 'free_week_used', 'plan_inactive', 'plan_budget_spent', 'plan_level_not_included', 'account_no_credit',
+  'account_limit', 'site_busy', 'site_daily_limit',
+]);
+
+/** Whether the answer stopped at a limit or without credit, where nothing broke. */
+export const usedUp = (refusal: string | null): boolean => refusal !== null && USED_UP.has(refusal);
+
 /** Whether the answer failed because TensorPass's free answers ended, which the invitation to sign in says. */
 export const endedFree = (refusal: string | null): boolean => refusal !== null && FREE_ENDED.has(refusal);
 
@@ -205,7 +215,8 @@ export function useModuleChat(options: ModuleChatOptions) {
   const toolSource = useMemo(() => tools ?? (mcp ? mcpTools(mcp) : undefined), [tools, mcp]);
   const keptAs = useConversationKey(variant, system);
   const { chat, continueTurn } = useChatKeptUnder(
-    { system, tools: toolSource, guards, toolImages, approval, visitor }, keptAs,
+    // AnswerText draws a link only where `linkAllowed` says so, and no image and no HTML of an answer.
+    { system, tools: toolSource, guards, foreignAddresses: 'text', toolImages, approval, visitor }, keptAs,
   );
   const starts = useSignInStarts();
   const { pendingQuestion, ask: askNow, forget } = usePendingQuestion(chat.send, starts);
@@ -248,7 +259,8 @@ export function useModuleChat(options: ModuleChatOptions) {
     }
   }, [turns, ask, dropFailedTurn, continueTurn]);
 
-  return { ...chat, ask, reset, retry, pendingQuestion, draft, keptAs };
+  const names = usePageNames(system, turns);
+  return { ...chat, ask, reset, retry, pendingQuestion, draft, keptAs, names };
 }
 
 export type ModuleChat = ReturnType<typeof useModuleChat>;
