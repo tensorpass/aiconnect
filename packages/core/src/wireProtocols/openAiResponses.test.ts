@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createOpenAI } from '@ai-sdk/openai';
+import OpenAI from 'openai';
 import {
   APICallError, convertToModelMessages, defaultSettingsMiddleware, generateText, jsonSchema, readUIMessageStream,
   stepCountIs, StreamProviderError, streamText, tool, wrapLanguageModel,
@@ -348,6 +349,44 @@ test('a failure after the stream began takes the next sequence number, and the V
   const [error] = errors;
   assert.ok(StreamProviderError.isInstance(error));
   assert.equal(error.message, 'Claude stopped in the middle of the answer');
+});
+
+test('a coded failure mid-stream keeps its code, and an uncoded one falls back to its status type', async () => {
+  const responses = createOpenAiResponses();
+  const context = { id: 'ctx_1', created: 0, wire: { request: { messages: [] }, stream: true } };
+  const coded = new WalletRequestError(
+    'Claude stopped in the middle of the answer', 502, undefined, 'answer_interrupted',
+  );
+  const uncoded = new WalletRequestError('Too many requests', 429);
+  assert.equal((responses.streamError?.(coded, context).data as { code?: unknown }).code, 'answer_interrupted');
+  assert.equal((responses.streamError?.(uncoded, context).data as { code?: unknown }).code, 'rate_limit_error');
+
+  const { openai } = scriptedWallet({ texts: ['Once ', 'upon'], failure: coded });
+  const errors: unknown[] = [];
+  const rawErrors: { type?: string; code?: unknown }[] = [];
+  const result = streamText({
+    model: openai(MODEL), prompt: 'A story', includeRawChunks: true,
+    onError: ({ error }) => {
+      errors.push(error);
+    },
+  });
+  for await (const part of result.fullStream) {
+    if (part.type === 'raw' && (part.rawValue as { type?: string }).type === 'error') {
+      rawErrors.push(part.rawValue as { type?: string; code?: unknown });
+    }
+  }
+  assert.equal(rawErrors[0]?.code, 'answer_interrupted');
+  assert.ok(StreamProviderError.isInstance(errors[0]));
+  assert.equal((errors[0].data as { code?: unknown })?.code, 'answer_interrupted');
+
+  const { fetch } = scriptedWallet({ texts: ['Once '], failure: coded });
+  const client = new OpenAI({ apiKey: 'aiwallet', fetch, maxRetries: 0 });
+  const stream = await client.responses.create({ model: MODEL, input: 'A story', stream: true });
+  await assert.rejects(async () => {
+    for await (const event of stream) {
+      assert.ok(event);
+    }
+  }, (error: unknown) => error instanceof OpenAI.APIError && error.code === 'answer_interrupted');
 });
 
 test('a text format other than text, json_object or json_schema is refused with a 400', () => {

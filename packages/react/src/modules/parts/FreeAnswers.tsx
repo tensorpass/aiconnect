@@ -1,7 +1,8 @@
 // TensorPass's free answers in a chat module, on a site that set its site key: the line in the empty conversation
-// that says the first questions are answered without a sign in, the count left under the last answer, and, once the
-// free answers ended, the invitation to sign in. The invitation sits in the conversation under the last answer, or
-// under the question that waits, and holds the AIs the visitor may pick, TensorPass first (connect/ConnectChoices.tsx).
+// that says the visitor may ask with no sign in while free answers are available, the count left under the last
+// answer, and, once the free answers ended, the invitation to sign in. The invitation sits in the conversation under
+// the last answer, or under the question that waits, and holds the AIs the visitor may pick, TensorPass first
+// (connect/ConnectChoices.tsx).
 
 import { useId } from 'react';
 import type { ConnectionState, FreeAnswersState } from '@tensorpass/aiconnect';
@@ -40,9 +41,12 @@ export function FreeLeft() {
   );
 }
 
-export function FreeInvitation() {
+// The invitation's title asks to keep the conversation going, which fits once an answer came. A first question the
+// free answers refused gets the reason line alone, which names the invitation (#984).
+export function FreeInvitation({ answered }: { answered: boolean }) {
   const { state, webMessages } = useAiConnect();
   const titleId = useId();
+  const reasonId = useId();
   const free = freeOf(state);
   if (!free?.ended) {
     return null;
@@ -50,11 +54,11 @@ export function FreeInvitation() {
   const copy = webMessages.free;
   const reason = free.ended === 'free_busy' ? copy.busy : free.ended === 'free_refused' ? copy.refused : copy.used;
   return (
-    <section className="aic-invite" aria-labelledby={titleId}>
+    <section className="aic-invite" aria-labelledby={answered ? titleId : reasonId}>
       <ConnectChoices leads>
         <div className="aic-invite-copy">
-          <p className="aic-invite-title" id={titleId}>{copy.title}</p>
-          <p className="aic-invite-text">{reason}</p>
+          {answered ? <p className="aic-invite-title" id={titleId}>{copy.title}</p> : null}
+          <p className="aic-invite-text" id={reasonId}>{reason}</p>
         </div>
       </ConnectChoices>
     </section>

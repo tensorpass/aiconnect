@@ -174,6 +174,23 @@ test('a TensorPass sign in the visitor declines says so in the connect window', 
   await expect(dialog.getByRole('button', { name: 'Continue with OpenRouter' })).toBeVisible();
 });
 
+// OpenRouter's Deny as #1956 recorded it on 28 December 2026: the window comes back to the callback address with no
+// parameter at all, since OpenRouter returns no state and no error for a refusal. No real Deny was pressed here.
+test('an OpenRouter sign in the visitor denies closes its window and says so in the connect window', async ({
+  page, context,
+}) => {
+  await context.route('https://openrouter.ai/auth**', async (route) => {
+    const back = new URL(new URL(route.request().url()).searchParams.get('callback_url')!);
+    back.search = '';
+    await route.fulfill({ contentType: 'text/html', body: signInPage(back.toString()) });
+  });
+  await page.goto('/');
+  const { dialog, popup } = await signIn(page, 'OpenRouter', ['OpenRouter']);
+  await expect.poll(() => popup.isClosed(), { message: 'the sign in window closes' }).toBe(true);
+  await expect(dialog.getByRole('alert')).toHaveText('You cancelled the sign in to OpenRouter.');
+  await expect(dialog.getByRole('button', { name: 'Continue with OpenRouter' })).toBeVisible();
+});
+
 test('a module offers the same accounts, in the page\'s language', async ({ page }) => {
   await page.goto(`/?module=inline&lang=fr&siteKey=${SITE_KEY}`);
   await expect(page.getByRole('button', { name: 'Continuer avec TensorPass' })).toBeVisible();

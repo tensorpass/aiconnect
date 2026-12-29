@@ -57,7 +57,7 @@ function SearchResult(view: TurnView & { chat: ModuleChat }) {
           linkAllowed={chat.linkAllowed} attachments={turn.attachments ?? []} names={chat.names} />
       ) : <ConnectStep pending compact />}
       {offersPlans ? <PlanOffer onActive={chat.retry} /> : null}
-      {turn && invites ? <FreeInvitation /> : null}
+      {turn && invites ? <FreeInvitation answered={Boolean(turn.answer)} /> : null}
       {chat.error && !offersPlans && !invites ? (
         <AnswerError error={chat.error} spent={usedUp(chat.refusal)} onRetry={chat.retry} />
       ) : null}
