@@ -43,6 +43,10 @@ export class WalletRequestError extends Error {
   readonly reason?: WalletRefusal;
   // What failed, which the site words for the visitor (failures.ts).
   readonly code?: WalletFailureCode;
+  // The seconds the provider asked the page to wait before it tries again, from the `Retry-After` of a web account's
+  // refusal that named a wait of 60 seconds or less. `AiConnect.fetch` answers with it as `retry-after`, which the AI
+  // SDKs follow. The constructor takes no more parameters, so the session that read it sets it on the error.
+  readonly retryAfter?: number;
 
   constructor(message: string, status: number, reason?: WalletRefusal, code?: WalletFailureCode) {
     super(message);
