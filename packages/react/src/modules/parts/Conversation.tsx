@@ -186,7 +186,7 @@ export function Conversation({ chat, intro, suggestions, ...view }: Conversation
             <Question text={turn.question} attachments={turn.attachments} unread={turn.unread} />
             <ModuleTurnBody turn={turn} view={view} stopped={Boolean(turn.stopped)} linkAllowed={chat.linkAllowed}
               live={chat.busy && index === last} regionBusy={regionBusy && index === last}
-              attachments={attachments[index]} names={chat.names} />
+              attachments={attachments[index]} names={chat.names} failure={chat.failureOf(index)} />
           </li>
         ))}
         {chat.pendingQuestion ? (

@@ -375,3 +375,19 @@ test('the links of a table cell and of a quotation go through the conversation g
   assert.match(page, /<blockquote dir="ltr"><p>y<\/p><\/blockquote>/);
   assert.doesNotMatch(page, /attacker\.example/);
 });
+
+test('a turn a failure ended once its tools ran shows the failure\'s words under its tools, once it ended', () => {
+  const turn: ChatTurn = {
+    question: 'Order Piranesi', answer: '', tools: [{ call: { id: 'o1', name: 'place_order', arguments: {} },
+      result: '{"order":1}' }],
+  };
+  const words = 'The provider of this answer is down. Try again in a moment.';
+  const draw = (live: boolean) => renderToStaticMarkup(createElement(parts.PartsProvider, {
+    locale: 'en', children: createElement(parts.TurnBody, {
+      turn, live, stopped: false, view: {}, linkAllowed: NO_LINKS, attachments: [], failure: words,
+    }),
+  }));
+  const ended = draw(false);
+  assert.match(ended, /data-status="done".*<p class="aic-stopped aic-turn-failure">The provider of this answer is down/);
+  assert.ok(!draw(true).includes('aic-turn-failure'), 'a turn that runs again shows no failure');
+});
