@@ -1,6 +1,7 @@
 // What a turn shows under its question: the site's tools as they run, a thinking line until the first
 // words arrive, the answer as it streams, a line once the visitor stopped it, and, once it ended, the site's own
-// result cards. It reads the modules' copy alone, so a host draws it for a turn of its own.
+// result cards. It reads the modules' copy alone, so a host draws it for a turn of its own. The modules draw it through
+// ModuleTurnBody, which also waits for their live region before it draws what comes once the answer ends.
 
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import { useModuleCopy } from '../../ModuleCopyContext.ts';
@@ -42,14 +43,29 @@ export interface TurnBodyProps {
   names?: PageNames;
 }
 
-export function TurnBody({ turn, live, stopped, view, linkAllowed, attachments, names }: TurnBodyProps) {
+export function TurnBody(props: TurnBodyProps) {
+  return <ModuleTurnBody {...props} regionBusy={props.live} />;
+}
+
+export interface ModuleTurnBodyProps extends TurnBodyProps {
+  // Whether the live region of the turn is still busy, which it stays a moment after an answer that a module announces
+  // (useRegionBusy.ts).
+  regionBusy: boolean;
+}
+
+// A turn as the modules draw it. What a turn draws once its answer ends, the summary of its steps and its cards, waits
+// for its region to stop being busy, since a screen reader never says what a busy region gained. The answer itself
+// ends with `live`, so its last words come in while the region is busy, and the announcement says them once.
+export function ModuleTurnBody(props: ModuleTurnBodyProps) {
+  const { turn, live, regionBusy, stopped, view, linkAllowed, attachments, names } = props;
   const { moduleMessages } = useModuleCopy();
+  const ended = !live && !regionBusy;
   // The cards wait for the end of the answer above them: drawn as each tool ended, they pushed the visitor down past
   // words that were still arriving.
-  const results = live ? null : view.renderToolResults?.(turn, { attachments });
+  const results = ended ? view.renderToolResults?.(turn, { attachments }) : null;
   return (
     <>
-      <ToolActivityList tools={turn.tools} labels={view.toolLabels} live={live}
+      <ToolActivityList tools={turn.tools} labels={view.toolLabels} live={!ended}
         approvalDetails={view.approvalDetails} />
       {live && !turn.answer && !turn.tools.some(holdsAnswer) ? (
         <p className="aic-thinking"><WaveIcon size={16} className="aic-live-arcs" />{moduleMessages.thinking}</p>
