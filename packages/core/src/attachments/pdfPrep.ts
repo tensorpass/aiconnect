@@ -1,6 +1,7 @@
-// A PDF for a model that does not read PDFs: pdf.js reads it in the page, its text goes as a text file
-// under the PDF's name, and each page without text, such as a scan, goes as an image when the model reads
-// images, as does a scan with a line of text over it. pdf.js loads only when such a PDF is sent (pdfModule.ts).
+// A PDF for a model that does not read PDFs: pdf.js reads it in the page, its text and the values saved in its form
+// fields go as a text file under the PDF's name, and each page without text, such as a scan, goes as an image when the
+// model reads images, as does a scan with a line of text over it. pdf.js loads only when such a PDF is sent
+// (pdfModule.ts).
 
 import { encodeBase64Text } from '../chatContent.ts';
 import type { ContentPart, ImagePart } from '../types.ts';
@@ -60,6 +61,43 @@ async function pageText(page: PdfPage): Promise<string> {
     .map((item) => ('str' in item ? `${item.str}${item.hasEOL ? '\n' : ''}` : ''))
     .join('')
     .trim();
+}
+
+// The part of a form field's widget, as pdf.js reads it, that holds the value saved in the form.
+interface FieldWidget {
+  fieldType?: string;
+  fieldName?: string;
+  alternativeText?: string;
+  fieldValue?: unknown;
+  hidden?: boolean;
+  checkBox?: boolean;
+  radioButton?: boolean;
+  exportValue?: unknown;
+  buttonValue?: unknown;
+}
+
+// The value saved in a field: the text of a text field, the chosen options of a list joined by commas, and the export
+// value of a checked box or of the chosen radio button. None for an empty field, a box or a radio button left
+// unchosen, a push button and a signature.
+function filledValue(field: FieldWidget): string | undefined {
+  if (field.fieldType === 'Tx' || field.fieldType === 'Ch') {
+    const values = [field.fieldValue].flat().flatMap((value) => (typeof value === 'string' ? [value.trim()] : []));
+    return values.filter(Boolean).join(', ') || undefined;
+  }
+  const chosen = field.checkBox ? field.exportValue : field.buttonValue;
+  const isChosen = (field.checkBox || field.radioButton) && typeof chosen === 'string' && field.fieldValue === chosen;
+  return isChosen ? chosen : undefined;
+}
+
+// The values saved in the page's form fields, which pdf.js keeps out of the page's text: one line per filled field,
+// under the field's description or else its name. A value is never placed beside a caption of the page, which may
+// belong to another field.
+async function formFields(page: PdfPage): Promise<string> {
+  const fields: FieldWidget[] = await page.getAnnotations();
+  return fields.flatMap((field) => {
+    const value = field.hidden ? undefined : filledValue(field);
+    return value === undefined ? [] : [`${field.alternativeText || field.fieldName}: ${value}`];
+  }).join('\n');
 }
 
 // Whether images cover half of the page or more. An image fills the unit square of the space it is painted in, so the
@@ -156,9 +194,12 @@ export async function readPdf(
     for (let number = 1; number <= Math.min(pdf.numPages, MAX_PAGES); number += 1) {
       const page = await pdf.getPage(number);
       const text = await pageText(page);
+      const fields = await formFields(page);
+      // The values of a form go with the page's text. Whether the page is a scan is read from its own text alone, so
+      // a scanned form that was filled in still goes as its image as well.
       const hasText = text.length >= SCAN_TEXT_LENGTH;
-      if (hasText) {
-        texts.push(`[Page ${number}]\n${text}`);
+      if (hasText || fields) {
+        texts.push(`[Page ${number}]\n${[text, fields].filter(Boolean).join('\n')}`);
       }
       if (!hasText) {
         scans.push(number);
