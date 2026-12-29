@@ -140,6 +140,17 @@ test('a phone number and a price written with spaces keep their order in an Arab
   assert.match(draw('يصل الطلب خلال 5 أيام.'), /<p>يصل الطلب خلال 5 أيام\.<\/p>/);
 });
 
+test('the Arabic and Hebrew words of an address stay in a <bdi>, which reads them right to left', () => {
+  const draw = (text: string) => renderToStaticMarkup(createElement(parts.PartsProvider, {
+    locale: 'ar',
+    children: createElement(parts.AnswerText, { text, streaming: false, linkAllowed: () => true }),
+  }));
+  assert.match(draw('العروض في http://shop.example/عروض/2024/12 حتى نهاية الشهر.'),
+    /dir="ltr"[^>]*>shop\.example\/<bdi>عروض<\/bdi>\/2024\/12<\/a>/);
+  assert.match(draw('ההחזרות בכתובת http://shop.example/he/החזרות'),
+    /dir="ltr"[^>]*>shop\.example\/he\/<bdi>החזרות<\/bdi><\/a>/);
+});
+
 test('a tool still working when the visitor stopped the answer shows as stopped, not running', () => {
   const call = { id: 'c1', name: 'search', arguments: { query: 'calm reads' } };
   const turn: ChatTurn = { question: 'Which book next?', answer: '', tools: [{ call, result: null }] };

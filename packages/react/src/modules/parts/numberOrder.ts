@@ -1,9 +1,9 @@
 // The numbers of an answer that a right to left text would draw out of order. Between Arabic or Hebrew words the
 // browser lays out the groups of `0555 12 34 56` from right to left and moves the plus of `+213555123456` to its
 // other end. A phone number and an amount whose thousands are set apart by spaces become runs of their own here,
-// marked `isolated`, for AnswerRuns.tsx to draw each in a <bdo dir="ltr">, which keeps its characters in the order
-// they are written. A <bdi> keeps the digits 0 to 9 in order, but not `010 1234 5678` written in Arabic digits: the
-// browser lays out their groups from right to left even in a left to right <bdi>. A number missed here looks as it
+// marked `isolated: 'ltr'`, for AnswerRuns.tsx to draw each in a <bdo dir="ltr">, which keeps its characters in the
+// order they are written. A <bdi> keeps the digits 0 to 9 in order, but not `010 1234 5678` written in Arabic digits:
+// the browser lays out their groups from right to left even in a left to right <bdi>. A number missed here looks as it
 // would without this file, but two numbers cut out as one change places, such as a date and the count after it. So a
 // number is cut out only when the whole of it is written as a phone number or an amount is.
 
@@ -53,9 +53,9 @@ function isPhone(number: string): boolean {
 }
 
 /**
- * The runs of a line with each phone number and grouped amount in a run of its own, marked `isolated`. A number after
- * a Latin word stays in its text: the browser already draws it in order with the word, and in
- * `Tel: 021 63 12 45 | Fax: 021 63 12 46` a <bdi> would move the last number away from its word.
+ * The runs of a line with each phone number and grouped amount in a run of its own, marked `isolated: 'ltr'`. A
+ * number after a Latin word stays in its text: the browser already draws it in order with the word, and in
+ * `Tel: 021 63 12 45 | Fax: 021 63 12 46` a run apart would move the last number away from its word.
  */
 export function numbersApart(runs: InlineRun[]): InlineRun[] {
   // The last letter before a number in any run of its line. A line break empties it: the browser looks no further back.
@@ -83,7 +83,7 @@ export function numbersApart(runs: InlineRun[]): InlineRun[] {
           ? isPhone(western) && !HYPHENS_ALONE.test(western)
           : isPhone(western) || GROUPED_AMOUNT.test(western))
       ) {
-        pieces.push({ kind: 'text', text: text.slice(end, index) }, { kind: 'text', text: number, isolated: true });
+        pieces.push({ kind: 'text', text: text.slice(end, index) }, { kind: 'text', text: number, isolated: 'ltr' });
         end = after;
       }
     }

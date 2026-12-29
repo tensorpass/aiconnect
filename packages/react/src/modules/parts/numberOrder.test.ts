@@ -32,7 +32,7 @@ function assertStays(texts: string[]): void {
 
 test('a phone number is cut out of the text whole, with its plus', () => {
   assert.deepEqual(numbersApart(inlineRuns('اتصل بنا على 0555 12 34 56 اليوم')), [
-    { kind: 'text', text: 'اتصل بنا على ' }, { kind: 'text', text: '0555 12 34 56', isolated: true },
+    { kind: 'text', text: 'اتصل بنا على ' }, { kind: 'text', text: '0555 12 34 56', isolated: 'ltr' },
     { kind: 'text', text: ' اليوم' },
   ]);
   const phones = [
@@ -79,7 +79,7 @@ test('an amount grouped by spaces is cut out whole, with its decimals', () => {
 
 test('a phone number and an amount in Arabic digits are cut out as their forms in 0 to 9 are', () => {
   assert.deepEqual(numbersApart(inlineRuns('رقم هاتفك هو ٠١٠ ١٢٣٤ ٥٦٧٨، لكنه')), [
-    { kind: 'text', text: 'رقم هاتفك هو ' }, { kind: 'text', text: '٠١٠ ١٢٣٤ ٥٦٧٨', isolated: true },
+    { kind: 'text', text: 'رقم هاتفك هو ' }, { kind: 'text', text: '٠١٠ ١٢٣٤ ٥٦٧٨', isolated: 'ltr' },
     { kind: 'text', text: '، لكنه' },
   ]);
   for (const number of ['٠٥٥٥ ١٢ ٣٤ ٥٦', '٠٥٥٥-١٢-٣٤-٥٦', '+٢٠ ١٠ ١٢٣٤ ٥٦٧٨', '١٢ ٩٠٠', '١ ٢٣٤ ٥٦٧']) {

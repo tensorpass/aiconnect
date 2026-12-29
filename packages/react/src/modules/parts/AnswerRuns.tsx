@@ -40,7 +40,10 @@ function Run({ run }: { run: InlineRun }) {
       );
     }
     default:
-      return run.isolated ? <bdo dir="ltr">{run.text}</bdo> : <>{run.text}</>;
+      if (run.isolated === 'ltr') {
+        return <bdo dir="ltr">{run.text}</bdo>;
+      }
+      return run.isolated ? <bdi>{run.text}</bdi> : <>{run.text}</>;
   }
 }
 
