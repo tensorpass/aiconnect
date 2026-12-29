@@ -111,6 +111,25 @@ test('the command signs in through its loopback callback and prints the key for 
   await assert.rejects(globalThis.fetch(redirectUri), 'the server closed after its one sign in');
 });
 
+test('a myshopify.com store can use chat but needs a custom domain for Explore', async (t) => {
+  const directory = project(null);
+  t.after(() => rmSync(directory, { recursive: true }));
+  const { fetch, challenge } = playedGateway();
+  const browser = playedBrowser([{ code: 'code-1' }], challenge);
+  const lines: string[] = [];
+  await run({
+    domain: 'example.myshopify.com', directory, fetch, openBrowser: browser.openBrowser,
+    print: (line) => lines.push(line),
+  });
+  await browser.finished();
+  const output = lines.join('\n');
+  assert.doesNotMatch(output, /_tensorpass\.|\/\.well-known\/|tensorpass-key=|\/sites\/listing/);
+  assert.match(output, /key for chat/);
+  assert.match(output, /Explore.*custom domain/);
+  assert.ok(lines.includes('Site key of example.myshopify.com: tpk_abcdefghijklmnopqrstuvwx'));
+  assert.match(output, /data-site-key="tpk_abcdefghijklmnopqrstuvwx"/);
+});
+
 test('a declined sign in stops the command with the reason, and one that never comes back times out', async () => {
   const declined = playedGateway();
   await assert.rejects(run({

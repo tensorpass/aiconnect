@@ -40,13 +40,12 @@ async function createSiteKey(run: SiteKeyRun, token: string): Promise<SiteKey> {
   };
 }
 
-export async function runSiteKey(run: SiteKeyRun): Promise<SiteKey> {
-  const token = await signIn(run);
-  const siteKey = await createSiteKey(run, token);
-  run.print('');
-  run.print(`Site key of ${siteKey.domain}: ${siteKey.key}`);
-  run.print(`It works on ${siteKey.origins.join(', ')}. It is public, so it may sit in the site's code.`);
-  run.print('');
+// Shopify controls both DNS and /.well-known/ on its store subdomains, so neither proof is available.
+function printListing(run: SiteKeyRun, siteKey: SiteKey): void {
+  if (/\.myshopify\.com\.?$/i.test(siteKey.domain)) {
+    run.print('You can use this key for chat. To list your store in Explore, use a custom domain.');
+    return;
+  }
   run.print(`Explore in the TensorPass app lists the site once ${siteKey.domain} states the key. Publish this line `
     + `as a TXT record named _tensorpass.${siteKey.domain}, or in the file `
     + `https://${siteKey.domain}/.well-known/tensorpass-site.txt:`);
@@ -56,6 +55,16 @@ export async function runSiteKey(run: SiteKeyRun): Promise<SiteKey> {
     run.print(`The listing also needs its ${missing}:`);
     run.print(`${run.gateway}/sites/listing?key=${siteKey.key}`);
   }
+}
+
+export async function runSiteKey(run: SiteKeyRun): Promise<SiteKey> {
+  const token = await signIn(run);
+  const siteKey = await createSiteKey(run, token);
+  run.print('');
+  run.print(`Site key of ${siteKey.domain}: ${siteKey.key}`);
+  run.print(`It works on ${siteKey.origins.join(', ')}. It is public, so it may sit in the site's code.`);
+  run.print('');
+  printListing(run, siteKey);
   run.print('');
   for (const line of placementOf(detectStack(run.directory), siteKey.key)) {
     run.print(line);
