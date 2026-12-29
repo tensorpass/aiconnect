@@ -41,6 +41,21 @@ final class AIConnect_Mcp {
 	// A Japanese word of two Hiragana is such a word too, as です, "is", so Hiragana alone does not count.
 	const MIN_DENSE_WORD = 2;
 	const DENSE_SCRIPTS  = '/[\p{Han}\p{Katakana}\p{Hangul}]/u';
+	// The post types in which page builders keep the templates, headers, footers and pop-ups their editors save:
+	// Elementor's, Elementor Header & Footer Builder's, Happy Addons', ElementsKit's and Popup Maker's. Each is public
+	// so the editor can preview it, and none is a page of the site, so last summer's pop-up offer stays out of the
+	// answers. Every other public type stays, the entries of an FAQ plugin, a forum or a course among them, also when
+	// that plugin leaves them out of the site's own search.
+	const BUILDER_TEMPLATES = array(
+		'elementor_library',
+		'elementor-hf',
+		'ha_library',
+		'elementskit_template',
+		'elementskit_content',
+		'elementskit_widget',
+		'popup',
+		'popup_theme',
+	);
 
 	public static function register_routes(): void {
 		register_rest_route(
@@ -322,9 +337,9 @@ final class AIConnect_Mcp {
 
 	/**
 	 * Reads the posts a query finds among those any visitor can reach: published, without a password, of a public
-	 * post type the site's search reads. Each post is read inside the loop, so the filters of the query, of the
-	 * content and of the excerpt run as on the post's own page, and a membership or paywall plugin hides from the
-	 * tools what it hides from a visitor who is not signed in.
+	 * post type that holds no page builder's templates. Each post is read inside the loop, so the filters of the
+	 * query, of the content and of the excerpt run as on the post's own page, and a membership or paywall plugin
+	 * hides from the tools what it hides from a visitor who is not signed in.
 	 *
 	 * @param array    $query The query's own arguments.
 	 * @param callable $read  Turns the loop's current post into the tool's entry.
@@ -342,7 +357,7 @@ final class AIConnect_Mcp {
 
 	/**
 	 * A query's own arguments, kept to the posts any visitor can reach: published, without a password, of a public
-	 * post type the site's search reads.
+	 * post type that holds no page builder's templates.
 	 *
 	 * @param array $query The query's own arguments.
 	 */
@@ -356,18 +371,9 @@ final class AIConnect_Mcp {
 		);
 	}
 
-	/**
-	 * The public post types a visitor's own search of the site reads. A page builder keeps its templates in a public
-	 * type that it leaves out of the search, as Elementor does, so an old pop-up is no page the chat can answer from.
-	 */
 	private static function public_types(): array {
-		$searched = get_post_types(
-			array(
-				'public'              => true,
-				'exclude_from_search' => false,
-			)
-		);
-		return array_values( array_diff( $searched, array( 'attachment' ) ) );
+		$public = get_post_types( array( 'public' => true ) );
+		return array_values( array_diff( $public, array( 'attachment' ), self::BUILDER_TEMPLATES ) );
 	}
 
 	private static function summary( WP_Post $post ): array {

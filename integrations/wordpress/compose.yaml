@@ -1,8 +1,8 @@
 # WordPress with the AI Connect plugin, for its end to end test (scripts/e2e.sh) at http://localhost:5046.
 # The plugin folder is mounted read only, so the site runs the working copy, with e2e/members-only.php as a must
 # use plugin that hides the posts tagged members from visitors who are not signed in, e2e/hidden-prices.php as one
-# that hides the price of two WooCommerce products, and e2e/page-templates.php as one that keeps a page builder's
-# templates.
+# that hides the price of two WooCommerce products, and e2e/page-templates.php as one that registers Elementor's
+# templates and an FAQ plugin's entries.
 name: aiconnect-wordpress
 
 services:

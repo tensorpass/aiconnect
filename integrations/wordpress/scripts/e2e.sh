@@ -34,9 +34,11 @@ wp post create --post_type=post --post_status=publish --post_title='Cold proofin
   --post_content='<!-- wp:paragraph --><p>Proof the dough at 4 degrees for 14 hours.</p><!-- /wp:paragraph -->'
 wp post create --post_type=post --post_status=draft --post_title='Draft about rye bread' \
   --post_content='This draft stays out of the tools.'
-# A template of e2e/page-templates.php, as a page builder saves an old pop-up.
-wp post create --post_type=e2e_template --post_status=publish --post_title='Pop-up, summer 2024' \
+# An old pop-up, as Elementor saves it, and an FAQ entry, as an FAQ plugin keeps it, of e2e/page-templates.php.
+wp post create --post_type=elementor_library --post_status=publish --post_title='Pop-up, summer 2024' \
   --post_content='<h2>Summer offer</h2><p>This week only: a baguette workshop for $12.</p>'
+wp post create --post_type=e2e_faq --post_status=publish --post_title='Can I bring my own banneton?' \
+  --post_content='<p>Yes, bring your own banneton to any class.</p>'
 # A straight apostrophe in the title, which WordPress turns into the entity &#8217;.
 wp post create --post_type=post --post_status=publish --post_title="Don't rush the proof" \
   --post_content='<!-- wp:paragraph --><p>Autolyse the flour and water for an hour before you add salt.</p><!-- /wp:paragraph -->'
