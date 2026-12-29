@@ -71,14 +71,14 @@ test.describe('a visitor signed in to nothing', () => {
     await playFreeAnswers(context, { left: 3 });
     await asVisitorBrowser(page);
     await page.goto(`/?module=inline&siteKey=${SITE_KEY}`);
-    await expect(page.locator('.aic-free-intro')).toHaveText(
-      'This site answers your first few questions for free, with no sign in. Free AI models write the answers, and '
-      + 'their providers may use your question for training.');
+    await expect(page.locator('.aic-free-intro')).toHaveText('Ask here with no sign in. Free answers depend on '
+      + 'availability. Free AI models write them, and their providers may use your question for training.');
     await shot(page, 'empty');
     await useTheFreeAnswers(page);
 
     const invitation = page.locator('.aic-invite');
     await expect(invitation).toContainText('Keep the conversation going');
+    await expect(invitation).toHaveAccessibleName('Keep the conversation going');
     await expect(invitation.locator('button, a').first())
       .toHaveText('Continue with TensorPassFree answers when available');
     await expect(invitation.getByRole('button', { name: 'Continue with OpenRouter' })).toBeVisible();
@@ -100,6 +100,10 @@ test.describe('a visitor signed in to nothing', () => {
     await page.goto(`/?module=inline&siteKey=${SITE_KEY}`);
     await ask(page, 'A calm book');
     await expect(page.locator('.aic-invite')).toContainText('You have used the free answers of this site.');
+    // No answer came, so the invitation asks to keep no conversation going, and its reason line names it (#984).
+    await expect(page.locator('.aic-invite-title')).toHaveCount(0);
+    await expect(page.locator('.aic-invite')).toHaveAccessibleName(
+      'You have used the free answers of this site. Choose an account to continue.');
     await expect(page.locator('.aic-question')).toHaveCount(1);
     await expect(page.locator('.aic-error')).toHaveCount(0);
 
@@ -116,6 +120,7 @@ test.describe('a visitor signed in to nothing', () => {
     await page.goto(`/?module=inline&siteKey=${SITE_KEY}`);
     await ask(page, 'A calm book');
     await expect(page.locator('.aic-invite')).toContainText('Free answers are paused on this site for today.');
+    await expect(page.locator('.aic-invite')).not.toContainText('Keep the conversation going');
   });
 
 });
