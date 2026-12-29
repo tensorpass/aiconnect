@@ -211,7 +211,8 @@ function useRunContext(options: UseAiChatOptions, chat: ChatState, left: RefObje
 // The runs a chat starts on the connection of that moment, unless the chat left the page: a question, and the last
 // turn continued. The session is read from the client when the question is sent, so a question kept while the wallet
 // connected the site goes out as soon as the client is connected. Without a wallet or an account, a site with a site
-// key answers with TensorPass's free answers while the visitor has some left (answeringState).
+// key answers with TensorPass's free answers while the visitor has some left (answeringState). A question whose file
+// lost its data across a reload is not sent.
 function useRuns(contextOf: (connection: SendContext['connection']) => SendContext, left: RefObject<boolean>) {
   const { client } = useAiConnect();
   const send = useCallback(async (question: string | AskedQuestion) => {
@@ -221,7 +222,17 @@ function useRuns(contextOf: (connection: SendContext['connection']) => SendConte
     if (left.current || !connection || (!text && asked.attachments.length === 0)) {
       return;
     }
-    await sendQuestion({ ...asked, text }, contextOf(connection));
+    const context = contextOf(connection);
+    // A file of a conversation taken back after a reload keeps its name and size without its data
+    // (savedConversation.ts), so a question asked again with it would reach the model without the file. The hook asks
+    // nothing, and its `error` asks the visitor to attach the file again.
+    const emptied = asked.attachments.find((file) => file.part.url === '');
+    if (emptied) {
+      context.setFailure({ text: context.copy.attachUnreadable.replaceAll('{name}', emptied.name), code: null,
+        cause: null });
+      return;
+    }
+    await sendQuestion({ ...asked, text }, context);
   }, [client, contextOf, left]);
   const continueLast = useCallback(async () => {
     const connection = answeringState(client.state);

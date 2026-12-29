@@ -9,7 +9,9 @@ import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import { builtInFailureMessages } from './messages.ts';
 import { SAVED_CONVERSATION_LIMIT, conversationKey } from './savedConversation.ts';
 import type { UseAiChatOptions } from './useAiChat.ts';
-import { answer, cells, connect, runCleanups, useModuleCells as moduleCells } from './chatHook.testing.ts';
+import {
+  answer, cells, connect, runCleanups, useAiChat as hookChat, useModuleCells as moduleCells,
+} from './chatHook.testing.ts';
 
 const BOOKS = 'You answer about books.';
 const SHOP = conversationKey({ variant: 'hook', system: BOOKS });
@@ -432,4 +434,50 @@ test('storage truncation over SAVED_CONVERSATION_LIMIT never restores an orphan 
   const reloaded = await mount(over.session, options, 'en');
   assert.equal(reloaded.chat.failure, null);
   assert.equal(reloaded.chat.turns.some((turn) => turn.question === 'Huge stopped answer'), false);
+});
+
+// A site on `useAiChat` itself, not the modules, retries a restored failed turn as the README says:
+// `dropFailedTurn()`, then `send` with the turn's question and files. After a reload those files hold no data, so
+// the hook asks nothing and its `error` asks the visitor to attach the file again, rather than sending an empty image.
+test('a direct useAiChat retry after reload sends no file without its data and asks for it again', async (t) => {
+  openTab(t);
+  const options: UseAiChatOptions = { system: BOOKS };
+  const { session, requests } = preToolSession(() => {
+    throw walletError('answer_stopped', 'hook-retry-stop');
+  });
+  const renderHook = () => {
+    runCleanups();
+    cells.cursor = 0;
+    cells.effects = [];
+    const chat = hookChat(options);
+    for (const effect of cells.effects) {
+      const cleanup = effect();
+      if (typeof cleanup === 'function') {
+        cells.cleanups.push(cleanup as () => void);
+      }
+    }
+    return chat;
+  };
+  const load = async () => {
+    connect(session, { reads: { image: true, pdf: false } });
+    renderHook();
+    await settle();
+    return renderHook();
+  };
+  await (await load()).send({ text: 'What book is this?', attachments: [COVER] });
+  renderHook();
+  const reloaded = await load();
+  const last = reloaded.turns.at(-1);
+  assert.equal(last?.failed, true);
+  assert.equal(last?.attachments?.[0]?.part.url, '');
+
+  reloaded.dropFailedTurn();
+  await reloaded.send({ text: last?.question ?? '', attachments: last?.attachments ?? [] });
+  const retried = renderHook();
+  const images = requests.flatMap(({ messages }) => messages.flatMap(({ content }) => (
+    Array.isArray(content) ? content.filter((part) => part.type === 'image') : [])));
+  assert.deepEqual(images.filter((part) => part.type === 'image' && part.url === ''), []);
+  assert.equal(requests.length, 1);
+  assert.equal(retried.error, 'Your browser could not read cover.png. Attach it again, or choose another file.');
+  assert.equal(retried.busy, false);
 });
