@@ -15,6 +15,6 @@ test('a request carrying its own X-Real-IP behind a proxy that does not set it g
     { 'x-real-ip': '10.0.0.3', 'x-forwarded-for': '10.0.0.3, 203.0.113.7' },
     { 'x-real-ip': '10.0.0.4', 'x-forwarded-for': '10.0.0.4,203.0.113.7' },
   ];
-  const answers = requests.map((headers) => take(visitorAddress(new Headers(headers)), 1_000));
+  const answers = requests.map((headers) => take(visitorAddress(new globalThis.Headers(headers)), 1_000));
   assert.deepEqual(answers.map((answer) => answer.ok), [true, true, true, false]);
 });
