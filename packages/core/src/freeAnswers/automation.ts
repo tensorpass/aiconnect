@@ -22,8 +22,10 @@ export function looksAutomated(nav: Navigator | undefined = globalThis.navigator
 }
 
 // The events a person's hand gives the page: a key, a paste, a drop, text typed or dictated, a tap or a click. The
-// browser marks them trusted, and a script that only sets the field and calls the chat gives none.
-const HAND_EVENTS = ['keydown', 'input', 'paste', 'drop', 'pointerdown'];
+// browser marks them trusted, and a script that only sets the field and calls the chat gives none. A screen reader can
+// press a button through the browser's accessibility service, which in Firefox and in Safari's engine gives a click
+// with no pointerdown before it.
+const HAND_EVENTS = ['keydown', 'input', 'paste', 'drop', 'pointerdown', 'click'];
 
 let handSeen = false;
 let watching = false;
@@ -51,5 +53,12 @@ export function watchHand(): void {
   HAND_EVENTS.forEach((name) => root.addEventListener(name, seen, { capture: true, passive: true }));
 }
 
+// A hand that came before the watch, such as the click on which a site opens its chat: the browser counts the trusted
+// events of a page from its start. Safari before 26.2 keeps no such count, so there the watch alone tells.
+const handCounted = (): boolean => {
+  const { eventCounts }: Partial<Performance> = performance;
+  return HAND_EVENTS.some((name) => (eventCounts?.get(name) ?? 0) > 0);
+};
+
 /** Whether a person typed, pasted, dropped, tapped or clicked on the page since it loaded. */
-export const handSeenOnPage = (): boolean => handSeen;
+export const handSeenOnPage = (): boolean => handSeen || handCounted();
