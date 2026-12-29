@@ -1,7 +1,8 @@
 // TensorPass's free answers on a site with its site key, the gateway played: a visitor signed in to nothing gets
 // the free answers with the count left under each, then the invitation to sign in, TensorPass first; a page opened
-// later shows the invitation at once; free answers that end in the middle of an answer show the invitation alone,
-// and the answer ends once the visitor signs in; a site without a key keeps the connection step; a page that loads
+// later shows the invitation at once; the account picked there goes on with the conversation on a new page; free
+// answers that end in the middle of an answer show the invitation alone, and the answer ends once the visitor signs
+// in; a site without a key keeps the connection step; a page that loads
 // its chat on the visitor's click answers the question of that click; a browser a program drives gets no free answer;
 // and a TensorPass account whose week of free answers is used gets the plans.
 
@@ -137,6 +138,22 @@ test.describe('a visitor whose free answers ended', () => {
     await expect(page.locator('.aic-invite')).toContainText('Keep the conversation going');
     await shot(page, 'reloaded');
   });
+
+  test('the account picked under the invitation goes on with the conversation where the sign in replaces the page',
+    async ({ page, context }) => {
+      await playGateway(context, { active: true, signIn: true });
+      await playFreeAnswers(context, { left: 3 });
+      await asVisitorBrowser(page);
+      // A browser that opens no popup.
+      await page.addInitScript(() => Object.assign(window, { open: () => null }));
+      await page.goto(`/?module=inline&siteKey=${SITE_KEY}`);
+      await useTheFreeAnswers(page);
+      const nextPage = page.waitForEvent('domcontentloaded');
+      await page.locator('.aic-invite').getByRole('button', { name: /Continue with TensorPass/ }).click();
+      await nextPage;
+      await expect(page.locator('.aic-invite')).toHaveCount(0);
+      await expect(page.locator('.aic-question')).toContainText(['A calm book', 'Another one', 'And a last one']);
+    });
 });
 
 test.describe('a visitor whose last free answer still streams', () => {
