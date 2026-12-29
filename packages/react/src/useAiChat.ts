@@ -193,7 +193,8 @@ function useRunContext(options: UseAiChatOptions, chat: ChatState, left: RefObje
       transcript: transcriptRef, turns: latestTurnsRef, turnStarts: turnStartsRef, keep, restarts: restartsRef,
       running: runningRef, setTurns, setFailure, setBusy, copy: moduleMessages, locale,
       failures: { client, messages: failureMessages }, ...(conversation && { conversationId: conversation }) };
-  }, [client, locale, tools, guards, foreignAddresses, toolImages, approval, moduleMessages, failureMessages, left, keep,
+  }, [client, locale, tools, guards, foreignAddresses, toolImages, approval, moduleMessages, failureMessages, left,
+    keep,
     conversationId, transcriptRef, latestTurnsRef, turnStartsRef, restartsRef, runningRef, activeGuardRef,
     approvalMemoryRef, setGuard, setTurns, setFailure, setBusy]);
 }
