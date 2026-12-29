@@ -180,16 +180,16 @@ test('a long tool argument is cut by characters, so an emoji at the cut stays wh
   }));
   // `query ` and 52 letters put the emoji across the cut in UTF-16 units.
   const cut = draw(`${'a'.repeat(52)}🎉🎉🎉 gifts`);
-  const args = /<span class="aic-tool-args">([^<]*)<\/span>/.exec(cut)?.[1] ?? '';
+  const args = /<span class="aic-tool-args">([^<]*)<br\/>/.exec(cut)?.[1] ?? '';
   assert.equal(args, `query ${'a'.repeat(52)}🎉…`, cut);
   assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])/.test(args), args);
   // `query ` and 54 emoji make 60 characters, which fit, and one emoji more is cut to 59 and the ellipsis.
-  assert.ok(draw('🎉'.repeat(54)).includes(`>query ${'🎉'.repeat(54)}</span>`));
+  assert.ok(draw('🎉'.repeat(54)).includes(`>query ${'🎉'.repeat(54)}<br/>`));
   for (const count of [55, 60, 5000]) {
-    assert.ok(draw('🎉'.repeat(count)).includes(`>query ${'🎉'.repeat(53)}…</span>`), `${count} emoji`);
+    assert.ok(draw('🎉'.repeat(count)).includes(`>query ${'🎉'.repeat(53)}…<br/>`), `${count} emoji`);
   }
   const short = draw('calm reads 📚');
-  assert.ok(short.includes('<span class="aic-tool-args">query calm reads 📚</span>'), short);
+  assert.ok(short.includes('<span class="aic-tool-args">query calm reads 📚<br/></span>'), short);
 });
 
 test('a call whose outcome is unknown shows as stopped, and only a call that failed says so', () => {
@@ -219,7 +219,7 @@ test('finished calls of an ended answer fold into one line, and a failed, approv
       locale, children: createElement(parts.ToolActivityList, { tools: shown, live }),
     }),
   );
-  const namesOf = (html: string) => [...html.matchAll(/<code[^>]*>([^<]*)<\/code>/g)].map((match) => match[1]);
+  const namesOf = (html: string) => [...html.matchAll(/<code[^>]*>([^<]*)<br\/><\/code>/g)].map((match) => match[1]);
 
   assert.ok(!draw(true).includes('<details>'), 'no call folds while the answer comes');
   assert.deepEqual(namesOf(draw(true)), tools.map((activity) => activity.call.name));

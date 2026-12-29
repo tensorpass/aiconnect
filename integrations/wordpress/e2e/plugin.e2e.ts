@@ -331,6 +331,17 @@ test('a search finds the pages with some of its words, and a long page\'s passag
   await client.close();
 });
 
+// The search for some of a query's words read 10 posts for each word, the ones whose title holds it and then the
+// newest, so it missed an older post that holds three of the words in its text and gave newer ones that hold one.
+test('a search puts first the post with the most of its words, when more than 10 posts hold each word', async () => {
+  const client = await mcpClient();
+  const [post] = JSON.parse(toolText(
+    await client.callTool({ name: 'search_posts', arguments: { query: 'waterproof leather boots size 38' } }),
+  ));
+  expect(post.title).toBe('Alpine walker');
+  await client.close();
+});
+
 // Burmese, Hindi, Bengali, Tamil and Thai write their vowels as combining marks, and the search cut each word at its
 // marks, so a Burmese query of three words, two of them on the page, found nothing.
 test('a search keeps the combining marks of a word, so a Burmese query finds a page with two words', async () => {

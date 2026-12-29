@@ -50,22 +50,27 @@ function argumentSummary(args: Record<string, unknown>): string {
 
 const STATUS_WORD = { running: 'toolRunning', stopped: 'toolStopped', done: 'toolDone' } as const;
 
+// Each part but the last ends with a <br> that draws nothing, so a screen reader does not join the parts into one word.
+// A space between them would not reach it, since the row is a flex box. The keys have React draw a part anew once its
+// words change: beside the <br> it could not change them on a page the browser translated.
 function ToolRow({ activity, label, live }: { activity: Activity; label?: string; live: boolean }) {
   const { moduleMessages } = useModuleCopy();
   const status = statusOf(activity, live);
   const summary = argumentSummary(activity.call.arguments);
   const approved = activity.approval?.status === 'approved';
   const unknown = approved && status === 'stopped';
+  const approvedWord = unknown ? moduleMessages.toolStopped : moduleMessages.approvalApproved;
   return (
     <li className="aic-tool" data-status={status}>
       <span className="aic-tool-light" aria-hidden="true">{status === 'done' ? <CheckIcon /> : null}</span>
-      {label ? <span className="aic-tool-label">{label}</span> : (
-        <code className="aic-tool-name">{activity.call.name}</code>
+      {label ? <span key={`label ${label}`} className="aic-tool-label">{label}<br /></span> : (
+        <code key={`name ${activity.call.name}`} className="aic-tool-name">{activity.call.name}<br /></code>
       )}
-      {summary ? <span className="aic-tool-args">{summary}</span> : null}
+      {summary ? <span key={`args ${summary}`} className="aic-tool-args">{summary}<br /></span> : null}
       {approved ? (
-        <span className="aic-tool-approved">
-          {unknown ? moduleMessages.toolStopped : moduleMessages.approvalApproved}
+        <span key={`approved ${approvedWord}`} className="aic-tool-approved">
+          {approvedWord}
+          {unknown ? null : <br />}
         </span>
       ) : null}
       {status === 'failed' ? <span className="aic-tool-failed">{moduleMessages.toolFailed}</span> : null}

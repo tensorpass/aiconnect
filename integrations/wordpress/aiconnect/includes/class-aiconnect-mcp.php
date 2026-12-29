@@ -30,6 +30,10 @@ final class AIConnect_Mcp {
 	const MAX_WORDS      = 8;
 	const MIN_WORD       = 3;
 	const PASSAGE_LENGTH = 400;
+	// The posts a search for any of the words reads for each word. WordPress lists first the posts whose title holds
+	// the word, then the newest, so an older post that holds most of the words in its text alone comes after the
+	// first 10 for each word on many shops. 300 for each of MAX_WORDS words is 2,400 ids at most for one search.
+	const WORD_POSTS = 300;
 	// How far before a word the passage looks for the start of its sentence, and how far around it the passage
 	// counts the other words of the query.
 	const PASSAGE_LEAD = 200;
@@ -291,7 +295,7 @@ final class AIConnect_Mcp {
 			self::reachable(
 				array(
 					's'              => $word,
-					'posts_per_page' => self::MAX_RESULTS,
+					'posts_per_page' => self::WORD_POSTS,
 					'fields'         => 'ids',
 				)
 			)

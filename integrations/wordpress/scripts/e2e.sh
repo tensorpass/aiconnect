@@ -57,6 +57,14 @@ wp post create --post_type=page --post_status=publish --post_title='Class questi
 # A page in Burmese, whose vowels are combining marks, that holds two of the three words of a query.
 wp post create --post_type=page --post_status=publish --post_title='အတန်း မေးခွန်းများ' \
   --post_content='<!-- wp:paragraph --><p>အတန်း မစမီ ၄၈ နာရီအလို ပယ်ဖျက်ပါက ငွေအပြည့် ပြန်အမ်းပါမည်။</p><!-- /wp:paragraph -->'
+# An older post that holds three words of a query in its text, and 10 newer posts for each of those words alone.
+wp post create --post_type=post --post_status=publish --post_date='2024-03-01 10:00:00' --post_title='Alpine walker' \
+  --post_content='<!-- wp:paragraph --><p>Our waterproof leather boots for mountain walks.</p><!-- /wp:paragraph -->'
+wp eval 'foreach ( range( 1, 10 ) as $n ) {
+  foreach ( array( "Rubber boots" => "For the garden.", "Leather belt" => "With a steel buckle.", "Waterproof jacket" => "With a hood." ) as $title => $text ) {
+    wp_insert_post( array( "post_title" => "$title $n", "post_content" => $text, "post_status" => "publish" ) );
+  }
+}'
 wp post create --post_type=page --post_status=publish --post_name=ask --post_title='Ask the club' \
   --post_content='[aiconnect_chat variant="inline" heading="Ask the club"]'
 wp post create --post_type=page --post_status=publish --post_name=ask-block --post_title='Ask with the block' \
