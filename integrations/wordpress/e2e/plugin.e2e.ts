@@ -201,6 +201,8 @@ test('the block writes the chat with the site\'s MCP server, return page and dev
   await expect(element).toHaveAttribute('dev-id', DEV_ID);
   await expect(page.getByRole('button', { name: 'Ask the club', exact: true })).toBeVisible();
   await expect(page.locator('script[src*="aiconnect-elements.js"]')).toHaveAttribute('defer', '');
+  // LiteSpeed Cache leaves a script with this attribute in the plugin's folder, beside the parts it loads.
+  await expect(page.locator('script[src*="aiconnect-elements.js"]')).toHaveAttribute('data-no-optimize', '1');
 });
 
 test('the chat names the user signed in to the site by a hash, and says when nobody is', async ({ page }) => {
@@ -326,6 +328,17 @@ test('a search finds the pages with some of its words, and a long page\'s passag
   expect((await search('refund'))[0].title).toBe('Class questions');
   const none = await client.callTool({ name: 'search_posts', arguments: { query: 'croissant lamination' } });
   expect(toolText(none)).toBe('No post or page matches "croissant lamination". Try other words.');
+  await client.close();
+});
+
+// The search for some of a query's words read 10 posts for each word, the ones whose title holds it and then the
+// newest, so it missed an older post that holds three of the words in its text and gave newer ones that hold one.
+test('a search puts first the post with the most of its words, when more than 10 posts hold each word', async () => {
+  const client = await mcpClient();
+  const [post] = JSON.parse(toolText(
+    await client.callTool({ name: 'search_posts', arguments: { query: 'waterproof leather boots size 38' } }),
+  ));
+  expect(post.title).toBe('Alpine walker');
   await client.close();
 });
 

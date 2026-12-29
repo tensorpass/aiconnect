@@ -92,6 +92,27 @@ test('an error has Anthropic\'s shape and type for its status, and a stream repo
   });
 });
 
+test('an error carries the stable wallet failure code in Anthropic\'s details', () => {
+  const failures = [
+    [429, 'rate_limit_error', 'free_week_used'],
+    [429, 'rate_limit_error', 'account_no_credit'],
+    [503, 'api_error', 'provider_down'],
+  ] as const;
+  for (const [status, type, code] of failures) {
+    const error = new WalletRequestError('No account answers', status, undefined, code);
+    assert.deepEqual(anthropicMessages.error(error), {
+      type: 'error', error: { type, message: 'No account answers', details: { error_code: code } },
+    });
+  }
+  const interrupted = new WalletRequestError('Provider stopped', 503, undefined, 'provider_down');
+  assert.deepEqual(anthropicMessages.streamError?.(interrupted), {
+    event: 'error',
+    data: { type: 'error', error: {
+      type: 'api_error', message: 'Provider stopped', details: { error_code: 'provider_down' },
+    } },
+  });
+});
+
 test('a thread created is read as the request it holds, and one continued gets the 404 of a thread not found', () => {
   assert.deepEqual(read({ messages: QUESTION, thread: { type: 'create' } }), read({ messages: QUESTION }));
   const continued = { messages: QUESTION, thread: { type: 'continue', previous_message_id: 'msg_1' } };

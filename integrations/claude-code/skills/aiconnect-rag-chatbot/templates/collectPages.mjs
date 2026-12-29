@@ -267,18 +267,33 @@ export function isNoindex(document, headers) {
   return false;
 }
 
-async function sitemapUrls(sitemapUrl) {
+async function fetchSitemap(sitemapUrl) {
   const response = await fetch(sitemapUrl);
   if (!response.ok) {
     throw new Error(`The sitemap answered ${response.status}: ${sitemapUrl}`);
   }
-  const xml = await response.text();
+  return response.text();
+}
+
+// The addresses a sitemap lists. An index lists its sitemaps at the live site's address, as next-sitemap writes it, so
+// each is read from the host the index came from, as each page is read from `origin`, and once. One that host does not
+// serve, such as the sitemap of another app, is read from the address the index gives.
+async function sitemapUrls(sitemapUrl, read = new Set([new URL(sitemapUrl).href])) {
+  const xml = await fetchSitemap(sitemapUrl);
   const locations = [...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)].map((match) => decodeEntities(match[1]));
-  if (/<sitemapindex\b/i.test(xml)) {
-    const nested = await Promise.all(locations.map(sitemapUrls));
-    return nested.flat();
+  if (!/<sitemapindex\b/i.test(xml)) {
+    return locations;
   }
-  return locations;
+  const nested = await Promise.all(locations.map((location) => {
+    const { pathname, search } = new URL(location);
+    const copy = new URL(pathname + search, sitemapUrl).href;
+    if (read.has(copy)) {
+      return [];
+    }
+    read.add(copy);
+    return sitemapUrls(copy, read).catch(() => sitemapUrls(location, read));
+  }));
+  return [...new Set(nested.flat())];
 }
 
 // A path as a person writes it, since a sitemap percent-encodes the letters outside ASCII, in either case.

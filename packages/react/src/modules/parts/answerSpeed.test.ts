@@ -64,6 +64,20 @@ test('a table of 2,000 rows and a quotation of 2,000 lines are read in a few mil
   assert.ok(readTime(Array.from({ length: 2000 }, (_, index) => `> line ${index}`).join('\n')) < 100);
 });
 
+// A line under a list item that may open a quotation or a table reads the lines after it only while they can belong to
+// that block. Read to the end of the step from each such line, a step of 16,000 lines that each hold a pipe took 41 s.
+test('a step of 4,000 lines that hold a pipe or a quotation mark is read in a few milliseconds', () => {
+  const texts = [
+    `1. a\n${'   a | b\n'.repeat(4000)}`,
+    `1. a\n${'   | a |\n   |---|---|\n'.repeat(2000)}`,
+    `> > > > 1. a\n${'> > > >    > q\n'.repeat(4000)}`,
+  ];
+  for (const text of texts) {
+    const time = readTime(text);
+    assert.ok(time < 100, `${JSON.stringify(text.slice(0, 12))}: ${time.toFixed(2)} ms per reading`);
+  }
+});
+
 // A heading's closing run is read back from the end of its line: a pattern that tried every split of a run of
 // spaces between the words and the end took 6 to 10 s on the first of these lines.
 test('a heading line of 16,000 characters of spaces or hashes is read in a few milliseconds', () => {

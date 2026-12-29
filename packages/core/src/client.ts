@@ -380,7 +380,15 @@ export class AiConnect {
 
   private adopt(wallet: WalletProvider): WalletProvider {
     this.foundWallet = wallet;
-    wallet.onLink((link) => this.apply(wallet, link));
+    wallet.onLink((link) => {
+      // A wallet the visitor is still setting up says the site is not connected yet, while the connect it is
+      // about to answer is still open. That notice must not take the connect window back to the disconnected
+      // step: the connect's own answer, a decline or a closed wallet window ends the wait.
+      if (!link.connected && this.walletState?.status === 'connecting') {
+        return;
+      }
+      this.apply(wallet, link);
+    });
     return wallet;
   }
 

@@ -36,6 +36,21 @@ final class AIConnect_Script {
 	}
 
 	/**
+	 * Marks the script's tag with data-no-optimize, which LiteSpeed Cache reads as "leave this script as it is". The
+	 * script loads aiconnect-mcp.js and its other parts from the folder it is served from, so the copy LiteSpeed's JS
+	 * Minify writes to its own folder loaded none of them, and every question to the site's tools failed. The minifier
+	 * also took the space out of the launcher's viewBox, which then drew an empty circle.
+	 *
+	 * @param array $attributes The attributes of a script tag WordPress prints.
+	 */
+	public static function keep_unoptimized( array $attributes ): array {
+		if ( self::HANDLE . '-js' === ( $attributes['id'] ?? '' ) ) {
+			$attributes['data-no-optimize'] = '1';
+		}
+		return $attributes;
+	}
+
+	/**
 	 * The address the OpenRouter and TensorPass sign in windows come back to, on the site's own origin.
 	 */
 	public static function sign_in_page(): string {

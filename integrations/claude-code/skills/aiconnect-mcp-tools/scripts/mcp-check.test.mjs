@@ -1,6 +1,6 @@
 // The check of an MCP server, run as a site owner runs it, against a server whose one tool refuses every call: a
 // sample call and a call of a calls file that names no "expect" read as not tested, and a call that expects the error
-// passes.
+// passes. A tool of the official Python SDK that finds nothing reads as empty, as the model reads it.
 
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -29,12 +29,13 @@ const RESULTS = {
   'tools/call': { content: [{ type: 'text', text: 'day is not a date' }], isError: true },
 };
 
-// Runs the check with `options` against a server that answers every call with the error above.
-async function check(t, options = []) {
+// Runs the check with `options` against a server that answers every call with `answer`, the error above unless named.
+async function check(t, options = [], answer = RESULTS['tools/call']) {
   const server = createServer(async (request, response) => {
     const { id, method } = JSON.parse((await request.toArray()).join(''));
     response.setHeader('Content-Type', 'application/json');
-    response.end(JSON.stringify({ jsonrpc: '2.0', id, result: RESULTS[method] ?? {} }));
+    const result = method === 'tools/call' ? answer : RESULTS[method] ?? {};
+    response.end(JSON.stringify({ jsonrpc: '2.0', id, result }));
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
@@ -69,4 +70,22 @@ test('a call of a calls file that names no expect and gets an error reads as not
   assert.match(stdout, /^NOT TESTED {2}list_events {"day":"2027-01-15"}/m);
   assert.match(stdout, /^PASS {2}list_events {"day":"soon"}/m);
   assert.equal(code, 1);
+});
+
+// The official Python SDK sends a tool typed `-> list[dict]` as text blocks and again as structuredContent.result:
+// 1.x with no block for an empty list, 2.x with the block []. The model reads {"result":[]} and [] for them.
+test('the empty list of a typed Python tool reads as empty, and a list with a book as results', async (t) => {
+  const answers = [
+    ['empty', { content: [], structuredContent: { result: [] } }],
+    ['empty', { content: [{ type: 'text', text: '[]' }], structuredContent: { result: [] } }],
+    ['results', {
+      content: [{ type: 'text', text: '{"title":"Gilead"}' }], structuredContent: { result: [{ title: 'Gilead' }] },
+    }],
+  ];
+  for (const [expect, answer] of answers) {
+    const calls = await callsFile(t, [{ tool: 'list_events', args: { day: '2027-01-15' }, expect }]);
+    const { code, stdout } = await check(t, ['--calls', calls], answer);
+    assert.match(stdout, new RegExp(`^PASS {2}list_events .* ${expect},`, 'm'), stdout);
+    assert.equal(code, 0);
+  }
 });

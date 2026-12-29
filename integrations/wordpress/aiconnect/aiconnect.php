@@ -35,6 +35,7 @@ require_once __DIR__ . '/includes/class-aiconnect-settings.php';
 require_once __DIR__ . '/includes/class-aiconnect-woocommerce.php';
 
 add_action( 'init', array( 'AIConnect_Script', 'register' ) );
+add_filter( 'wp_script_attributes', array( 'AIConnect_Script', 'keep_unoptimized' ) );
 add_action( 'init', array( 'AIConnect_Chat', 'register' ) );
 add_action( 'rest_api_init', array( 'AIConnect_Mcp', 'register_routes' ) );
 add_action( 'admin_init', array( 'AIConnect_Settings', 'register' ) );

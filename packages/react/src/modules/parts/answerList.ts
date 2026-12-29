@@ -6,9 +6,11 @@
 //
 // A line that is not an item joins an item too: right under it (a lazy continuation line in CommonMark), or after
 // a blank line when indented to the column of the item's words. After a blank line, a line indented to the words of
-// an outer item ends the lists inside it and goes on as a paragraph of that item. The columns of the open items
-// belong to the reading, which rereads a list from its first item when the stream resumes, so they are never
-// carried from a reading before.
+// an outer item ends the lists inside it and goes on as a paragraph of that item. A code block, a table, a quotation, a
+// heading or a divider indented to the words of an item goes inside that item the same way (itemAt), so the step that
+// shows a command or a table keeps it, and the lines and the items written under that step after it stay in it. The
+// columns of the open items belong to the reading, which rereads a list from its first item when the stream resumes,
+// so they are never carried from a reading before.
 
 import { inlineRuns, joinLine } from './answerInline.ts';
 import type { AnswerBlock, ListItem } from './answerMarkdown.ts';
@@ -88,8 +90,8 @@ function depthAt(open: OpenItem[], column: number): number {
 }
 
 // Adds an item to the list that ends `blocks` when that list has the same kind, else starts a list there, and
-// returns the list. A numbered list keeps the number of its first item, so the steps a code block splits go on
-// counting. A list that has no direction yet takes that of the first item with a letter. A new list written under
+// returns the list. A numbered list keeps the number of its first item, so the steps a block at the margin splits go
+// on counting. A list that has no direction yet takes that of the first item with a letter. A new list written under
 // an item reads the direction of the list around it (`around`) when no block above it in that item has one.
 function addToList(blocks: AnswerBlock[], line: ListItemLine, item: ListItem, around?: ListBlock['dir']): ListBlock {
   const last = blocks.at(-1);
@@ -129,6 +131,42 @@ export function addListItem(blocks: AnswerBlock[], open: OpenItem[], line: ListI
   return [...path.slice(0, depth), { list, item, column: line.column }];
 }
 
+/** The open item a block written under its words goes into, the column they start at, and the items open after it. */
+export interface BlockHome {
+  item: ListItem;
+  column: number;
+  open: OpenItem[];
+}
+
+/**
+ * The deepest open item whose words the indentation of `line` reaches, as CommonMark reads a block written under an
+ * item, or null when it reaches none: the block then stands at the margin and ends the lists above it. The lists
+ * inside that item close.
+ */
+export function itemAt(blocks: AnswerBlock[], open: OpenItem[], line: string): BlockHome | null {
+  const path = openIn(blocks, open);
+  const depth = depthAt(path, columnsOf(INDENT.exec(line)?.[0] ?? ''));
+  if (depth === 0) {
+    return null;
+  }
+  const { item, column } = path[depth - 1];
+  return { item, column, open: path.slice(0, depth) };
+}
+
+/**
+ * `line` without the indentation that reaches the words of an item at `column`, as a block written under that item
+ * reads it, or null when the line is indented less than that.
+ */
+export function underItem(line: string, column: number): string | null {
+  let at = 0;
+  let columns = 0;
+  while (columns < column && (line[at] === ' ' || line[at] === '\t')) {
+    columns = line[at] === '\t' ? columns + TAB_STOP - (columns % TAB_STOP) : columns + 1;
+    at += 1;
+  }
+  return columns >= column ? line.slice(at) : null;
+}
+
 /** A line that opens no block of its own, as it is read under the list items still open. */
 export interface PlainLine {
   text: string;
@@ -141,8 +179,8 @@ export interface PlainLine {
 /**
  * Adds a line that opens no block of its own to the open item it belongs to, and returns the items open after it,
  * or null when it belongs to none. Right under an item, the line joins the deepest one. After a blank line, it
- * joins the deepest item whose words its indentation reaches: on a line of its own in that item's words, or in a
- * paragraph after the lists inside that item, which it closes.
+ * joins the deepest item whose words its indentation reaches: on a line of its own in that item's words, or as a
+ * new paragraph after the blocks inside that item, closing the lists among them.
  */
 export function addItemLine(blocks: AnswerBlock[], open: OpenItem[], line: PlainLine): OpenItem[] | null {
   const path = openIn(blocks, open);
@@ -156,7 +194,8 @@ export function addItemLine(blocks: AnswerBlock[], open: OpenItem[], line: Plain
   const last = inner?.at(-1);
   if (!inner || !last) {
     joinLine(item.runs, line.above, words);
-  } else if (last.kind === 'paragraph') {
+  } else if (last.kind === 'paragraph' && !line.afterBlank) {
+    // A blank line ends a paragraph, as in CommonMark, so the line after it starts the next one.
     joinLine(last.runs, line.above, words);
   } else {
     inner.push({ kind: 'paragraph', runs: inlineRuns(words) });
