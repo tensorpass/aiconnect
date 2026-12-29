@@ -1,8 +1,9 @@
 <?php
 /**
  * The site's MCP server, at /wp-json/aiconnect/v1/mcp: the posts and pages the public can read, as two
- * tools the visitor's model calls, with the price and stock of a WooCommerce product and of its variations. It
- * speaks MCP over Streamable HTTP without sessions and answers in JSON, so it serves POST only.
+ * tools the visitor's model calls, with the price and stock of a WooCommerce product and of its variations, and the
+ * time, venue and cost of an event of The Events Calendar. It speaks MCP over Streamable HTTP without sessions and
+ * answers in JSON, so it serves POST only.
  *
  * @package AIConnect
  */
@@ -109,7 +110,7 @@ final class AIConnect_Mcp {
 				'description' => sprintf(
 					'Search the posts and pages of this site. Returns each match with its id, title, address, date and excerpt, those with every word first, then those with the most of them. A text longer than %s characters also gives passage, the part where the words appear, and passage_start, the start to give get_post to read from there. Use get_post with an id to read one in full.',
 					number_format( self::MAX_CONTENT )
-				),
+				) . AIConnect_Events::note(),
 				'inputSchema' => array(
 					'type'       => 'object',
 					'properties' => array(
@@ -133,7 +134,7 @@ final class AIConnect_Mcp {
 				'description' => sprintf(
 					'Read one post or page of this site in full, by the id search_posts returned. A text longer than %s characters comes in parts: the result then gives the length of the whole text and, until the last part, next_start, the start to give to read on.',
 					number_format( self::MAX_CONTENT )
-				) . AIConnect_WooCommerce::variations_note(),
+				) . AIConnect_WooCommerce::variations_note() . AIConnect_Events::note(),
 				'inputSchema' => array(
 					'type'       => 'object',
 					'properties' => array(
@@ -361,14 +362,20 @@ final class AIConnect_Mcp {
 	}
 
 	private static function summary( WP_Post $post ): array {
-		return array(
+		$entry = array(
 			'id'      => $post->ID,
 			// get_the_title() turns a straight apostrophe into the entity &#8217;, which wp_specialchars_decode() leaves.
 			'title'   => html_entity_decode( get_the_title( $post ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
 			'url'     => get_permalink( $post ),
 			'date'    => get_post_time( 'Y-m-d', true, $post ),
 			'excerpt' => wp_trim_words( self::plain_text( self::shown_excerpt( $post ) ), self::EXCERPT_WORDS, '…' ),
-		) + AIConnect_WooCommerce::product_fields( $post );
+		);
+		$event = AIConnect_Events::event_fields( $post );
+		if ( $event ) {
+			// The day an event's page was published reads as the day the event takes place.
+			unset( $entry['date'] );
+		}
+		return $entry + $event + AIConnect_WooCommerce::product_fields( $post );
 	}
 
 	/**

@@ -2,8 +2,8 @@
 # The plugin end to end: WordPress at http://localhost:5046 with the plugin, a post to find, a post for members
 # only, a page longer than one part of get_post, and a page per form of the chat, then the Playwright tests with the
 # built AI Wallet and pretty permalinks, then the sign in tests again with plain permalinks, then the WooCommerce tests
-# once WooCommerce and its products are in, once per stock display setting. Each run keeps its screenshots in
-# test-results/<pass>.
+# once WooCommerce and its products are in, once per stock display setting, then the event tests once The Events
+# Calendar and its events are in. Each run keeps its screenshots in test-results/<pass>.
 # The stack and its volumes are removed on exit. Needs the SDK built (npm run build) and the wallet built in
 # ../aiwallet, or AIWALLET_DIST.
 set -euo pipefail
@@ -103,3 +103,31 @@ wp wc tax create --user=admin --country=DE --rate=19 --name=VAT
 wp wc tax create --user=admin --country=FR --rate=20 --name=VAT
 WP_WOOCOMMERCE=taxes npx playwright test -c "$here/playwright.config.ts" \
   --output "$here/test-results/woocommerce-taxes" woocommerce.e2e "$@"
+
+# The Events Calendar 6.17.5.1, the last version that runs on the WordPress 6.8 of compose.yaml, with an event at a
+# venue, one that lasts whole days, and one with no end at a venue whose page is a draft. WooCommerce is turned off,
+# since the two together pass the 128 MB of memory of the cli service.
+wp plugin deactivate woocommerce
+wp plugin install the-events-calendar --version=6.17.5.1 --activate
+wp eval '
+  $venue = fn( $name, $address ) => tribe_create_venue( array(
+    "Venue" => $name, "Address" => $address, "City" => "Bristol", "Country" => "United Kingdom", "post_status" => "publish",
+  ) );
+  $event = fn( $event ) => tribe_events()->set_args( $event + array( "status" => "publish" ) )->create();
+  $loft  = $venue( "Quay Loft", "3 Quay Street" );
+  $event( array(
+    "title" => "Harbour Jazz Night", "description" => "Live jazz with the Quay Quartet.",
+    "start_date" => "2031-01-22 19:30:00", "end_date" => "2031-01-22 22:30:00", "timezone" => "Europe/London",
+    "venue" => $venue( "Harbour Hall", "12 Quay Street" ), "cost" => "15", "currency_symbol" => "£",
+  ) );
+  $event( array(
+    "title" => "Harbour Jazz Weekend", "all_day" => true,
+    "start_date" => "2031-07-11", "end_date" => "2031-07-13", "timezone" => "Europe/London",
+  ) );
+  $event( array(
+    "title" => "Harbour Jazz Jam", "venue" => $loft, "cost" => "0",
+    "start_date" => "2031-03-05 20:00:00", "end_date" => "2031-03-05 20:00:00", "timezone" => "Asia/Dubai",
+  ) );
+  wp_update_post( array( "ID" => $loft, "post_status" => "draft" ) );
+'
+WP_EVENTS=1 npx playwright test -c "$here/playwright.config.ts" --output "$here/test-results/events" events.e2e "$@"
