@@ -77,6 +77,9 @@ function smallestArguments(tool) {
   return args;
 }
 
+// What a tool that found nothing answers. The last two are an empty typed list and dict of the Python SDK 1.x.
+const EMPTY = new Set(['', '[]', '{}', '{"result":[]}', '{"result":{}}']);
+
 function outcomeOf(answer) {
   if (answer.status >= 500 || (answer.error && !answer.isError)) {
     return 'failure';
@@ -84,8 +87,7 @@ function outcomeOf(answer) {
   if (answer.isError) {
     return 'error';
   }
-  const trimmed = answer.text.trim();
-  return trimmed === '[]' || trimmed === '{}' || trimmed === '' ? 'empty' : 'results';
+  return EMPTY.has(answer.text.trim()) ? 'empty' : 'results';
 }
 
 async function runCall(client, call) {
