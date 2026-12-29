@@ -11,13 +11,13 @@ export interface ConnectButtonProps {
 }
 
 export function ConnectButton({ className }: ConnectButtonProps) {
-  const { state, moduleMessages, messages, openPicker } = useAiConnect();
+  const { state, locale, moduleMessages, messages, openPicker } = useAiConnect();
   if (state.status === 'connected') {
     return null;
   }
   const classes = className ? `aic-connect-button ${className}` : 'aic-connect-button';
   return (
-    <button type="button" className={classes} dir={messages.dir} onClick={openPicker}>
+    <button type="button" className={classes} dir={messages.dir} lang={locale} onClick={openPicker}>
       <BrandMark className="aic-connect-mark" />
       {moduleMessages.connect}
     </button>

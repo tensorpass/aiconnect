@@ -14,9 +14,10 @@ export interface LauncherProps {
 }
 
 export function Launcher({ label, open, controls, onClick, launcherRef }: LauncherProps) {
-  const { moduleMessages, state } = useAiConnect();
+  const { locale, moduleMessages, state } = useAiConnect();
   return (
-    <button ref={launcherRef} type="button" className="aic-launcher" dir={moduleMessages.dir} aria-expanded={open}
+    <button ref={launcherRef} type="button" className="aic-launcher" dir={moduleMessages.dir} lang={locale}
+      aria-expanded={open}
       aria-controls={controls} data-connected={state.status === 'connected' || undefined} onClick={onClick}>
       <BrandMark className="aic-launcher-mark" />
       {label}

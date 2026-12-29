@@ -19,9 +19,10 @@ export interface StandIn {
   remove(): void;
 }
 
-function copyOf(element: HTMLElement): LauncherMessages {
+function copyOf(element: HTMLElement): [string, LauncherMessages] {
   const locale = element.getAttribute('locale') ?? 'en';
-  return builtInLauncherMessages[spokenLanguage(locale, builtInLauncherMessages) ?? 'en'];
+  const language = spokenLanguage(locale, builtInLauncherMessages) ?? 'en';
+  return [language, builtInLauncherMessages[language]];
 }
 
 function labelOf(element: HTMLElement, variant: string, copy: LauncherMessages): string {
@@ -42,11 +43,12 @@ function halo(): HTMLSpanElement {
 }
 
 function buttonFor(element: HTMLElement, variant: string): HTMLButtonElement {
-  const copy = copyOf(element);
+  const [language, copy] = copyOf(element);
   const label = labelOf(element, variant, copy);
   const button = document.createElement('button');
   button.type = 'button';
   button.dir = copy.dir;
+  button.lang = language;
   button.setAttribute('aria-expanded', 'false');
   if (variant === 'popup') {
     button.className = 'aic-fab';
