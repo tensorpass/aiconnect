@@ -266,7 +266,7 @@ With the Web Components, one script tag adds every module to a page, and no buil
   system="You answer questions about this site."></aiconnect-chat>
 ```
 
-To self-host instead, serve `dist/aiconnect-elements.js` from the npm package `@tensorpass/aiconnect-elements` with your site's files and point the script tag at it, for example `src="/aiconnect-elements.js"`. A page whose elements name an MCP server also needs `dist/aiconnect-mcp.js` of the same release in the same folder, since the script loads it there on the first question. When that folder is on another host than the page, its server must send the `Access-Control-Allow-Origin` header with the file, as jsDelivr does, or each question fails. Version 0.1.30 weighs 760 KB on jsDelivr, about 225 KB with gzip, measured on 29 December 2026. A page with a tight script budget can load `aiconnect-loader.js` first. This file, under 10 KB and about 4 KB with gzip, draws the chat's button and loads the full script when the visitor points at the button or presses it. The [Web Components guide](https://tensorpass.app/docs/modules/web-components) lists every attribute.
+To self-host instead, serve `dist/aiconnect-elements.js` from the npm package `@tensorpass/aiconnect-elements` with your site's files and point the script tag at it, for example `src="/aiconnect-elements.js"`. A page whose elements name an MCP server also needs `dist/aiconnect-mcp.js` of the same release in the same folder, since the script loads it there on the first question. A page that takes attachments needs `dist/aiconnect-pdf.js`, `dist/aiconnect-pdf-decoders.js`, `dist/aiconnect-pdf-character-maps.js` and `dist/aiconnect-pcm-worklet.js` there as well. When that folder is on another host than the page, its server must send the `Access-Control-Allow-Origin` header with the file, as jsDelivr does, or each question fails. Version 0.1.30 weighs 760 KB on jsDelivr, about 225 KB with gzip, measured on 29 December 2026. A page with a tight script budget can load `aiconnect-loader.js` first. This file, under 10 KB and about 4 KB with gzip, draws the chat's button and loads the full script when the visitor points at the button or presses it. The [Web Components guide](https://tensorpass.app/docs/modules/web-components) lists every attribute.
 
 When your site's data should answer, add your MCP server's address as `mcp` on each element:
 
@@ -844,6 +844,8 @@ script-src 'self' https://cdn.jsdelivr.net
 ```
 
 The files the Web Components script loads later from beside itself, such as its copy of pdf.js for an attached PDF, come from the same origin. A site that hosts these files with its own needs no script origin beyond `'self'`.
+
+A PDF scanned as fax, JBIG2 or JPEG 2000 is decoded with WebAssembly for a model that does not read PDFs, so a site that takes attachments also adds `'wasm-unsafe-eval'` to `script-src`. Without it the scanned pages of such a PDF are left out, and the chat says that a page was not sent.
 
 A site that bundles the npm packages, such as a React site, bundles the MCP client too. Zod, the client's schema library, tries `new Function('')`, so under a policy without `'unsafe-eval'`, such as `script-src 'self'`, the browser reports a violation on the first question to an MCP server or before it, and the chat still answers. With Zod 4.4 or later, a script file with this line, loaded before the site's bundle, stops the report. It also turns off the faster parsers of the site's own Zod:
 
