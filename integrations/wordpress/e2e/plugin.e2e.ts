@@ -342,6 +342,20 @@ test('a search puts first the post with the most of its words, when more than 10
   await client.close();
 });
 
+// get_post gave the words of a link without its address, and the chat's answer may link only to an address a tool
+// gave as a field, so it named a page's booking button and could not link to it.
+test('get_post gives the links of a page with their words, http, https and mailto alone', async () => {
+  const client = await mcpClient();
+  const [page] = JSON.parse(toolText(await client.callTool({ name: 'search_posts', arguments: { query: 'first visit' } })));
+  const read = JSON.parse(toolText(await client.callTool({ name: 'get_post', arguments: { id: page.id } })));
+  expect(read.links).toEqual([
+    { text: 'Book your free visit', url: 'https://calendly.com/club/first-visit' },
+    { text: 'write to us', url: 'mailto:hello@club.example' },
+    { text: 'our prices', url: `${SITE}/prices/` },
+  ]);
+  await client.close();
+});
+
 // Burmese, Hindi, Bengali, Tamil and Thai write their vowels as combining marks, and the search cut each word at its
 // marks, so a Burmese query of three words, two of them on the page, found nothing.
 test('a search keeps the combining marks of a word, so a Burmese query finds a page with two words', async () => {

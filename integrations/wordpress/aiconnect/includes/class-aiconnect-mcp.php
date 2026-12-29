@@ -25,6 +25,9 @@ final class AIConnect_Mcp {
 	// within the tool calls the SDK allows for one answer.
 	const MAX_CONTENT   = 8000;
 	const EXCERPT_WORDS = 40;
+	// The links of a post that get_post gives, the first ones of its text. The chat's answer may link only to an
+	// address a tool gave as a field of its own, and a post's text keeps the words of a link without its address.
+	const MAX_LINKS = 20;
 	// The words of a query a search for any of them reads, the shortest word it keeps, and the characters of a long
 	// text's passage around them.
 	const MAX_WORDS      = 8;
@@ -150,7 +153,7 @@ final class AIConnect_Mcp {
 			array(
 				'name'        => 'get_post',
 				'description' => sprintf(
-					'Read one post or page of this site in full, by the id search_posts returned. A text longer than %s characters comes in parts: the result then gives the length of the whole text and, until the last part, next_start, the start to give to read on.',
+					'Read one post or page of this site in full, by the id search_posts returned. The first part also gives links, the text and address of each link the text holds, such as a booking or a contact address. A text longer than %s characters comes in parts: the result then gives the length of the whole text and, until the last part, next_start, the start to give to read on.',
 					number_format( self::MAX_CONTENT )
 				) . AIConnect_WooCommerce::variations_note(),
 				'inputSchema' => array(
@@ -402,7 +405,8 @@ final class AIConnect_Mcp {
 	 * @param int     $start Where the part begins, in characters.
 	 */
 	private static function full_entry( WP_Post $post, int $start ): array {
-		$content = self::plain_text( self::shown_content( $post ) );
+		$html    = self::shown_content( $post );
+		$content = self::plain_text( $html );
 		$length  = mb_strlen( $content );
 		$entry   = self::summary( $post );
 		// An excerpt the author wrote comes whole, once, with the first part of the text. WooCommerce keeps a product's
@@ -411,9 +415,9 @@ final class AIConnect_Mcp {
 		if ( 0 === $start && has_excerpt( $post ) ) {
 			$entry['excerpt'] = mb_substr( self::plain_text( self::shown_excerpt( $post ) ), 0, self::MAX_CONTENT );
 		}
-		// A shopper's choices come once, with the first part of the text.
+		// A shopper's choices and the text's links come once, with the first part of the text.
 		if ( 0 === $start ) {
-			$entry += AIConnect_WooCommerce::variation_fields( $post );
+			$entry += AIConnect_WooCommerce::variation_fields( $post ) + array_filter( array( 'links' => self::links( $html, $post ) ) );
 		}
 		if ( $start > 0 || $length > self::MAX_CONTENT ) {
 			$entry['length'] = $length;
@@ -430,6 +434,45 @@ final class AIConnect_Mcp {
 			);
 		}
 		return $entry + array( 'content' => mb_substr( $content, $start, self::MAX_CONTENT ) );
+	}
+
+	/**
+	 * The links of a post's shown content, each address once with the words of its first link, at most MAX_LINKS. An
+	 * address is made absolute against the post's own, and only http, https and mailto addresses are kept, the ones
+	 * the chat's answer may give; a link to a part of the same page, starting with #, stays out. The tag processor
+	 * steps over comments, so a link the author commented out stays out too.
+	 *
+	 * @param string  $html The post's content as its page shows it.
+	 * @param WP_Post $post The loop's current post.
+	 */
+	private static function links( string $html, WP_Post $post ): array {
+		$base  = (string) get_permalink( $post );
+		$links = array();
+		$open  = null;
+		$tags  = new WP_HTML_Tag_Processor( $html );
+		while ( $tags->next_token() ) {
+			if ( 'A' === $tags->get_tag() && ! $tags->is_tag_closer() ) {
+				$href = $tags->get_attribute( 'href' );
+				$url  = is_string( $href ) && ! str_starts_with( $href, '#' ) ? WP_Http::make_absolute_url( $href, $base ) : '';
+				$open = 1 === preg_match( '#^(?:https?|mailto):#i', $url ) ? array( $url, '' ) : null;
+			} elseif ( 'A' === $tags->get_tag() && null !== $open ) {
+				$links[ $open[0] ] ??= trim( (string) preg_replace( '/\s+/u', ' ', $open[1] ) );
+				$open                = null;
+				if ( count( $links ) === self::MAX_LINKS ) {
+					break;
+				}
+			} elseif ( null !== $open && '#text' === $tags->get_token_type() ) {
+				$open[1] .= $tags->get_modifiable_text();
+			}
+		}
+		return array_map(
+			fn( string $url, string $text ) => array(
+				'text' => $text,
+				'url'  => $url,
+			),
+			array_keys( $links ),
+			$links
+		);
 	}
 
 	/**
