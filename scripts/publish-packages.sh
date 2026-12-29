@@ -41,7 +41,9 @@ publish() {
 }
 
 for name in "${PACKAGES[@]}"; do
-  version="$(npm pkg get version --workspace "${name}" | node -e 'process.stdin.on("data", (d) => console.log(Object.values(JSON.parse(d))[0]))')"
+  # The root's version is the version of every package, which release:check asserts. npm pkg get prints it as JSON
+  # up to npm 11 and as plain text from npm 12.
+  version="$(node -p "require('./package.json').version")"
   if published "${name}" "${version}"; then
     echo "${name}@${version} is already on npm"
     continue
