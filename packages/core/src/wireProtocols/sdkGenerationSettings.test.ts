@@ -73,6 +73,24 @@ test('the Anthropic SDK and the Vercel AI SDK\'s anthropic() send speed, and get
   assert.deepEqual([0, 1, 2].map((index) => optionsOf(wallet, index)), Array(3).fill({ maxTokens: 300 }));
 });
 
+// `fallbacks` names the models Anthropic tries when the requested one declines: like `model`, it picks the model on
+// Anthropic's side, and the visitor picked theirs in the wallet. An entry's own max_tokens never reaches the wallet.
+test('the Anthropic SDK and the Vercel AI SDK\'s anthropic() send fallbacks, and get their answer', async () => {
+  const wallet = scriptedWallet(...['Dune', 'Dune', 'Dune'].map((text) => textReply(text)));
+  const client = new Anthropic({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
+  for (const fallbacks of ['default', [{ model: 'claude-sonnet-4-5', max_tokens: 100 }]] as const) {
+    const message = await client.beta.messages.create({ model: 'x', max_tokens: 300, messages, fallbacks });
+    assert.deepEqual(message.content.map((block) => (block.type === 'text' ? block.text : '')), ['Dune']);
+  }
+  const anthropic = createAnthropic({ apiKey: 'aiwallet', fetch: wallet.fetch });
+  const { text } = await generateText({
+    model: anthropic('claude-sonnet-4-5'), prompt: 'Recommend a novel', maxOutputTokens: 300, maxRetries: 0,
+    providerOptions: { anthropic: { fallbacks: 'default' } },
+  });
+  assert.equal(text, 'Dune');
+  assert.deepEqual([0, 1, 2].map((index) => optionsOf(wallet, index)), Array(3).fill({ maxTokens: 300 }));
+});
+
 test('Google Gen AI sends safetySettings and the sampling and thinking settings of generationConfig', async () => {
   const wallet = scriptedWallet(textReply('Dune'));
   const client = new GoogleGenAI({ apiKey: 'aiwallet', httpOptions: { fetch: wallet.fetch } });
