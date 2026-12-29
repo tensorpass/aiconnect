@@ -87,6 +87,7 @@
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@modelcontextprotocol/server": "^2.4.0",
+    "@types/node": "^26.6.12",
     "ai": "^7.0.165",
     "openai": "^7.53.0"
   },
