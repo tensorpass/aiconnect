@@ -2,11 +2,13 @@
 // phone. While the module covers it, the page holds its scroll, so a swipe on the module's header or past
 // the end of its conversation leaves the page and the browser's address bar in place under the module.
 // Every covering module of the document shares one hold of the page, which the last of them to close gives back.
-// The module also follows the visual viewport, the part of the page the keyboard leaves visible, so the
-// question box stays in view once the keyboard opens.
+// The module also follows the visual viewport, the part of the page the keyboard leaves visible, so its header and
+// its question box both stay in view once the keyboard opens. The panel and the popup follow it on every touch
+// screen, also beside a page they leave usable, since the browser otherwise scrolls their header away.
 
 import { useEffect } from 'react';
 import type { RefObject } from 'react';
+import { fitHeight, overflowOf } from './fieldHeight.ts';
 
 // The root's inline style the lock sets and gives back.
 export interface LockableStyle {
@@ -95,10 +97,19 @@ export function useScrollLock(enabled: boolean) {
   }, [enabled]);
 }
 
-// The custom properties forms.css places a covering module with. Without them, the module fills the
-// layout viewport as before.
+// The custom properties forms.css places a module with. Without them, the module keeps to the layout
+// viewport as before.
 export const VIEWPORT_TOP = '--aic-viewport-top';
 export const VIEWPORT_HEIGHT = '--aic-viewport-height';
+
+// The scale past which the visitor pinched the page, above the rounding of a page at its own size.
+const ZOOMED = 1.01;
+
+// An open module and its question box.
+interface OpenLayerRefs {
+  layerRef: RefObject<HTMLElement | null>;
+  fieldRef: RefObject<HTMLTextAreaElement | null>;
+}
 
 type LayerStyle = Pick<CSSStyleDeclaration, 'setProperty' | 'removeProperty'>;
 
@@ -112,29 +123,74 @@ export function releaseViewport(style: LayerStyle): void {
   style.removeProperty(VIEWPORT_HEIGHT);
 }
 
-// Keeps the layer on the visual viewport while it covers the screen. The keyboard shrinks the visual
-// viewport and the browser may scroll it, so both events place the layer again.
-export function useViewportFit(layerRef: RefObject<HTMLElement | null>, enabled: boolean) {
+// Keeps the layer on the visual viewport while enabled. The keyboard shrinks the visual viewport and the browser
+// may scroll it, so both events place the layer again. A pinch shrinks it too: a layer `beside` the page then
+// keeps to its own place, so a visitor who zooms in to read it does not see it shrink and move. It does so too where
+// the part is too short for its header and its question box with the question's files, as the 4 pixels the keyboard
+// leaves on a phone held sideways are, so the browser scrolls to the question box. The question box takes the height
+// the module leaves it each time, and a file or a note that joins the box places the layer again.
+export function useViewportFit({ layerRef, fieldRef }: OpenLayerRefs, enabled: boolean, beside: boolean) {
   useEffect(() => {
     const layer = layerRef.current;
     const viewport = window.visualViewport;
     if (!enabled || !layer || !viewport) {
       return undefined;
     }
-    const fit = () => fitToViewport(layer.style, viewport);
+    const fitField = () => {
+      if (fieldRef.current?.value) {
+        fitHeight(fieldRef.current);
+      }
+    };
+    const fit = () => {
+      if (beside && viewport.scale > ZOOMED) {
+        releaseViewport(layer.style);
+        fitField();
+        return;
+      }
+      fitToViewport(layer.style, viewport);
+      fitField();
+      if (beside && fieldRef.current && overflowOf(fieldRef.current) > 0) {
+        releaseViewport(layer.style);
+        fitField();
+      }
+    };
     fit();
+    // On the next frame, since a box that takes a new height while its observer reports makes the browser log an error.
+    // A new conversation brings a new composer, and the one that leaves the page reports too.
+    let frame = 0;
+    let watched: Element | null = null;
+    const resized = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        watch();
+        fit();
+      });
+    });
+    const watch = () => {
+      const composer = layer.querySelector('.aic-composer');
+      if (composer && composer !== watched) {
+        resized.disconnect();
+        resized.observe(composer);
+        watched = composer;
+      }
+    };
+    watch();
     viewport.addEventListener('resize', fit);
     viewport.addEventListener('scroll', fit);
     return () => {
       viewport.removeEventListener('resize', fit);
       viewport.removeEventListener('scroll', fit);
+      resized.disconnect();
+      cancelAnimationFrame(frame);
       releaseViewport(layer.style);
     };
-  }, [layerRef, enabled]);
+  }, [layerRef, fieldRef, enabled, beside]);
 }
 
-// Everything a module does while it covers the screen.
-export function useCoveringLayer(layerRef: RefObject<HTMLElement | null>, covers: boolean) {
-  useScrollLock(covers);
-  useViewportFit(layerRef, covers);
+// What an open module does with the page: it holds its scroll while it `covers` the screen, and keeps to what the
+// keyboard leaves visible while it covers the screen or the visitor points by `touch`.
+export function useOpenLayer(refs: OpenLayerRefs, open: boolean,
+  { covers, touch }: { covers: boolean; touch: boolean }) {
+  useScrollLock(open && covers);
+  useViewportFit(refs, open && (covers || touch), !covers);
 }

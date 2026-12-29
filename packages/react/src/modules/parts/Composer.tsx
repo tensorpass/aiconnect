@@ -12,6 +12,7 @@ import type { Dictation, ReadableParts } from '@tensorpass/aiconnect';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import { useModuleCopy } from '../../ModuleCopyContext.ts';
 import { fieldDirection } from '../fieldDirection.ts';
+import { fitHeight } from '../fieldHeight.ts';
 import { isImeKey } from '../inputMethod.ts';
 import { COARSE_POINTER, useMediaQuery } from '../mediaQuery.ts';
 import { useFocusHandoff } from '../useFocusHandoff.ts';
@@ -43,23 +44,6 @@ export interface ComposerProps {
   voice?: boolean;
   // The question a hand over carried to the page (`ModuleChat.draft`).
   draft?: string;
-}
-
-// The tallest the box grows before it scrolls, in pixels.
-const MAX_FIELD_HEIGHT = 168;
-
-// Fits the box to its text, rounded up to a whole pixel so a single line never shows a scrollbar, and
-// lets it scroll once the text is taller than the box may grow. `data-scrolls` tells forms.css so.
-export function fitHeight(field: HTMLTextAreaElement | null): void {
-  if (!field) {
-    return;
-  }
-  field.style.height = 'auto';
-  const needed = Math.ceil(field.scrollHeight);
-  field.style.height = `${Math.min(needed, MAX_FIELD_HEIGHT)}px`;
-  const scrolls = needed > MAX_FIELD_HEIGHT;
-  field.style.overflowY = scrolls ? 'auto' : 'hidden';
-  field.toggleAttribute('data-scrolls', scrolls);
 }
 
 // Stop leaves when the answer ends, whether the visitor stopped it or it ended on its own, and Send takes its
