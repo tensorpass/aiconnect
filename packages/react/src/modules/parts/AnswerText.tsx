@@ -54,9 +54,14 @@ const Block = memo(function Block({ block, caret, around }: BlockProps) {
   if (block.kind === 'list') {
     return <AnswerList block={block} caret={caret} />;
   }
-  const className = block.kind === 'heading' ? 'aic-answer-heading' : undefined;
   const dir = around ? mixedDirection(block.runs, around) : block.dir;
-  return <p className={className} dir={dir}><Runs runs={block.runs} caret={caret} /></p>;
+  if (block.kind === 'heading') {
+    // A real heading, so a screen reader lists the answer's sections and can jump between them. The module's title
+    // is an h2, so the answer's headings start at h3: `#` and `##` draw an h3, `###` an h4, down to h6.
+    const Heading = `h${Math.min(6, Math.max(3, block.level + 1))}` as 'h3' | 'h4' | 'h5' | 'h6';
+    return <Heading className="aic-answer-heading" dir={dir}><Runs runs={block.runs} caret={caret} /></Heading>;
+  }
+  return <p dir={dir}><Runs runs={block.runs} caret={caret} /></p>;
 });
 
 // The list names one direction (listDirection in textDirection.ts), so its numbers or bullets stay in one column.

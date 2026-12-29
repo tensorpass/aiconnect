@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode, RefObject } from 'react';
 import { AboutView } from './AboutView.tsx';
 import { useAiConnect } from './AiConnectProvider.tsx';
+import { askWalletAgain } from './connect/askWallet.ts';
 import { ConnectChoices } from './connect/ConnectChoices.tsx';
 import { ConnectRing } from './ConnectRing.tsx';
 import { refusalStep, walletWords } from './messages.ts';
@@ -36,13 +37,20 @@ function Step({ live, title, text, children }: { live: boolean; title: string; t
 
 function WalletStep() {
   const { client, state, messages, webMessages, failureMessages } = useAiConnect();
-  const connect = () => client.connect();
+  const connect = () => askWalletAgain(client);
   const words = walletWords(messages, namedWalletHost(client.walletHost, client.walletRoute));
+  const connectButton = (
+    <button type="button" className="aic-primary" onClick={connect}>
+      {words.connectButton}
+    </button>
+  );
   switch (state.status) {
     case 'checking':
       return <Step live={false} title={words.checking} text="" />;
+    // The wallet's own window may sit behind the page once the visitor clicked it, and the site cannot bring it
+    // forward, so the step keeps the button that asks the wallet again.
     case 'connecting':
-      return <Step live title={words.waitingTitle} text={words.waitingText} />;
+      return <Step live title={words.waitingTitle} text={words.waitingText}>{connectButton}</Step>;
     case 'error': {
       const failure = { account: '', host: client.walletHost, messages: failureMessages };
       const refusal = refusalStep(state, messages, failure);

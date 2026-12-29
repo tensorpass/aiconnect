@@ -14,18 +14,20 @@
   overflow-wrap: anywhere;
 }
 
-/* Each paragraph takes the direction of its own first words, so an English answer reads left to
-   right inside a Hebrew module and the reverse. A paragraph that names its direction, such as an Arabic
-   one that opens with a Latin name (textDirection.ts), keeps it. A list takes the direction of the text above it
-   (textDirection.ts), so its numbers stay in one column. A browser gives a list item the alignment of
-   its parent as a fixed side (text-align: match-parent), which Safari and Chrome up to 133 at least
-   resolve to "right" in a right to left module, so an item aligns to its own start. */
-.aic-answer p,
+/* Each paragraph, heading and question takes the direction of its own first words, so an English answer reads left
+   to right inside a Hebrew module and the reverse. A paragraph, a heading or a question that names its direction,
+   such as an Arabic one that opens with a Latin name (textDirection.ts), keeps it: `plaintext` reads the direction
+   from the first letter whatever `dir` says, so a named direction needs `isolate`. A list takes the direction of the
+   text above it (textDirection.ts), so its numbers stay in one column. A browser gives a list item the alignment of
+   its parent as a fixed side (text-align: match-parent), which Safari and Chrome up to 133 at least resolve to
+   "right" in a right to left module, so an item aligns to its own start. */
+.aic-answer :is(p, .aic-answer-heading),
 .aic-question {
   unicode-bidi: plaintext;
 }
 
-.aic-answer p[dir] {
+.aic-answer :is(p, .aic-answer-heading)[dir],
+.aic-question[dir]:not([dir='auto']) {
   unicode-bidi: isolate;
 }
 
@@ -33,15 +35,32 @@
   text-align: start;
 }
 
-.aic-answer p {
+.aic-answer :is(p, .aic-answer-heading) {
   margin: 0;
   white-space: pre-wrap;
 }
 
+/* A heading is an h3 to h6 under the module's h2 title, drawn in the font and at the size of the answer's text. In
+   the React modules the answer is part of the page, where a site's own rules for h1 to h6 reach it, so the heading
+   resets what those rules can set, as a quotation does. */
 .aic-answer .aic-answer-heading {
   margin-block-start: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
   color: var(--aic-ink);
+  font: inherit;
   font-weight: 800;
+  letter-spacing: normal;
+  text-align: inherit;
+  text-decoration: none;
+  text-transform: none;
+}
+
+.aic-answer .aic-answer-heading::before,
+.aic-answer .aic-answer-heading::after {
+  content: none;
 }
 
 .aic-answer :is(strong, b) {

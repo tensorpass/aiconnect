@@ -210,8 +210,10 @@ test('the Latin word before a number is found in any run of its line, and only w
   assertStays([
     '**WhatsApp** : *0555 12 34 56* | **Telegram** : *0666 12 34 56*', '***WhatsApp*** : **0555 12 34 56**',
     '[WhatsApp](https://wa.me/213555123456) : 0555 12 34 56', '[**WhatsApp** 0555 12 34 56](https://wa.me/213555123456)',
-    '`WhatsApp` : 0555 12 34 56',
   ]);
+  // Inline code is drawn apart from the text, so its Latin word does not reach the number after it.
+  assert.deepEqual(isolated('`WhatsApp` : 0555 12 34 56'), ['0555 12 34 56']);
+  assert.deepEqual(isolated('اتصل عبر `WhatsApp` 0555 12 34 56 اليوم'), ['0555 12 34 56']);
   assert.deepEqual(isolated('**الهاتف** : *0555 12 34 56*'), ['0555 12 34 56']);
   // A line break, and an address, which its link isolates.
   assert.deepEqual(isolated('عبر WhatsApp<br>0555 12 34 56'), ['0555 12 34 56']);

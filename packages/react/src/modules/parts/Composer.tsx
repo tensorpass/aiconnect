@@ -6,7 +6,7 @@
 // its text, for the visitor to send. While a question asked before the connection waits for it, Send stays held and
 // the next question stays in the box.
 
-import { useEffect } from 'react';
+import { useContext, useEffect } from 'react';
 import type { ChangeEvent, ClipboardEvent, FormEvent, KeyboardEvent, RefObject } from 'react';
 import type { Dictation, ReadableParts } from '@tensorpass/aiconnect';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
@@ -14,6 +14,7 @@ import { useModuleCopy } from '../../ModuleCopyContext.ts';
 import { fieldDirection } from '../fieldDirection.ts';
 import { isImeKey } from '../inputMethod.ts';
 import { COARSE_POINTER, useMediaQuery } from '../mediaQuery.ts';
+import { ModuleLayer } from '../moduleLayer.ts';
 import { useFocusHandoff } from '../useFocusHandoff.ts';
 import { AttachButton } from './attachments/AttachButton.tsx';
 import { ComposerAttachments } from './attachments/AttachmentRows.tsx';
@@ -83,12 +84,6 @@ type QuestionTextOptions = Pick<ComposerProps, 'busy' | 'held' | 'onSend' | 'fie
 function useQuestionText({ busy, held, onSend, fieldRef, attachments, draft = '' }: QuestionTextOptions) {
   const [text, setText] = useDraftText(draft);
   const touch = useMediaQuery(COARSE_POINTER);
-  // A draft takes the height of its text, as a typed question does.
-  useEffect(() => {
-    if (draft) {
-      fitHeight(fieldRef.current);
-    }
-  }, [draft, fieldRef]);
   const ready = attachments?.ready ?? [];
   const canSend = !busy && !held && !attachments?.reading && (Boolean(text.trim()) || ready.length > 0);
   const submit = () => {
@@ -151,19 +146,21 @@ function pasteHandler(attachments: Attachments | undefined) {
 }
 
 export function Composer(props: ComposerProps) {
-  const { busy, placeholder, onStop, fieldRef, attachments, reads, account = '', dictation } = props;
+  const { busy, placeholder, onStop, fieldRef, attachments, reads, account = '', dictation, draft } = props;
   const { moduleMessages } = useModuleCopy();
   const question = useQuestionText(props);
   const voice = useDictation(dictation ?? null, question.insert);
   const voiceOn = useVoiceAvailable(dictation, props.voice);
   const tracking = useActionAttribute('send');
   const dictating = voice.status !== 'idle';
-  // Back from the dictation bar, the box takes the height of its text. The bar hands the focus it held to the box.
+  const { shown } = useContext(ModuleLayer);
+  // A draft, and the text back from the dictation bar, take the height of their text, as a typed question does. A
+  // module that is closed has no height to measure, so the box takes it once the module opens.
   useEffect(() => {
-    if (!dictating && fieldRef.current?.value) {
+    if (shown && !dictating && fieldRef.current?.value) {
       fitHeight(fieldRef.current);
     }
-  }, [dictating, fieldRef]);
+  }, [shown, dictating, draft, fieldRef]);
   const note = attachments?.note ?? voice.error;
   return (
     <form className="aic-composer" onSubmit={question.onSubmit}>
