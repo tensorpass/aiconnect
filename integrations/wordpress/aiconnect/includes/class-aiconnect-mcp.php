@@ -33,9 +33,10 @@ final class AIConnect_Mcp {
 	// How far before a word the passage looks for the start of its sentence, and how far around it the passage
 	// counts the other words of the query.
 	const PASSAGE_LEAD = 200;
-	// The start of a block element's tag or of a line break, which separates words once markup is stripped. A
-	// space goes before it and wp_strip_all_tags() removes the tag whole, a quoted `>` in its attributes included.
-	const BLOCK_TAGS = '/<(?=\/?(?:address|article|aside|blockquote|br|caption|dd|details|div|dl|dt|figcaption|figure|footer|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|summary|table|tbody|td|tfoot|th|thead|tr|ul)\b)/i';
+	// The start of a block element's tag, a line break, or a superscript or subscript, which separates words once
+	// markup is stripped. A space goes before it and wp_strip_all_tags() removes the tag whole, a quoted `>` in
+	// its attributes included.
+	const BLOCK_TAGS = '/<(?=\/?(?:address|article|aside|blockquote|br|caption|dd|details|div|dl|dt|figcaption|figure|footer|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|summary|sub|sup|table|tbody|td|tfoot|th|thead|tr|ul)\b)/i';
 	// Chinese, Japanese and Korean write most words in two characters, such as 退款, a refund, so a word in their
 	// scripts is kept from two characters, where a shorter word of another script is one such as "of" or "to".
 	// A Japanese word of two Hiragana is such a word too, as です, "is", so Hiragana alone does not count.
@@ -481,8 +482,15 @@ final class AIConnect_Mcp {
 	 * @param WP_Post $post The loop's current post.
 	 */
 	private static function shown_excerpt( WP_Post $post ): string {
+		$excerpt = get_the_excerpt( $post );
+		// WordPress builds an automatic excerpt by stripping tags, which joins $19<sup>99</sup> into $1999
+		// before plain_text() sees the markup. The shown content still has that markup. A get_the_excerpt
+		// filter that replaced the automatic excerpt, as a membership plugin does, stays.
+		if ( '' === $post->post_excerpt && $excerpt === wp_trim_excerpt( '', $post ) ) {
+			$excerpt = self::shown_content( $post );
+		}
 		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress's own filter.
-		return apply_filters( 'the_excerpt', get_the_excerpt( $post ) );
+		return apply_filters( 'the_excerpt', $excerpt );
 	}
 
 	/**

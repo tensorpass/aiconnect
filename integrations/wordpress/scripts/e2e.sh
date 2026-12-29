@@ -30,6 +30,8 @@ wp post create --post_type=post --post_status=publish --post_title='Feeding a so
   --post_content='<!-- wp:paragraph --><p>Feed the starter twice a day with equal weights of flour and water.</p><!-- /wp:paragraph -->'
 wp post create --post_type=post --post_status=publish --post_title='Shaping a loaf' \
   --post_content='<!-- wp:heading --><h2>Shaping</h2><!-- /wp:heading --><!-- wp:paragraph --><p title="tension &gt; speed">Fold the dough&apos;s edges in.</p><!-- /wp:paragraph --><!-- wp:list --><ul><li>Fold</li><li>Roll</li></ul><!-- /wp:list -->'
+wp post create --post_type=page --post_status=publish --post_title='Evening class' \
+  --post_content='<!-- wp:paragraph --><p>The evening class costs $19<sup>99</sup> a person.</p><!-- /wp:paragraph -->'
 wp post create --post_type=post --post_status=publish --post_title='Cold proofing for members' --tags_input=members \
   --post_content='<!-- wp:paragraph --><p>Proof the dough at 4 degrees for 14 hours.</p><!-- /wp:paragraph -->'
 wp post create --post_type=post --post_status=draft --post_title='Draft about rye bread' \
