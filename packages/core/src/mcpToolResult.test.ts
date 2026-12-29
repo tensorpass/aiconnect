@@ -57,6 +57,40 @@ test('an address in a value the Python SDK sends twice stays a link the answer m
   }
 });
 
+test('blocks a typed Python tool sends again as structured content are read once, with no base64 in the text', () => {
+  const text = { type: 'text' as const, text: 'Piranesi' };
+  const image = { type: 'image' as const, data: BYTES, mimeType: 'image/png' };
+  // Version 1 of the official Python SDK writes the fields a block leaves out as null.
+  const copy = (block: object) => ({ ...block, annotations: null, _meta: null });
+  const list = { content: [text, image], structuredContent: { result: [copy(text), copy(image)] } };
+  const one = { content: [image], structuredContent: copy(image) };
+  const drawn = { type: 'image', url: `data:image/png;base64,${BYTES}` };
+  assert.deepEqual(toolResultContent(list, true), [text, drawn]);
+  assert.deepEqual(toolResultContent(one, true), [drawn]);
+  assert.equal(toolResultText(list), toolResultText({ content: list.content }));
+  assert.equal(toolResultText(one), toolResultText({ content: one.content }));
+  // A copy that says more than its block stays.
+  const more = { content: [text], structuredContent: { ...copy(text), copies: 3 } };
+  assert.deepEqual(JSON.parse(toolResultText(more)).structuredContent, more.structuredContent);
+});
+
+test('a link in a text block a typed Python tool sends twice stays a link the answer may give', () => {
+  const url = 'https://books.example/emma';
+  const copy = (text: string) => ({ type: 'text', text, annotations: null, _meta: null });
+  for (const texts of [[url], ['Emma', url], [JSON.stringify({ url }), JSON.stringify({ url: `${url}/2` })]]) {
+    const content = texts.map((text) => ({ type: 'text' as const, text }));
+    const result = { content, structuredContent: { result: texts.map(copy) } };
+    assert.ok(linkAllowed(url, { toolResults: [toolResultText(result)] }), JSON.stringify(texts));
+  }
+});
+
+test('an image from a tool typed ImageContent | None is read once', () => {
+  const image = { type: 'image' as const, data: BYTES, mimeType: 'image/png' };
+  const result = { content: [image], structuredContent: { result: { ...image, annotations: null, _meta: null } } };
+  assert.equal(toolResultContent(result, true).length, 1);
+  assert.ok(!toolResultText(result).includes(BYTES));
+});
+
 test('structured content that holds more than the text blocks is kept beside them', () => {
   const content = [{ type: 'text' as const, text: 'Open' }];
   for (const structuredContent of [{ result: ['Open', null] }, { result: [['Open']] }, { result: 'Open', until: 18 }]) {
