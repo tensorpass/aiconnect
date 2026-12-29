@@ -2,6 +2,7 @@
 // name stands at the right, where the sentence begins, in a heading, a paragraph and a list item alike, and the
 // numbers of a list under such a heading keep to the right. The visitor's question that opens that way reads right to
 // left too.
+// Inline code in such an answer reads left to right, its `@`, `--` or dot at the end where it is written.
 
 import { expect, test } from '@playwright/test';
 import type { Locator } from '@playwright/test';
@@ -98,4 +99,19 @@ test('lines of one paragraph in two languages each begin at their own side', asy
   });
   expect(hello).toBeGreaterThan(0);
   expect(arabic).toBeLessThan(0);
+});
+
+// The first character of each inline code stands at its left, as it is written.
+test('ar: inline code keeps its @, its -- and its dot at the left', async ({ page, context }) => {
+  const answer = 'حزمة npm هي `@tensorpass/aiconnect-elements`، ثبتها مع `--save-dev` واكتب المفتاح في `.env`.';
+  await playGateway(context, { active: true, answer });
+  await signedIn(page);
+  await page.goto(`/?module=inline&lang=ar&siteKey=${SITE_KEY}`);
+  await page.locator('.aic-field-input').fill('?');
+  await page.keyboard.press('Enter');
+  const code = page.locator('.aic-answer code');
+  await expect(code).toHaveText(['@tensorpass/aiconnect-elements', '--save-dev', '.env']);
+  for (const text of await code.all()) {
+    expect(await beginsAtRight(text), await text.textContent() ?? '').toBeLessThan(0);
+  }
 });

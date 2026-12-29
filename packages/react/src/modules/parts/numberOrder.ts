@@ -61,11 +61,12 @@ export function numbersApart(runs: InlineRun[]): InlineRun[] {
   // The last letter before a number in any run of its line. A line break empties it: the browser looks no further back.
   let letter = '';
   const cut = (run: InlineRun): InlineRun[] => {
-    // A link labelled with its address is isolated, so the browser does not count its letters outside it.
-    if (run.kind === 'link' && run.address) {
+    // A link labelled with its address and inline code are isolated (AnswerRuns.tsx), so the browser does not count
+    // their letters outside them, and a number inside code stays as written.
+    if ((run.kind === 'link' && run.address) || run.kind === 'code') {
       return [run];
     }
-    if (run.kind !== 'text' && run.kind !== 'code') {
+    if (run.kind !== 'text') {
       return [{ ...run, runs: run.runs.flatMap(cut) }];
     }
     const { text } = run;
@@ -77,7 +78,7 @@ export function numbersApart(runs: InlineRun[]): InlineRun[] {
       if (!number) {
         letter = read === '\n' ? '' : read;
       } else if (
-        run.kind === 'text' && (!letter || RIGHT_TO_LEFT_MARK.test(letter) || firstStrongDirection(letter) === 'rtl')
+        (!letter || RIGHT_TO_LEFT_MARK.test(letter) || firstStrongDirection(letter) === 'rtl')
         && !JOINED_BEFORE.test(text.charAt(index - 1)) && !JOINED_AFTER.test(text.charAt(after))
         && (HEBREW.test(letter)
           ? isPhone(western) && !HYPHENS_ALONE.test(western)
