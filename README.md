@@ -1,4 +1,5 @@
 # AI Connect: the SDK for website AI that runs on your visitors' AI accounts
+Models: Claude
 
 [![npm](https://img.shields.io/npm/v/@tensorpass/aiconnect)](https://www.npmjs.com/package/@tensorpass/aiconnect)
 [![Licence](https://img.shields.io/github/license/tensorpass/aiconnect)](LICENSE)
