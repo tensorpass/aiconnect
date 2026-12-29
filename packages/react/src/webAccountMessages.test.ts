@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { builtInMessages } from './pickerMessages.ts';
-import { builtInWebMessages, webCopyOf, withAccount } from './webAccountMessages.ts';
+import { builtInWebMessages, webCopyOf, withAccount, withSiteConnectWords } from './webAccountMessages.ts';
 import type { WebAccountMessages } from './webAccountMessages.ts';
 
 test('every language of the connect window words the web accounts, with the account named where it belongs', () => {
@@ -53,4 +53,26 @@ test('a set the site words in part keeps its words and takes the built in words 
       assert.equal(copy.failures[reason as keyof typeof copy.failures], line, reason);
     }
   }
+});
+
+test('a site\'s own connectTitle and connectText word the list of AIs, as they worded the connect step before', () => {
+  const words = builtInWebMessages.en;
+  const messages = { ...builtInMessages.en, connectTitle: 'AI mode', connectText: '{wallet} answers with your plan.' };
+  const copy = withSiteConnectWords(words, messages, undefined, () => 'AI Wallet');
+  assert.deepEqual(copy.connect, { ...words.connect, title: 'AI mode', text: 'AI Wallet answers with your plan.' });
+  assert.equal(withSiteConnectWords(words, { ...messages, connectText: builtInMessages.en.connectText }, undefined,
+    () => 'TensorPass').connect.text, words.connect.text);
+});
+
+test('the built in connect words of any language and the site\'s webMessages.connect keep the list\'s words', () => {
+  const words = builtInWebMessages.en;
+  const wallet = () => 'AI Wallet';
+  assert.equal(withSiteConnectWords(words, undefined, undefined, wallet), words);
+  assert.equal(withSiteConnectWords(words, { ...builtInMessages.fr, title: 'Mode IA' }, undefined, wallet), words);
+  const own = { connect: { title: 'Your AI' } } as WebAccountMessages;
+  const site = webCopyOf('en', own);
+  const copy = withSiteConnectWords(site, { ...builtInMessages.en, connectTitle: 'AI mode', connectText: 'Pick one.' },
+    own, () => 'AI Wallet');
+  assert.equal(copy.connect.title, 'Your AI');
+  assert.equal(copy.connect.text, 'Pick one.');
 });

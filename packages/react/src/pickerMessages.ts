@@ -53,8 +53,12 @@ export interface PickerMessages {
   // The steps around a wallet that answers, where `{wallet}` names the wallet the visitor uses (see
   // `walletWords` in messages.ts).
   checking: string;
+  // The title and the text over the list the visitor picks their AI in, where the site's own words differ from the
+  // built in ones and `webMessages.connect` leaves them out (`withSiteConnectWords` in webAccountMessages.ts).
   connectTitle: string;
   connectText: string;
+  // Not shown since 0.1.28, and kept so a site that words it goes on typechecking: the list has a row for each AI,
+  // worded by `webMessages.connect`, where the step had one button.
   connectButton: string;
   waitingTitle: string;
   waitingText: string;

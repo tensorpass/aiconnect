@@ -7,7 +7,8 @@
 import type { WebAccountId, WebSignInFailure } from '@tensorpass/aiconnect';
 import { builtInConnectMessages } from './connect/connectMessages.ts';
 import type { ConnectChoiceMessages } from './connect/connectMessages.ts';
-import type { Locale } from './pickerMessages.ts';
+import { builtInMessages } from './pickerMessages.ts';
+import type { Locale, PickerMessages } from './pickerMessages.ts';
 
 export interface WebAccountMessages {
   // Not shown since 0.1.28, and kept so a site that words it goes on typechecking, as `signInWith`, `continueWith` and
@@ -283,6 +284,31 @@ export function webCopyOf(locale: Locale, own: WebAccountMessages): WebAccountWo
     free: { ...builtIn.free, ...own.free },
     connect: { ...builtIn.connect, ...own.connect },
   };
+}
+
+// A site's own `connectTitle` and `connectText` in `messages`, which worded the connect step before 0.1.28, title and
+// word the view the visitor picks their AI in, unless the site words that view in `webMessages.connect`. A line that
+// is the built in one of a language, as in `{ ...builtInMessages.en, title: 'AI mode' }`, leaves the view's own words.
+// `{wallet}` names the wallet the visitor uses, which `wallet` reads only for such a line.
+export function withSiteConnectWords(
+  words: WebAccountWords, messages: PickerMessages | undefined, own: WebAccountMessages | undefined,
+  wallet: () => string,
+): WebAccountWords {
+  if (!messages) {
+    return words;
+  }
+  const builtIns = Object.values(builtInMessages);
+  const siteLine = (line: string, builtInOf: (copy: PickerMessages) => string, set: string | undefined) => {
+    const builtIn = builtIns.some((copy) => builtInOf(copy) === line);
+    return set === undefined && !builtIn ? line.replaceAll('{wallet}', wallet()) : null;
+  };
+  const title = siteLine(messages.connectTitle, (copy) => copy.connectTitle, own?.connect?.title);
+  const text = siteLine(messages.connectText, (copy) => copy.connectText, own?.connect?.text);
+  if (title === null && text === null) {
+    return words;
+  }
+  const connect = { ...words.connect, title: title ?? words.connect.title, text: text ?? words.connect.text };
+  return { ...words, connect };
 }
 
 // A message with the account's name in place of `{account}`.
