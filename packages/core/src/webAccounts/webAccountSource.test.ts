@@ -114,6 +114,26 @@ test('a blocked popup signs in through the page itself, which finishes the sign 
   assert.match(activeKey?.url ?? '', /^https:\/\/openrouter\.ai\/keys\/[\da-f]{64}$/);
 });
 
+test('a page given back after a redirect sign in leaves the waiting step', async () => {
+  installBrowser({ href: `${ORIGIN}/books`, popups: false });
+  Object.assign(globalThis, { addEventListener: window.addEventListener.bind(window) });
+  try {
+    const store = new WebAccountStore(mapStorage());
+    const page = source(store);
+    await page.web.signIn('openrouter');
+    assert.equal(page.web.state().status, 'signingIn');
+    // The visitor pressed Back. The browser gives this page back from its cache, still marked signing in.
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    assert.equal(page.web.state().status, 'noWallet');
+    store.save({ account: 'openrouter', key: 'sk-or-1' });
+    await page.web.signIn('openrouter');
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    assert.equal(page.web.state().status, 'connected');
+  } finally {
+    Reflect.deleteProperty(globalThis, 'addEventListener');
+  }
+});
+
 test('a new sign in clears the key page, and a TensorPass sign out revokes its token with no key page', async () => {
   const browser = installBrowser({ href: `${ORIGIN}/` });
   const calls: string[] = [];

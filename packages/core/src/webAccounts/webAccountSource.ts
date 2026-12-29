@@ -145,6 +145,9 @@ export class WebAccountSource {
     // followed it in the tab, so its state is read again from the store.
     globalThis.addEventListener?.('pageshow', (event: PageTransitionEvent) => {
       if (event.persisted) {
+        if (this.signingIn && !this.pending) {
+          this.signingIn = null;
+        }
         this.onChange();
       }
     });
