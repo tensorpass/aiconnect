@@ -14,9 +14,10 @@
   overflow-wrap: anywhere;
 }
 
-/* Each paragraph takes the direction of its own first words, so an English answer reads left to
-   right inside a Hebrew module and the reverse. A paragraph that names its direction, such as an Arabic
-   one that opens with a Latin name (textDirection.ts), keeps it. A list takes the direction of the text above it
+/* Each paragraph and each question takes the direction of its own first words, so an English answer reads left to
+   right inside a Hebrew module and the reverse. A paragraph or a question that names its direction, such as an Arabic
+   one that opens with a Latin name (textDirection.ts), keeps it: `plaintext` reads the direction from the first
+   letter whatever `dir` says, so a named direction needs `isolate`. A list takes the direction of the text above it
    (textDirection.ts), so its numbers stay in one column. A browser gives a list item the alignment of
    its parent as a fixed side (text-align: match-parent), which Safari and Chrome up to 133 at least
    resolve to "right" in a right to left module, so an item aligns to its own start. */
@@ -25,7 +26,8 @@
   unicode-bidi: plaintext;
 }
 
-.aic-answer p[dir] {
+.aic-answer p[dir],
+.aic-question[dir]:not([dir='auto']) {
   unicode-bidi: isolate;
 }
 

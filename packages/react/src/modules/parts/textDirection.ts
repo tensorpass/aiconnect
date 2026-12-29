@@ -93,9 +93,10 @@ export function mixedDirection(runs: InlineRun[], above?: Direction): Direction 
 }
 
 /**
- * The direction of a question the visitor typed: right to left for a Persian, Arabic or Hebrew question that opens
- * with a Latin name, as in "AI Connect چیه؟", which `dir="auto"` alone lays out left to right, the direction
- * mixedDirection names for any other question that mixes both, and `auto` for the rest.
+ * questionDirection names the direction of a question the visitor typed that mixes both directions, as mixedDirection
+ * does for a paragraph: a Persian, Arabic or Hebrew question that opens with a Latin name, as in "AI Connect چیه؟",
+ * reads right to left. Any other question gets `auto`, and each of its lines takes the direction of its first letter
+ * (answer.css).
  */
 export function questionDirection(text: string): Direction | 'auto' {
   return mixedDirection([{ kind: 'text', text }]) ?? 'auto';
