@@ -1,5 +1,7 @@
 // The mark that keeps Arabic letters upright in an answer: emphasised words and a stopped answer carry it when they
-// hold Arabic letters, whatever other script stands beside them, and carry none in the other scripts.
+// hold Arabic letters, whatever other script stands beside them, and carry none in the other scripts. The answer is
+// closed to the browser's translator while it streams, since a translator replaces the text nodes React still writes
+// into, and open to it once it ends.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -23,9 +25,9 @@ registerHooks({
 
 const { AnswerText } = await import('./AnswerText.tsx');
 
-function draw(text: string, blocked = false): string {
+function draw(text: string, blocked = false, streaming = false): string {
   return renderToStaticMarkup(createElement(AnswerText, {
-    text, blocked, streaming: false, linkAllowed: () => true,
+    text, blocked, streaming, linkAllowed: () => true,
   }));
 }
 
@@ -42,4 +44,10 @@ test('a stopped answer in Arabic is marked, one in English and an answer that wa
   assert.match(draw(arabic, true), /^<div class="aic-answer" data-blocked="true" data-arabic="true">/);
   assert.match(draw('Ask about this site.', true), /^<div class="aic-answer" data-blocked="true">/);
   assert.match(draw(arabic), /^<div class="aic-answer">/);
+});
+
+test('the answer is closed to the browser\'s translator while it streams, and open to it once it ends', () => {
+  const text = 'Yes, we ship to **France**.';
+  assert.match(draw(text, false, true), /^<div class="aic-answer" translate="no">/);
+  assert.doesNotMatch(draw(text), /translate=/);
 });

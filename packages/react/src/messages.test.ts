@@ -25,6 +25,21 @@ test('the waiting step says that the answer appears on this page', () => {
   assert.ok(builtInMessages.zh.waitingText.includes('答案'));
 });
 
+test('the waiting step tells a visitor whose wallet holds no AI account to add one, then to approve this site', () => {
+  const steps = {
+    en: ['Add an AI account', 'approve this site'],
+    fr: ['un compte d\'IA', 'approuvez ce site'],
+    he: ['חשבון בינה מלאכותית', 'אשרו את האתר הזה'],
+    ar: ['حساب ذكاء اصطناعي', 'وافق على هذا الموقع'],
+    zh: ['AI 账户', '批准这个网站'],
+  };
+  for (const [locale, [account, approval]] of Object.entries(steps)) {
+    const { waitingText } = builtInMessages[locale as keyof typeof steps];
+    const [added, approved] = [waitingText.indexOf(account), waitingText.indexOf(approval)];
+    assert.ok(added > 0 && approved > added, waitingText);
+  }
+});
+
 test('a browser that runs the wallet everywhere once it is added shows no such line', () => {
   for (const browser of ['chrome', 'edge', 'brave', 'opera', 'firefox', 'other'] as const) {
     assert.equal(alreadyAddedLine(builtInMessages.en, browser), undefined, browser);

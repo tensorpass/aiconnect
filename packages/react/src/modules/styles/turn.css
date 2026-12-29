@@ -148,6 +148,46 @@
   text-overflow: ellipsis;
 }
 
+/* The finished calls of an ended answer, in one line that opens their list. */
+.aic-tool-fold {
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+.aic-tool-fold summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.aic-tool-fold summary::-webkit-details-marker {
+  display: none;
+}
+
+.aic-tool-fold summary:focus-visible {
+  outline: 2px solid var(--aic-focus);
+  outline-offset: 2px;
+}
+
+.aic-tool-fold summary > svg {
+  transition: transform 160ms var(--aic-m-ease);
+}
+
+.aic-tool-fold details[open] summary > svg {
+  transform: rotate(180deg);
+}
+
+.aic-tool-fold .aic-tools {
+  margin-block-start: 6px;
+}
+
+/* A finger needs a taller line than a mouse does. */
+@media (pointer: coarse) {
+  .aic-tool-fold summary {
+    min-height: 44px;
+  }
+}
+
 .aic-tool-failed {
   flex: none;
   color: var(--aic-danger);

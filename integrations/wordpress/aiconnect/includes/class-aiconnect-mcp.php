@@ -11,8 +11,8 @@ defined( 'ABSPATH' ) || exit;
 
 final class AIConnect_Mcp {
 
-	const NAMESPACE = 'aiconnect/v1';
-	const ROUTE     = '/mcp';
+	const REST_NAMESPACE = 'aiconnect/v1';
+	const ROUTE          = '/mcp';
 
 	// The protocol versions this server speaks, newest first.
 	const PROTOCOL_VERSIONS = array( '2025-11-25', '2025-06-18', '2025-03-26' );
@@ -44,7 +44,7 @@ final class AIConnect_Mcp {
 
 	public static function register_routes(): void {
 		register_rest_route(
-			self::NAMESPACE,
+			self::REST_NAMESPACE,
 			self::ROUTE,
 			array(
 				array(
