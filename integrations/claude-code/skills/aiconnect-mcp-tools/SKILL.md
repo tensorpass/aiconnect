@@ -155,6 +155,8 @@ server.registerTool('place_order', { description: 'Place an order', inputSchema 
 });
 ```
 
+The handlers above are written for `@modelcontextprotocol/sdk`: on `@modelcontextprotocol/server` 2.x, the call's `_meta` is at `extra.mcpReq._meta`, so read it there in place of `extra._meta`.
+
 A tool that charges a card passes the same key to its payment provider, such as Stripe's [`idempotencyKey`](https://docs.stripe.com/api/idempotent_requests) option. A tool under a `verify` or `cosign` rule reads the key before the approval token, since the first copy spent the token and the next one would read as refused. A server that ignores the key works as before, with no protection against a copy. A new request from the visitor, or from the model, is a new call with a new key, so the approval rule above still guards it. A `ToolSource` of the site that calls its own API draws a key per `callTool` and sends it with each request.
 
 ## How the SDK reads tools
