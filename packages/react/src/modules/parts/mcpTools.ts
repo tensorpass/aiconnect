@@ -16,8 +16,9 @@ type McpClientModule = Pick<typeof import('@tensorpass/aiconnect/mcp'), 'McpTool
 // address and loads nothing by itself.
 // Input: `url`, the server's address as the site gave it, absolute or relative to the page; and `load`, which loads the
 // MCP client and which a test replaces to count or hold the loads.
-// Output: a `ToolSource` whose three methods share one `McpToolSource`.
-export function mcpTools(url: string, load: () => Promise<McpClientModule> = loadMcp): ToolSource {
+// Output: a `ToolSource` whose methods share one `McpToolSource`, with that source's `authorizationChanged`.
+export function mcpTools(url: string,
+  load: () => Promise<McpClientModule> = loadMcp): ToolSource & Pick<McpToolSource, 'authorizationChanged'> {
   // The source once the client loaded, which `resume` reads without waiting, and the load that gives it.
   let source: McpToolSource | null = null;
   let loading: Promise<McpToolSource> | null = null;
@@ -39,6 +40,10 @@ export function mcpTools(url: string, load: () => Promise<McpClientModule> = loa
   return {
     listTools: async (options) => (await connected()).listTools(options),
     callTool: async (name, args, options) => (await connected()).callTool(name, args, options),
+
+    // Says the visitor signed in or out on the site (mcpToolSource.ts). A client not asked for yet has no session to
+    // leave, so this loads nothing.
+    authorizationChanged: () => void loading?.then((loaded) => loaded.authorizationChanged(), () => {}),
 
     // Resumes a call an earlier run left without a result, as `ToolSource.resume` defines it.
     // Input: the tool's name, the call's id, and the options of the wait, whose `conversationId` names the call's

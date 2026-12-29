@@ -19,8 +19,8 @@ import { useConversationKey } from '../../useKeptConversation.ts';
 import type { SiteVisitor } from '../../siteVisitor.ts';
 import type { ChatVariant } from '../../savedConversation.ts';
 import type { AskedQuestion, ChatTurn } from '../../useAiChat.ts';
-import { mcpTools } from './mcpTools.ts';
 import { SignInStarts } from './signInStarts.ts';
+import { useModuleTools } from './useModuleTools.ts';
 import { usePageNames } from './usePageNames.ts';
 
 export interface ModuleChatOptions {
@@ -237,7 +237,7 @@ function useTurnFailures({ error, busy, turns }: FailureChat): (index: number) =
 
 export function useModuleChat(options: ModuleChatOptions) {
   const { system, tools, mcp, guards, toolImages, approval, visitor, variant } = options;
-  const toolSource = useMemo(() => tools ?? (mcp ? mcpTools(mcp) : undefined), [tools, mcp]);
+  const toolSource = useModuleTools(options);
   // The page continues a turn it takes back only for a call whose task the tab recorded on the server of `mcp`: a call
   // the server ran as no task costs no request of the visitor's account and loads no MCP client.
   const holds = useMemo(() => (tools || !mcp ? undefined : (call: ToolCall, conversationId: string | undefined) => (
