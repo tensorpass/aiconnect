@@ -42,6 +42,19 @@ test('without the wallet, the AIs that need the extension say so, and the others
   await expect(row(page, 'mistral-key')).toBeVisible();
 });
 
+test('More providers hands the keyboard to the first row it adds, and Tab goes on through the others', async ({
+  page,
+}) => {
+  await page.goto('/?module=inline');
+  const more = page.getByRole('button', { name: 'More providers' });
+  await more.focus();
+  await page.keyboard.press('Enter');
+  await expect(more).toHaveCount(0);
+  await expect(row(page, 'gemini')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.aic-choice').nth(4)).toBeFocused();
+});
+
 test('ChatGPT goes straight to the extension\'s page, and the rows stay with the line on the reload', async ({
   page, context,
 }) => {

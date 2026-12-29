@@ -2,7 +2,7 @@
 // for each AI, as sign in pages show them, and More providers for the rest. A row signs in on the page, opens the
 // wallet on that AI, or, in a browser without the wallet, goes straight to the extension's page or to the app.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { WEB_ACCOUNT_NAMES } from '@tensorpass/aiconnect';
 import { useAiConnect } from '../AiConnectProvider.tsx';
@@ -105,6 +105,17 @@ export function ConnectChoices({ children, leads = false }: ConnectChoicesProps)
   const missing = state.status === 'noWallet';
   const { first, more } = missing ? connectOptions(client.webAccounts)
     : walletOptions(client.webAccounts, client.walletOpensOnAccount);
+  // More providers adds its rows above itself and goes away, so the first row it added takes the focus: the button
+  // would otherwise sink below them, under the question box, and Tab would leave the list.
+  const list = useRef<HTMLUListElement>(null);
+  const revealed = useRef(false);
+  const firstCount = first.length;
+  useEffect(() => {
+    if (revealed.current) {
+      revealed.current = false;
+      list.current?.querySelectorAll<HTMLElement>('.aic-choice')[firstCount]?.focus();
+    }
+  });
   const pick = (option: ConnectOption) => {
     if (!missing) {
       void client.connect(option === WALLET_OPTION ? undefined : { provider: option.id });
@@ -120,7 +131,7 @@ export function ConnectChoices({ children, leads = false }: ConnectChoicesProps)
   return (
     <div className="aic-choices">
       {children}
-      <ul className="aic-choice-list">
+      <ul className="aic-choice-list" ref={list}>
         {[...first, ...(open ? more : [])].map((option) => {
           const tagged = missing && !option.account;
           return (
@@ -129,9 +140,11 @@ export function ConnectChoices({ children, leads = false }: ConnectChoicesProps)
           );
         })}
       </ul>
-      {more.length ? (
-        <button type="button" className="aic-text-button aic-choice-more" aria-expanded={open}
-          onClick={() => setOpen(!open)}>
+      {more.length && !open ? (
+        <button type="button" className="aic-text-button aic-choice-more" onClick={() => {
+          revealed.current = true;
+          setOpen(true);
+        }}>
           {webMessages.connect.more}
         </button>
       ) : null}
