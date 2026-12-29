@@ -225,3 +225,18 @@ test('iosBrowserOf tells the web view of an iPhone or iPad app from Safari and t
     assert.equal(iosBrowserOf(userAgent, touchPoints, brave)?.webView, webView, `${userAgent} ${brave}`);
   }
 });
+
+// Instagram 459's in-app browser on an iPhone 12 Pro with iOS 27.0, as #802 recorded it.
+const INSTAGRAM = 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) '
+  + 'Mobile/24A437 Instagram 459.0.0.32.64 (iPhone13,3; iOS 27_0; en_US; en; scale=3.00; 1170x2532; IABMV/1; '
+  + '1137873095) Safari/604.1';
+
+test('Instagram\'s in-app browser on an iPhone gets the TensorPass link alone, with no Safari link', () => {
+  assert.deepEqual(walletRouteOf(signals(INSTAGRAM), PAGE), {
+    kind: 'iphoneBrowser', safariUrl: null, appUrl: APP_URL,
+  });
+  // Chrome on the same iPhone still gets both links.
+  assert.deepEqual(walletRouteOf(signals(CHROME_IOS), PAGE), {
+    kind: 'iphoneBrowser', safariUrl: `x-safari-${PAGE}`, appUrl: APP_URL,
+  });
+});
