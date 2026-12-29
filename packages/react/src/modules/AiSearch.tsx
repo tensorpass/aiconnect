@@ -20,6 +20,7 @@ import { MicButton, useVoiceAvailable } from './parts/dictation/MicButton.tsx';
 import { useDictation } from './parts/dictation/useDictation.ts';
 import { ConnectStep } from './parts/ConnectStep.tsx';
 import { AnswerError, Suggestions } from './parts/Conversation.tsx';
+import { freeEnded, FreeInvitation } from './parts/FreeAnswers.tsx';
 import { ArrowIcon, CloseIcon, SearchIcon } from './parts/icons.tsx';
 import { ModuleAnalytics } from './parts/moduleAnalytics.ts';
 import { moduleClass } from './parts/moduleClass.ts';
@@ -28,7 +29,7 @@ import { offersPlan, PlanOffer } from './parts/PlanOffer.tsx';
 import { TurnBody } from './parts/TurnBody.tsx';
 import type { TurnView } from './parts/TurnBody.tsx';
 import { useDraftText } from './parts/useDraftText.ts';
-import { useModuleChat } from './parts/useModuleChat.ts';
+import { endedFree, usedUp, useModuleChat } from './parts/useModuleChat.ts';
 import { useModuleHandle } from './parts/useModuleHandle.ts';
 import type { ModuleChat } from './parts/useModuleChat.ts';
 import type { AiModuleProps } from './types.ts';
@@ -42,6 +43,7 @@ function SearchResult(view: TurnView & { chat: ModuleChat }) {
   const { state } = useAiConnect();
   const offersPlans = offersPlan(chat.refusal, state);
   const turn = chat.turns.at(-1);
+  const invites = endedFree(chat.refusal) && freeEnded(state);
   if (!turn && !chat.pendingQuestion) {
     return null;
   }
@@ -49,10 +51,13 @@ function SearchResult(view: TurnView & { chat: ModuleChat }) {
     <div className="aic-search-result" role="region" aria-live="polite" aria-busy={chat.busy}>
       {turn ? (
         <TurnBody turn={turn} view={view} live={chat.busy} stopped={Boolean(turn.stopped)}
-          linkAllowed={chat.linkAllowed} attachments={turn.attachments ?? []} />
+          linkAllowed={chat.linkAllowed} attachments={turn.attachments ?? []} names={chat.names} />
       ) : <ConnectStep pending compact />}
       {offersPlans ? <PlanOffer onActive={chat.retry} /> : null}
-      {chat.error && !offersPlans ? <AnswerError error={chat.error} onRetry={chat.retry} /> : null}
+      {turn && invites ? <FreeInvitation /> : null}
+      {chat.error && !offersPlans && !invites ? (
+        <AnswerError error={chat.error} spent={usedUp(chat.refusal)} onRetry={chat.retry} />
+      ) : null}
       {state.status === 'connected' ? (
         <footer className="aic-search-foot"><AccountBadge live={chat.busy} /><AccountMenu placement="above" /></footer>
       ) : null}
