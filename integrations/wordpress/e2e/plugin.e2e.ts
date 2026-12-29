@@ -346,7 +346,9 @@ test('a search puts first the post with the most of its words, when more than 10
 // gave as a field, so it named a page's booking button and could not link to it.
 test('get_post gives the links of a page with their words, http, https and mailto alone', async () => {
   const client = await mcpClient();
-  const [page] = JSON.parse(toolText(await client.callTool({ name: 'search_posts', arguments: { query: 'first visit' } })));
+  const [page] = JSON.parse(toolText(
+    await client.callTool({ name: 'search_posts', arguments: { query: 'first visit' } }),
+  ));
   const read = JSON.parse(toolText(await client.callTool({ name: 'get_post', arguments: { id: page.id } })));
   expect(read.links).toEqual([
     { text: 'Book your free visit', url: 'https://calendly.com/club/first-visit' },
