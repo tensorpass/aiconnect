@@ -721,6 +721,57 @@ The colours, the font, the radii and the sizes of the connect window and the mod
 
 Every token has a light and a dark value, and the modules follow your site's theme. The [theming guide](https://tensorpass.app/docs/guides/theming) lists each token with its default.
 
+Every token `packages/design/tokens.css` defines, with its default value in each theme. A token whose dark value matches its light value is not overridden in the dark palette, so it keeps the light value until a site sets it.
+
+### Colours
+
+| Token | Light | Dark | What it styles |
+| --- | --- | --- | --- |
+| `--aic-ink` | `#0b0d12` | `#f3f4f6` | Main text |
+| `--aic-muted` | `#5e636d` | `#9aa0aa` | Secondary text |
+| `--aic-surface` | `#ffffff` | `#17181d` | Window and module surfaces |
+| `--aic-ground` | `#f6f7f9` | `#0e0f13` | Ground behind the surfaces |
+| `--aic-border` | `#e6e8ec` | `#2a2c33` | Borders and dividers |
+| `--aic-accent` | `#0b0d12` | `#f3f4f6` | Primary buttons and highlights |
+| `--aic-accent-ink` | `#ffffff` | `#0e0f13` | Text on the accent colour |
+| `--aic-cyan` | `#0ab9f7` | `#0ab9f7` | Live-connection colour |
+| `--aic-cyan-soft` | `#7fddfb` | `#7fddfb` | Softer live-connection colour |
+| `--aic-cyan-faint` | `#cff4fc` | `#0f3a49` | Faint live-connection wash |
+| `--aic-halo` | `#e3f8fd` | `#0c2a35` | Glow around the live connection |
+| `--aic-chip` | `#ffffff` | `#ffffff` | Chips in the connect window and modules |
+| `--aic-chip-ink` | `#0b0d12` | `#0b0d12` | Text on a chip |
+| `--aic-stripe` | `#15161a` | `#050506` | Stripe on the key card in the conversation |
+| `--aic-danger` | `#c4321f` | `#ff8a7a` | Error messages, failed tools and refused or blocked states in the chat modules |
+| `--aic-focus` | `#046b92` | `#0ab9f7` | Focus ring |
+| `--aic-field-edge` | `#7c818b` | `#747986` | Edge of form fields |
+| `--aic-backdrop` | `rgba(11, 13, 18, 0.42)` | `rgba(0, 0, 0, 0.6)` | Backdrop behind the connect window |
+| `--aic-shadow` | `0 24px 64px rgba(11, 13, 18, 0.2)` | `0 24px 64px rgba(0, 0, 0, 0.55)` | Shadow of the window and modules |
+
+### Type
+
+| Token | Light | Dark | What it styles |
+| --- | --- | --- | --- |
+| `--aic-font` | `inherit` | `inherit` | Font of the window and modules |
+| `--aic-mono` | `'Reddit Mono', ui-monospace, 'SF Mono', Menlo, monospace` | same | Monospace text in answers, approvals, dictation and turns |
+
+### Sizes
+
+| Token | Light | Dark | What it styles |
+| --- | --- | --- | --- |
+| `--aic-radius` | `24px` | `24px` | Corner radius |
+| `--aic-width` | `380px` | `380px` | Connect window width |
+| `--aic-panel-width` | `420px` | `420px` | Side panel width |
+| `--aic-popup-width` | `400px` | `400px` | Popup width |
+| `--aic-popup-height` | `640px` | `640px` | Popup height |
+| `--aic-inline-height` | `560px` | `560px` | Inline module height |
+| `--aic-page-width` | `760px` | `760px` | Page module width |
+
+### Layer
+
+| Token | Light | Dark | What it styles |
+| --- | --- | --- | --- |
+| `--aic-layer` | `990` | `990` | Stacking layer of the window and modules |
+
 ## Languages and right to left
 
 The connect window and the modules are available in English, French, Hebrew, Arabic and Chinese. The provider's `locale` sets the language. Hebrew and Arabic lay the modules out right to left, and the side panel and the popup move to the left edge.
