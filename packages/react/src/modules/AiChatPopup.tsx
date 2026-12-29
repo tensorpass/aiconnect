@@ -16,7 +16,7 @@ import { useOverlay } from './useOverlay.ts';
 export interface AiChatPopupProps extends AiModuleProps, AiOverlayProps {}
 
 export function AiChatPopup({ ref, ...props }: AiChatPopupProps) {
-  const { moduleMessages } = useAiConnect();
+  const { locale, moduleMessages } = useAiConnect();
   const chat = useModuleChat({ ...props, variant: 'popup' });
   const {
     open, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId, layer,
@@ -26,12 +26,13 @@ export function AiChatPopup({ ref, ...props }: AiChatPopupProps) {
   return (
     <>
       <section ref={layerRef} id={layerId} className={moduleClass('popup', props.className)}
-        dir={moduleMessages.dir} role="dialog" aria-labelledby={titleId} tabIndex={-1} hidden={!open}>
+        dir={moduleMessages.dir} lang={locale} role="dialog" aria-labelledby={titleId} tabIndex={-1} hidden={!open}>
         <ChatFrame module={props} chat={chat} title={props.title ?? moduleMessages.title} titleId={titleId}
           fieldRef={fieldRef} onClose={close} layer={layer} />
       </section>
       {props.hideLauncher ? null : (
-        <button ref={launcherRef} type="button" className="aic-fab" dir={moduleMessages.dir} aria-label={label}
+        <button ref={launcherRef} type="button" className="aic-fab" dir={moduleMessages.dir} lang={locale}
+          aria-label={label}
           title={label} aria-expanded={open} aria-controls={layerId} data-open={open || undefined}
           data-live={chat.busy || undefined} onClick={toggle}>
           <span className="aic-fab-halo" />

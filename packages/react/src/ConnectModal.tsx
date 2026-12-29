@@ -81,7 +81,7 @@ function useModalDialog(dialogRef: RefObject<HTMLDialogElement | null>) {
 }
 
 export function ConnectModal() {
-  const { messages, closePicker } = useAiConnect();
+  const { locale, messages, closePicker } = useAiConnect();
   const [about, setAbout] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -99,7 +99,7 @@ export function ConnectModal() {
     // Escape fires cancel on the dialog as the key is handled, and the window closes then, so a key pressed
     // right after it finds the window closed. The browser skips cancel when the visitor has not interacted with
     // the page since the previous Escape, and fires close alone a task later, which closes the window too.
-    <dialog ref={dialogRef} className="aic-backdrop" dir={messages.dir} aria-labelledby="aic-title"
+    <dialog ref={dialogRef} className="aic-backdrop" dir={messages.dir} lang={locale} aria-labelledby="aic-title"
       onCancel={closePicker} onClose={closePicker} onClick={closeBesideCard}>
       <div ref={cardRef} className="aic-card" tabIndex={-1}>
         <header className="aic-header">

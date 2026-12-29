@@ -23,7 +23,7 @@ export function PartsProvider({ locale, moduleMessages, className, children }: P
   const copy = useMemo(() => moduleCopyOf(locale, moduleMessages), [locale, moduleMessages]);
   return (
     <ModuleCopyContext.Provider value={copy}>
-      <div className={moduleClass('parts', className)} dir={copy.moduleMessages.dir}>{children}</div>
+      <div className={moduleClass('parts', className)} dir={copy.moduleMessages.dir} lang={copy.locale}>{children}</div>
     </ModuleCopyContext.Provider>
   );
 }
