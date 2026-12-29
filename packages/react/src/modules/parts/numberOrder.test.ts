@@ -32,7 +32,7 @@ function assertStays(texts: string[]): void {
 
 test('a phone number is cut out of the text whole, with its plus', () => {
   assert.deepEqual(numbersApart(inlineRuns('اتصل بنا على 0555 12 34 56 اليوم')), [
-    { kind: 'text', text: 'اتصل بنا على ' }, { kind: 'text', text: '0555 12 34 56', isolated: true },
+    { kind: 'text', text: 'اتصل بنا على ' }, { kind: 'text', text: '0555 12 34 56', isolated: 'ltr' },
     { kind: 'text', text: ' اليوم' },
   ]);
   const phones = [
@@ -77,6 +77,17 @@ test('an amount grouped by spaces is cut out whole, with its decimals', () => {
   assert.deepEqual(isolated('من 12 900 إلى 15 000، أو 0555 12 34 56'), ['12 900', '15 000', '0555 12 34 56']);
 });
 
+test('a phone number and an amount in Arabic digits are cut out as their forms in 0 to 9 are', () => {
+  assert.deepEqual(numbersApart(inlineRuns('رقم هاتفك هو ٠١٠ ١٢٣٤ ٥٦٧٨، لكنه')), [
+    { kind: 'text', text: 'رقم هاتفك هو ' }, { kind: 'text', text: '٠١٠ ١٢٣٤ ٥٦٧٨', isolated: 'ltr' },
+    { kind: 'text', text: '، لكنه' },
+  ]);
+  for (const number of ['٠٥٥٥ ١٢ ٣٤ ٥٦', '٠٥٥٥-١٢-٣٤-٥٦', '+٢٠ ١٠ ١٢٣٤ ٥٦٧٨', '١٢ ٩٠٠', '١ ٢٣٤ ٥٦٧']) {
+    assert.deepEqual(isolated(`الهاتف ${number} دائما`), [number]);
+  }
+  assertStays(['٥', '٢٠٢٦', '٠١-١٢-٢٠٢٦ ١٠', '١٥ ١٢٨']);
+});
+
 test('an amount after a Hebrew word stays in the text, since Hebrew writes 12,900', () => {
   assert.deepEqual(isolated('המחיר 12 900 ₪, טלפון 054 123 4567'), ['054 123 4567']);
   assert.deepEqual(isolated('פלייסטיישן 5 825 ג׳יגה, זמין בגדלים 100 200 300'), []);
@@ -112,8 +123,7 @@ test('a number after a Latin word and a right to left mark is cut out', () => {
 test('a text with no such number stays as it is', () => {
   assertStays([
     '', 'يصل خلال 5 أيام', 'المقاسات 38 40 42', '2026-12-22', '01-12-2026', '10-12', '12,900', '12900', '1250 500',
-    '12 9000', '1,250 500', '0555.12.34.56', '0555 12 34 56,5', '+213 555', '0555  12  34  56', '٠٥٥٥ ١٢ ٣٤ ٥٦',
-    '0555123456',
+    '12 9000', '1,250 500', '0555.12.34.56', '0555 12 34 56,5', '+213 555', '0555  12  34  56', '0555123456',
   ]);
 });
 

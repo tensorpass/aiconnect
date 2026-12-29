@@ -3,7 +3,8 @@
 // labelled with its address carries dir="ltr", which also isolates it, so an address reads host first in a Hebrew
 // answer and a U+202E that the answer writes before it leaves the address in its written order. Its segments in
 // another script are drawn in a <bdi>, which isolates them with no invisible character in the text a visitor copies.
-// So are the phone numbers and the amounts written with spaces that numberOrder.ts finds in the runs.
+// The phone numbers and the amounts written with spaces that numberOrder.ts finds in the runs are drawn in a
+// <bdo dir="ltr">, which isolates them too and also keeps the groups of a number in Arabic digits in order.
 // Emphasised words that hold Arabic letters are marked, so the styles draw them upright and heavier.
 
 import type { ReactNode } from 'react';
@@ -39,6 +40,9 @@ function Run({ run }: { run: InlineRun }) {
       );
     }
     default:
+      if (run.isolated === 'ltr') {
+        return <bdo dir="ltr">{run.text}</bdo>;
+      }
       return run.isolated ? <bdi>{run.text}</bdi> : <>{run.text}</>;
   }
 }
