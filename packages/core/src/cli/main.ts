@@ -29,9 +29,28 @@ function optionValue(args: string[], name: string): string | undefined {
   return index >= 0 ? args[index + 1] : undefined;
 }
 
+// The first argument after `site-key <domain>` that its Usage line does not allow: an unknown flag, such as the
+// typo `--no-brower`, or a second domain. `--gateway` takes the next argument as its value, unless that is a flag.
+function unexpectedSiteKeyArgument(args: string[]): string | undefined {
+  for (let index = 2; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === '--no-browser') {
+      continue;
+    }
+    if (arg === '--gateway') {
+      if (args[index + 1] !== undefined && !args[index + 1].startsWith('-')) {
+        index += 1;
+      }
+      continue;
+    }
+    return arg;
+  }
+  return undefined;
+}
+
 async function siteKey(args: string[]): Promise<void> {
   const domain = args[1];
-  if (!domain || domain.startsWith('--')) {
+  if (!domain || domain.startsWith('-') || unexpectedSiteKeyArgument(args) !== undefined) {
     console.error(USAGE);
     process.exitCode = 2;
     return;
