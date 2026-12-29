@@ -54,6 +54,9 @@ export const elementsBundle = {
   plugins: [minifiedCss, besideScripts],
   entryPoints: ['src/index.ts'],
   outfile: 'dist/aiconnect-elements.js',
+  // The byte order mark makes a browser read the script as UTF-8 on a page that declares no character set. The
+  // guards' patterns hold letters of other scripts, which esbuild leaves unescaped in a pattern.
+  banner: { js: '\uFEFF' },
   sourcemap: true,
 } satisfies BuildOptions;
 
@@ -76,8 +79,13 @@ export const pdfBundle = {
   outfile: 'dist/aiconnect-pdf.js',
 } satisfies BuildOptions;
 
+// Zod, the MCP client's schema library, tries `new Function('')` as it loads, to know whether it may build faster
+// parsers. A page whose Content Security Policy has no 'unsafe-eval' refuses it and reports a violation. `jitless`
+// turns the try off. Zod reads it from an object it shares with every copy on the page, so it is written into this
+// script instead, where it is there before Zod loads and leaves the site's own copy alone.
 export const mcpBundle = {
   ...common,
+  define: { ...common.define, 'globalThis.__zod_globalConfig': '{"jitless":true}' },
   format: 'esm',
   entryPoints: ['src/mcpEntry.ts'],
   outfile: 'dist/aiconnect-mcp.js',

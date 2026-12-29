@@ -34,6 +34,11 @@ wp post create --post_type=post --post_status=publish --post_title='Cold proofin
   --post_content='<!-- wp:paragraph --><p>Proof the dough at 4 degrees for 14 hours.</p><!-- /wp:paragraph -->'
 wp post create --post_type=post --post_status=draft --post_title='Draft about rye bread' \
   --post_content='This draft stays out of the tools.'
+# An old pop-up, as Elementor saves it, and an FAQ entry, as an FAQ plugin keeps it, of e2e/page-templates.php.
+wp post create --post_type=elementor_library --post_status=publish --post_title='Pop-up, summer 2024' \
+  --post_content='<h2>Summer offer</h2><p>This week only: a baguette workshop for $12.</p>'
+wp post create --post_type=e2e_faq --post_status=publish --post_title='Can I bring my own banneton?' \
+  --post_content='<p>Yes, bring your own banneton to any class.</p>'
 # A straight apostrophe in the title, which WordPress turns into the entity &#8217;.
 wp post create --post_type=post --post_status=publish --post_title="Don't rush the proof" \
   --post_content='<!-- wp:paragraph --><p>Autolyse the flour and water for an hour before you add salt.</p><!-- /wp:paragraph -->'
@@ -70,7 +75,11 @@ wp plugin install woocommerce --version=10.7.1 --activate
 product() {
   wp wc product create --user=admin --porcelain "$@"
 }
-cap="$(product --name='Trail Runner Cap' --regular_price=25)"
+# The Cap's short description runs past the 40 words a search gives of it, and get_post gives it whole.
+cap="$(product --name='Trail Runner Cap' --regular_price=25 \
+  --short_description='A light cap for long runs in the sun, with a soft brim that folds into a pocket, a mesh panel on each side, a dark underside against glare, a strap that adjusts with one hand and a band that dries fast. Fits heads from 54 to 61 cm. Free repairs for five years.')"
+# A short description as long as a pasted manual, 9,200 characters, which get_post stops at the 8,000 of one part.
+product --name='Shop Manual' --regular_price=10 --short_description="$(printf 'The manual says zebra. %.0s' $(seq 400))"
 product --name='Trail Runner Shoes' --regular_price=120 --sale_price=89 --manage_stock=true --stock_quantity=14 \
   --description='Lightweight trail running shoes with a grippy outsole for wet paths.'
 socks="$(product --name='Trail Runner Socks' --regular_price=15 --in_stock=false)"

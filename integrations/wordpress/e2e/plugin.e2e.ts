@@ -105,6 +105,12 @@ test('the MCP server serves the published posts and pages only', async () => {
 
   const draft = await client.callTool({ name: 'search_posts', arguments: { query: 'rye' } });
   expect(toolText(draft)).toContain('No post or page matches');
+  // Elementor's saved pop-up is published, and no page of the site. An FAQ plugin's entry stays, though the plugin
+  // leaves it out of the site's own search as Elementor does its templates.
+  const template = await client.callTool({ name: 'search_posts', arguments: { query: 'baguette' } });
+  expect(toolText(template)).toContain('No post or page matches');
+  const [faq] = JSON.parse(toolText(await client.callTool({ name: 'search_posts', arguments: { query: 'banneton' } })));
+  expect(faq.title).toBe('Can I bring my own banneton?');
   const missing = await client.callTool({ name: 'get_post', arguments: { id: 999999 } });
   expect(missing.isError).toBe(true);
   const noId = await client.callTool({ name: 'get_post', arguments: {} });
@@ -195,6 +201,15 @@ test('the block writes the chat with the site\'s MCP server, return page and dev
   await expect(element).toHaveAttribute('dev-id', DEV_ID);
   await expect(page.getByRole('button', { name: 'Ask the club', exact: true })).toBeVisible();
   await expect(page.locator('script[src*="aiconnect-elements.js"]')).toHaveAttribute('defer', '');
+});
+
+test('the chat names the user signed in to the site by a hash, and says when nobody is', async ({ page }) => {
+  const element = page.locator('aiconnect-chat');
+  await page.goto(`${SITE}/ask-block/`);
+  await expect(element).toHaveAttribute('visitor', '');
+  await logInAsAdmin(page, SITE);
+  await page.goto(`${SITE}/ask-block/`);
+  await expect(element).toHaveAttribute('visitor', /^[0-9a-f]{12}$/);
 });
 
 test('the editor inserts the chat block and shows its settings', async ({ page }) => {
