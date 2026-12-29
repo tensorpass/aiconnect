@@ -12,7 +12,10 @@
 .aic-fab {
   --aic-m-lift: 0 1px 2px #0b0d1214, 0 10px 22px -12px #0b0d1242;
   --aic-m-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  place-items: center;
   box-sizing: border-box;
+  margin: 0;
+  border: 0;
   font-family: var(--aic-font);
   font-size: 16px;
   line-height: 1.4;
@@ -21,6 +24,7 @@
   text-transform: none;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
+  cursor: pointer;
 }
 
 .aic-launcher:focus-visible,
@@ -33,26 +37,22 @@
    buttons show while their chat is open is in forms.css, since the loader has no use for it. */
 .aic-fab {
   position: fixed;
-  right: 20px;
+  right: max(20px, env(safe-area-inset-right));
   bottom: max(20px, env(safe-area-inset-bottom));
   z-index: calc(var(--aic-layer) - 1);
   display: grid;
-  place-items: center;
   width: 48px;
   height: 48px;
-  margin: 0;
   padding: 0;
-  border: 0;
   border-radius: 50%;
   background: var(--aic-accent);
   color: var(--aic-accent-ink);
-  cursor: pointer;
   transition: transform 240ms var(--aic-m-ease);
 }
 
 .aic-fab[dir='rtl'] {
   right: auto;
-  left: 20px;
+  left: max(20px, env(safe-area-inset-left));
 }
 
 .aic-fab:hover {
@@ -107,13 +107,10 @@
 /* The button a panel or the full page puts where the site renders it. */
 .aic-launcher {
   display: inline-flex;
-  align-items: center;
   gap: 8px;
   height: 40px;
-  margin: 0;
   padding-block: 0;
   padding-inline: 12px 16px;
-  border: 0;
   border-radius: 12px;
   background: var(--aic-surface);
   box-shadow: 0 0 0 1px var(--aic-border), 0 1px 2px rgba(11, 13, 18, 0.06);
@@ -123,7 +120,6 @@
   font-weight: 700;
   line-height: 1;
   white-space: nowrap;
-  cursor: pointer;
   transition: box-shadow 200ms var(--aic-m-ease), transform 200ms var(--aic-m-ease);
 }
 
