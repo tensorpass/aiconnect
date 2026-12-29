@@ -398,6 +398,8 @@ const guardInjectionMessages: Record<Locale, string> = {
   zh: '这个问题因安全原因被拦截。请换一种方式提问。',
 };
 
-export function guardInjectionMessage(locale: Locale): string {
-  return guardInjectionMessages[locale];
+export function guardInjectionMessage(locale: Locale, guardQuestion: string): string {
+  return guardQuestion === builtInModuleMessages[locale].guardQuestion
+    ? guardInjectionMessages[locale]
+    : guardQuestion;
 }

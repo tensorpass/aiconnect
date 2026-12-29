@@ -51,7 +51,7 @@ test('a code the modules do not ship gives English and a console error that name
 
 test('security-blocked question copy is internal and shipped in every language', () => {
   for (const locale of ['en', 'fr', 'he', 'ar', 'zh'] as const) {
-    assert.ok(guardInjectionMessage(locale));
+    assert.ok(guardInjectionMessage(locale, builtInModuleMessages[locale].guardQuestion));
     assert.equal('guardInjection' in builtInModuleMessages[locale], false);
   }
 });

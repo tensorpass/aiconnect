@@ -169,7 +169,7 @@ function conversationOf(run: QuestionRun, messages: ChatMessage[]): Conversation
 function showStop(stop: GuardStop, run: QuestionRun, copy: ModuleMessages, locale: Locale) {
   const refusal = stop.reason === 'too-long'
     ? copy.guardTooLong
-    : stop.reason === 'injection' ? guardInjectionMessage(locale) : copy.guardQuestion;
+    : stop.reason === 'injection' ? guardInjectionMessage(locale, copy.guardQuestion) : copy.guardQuestion;
   const safeAnswer = run.guard.policy.safeAnswer ?? (stop.stage === 'question' ? refusal : copy.guardAnswer);
   run.record.interrupted();
   const takeBack = run.turn.takeBackText();
