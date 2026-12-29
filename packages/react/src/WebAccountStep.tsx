@@ -1,6 +1,6 @@
 // The web accounts once the visitor picked one (connect/ConnectChoices.tsx): the step while the sign in window is open,
-// with Cancel, and, once signed in, the account that answers, where its sign in lives, and Sign out. The note of a key
-// a sign out left working shows under the choices.
+// with Show the window and Cancel, and, once signed in, the account that answers, where its sign in lives, and Sign
+// out. The note of a key a sign out left working shows under the choices.
 
 import { WEB_ACCOUNT_NAMES } from '@tensorpass/aiconnect';
 import type { ActiveWebKey, WebAccountId } from '@tensorpass/aiconnect';
@@ -38,13 +38,23 @@ export function ActiveKeyNote({ activeKey }: { activeKey: ActiveWebKey }) {
   );
 }
 
+// The sign in window may sit behind the page once the visitor clicked the page (#1875). Show the window brings it to
+// the front, or, when the page no longer reaches it, starts the sign in again in a new window from the same click.
 export function WebSigningIn({ account, placement }: { account: WebAccountId; placement: Placement }) {
   const { client, webMessages } = useAiConnect();
+  const showWindow = () => {
+    if (!client.showSignInWindow()) {
+      void client.signIn(account);
+    }
+  };
   return (
     <div className="aic-web-step" data-placement={placement} role="status">
       <ConnectRing live />
       <p className="aic-web-title">{withAccount(webMessages.signingInTitle, WEB_ACCOUNT_NAMES[account])}</p>
       <p className="aic-web-text">{webMessages.signingInText}</p>
+      <button type="button" className="aic-web-button" data-primary onClick={showWindow}>
+        {webMessages.showWindow}
+      </button>
       <button type="button" className="aic-web-button" onClick={() => client.cancelSignIn()}>
         {webMessages.cancel}
       </button>

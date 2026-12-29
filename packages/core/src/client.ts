@@ -241,6 +241,13 @@ export class AiConnect {
     return this.web.signIn(account);
   }
 
+  // Brings the window of the web sign in in progress to the front, as the waiting step's "Show the window" does from
+  // the visitor's click. Answers false when the page no longer reaches that window, where `signIn` starts the sign in
+  // again in a new one.
+  showSignInWindow(): boolean {
+    return this.web.showWindow();
+  }
+
   cancelSignIn(): void {
     this.web.cancel();
   }

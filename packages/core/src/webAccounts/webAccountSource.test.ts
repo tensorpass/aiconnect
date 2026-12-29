@@ -204,6 +204,27 @@ test('focus back with the popup gone leaves the waiting step, and a late answer 
   assert.equal(opener.store.read()?.account, 'openrouter');
 });
 
+test('Show the window brings the open sign in window to the front, and answers false once it is gone', async () => {
+  const browser = installBrowser({ href: `${ORIGIN}/` });
+  const { web } = source();
+  assert.equal(web.showWindow(), false, 'no sign in, no window');
+  await web.signIn('openrouter');
+  assert.equal(web.showWindow(), true);
+  assert.equal(browser.popups[0].focused, 1);
+  // A provider page that cuts the popup from its opener makes it read as closed.
+  browser.popups[0].closed = true;
+  assert.equal(web.showWindow(), false);
+  assert.equal(browser.popups[0].focused, 1);
+  web.cancel();
+});
+
+test('a sign in that left in the tab itself has no window to show', async () => {
+  installBrowser({ href: `${ORIGIN}/`, popups: false });
+  const { web } = source();
+  await web.signIn('openrouter');
+  assert.equal(web.showWindow(), false);
+});
+
 const CALLBACK = '/aiconnect/callback';
 
 test('a popup that returns to the site\'s callback page hands its answer over and closes there', async () => {

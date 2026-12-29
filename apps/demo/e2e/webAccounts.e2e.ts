@@ -191,6 +191,28 @@ test('an OpenRouter sign in the visitor denies closes its window and says so in 
   await expect(dialog.getByRole('button', { name: 'Continue with OpenRouter' })).toBeVisible();
 });
 
+// The visitor clicks the page behind OpenRouter's sign in window, which stays on its page meanwhile (#1875).
+test('Show the window brings back the sign in window the visitor lost behind the page, with no new window', async ({
+  page, context,
+}) => {
+  await context.route('https://openrouter.ai/auth**', (route) => route.fulfill({
+    contentType: 'text/html', body: '<!doctype html><title>OpenRouter</title><p>Sign in to OpenRouter</p>',
+  }));
+  await page.goto('/');
+  const { dialog, popup } = await signIn(page, 'OpenRouter', ['OpenRouter']);
+  await page.bringToFront();
+  const step = dialog.locator('.aic-web-step');
+  await expect(step.getByRole('button')).toHaveText(['Show the window', 'Cancel']);
+  const opened: Page[] = [];
+  page.on('popup', (next) => opened.push(next));
+  await step.getByRole('button', { name: 'Show the window' }).click();
+  await expect(step).toContainText('Continue in the OpenRouter window');
+  expect(popup.isClosed()).toBe(false);
+  expect(opened).toEqual([]);
+  await step.getByRole('button', { name: 'Cancel' }).click();
+  await expect.poll(() => popup.isClosed()).toBe(true);
+});
+
 test('a module offers the same accounts, in the page\'s language', async ({ page }) => {
   await page.goto(`/?module=inline&lang=fr&siteKey=${SITE_KEY}`);
   await expect(page.getByRole('button', { name: 'Continuer avec TensorPass' })).toBeVisible();
