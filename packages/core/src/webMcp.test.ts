@@ -182,4 +182,21 @@ describe('webMcp', () => {
     await assert.rejects(() => registerToolsToWebMcp(twoTools), /registration rejected/);
     assert.deepEqual(unregistered, ['call-1']);
   });
+    it('calls unregisterTool when registerTool returns a promise', async () => {
+    const removed: string[] = [];
+    Object.defineProperty(globalThis, 'document', {
+      value: {
+        modelContext: {
+          registerTool: async () => undefined,
+          unregisterTool: (name: string) => { removed.push(name); },
+        },
+      },
+      configurable: true,
+      writable: true,
+    });
+
+    const dispose = await registerToolsToWebMcp(sampleTools);
+    dispose();
+    assert.deepEqual(removed, ['lookup_order']);
+  });
 });

@@ -138,15 +138,17 @@ export async function registerToolsToWebMcp(
         },
       };
 
-      const unregister = modelContext.registerTool(registration);
+      const unregister = await modelContext.registerTool(registration);
 
       cleanupCallbacks.push(() => {
-        if (typeof unregister === 'function') {
-          unregister();
-        } else if (typeof modelContext.unregisterTool === 'function') {
-          modelContext.unregisterTool(tool.name);
-        }
-      });
+      if (typeof unregister === 'function') {
+      unregister();
+  }   else if (typeof modelContext.unregisterTool === 'function') {
+    // Promise penghapusan yang ditolak tidak boleh menjadi unhandled rejection.
+    Promise.resolve(modelContext.unregisterTool(tool.name)).catch(() => {});
+  }
+  // Jika browser tidak memberi handle, flag `active` tetap menolak execute.
+});
     }
   } catch (error) {
     // Pendaftaran gagal di tengah jalan: lepas tool yang sudah terdaftar, lalu teruskan error.
