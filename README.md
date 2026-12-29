@@ -25,7 +25,8 @@ Start by getting a TensorPass site key for your website (see [The site key](#the
 ```bash
 npx @tensorpass/aiconnect site-key shop.example
 ```
-
+- `--no-browser` prints the sign-in address instead of opening a browser. Use it when running the command over SSH, in a container, or on a machine without a browser opener.
+- `--gateway <url>` uses another TensorPass gateway instead of the default gateway.
 One script tag that carries the key and one element then add a chat to any page, with the script served from npm by jsDelivr:
 
 ```html
@@ -250,7 +251,7 @@ export function Chat() {
 
 The answer is Markdown. Each turn also lists the tool calls in `turn.tools`, for the site's own cards. Each entry's `answerBefore` is the length of `turn.answer` when the model asked for that call, so `turn.answer.slice(turn.tools.at(-1)?.answerBefore).trim()` is what the model wrote after the last one.
 
-The chat keeps every completed step as it happens. The model's answer that asks for tools joins the conversation as it arrives, before any of the tools runs, and each tool's result joins it as the tool returns. An answer that fails before the model asked for any tool leaves its turn with `failed: true`: `dropFailedTurn()` takes the turn back and `send` asks its question again. An answer that fails after the model asked for tools leaves a turn that is not failed, and the next question reads what the tools did, such as an order placed. The modules' Try again continues such a turn from those results with the tools still offered, and once the visitor asks another question, the modules keep the words of that failure under the turn's tools. The same holds for an answer the guards stopped, which shows your safe answer after those calls, for an answer the visitor stopped with `stop()`, whose turn carries `stopped: true`, and for an answer still running when the visitor leaves the page, which the next page takes back the same way. The turn loses the words written since the model's last saved answer, so it shows what the model reads. A call whose result never came, because the page closed or the visitor pressed Stop while the tool ran, reaches the model with a tool error that says the action was interrupted and its outcome is unknown, so the model checks before doing it again. [Actions that must run once](#actions-that-must-run-once) explains what this stops and what it cannot.
+The chat keeps every completed step as it happens. The model's answer that asks for tools joins the conversation as it arrives, before any of the tools runs, and each tool's result joins it as the tool returns. An answer that fails before the model asked for any tool leaves its turn with `failed: true`: `dropFailedTurn()` takes the turn back and `send` asks its question again. An answer that fails after the model asked for tools leaves a turn that is not failed, and the next question reads what the tools did, such as an order placed. The modules' Try again continues such a turn from those results with the tools still offered. The same holds for an answer the guards stopped, which shows your safe answer after those calls, for an answer the visitor stopped with `stop()`, whose turn carries `stopped: true`, and for an answer still running when the visitor leaves the page, which the next page takes back the same way. The turn loses the words written since the model's last saved answer, so it shows what the model reads. A call whose result never came, because the page closed or the visitor pressed Stop while the tool ran, reaches the model with a tool error that says the action was interrupted and its outcome is unknown, so the model checks before doing it again. [Actions that must run once](#actions-that-must-run-once) explains what this stops and what it cannot.
 
 The [React quickstart](https://tensorpass.app/docs/quickstart/react) and the [Next.js quickstart](https://tensorpass.app/docs/quickstart/nextjs) cover the connect button, the states and server rendering.
 
@@ -941,7 +942,6 @@ Desktop Chrome, Edge, Brave and Opera run the same build from the Chrome Web Sto
 | Chrome, Firefox, Edge or another browser on an iPhone, and Chrome, Edge or another browser on an iPad | "Open in Safari" and "Open in TensorPass" on iOS 17 and later, "Open in TensorPass" alone before, and alone on an iPad presenting as a Mac, the default, whose user agent names no iPadOS version | The TensorPass app |
 | Chrome, Samsung Internet, Edge, Opera, Brave or another Chromium browser on Android | "Use TensorPass", which opens the TensorPass app, or its Google Play listing when the app is missing | [Google Play](https://play.google.com/store/apps/details?id=app.tensorpass.aiwallet) |
 | Firefox for Android | "Add the extension to Firefox" | [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/) |
-| A web view inside an iPhone or iPad app, such as Instagram's in-app browser | "Open in TensorPass" alone, since the "Open in Safari" link does nothing inside an app | The TensorPass app |
 | A web view inside another app | "Install the extension", which opens https://tensorpass.app/wallet | None in the web view |
 
 ### Who sees the conversation?
