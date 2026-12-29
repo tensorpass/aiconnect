@@ -77,6 +77,21 @@ test('a product gives the price and stock its page shows, and none its page hide
   expect(Object.keys(post)).toEqual(POST_FIELDS);
 });
 
+test('get_post gives a product\'s short description whole, where a search cuts it', async ({ request }) => {
+  test.skip(STOCK_FORMAT !== 'always', 'scripts/e2e.sh runs this test with the stock quantity always shown');
+  const [cap] = await callTool(request, 'search_posts', { query: 'Trail Runner Cap' }) as Entry[];
+  expect(cap.excerpt).toMatch(/…$/);
+  const product = await callTool(request, 'get_post', { id: cap.id }) as Entry;
+  expect(product.excerpt).toMatch(/Fits heads from 54 to 61 cm\. Free repairs for five years\.$/);
+});
+
+test('get_post stops a short description at the length of one part of the text', async ({ request }) => {
+  test.skip(STOCK_FORMAT !== 'always', 'scripts/e2e.sh runs this test with the stock quantity always shown');
+  const [manual] = await callTool(request, 'search_posts', { query: 'Shop Manual' }) as Entry[];
+  const product = await callTool(request, 'get_post', { id: manual.id }) as Entry;
+  expect(product.excerpt).toHaveLength(8000);
+});
+
 test('a variable product read in full gives each variation with its price and stock', async ({ request }) => {
   test.skip(STOCK_FORMAT !== 'always', 'scripts/e2e.sh runs this test with the stock quantity always shown');
   const [shirt] = await callTool(request, 'search_posts', { query: 'Trail Runner Shirt' }) as Entry[];

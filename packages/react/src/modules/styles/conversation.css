@@ -21,9 +21,14 @@
   container: aic-head / inline-size;
 }
 
+/* Lets Arabic glyphs extend beyond the line box while long titles still truncate. Keeps the title above the model
+   label, which would cover the dots of a last letter. Browsers without overflow: clip fall back to hidden. */
 .aic-head-title {
+  position: relative;
+  min-width: 0;
   margin: 0;
   overflow: hidden;
+  overflow: clip visible;
   color: var(--aic-ink);
   font-family: inherit;
   font-size: 17px;
@@ -167,4 +172,10 @@
 
 .aic-error .aic-text-button {
   color: inherit;
+}
+
+/* A limit reached or a credit used is no failure, so its words keep the text's own colours. */
+.aic-error[data-spent] {
+  background: var(--aic-ground);
+  color: var(--aic-ink);
 }
