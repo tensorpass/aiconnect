@@ -1,8 +1,15 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "rootDir": "src", "outDir": "dist" },
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist"
+  },
   "include": ["src"],
   "exclude": [
-    "src/**/*.test.ts", "src/**/*.testing.ts", "src/cli", "src/approvalToken.ts", "src/approvalTokenStore.ts"
+    "src/**/*.test.ts",
+    "src/**/*.testing.ts",
+    "src/cli",
+    "src/approvalToken.ts",
+    "src/approvalTokenStore.ts"
   ]
 }
