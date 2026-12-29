@@ -28,7 +28,14 @@ for (const args of [
 }
 
 test('a command line it cannot run still prints the usage on stderr and fails', () => {
-  for (const args of [[], ['unknown'], ['site-key']]) {
+  for (const args of [
+    [], ['unknown'], ['site-key'],
+    // An unknown flag or a second domain used to be ignored, and the command started a sign in.
+    ['site-key', 'shop.example', '--no-browser', '--no-brower'],
+    ['site-key', 'shop.example', 'other.example', '--no-browser'],
+    ['site-key', 'shop.example', '--no-browser', '-x'],
+    ['site-key', 'shop.example', '--gateway', 'https://gateway.test', 'other.example', '--no-browser'],
+  ]) {
     const { status, stdout, stderr } = runCli(...args);
     assert.deepEqual({ status, stdout }, { status: 2, stdout: '' }, args.join(' '));
     assert.match(stderr, /^Usage: /);
