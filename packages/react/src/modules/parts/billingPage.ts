@@ -1,6 +1,6 @@
 // The tab the plan offer sends to TensorPass's billing page, opened during the visitor's click.
 
-import { androidBrowserOf, type PlanAccess } from '@tensorpass/aiconnect';
+import { androidBrowserOf, iosBrowserOf, type PlanAccess } from '@tensorpass/aiconnect';
 
 // Opened empty during the click, so the browser lets it open; null where the browser blocks it. Android's
 // WebView opens no window unless its app supports several (`WebSettings.setSupportMultipleWindows`, off by
@@ -9,10 +9,14 @@ import { androidBrowserOf, type PlanAccess } from '@tensorpass/aiconnect';
 // does where the tab is blocked, as `openSignInWindow` in the core package does for a sign in.
 // An app that turns several windows on, as Flutter's webview_flutter does for every WebView it creates,
 // answers `window.open` with a window of its own that the app may never show, or may drop before TensorPass
-// gives the billing address, and the checkout then does nothing. So an Android WebView opens no tab, and the
-// page itself goes to the billing page.
+// gives the billing address, and the checkout then does nothing. On an iPhone or an iPad, webview_flutter and
+// react-native-webview load the tab's empty address in the page's own view by default and answer null, so the
+// shop is gone before the billing page comes (#1665). So a web view of either system opens no tab, and the page
+// itself goes to the billing page, as `openSignInWindow` reads the same two checks.
 function openTab(): Window | null {
-  if (androidBrowserOf(navigator.userAgent, navigator.platform) === 'webview') {
+  const { userAgent, platform, maxTouchPoints } = navigator;
+  if (androidBrowserOf(userAgent, platform) === 'webview'
+    || iosBrowserOf(userAgent, maxTouchPoints, 'brave' in navigator)?.webView) {
     return null;
   }
   const opened = window.open('', '_blank');
