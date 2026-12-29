@@ -1,8 +1,9 @@
 // TensorPass's free answers on a site with its site key, the gateway played: a visitor signed in to nothing gets
 // the free answers with the count left under each, then the invitation to sign in, TensorPass first; a page opened
 // later shows the invitation at once; free answers that end in the middle of an answer show the invitation alone,
-// and the answer ends once the visitor signs in; a site without a key keeps the connection step; a browser a program
-// drives gets no free answer; and a TensorPass account whose week of free answers is used gets the plans.
+// and the answer ends once the visitor signs in; a site without a key keeps the connection step; a page that loads
+// its chat on the visitor's click answers the question of that click; a browser a program drives gets no free answer;
+// and a TensorPass account whose week of free answers is used gets the plans.
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -222,6 +223,40 @@ test.describe('a visitor signed in to nothing, in another language or on a site 
   });
 });
 
+// Sends a question as a page's own code does, with no event a person's hand gives.
+async function askFromTheCode(page: Page, question: string) {
+  await page.evaluate((words) => {
+    const field = document.querySelector<HTMLTextAreaElement>('textarea')!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, words);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  }, question);
+  await page.evaluate(() => document.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click());
+}
+
+test.describe('a page that loads its chat on the visitor\'s click', () => {
+  test.use({ userAgent: CHROME });
+
+  test('gets the free answer to the question that click asked', async ({ page, context }) => {
+    const free = { left: 3, calls: [] as string[] };
+    await playFreeAnswers(context, free);
+    await asVisitorBrowser(page);
+    await page.route(({ pathname }) => pathname === '/', async (route) => {
+      const response = await route.fetch();
+      const html = await response.text();
+      const body = html.replace(/<script type="module" src="(\/src\/main\.tsx[^"]*)"><\/script>/,
+        '<button onclick="import(\'$1\')">A calm book</button>');
+      expect(body).not.toBe(html);
+      await route.fulfill({ response, body });
+    });
+    await page.goto(`/?module=inline&siteKey=${SITE_KEY}`);
+    await page.getByRole('button', { name: 'A calm book' }).click();
+    await expect(page.locator('.aic-free-intro')).toBeVisible();
+    await askFromTheCode(page, 'A calm book');
+    await expect(page.locator('.aic-answer')).toHaveText('Try Piranesi.');
+    await expect(page.locator('.aic-free-left')).toHaveText('2 free answers left on this site');
+  });
+});
+
 test.describe('a script on the page', () => {
   test.use({ userAgent: CHROME });
 
@@ -233,12 +268,7 @@ test.describe('a script on the page', () => {
     await asVisitorBrowser(page);
     await page.goto(`/?module=inline&siteKey=${SITE_KEY}`);
     await expect(page.locator('.aic-free-intro')).toBeVisible();
-    await page.evaluate(() => {
-      const field = document.querySelector<HTMLTextAreaElement>('textarea')!;
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, 'A calm book');
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await page.evaluate(() => document.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click());
+    await askFromTheCode(page, 'A calm book');
     await expect(page.locator('.aic-question')).toContainText('A calm book');
     await expect(page.locator('.aic-invite')).toContainText('Free answers are not available here.');
     await expect(page.locator('.aic-question')).toHaveCount(1);

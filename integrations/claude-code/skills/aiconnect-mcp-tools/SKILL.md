@@ -121,13 +121,30 @@ server.registerTool('book_tickets', {
 Then name in the page's `approval` rules the tools the site always confirms with the visitor, whatever the mode: `{ tool: 'book_tickets', effect: 'ask' }`, `{ tool: 'refund_*', effect: 'ask' }`, or `{ tool: 'book_tickets', when: (args) => Number(args.seats) > 4, effect: 'ask' }` for a condition on the arguments. A rule with `effect: 'deny'` keeps a tool from running from the chat at all. A rule with `effect: 'verify'` asks the visitor's second factor first, and `effect: 'cosign'` hands the call to a second person the site names; the tool's handler then reads the one time approval token in the call's `_meta` and checks it before it writes:
 
 ```ts
-import { APPROVAL_TOKEN_META, verifyApprovalToken } from '@tensorpass/aiconnect/approval-token';
+import { randomUUID } from 'node:crypto';
+import { APPROVAL_TOKEN_META, IDEMPOTENCY_KEY_META, verifyApprovalToken } from '@tensorpass/aiconnect/approval-token';
 
 server.registerTool('issue_refund', { description: 'Refund an order', inputSchema }, async (args, extra) => {
-  const token = extra._meta?.[APPROVAL_TOKEN_META];
-  await verifyApprovalToken(String(token ?? ''), { toolName: 'issue_refund', arguments: args, visitorId: session.id },
-    { key: APPROVAL_KEY, store });
-  return refund(args);
+  const key = String(extra._meta?.[IDEMPOTENCY_KEY_META] ?? randomUUID());
+  const token = String(extra._meta?.[APPROVAL_TOKEN_META] ?? '');
+  await db.transaction(async (query) => {
+    // `idempotency_key` is a unique column: a copy of the call waits here for the first one, then adds nothing.
+    const { rowCount } = await query(
+      'INSERT INTO refunds (idempotency_key, visitor_id, order_id) VALUES ($1, $2, $3) ON CONFLICT (idempotency_key) DO NOTHING',
+      [key, session.id, args.order],
+    );
+    // The first copy spends the token, then refunds with the key, so the payment provider refunds once. A refused
+    // token or a failed refund throws, and the transaction takes the row back.
+    if (rowCount === 1) {
+      await verifyApprovalToken(token, { toolName: 'issue_refund', arguments: args, visitorId: session.id },
+        { key: APPROVAL_KEY, store });
+      await refund(args, { idempotencyKey: key });
+    }
+  });
+  const { rows } = await db.query(
+    'SELECT order_id FROM refunds WHERE idempotency_key = $1 AND visitor_id = $2', [key, session.id],
+  );
+  return { content: [{ type: 'text', text: `Order ${rows[0].order_id} is refunded` }] };
 });
 ```
 
