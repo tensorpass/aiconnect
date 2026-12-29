@@ -35,7 +35,7 @@ export {
 } from './mcpDiscovery.ts';
 export type { CatalogCardEntry, DiscoveredMcpServer, McpDiscoveryOptions } from './mcpDiscovery.ts';
 export { McpToolSource } from './mcpToolSource.ts';
-export { forgetConversationTasks } from './mcpTasks/taskRecord.ts';
+export { forgetConversationTasks, hasMcpTask } from './mcpTasks/taskRecord.ts';
 export type { McpFetch, McpToolSourceOptions } from './mcpToolSource.ts';
 export {
   BROWSER_NAMES, browserOf, visitorBrowser, walletInstallUrl, walletStore, WALLET_STORES,

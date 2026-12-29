@@ -2,7 +2,8 @@
 // reads the request into the wallet's chat format, asks the wallet, and answers in the same
 // protocol, streamed or whole. Nothing reaches the network: the host the SDK targets does not
 // matter, and its API key is never read. An answer that fails before any text comes back as an
-// HTTP error with the wallet's status, so each SDK raises its own typed error. Each fetch keeps the
+// HTTP error with the wallet's status, so each SDK raises its own typed error, and with the wait the provider named as
+// `retry-after`, which each SDK follows before it tries again. Each fetch keeps the
 // Responses items it answered, which a later request may name (openAiResponses.ts). A request whose tool results hold
 // images goes on only to a connection that carries them to a model that reads them; any other gets a 400 with the
 // code `tool_images_unsupported`, since the app sent those images for the model to see.
@@ -46,8 +47,8 @@ function protocolFor(protocols: Route[], request: Request, url: URL): WireProtoc
   return request.method === 'POST' ? protocols.find((route) => route.path.test(url.pathname))?.protocol : undefined;
 }
 
-function jsonResponse(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
+function jsonResponse(status: number, body: unknown, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), { status, headers: { ...JSON_HEADERS, ...headers } });
 }
 
 // An endpoint the wallet does not answer, in the error shape the OpenAI, Anthropic and Google
@@ -57,11 +58,15 @@ function notAnswered(request: Request, url: URL): Response {
   return jsonResponse(404, { type: 'error', error: { type: 'not_found_error', message, code: 404 } });
 }
 
-// The wallet's errors carry their status and their code; anything else is a failure of the page itself.
+// The wallet's errors carry their status and their code, and a web account's refusal the wait its provider named;
+// anything else is a failure of the page itself.
 function walletError(error: unknown): WalletRequestError {
-  const { message, status } = error as { message?: string; status?: unknown };
+  const { message, status, retryAfter } = error as { message?: string; status?: unknown; retryAfter?: unknown };
   const code = failureCodeOf(error) ?? undefined;
-  return new WalletRequestError(message ?? String(error), typeof status === 'number' ? status : 500, undefined, code);
+  const failure = new WalletRequestError(
+    message ?? String(error), typeof status === 'number' ? status : 500, undefined, code,
+  );
+  return typeof retryAfter === 'number' ? Object.assign(failure, { retryAfter }) : failure;
 }
 
 const holdsToolImages = (messages: ChatMessage[]) => messages.some((message) => (
@@ -159,7 +164,8 @@ export function createWalletFetch(connected: () => Promise<ConnectedState>): Wal
         throw request.signal.reason;
       }
       const failure = walletError(error);
-      return jsonResponse(failure.status, protocol.error(failure));
+      const wait: Record<string, string> = failure.retryAfter ? { 'retry-after': String(failure.retryAfter) } : {};
+      return jsonResponse(failure.status, protocol.error(failure), wait);
     }
   };
 }

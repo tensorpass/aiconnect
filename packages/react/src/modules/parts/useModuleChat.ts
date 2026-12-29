@@ -11,15 +11,15 @@
 // key named after the module's form (savedConversation.ts).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { answeringState } from '@tensorpass/aiconnect';
-import type { ApprovalSetting, ConnectionState, GuardPolicy, ToolSource } from '@tensorpass/aiconnect';
+import { answeringState, hasMcpTask } from '@tensorpass/aiconnect';
+import type { ApprovalSetting, ConnectionState, GuardPolicy, ToolCall, ToolSource } from '@tensorpass/aiconnect';
 import { useAiConnect } from '../../AiConnectProvider.tsx';
 import { useChatKeptUnder, useConversationEnd } from '../../useAiChat.ts';
 import { useConversationKey } from '../../useKeptConversation.ts';
 import type { SiteVisitor } from '../../siteVisitor.ts';
 import type { ChatVariant } from '../../savedConversation.ts';
 import type { AskedQuestion, ChatTurn } from '../../useAiChat.ts';
-import { loadMcp } from './mcpModule.ts';
+import { mcpTools } from './mcpTools.ts';
 import { SignInStarts } from './signInStarts.ts';
 import { usePageNames } from './usePageNames.ts';
 
@@ -37,25 +37,6 @@ export interface ModuleChatOptions {
 
 // The states in which the connection is still settling on its own, without the visitor.
 const SETTLING = new Set<ConnectionState['status']>(['checking', 'connecting']);
-
-// The site's MCP tools, loaded and connected on the first question: a page whose visitor asks
-// nothing never downloads the MCP client and its schema library. The module also renders on the
-// server, where a relative address has no page to resolve against. A failed load is forgotten, so the
-// next question loads the client again.
-function mcpTools(url: string): ToolSource {
-  let source: Promise<ToolSource> | null = null;
-  const connected = () => {
-    source ??= loadMcp().then(({ McpToolSource }) => new McpToolSource(url), (error) => {
-      source = null;
-      throw error;
-    });
-    return source;
-  };
-  return {
-    listTools: async (options) => (await connected()).listTools(options),
-    callTool: async (name, args, options) => (await connected()).callTool(name, args, options),
-  };
-}
 
 // The states in which asking a question asks the wallet to connect.
 const READY_TO_CONNECT = new Set<ConnectionState['status']>(['disconnected', 'error']);
@@ -213,10 +194,15 @@ function useFreeEnd({ refusal, turns, dropFailedTurn }: FreeEndChat,
 export function useModuleChat(options: ModuleChatOptions) {
   const { system, tools, mcp, guards, toolImages, approval, visitor, variant } = options;
   const toolSource = useMemo(() => tools ?? (mcp ? mcpTools(mcp) : undefined), [tools, mcp]);
+  // The page continues a turn it takes back only for a call whose task the tab recorded on the server of `mcp`: a call
+  // the server ran as no task costs no request of the visitor's account and loads no MCP client.
+  const holds = useMemo(() => (tools || !mcp ? undefined : (call: ToolCall, conversationId: string | undefined) => (
+    conversationId !== undefined && hasMcpTask(mcp, { callId: call.id, conversationId })
+  )), [tools, mcp]);
   const keptAs = useConversationKey(variant, system);
   const { chat, continueTurn } = useChatKeptUnder(
     // AnswerText draws a link only where `linkAllowed` says so, and no image and no HTML of an answer.
-    { system, tools: toolSource, guards, foreignAddresses: 'text', toolImages, approval, visitor }, keptAs,
+    { system, tools: toolSource, guards, foreignAddresses: 'text', toolImages, approval, visitor }, keptAs, holds,
   );
   const starts = useSignInStarts();
   const { pendingQuestion, ask: askNow, forget } = usePendingQuestion(chat.send, starts);

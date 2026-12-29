@@ -13,6 +13,7 @@ import { isImeKey } from './inputMethod.ts';
 import { ModuleField } from './useFocusHandoff.ts';
 import { AccountBadge } from './parts/AccountBadge.tsx';
 import { AccountMenu } from './parts/AccountMenu.tsx';
+import { AnswerAnnouncement } from './parts/AnswerAnnouncement.tsx';
 import { ApprovalAlert } from './parts/ApprovalAlert.tsx';
 import { StopButton } from './parts/Composer.tsx';
 import { DictationBar } from './parts/dictation/DictationBar.tsx';
@@ -26,11 +27,12 @@ import { ModuleAnalytics } from './parts/moduleAnalytics.ts';
 import { moduleClass } from './parts/moduleClass.ts';
 import { ModuleFoot } from './parts/ModuleFoot.tsx';
 import { offersPlan, PlanOffer } from './parts/PlanOffer.tsx';
-import { TurnBody } from './parts/TurnBody.tsx';
+import { ModuleTurnBody } from './parts/TurnBody.tsx';
 import type { TurnView } from './parts/TurnBody.tsx';
 import { useDraftText } from './parts/useDraftText.ts';
 import { endedFree, usedUp, useModuleChat } from './parts/useModuleChat.ts';
 import { useModuleHandle } from './parts/useModuleHandle.ts';
+import { useRegionBusy } from './parts/useRegionBusy.ts';
 import type { ModuleChat } from './parts/useModuleChat.ts';
 import type { AiModuleProps } from './types.ts';
 
@@ -41,6 +43,7 @@ export type AiSearchProps = Omit<AiModuleProps, 'title' | 'intro'>;
 function SearchResult(view: TurnView & { chat: ModuleChat }) {
   const { chat } = view;
   const { state } = useAiConnect();
+  const regionBusy = useRegionBusy(chat);
   const offersPlans = offersPlan(chat.refusal, state);
   const turn = chat.turns.at(-1);
   const invites = endedFree(chat.refusal) && freeEnded(state);
@@ -48,9 +51,9 @@ function SearchResult(view: TurnView & { chat: ModuleChat }) {
     return null;
   }
   return (
-    <div className="aic-search-result" role="region" aria-live="polite" aria-busy={chat.busy}>
+    <div className="aic-search-result" role="region" aria-live="polite" aria-busy={regionBusy}>
       {turn ? (
-        <TurnBody turn={turn} view={view} live={chat.busy} stopped={Boolean(turn.stopped)}
+        <ModuleTurnBody turn={turn} view={view} live={chat.busy} regionBusy={regionBusy} stopped={Boolean(turn.stopped)}
           linkAllowed={chat.linkAllowed} attachments={turn.attachments ?? []} names={chat.names} />
       ) : <ConnectStep pending compact />}
       {offersPlans ? <PlanOffer onActive={chat.retry} /> : null}
@@ -172,6 +175,7 @@ export function AiSearch({ ref, ...props }: AiSearchProps) {
             <SearchResult chat={chat} toolLabels={props.toolLabels} renderToolResults={props.renderToolResults}
               approvalDetails={props.approvalDetails} />
           ) : <Suggestions items={props.suggestions} onPick={bar.search} />}
+          <AnswerAnnouncement chat={chat} />
           {props.approval ? <ApprovalAlert chat={chat} labels={props.toolLabels} /> : null}
           <ModuleFoot credit={props.credit}>{props.footer}</ModuleFoot>
         </div>

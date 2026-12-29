@@ -65,6 +65,9 @@ wp eval 'foreach ( range( 1, 10 ) as $n ) {
     wp_insert_post( array( "post_title" => "$title $n", "post_content" => $text, "post_status" => "publish" ) );
   }
 }'
+# A page whose links are a booking button, a contact address, a telephone number, another page and a part of itself.
+wp post create --post_type=page --post_status=publish --post_title='Book a visit' \
+  --post_content='<!-- wp:paragraph --><p>The first visit to the bakery is free.</p><!-- /wp:paragraph --><!-- wp:buttons --><div class="wp-block-buttons"><div class="wp-block-button"><a class="wp-block-button__link" href="https://calendly.com/club/first-visit"><strong>Book</strong> your free visit</a></div></div><!-- /wp:buttons --><!-- wp:paragraph --><p>Questions? <a href="tel:+15550100">Call us</a>, <a href="mailto:hello@club.example">write to us</a> or see <a href="/prices/">our prices</a> and <a href="#top">the top</a>.</p><!-- /wp:paragraph -->'
 wp post create --post_type=page --post_status=publish --post_name=ask --post_title='Ask the club' \
   --post_content='[aiconnect_chat variant="inline" heading="Ask the club"]'
 wp post create --post_type=page --post_status=publish --post_name=ask-block --post_title='Ask with the block' \
@@ -102,6 +105,9 @@ product --name='Trail Runner Laces' --regular_price=5 --manage_stock=true --stoc
 # e2e/hidden-prices.php hides the price of these two, as a plugin that hides prices does.
 product --name='Trail Runner Gloves' --regular_price=40 --sale_price=30 --manage_stock=true --stock_quantity=5
 product --name='Trail Runner Poles' --regular_price=60
+# Two gift cards the shop shows in its search results only and hides everywhere, which WooCommerce's search leaves out.
+product --name='Gift card search' --regular_price=20 --catalog_visibility=search
+product --name='Gift card staff' --regular_price=20 --catalog_visibility=hidden
 
 # The WooCommerce tests, once for each stock display setting of the shop, which the pass names in WP_WOOCOMMERCE.
 for format in always low_amount no_amount; do

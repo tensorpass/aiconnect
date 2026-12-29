@@ -11,7 +11,7 @@
 // and comes back to finish it, its pending sign in kept in the tab's sessionStorage.
 
 import { againForFirstSeconds } from '../againForFirstSeconds.ts';
-import { androidBrowserOf } from '../walletRoute.ts';
+import { androidBrowserOf, iosBrowserOf } from '../walletRoute.ts';
 import { visitorSignals } from '../visitorBrowser.ts';
 import type { WebAccountId } from './webAccountStore.ts';
 
@@ -99,11 +99,14 @@ export function withAnswer(address: string, answer: SignInResult): string {
 // An app that turns multiple windows on, as Flutter's webview_flutter does for every WebView it creates,
 // answers `window.open` with a new window whose first address its `onCreateWindow` loads in the page's own
 // WebView. The sign in then replaces the page, whose `pagehide` cancels it, and the code that comes back is
-// dropped. No app's WebView keeps a popup beside the page, so an Android WebView signs in through the page
-// itself and opens no window.
+// dropped. On an iPhone, webview_flutter and react-native-webview by default load the new window's address in the
+// page's own view too: `window.open` returns null, and `about:blank` replaces the page or the sign in it left for.
+// So a web view signs in through the page itself and opens no window.
 export function openSignInWindow(): Window | null {
   const signals = visitorSignals();
-  if (signals && androidBrowserOf(signals.userAgent, signals.platform) === 'webview') {
+  const webView = signals && (androidBrowserOf(signals.userAgent, signals.platform) === 'webview'
+    || iosBrowserOf(signals.userAgent, signals.touchPoints, signals.brave)?.webView);
+  if (webView) {
     return null;
   }
   const opened = window.open('', WINDOW_NAME, WINDOW_FEATURES);
@@ -147,6 +150,33 @@ export function pendingAnswer(
   pending: { state: string; account: WebAccountId } | null,
 ): SignInResult | null {
   return pending ? answerIn(address, pending.state, { allowStateless: pending.account === 'openrouter' }) : null;
+}
+
+// OpenRouter sends a refusal back to the callback address bare: its PKCE guide says the state is "Not returned when
+// the user denies access" and names no `error`, and the return #1956 recorded after Deny on 28 December 2026 carried
+// no parameter at all. So the return page reads an address with none of CALLBACK_PARAMS as that refusal, while an
+// OpenRouter sign in marked less than SIGN_IN_WAIT_MS ago waits. Every other account sends `error` with its refusal.
+export function refusalIn(
+  address: string,
+  pending: { state: string; account: WebAccountId } | null,
+): SignInResult | null {
+  const params = new URL(address).searchParams;
+  if (pending?.account !== 'openrouter' || CALLBACK_PARAMS.some((name) => params.has(name))) {
+    return null;
+  }
+  return { state: pending.state, error: 'access_denied' };
+}
+
+// Whether this page runs in a window a page of its own origin opened, as the sign in's popup does. A tab the visitor
+// opened has no opener, and the opener of another origin cannot be read.
+export function openedBySite(): boolean {
+  return attempt(() => window.opener?.location.origin === location.origin) === true;
+}
+
+// Whether `address` is the page at `target`, whatever its query and fragment.
+export function samePage(address: string, target: string): boolean {
+  const [page, other] = [new URL(address), new URL(target)];
+  return page.origin === other.origin && page.pathname === other.pathname;
 }
 
 function isResult(data: unknown): data is SignInResult & { type: string } {

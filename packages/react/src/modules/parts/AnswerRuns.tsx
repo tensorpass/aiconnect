@@ -4,7 +4,9 @@
 // answer and a U+202E that the answer writes before it leaves the address in its written order. Its segments in
 // another script are drawn in a <bdi>, which isolates them with no invisible character in the text a visitor copies.
 // The phone numbers and the amounts written with spaces that numberOrder.ts finds in the runs are drawn in a
-// <bdo dir="ltr">, which isolates them too and also keeps the groups of a number in Arabic digits in order.
+// <bdo dir="ltr">, which isolates them too and also keeps the groups of a number in Arabic digits in order. Inline
+// code carries dir="ltr", as a code block does, so the `@` of a package name, the `--` of an option and the dot of
+// a file name stay where they are written in a right to left answer.
 // Emphasised words that hold Arabic letters are marked, so the styles draw them upright and heavier.
 
 import type { ReactNode } from 'react';
@@ -25,7 +27,7 @@ function Run({ run }: { run: InlineRun }) {
         </em>
       );
     case 'code':
-      return <code>{run.text}</code>;
+      return <code dir="ltr">{run.text}</code>;
     case 'link': {
       const external = !onSite(run.href);
       return (
