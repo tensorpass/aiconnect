@@ -129,6 +129,23 @@ export function addListItem(blocks: AnswerBlock[], open: OpenItem[], line: ListI
   return [...path.slice(0, depth), { list, item, column: line.column }];
 }
 
+/** The open item a block written under it, such as a fenced code block, goes into, and the items open after it. */
+export interface BlockHome {
+  item: ListItem;
+  open: OpenItem[];
+}
+
+/**
+ * The deepest open item whose words a block's indentation `lead` reaches, as CommonMark reads a block written under
+ * an item, or null when it reaches none: the block then stands at the margin and ends the lists above it. The lists
+ * inside that item close.
+ */
+export function itemAt(blocks: AnswerBlock[], open: OpenItem[], lead: string): BlockHome | null {
+  const path = openIn(blocks, open);
+  const depth = depthAt(path, columnsOf(lead));
+  return depth === 0 ? null : { item: path[depth - 1].item, open: path.slice(0, depth) };
+}
+
 /** A line that opens no block of its own, as it is read under the list items still open. */
 export interface PlainLine {
   text: string;

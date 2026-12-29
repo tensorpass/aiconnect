@@ -173,3 +173,25 @@ test('the steps written under a step are drawn inside it, and the step after the
   expect(await bullet.evaluate((item) => getComputedStyle(item).listStyleType)).toBe('circle');
   expect(await page.locator('.aic-answer > ol').getAttribute('start')).toBe('1');
 });
+
+test('a table under a step stays in the step and scrolls inside it on a phone, and the list goes on after it', async ({
+  page,
+}) => {
+  const answer = '1. Compare the plans:\n\n'
+    + '   | Plan | Monthly price in euros | Seats included in the plan | Support level offered |\n'
+    + '   | --- | --- | --- | --- |\n   | Free | 0 | 1 | Community forum only |\n\n   - Pick one.\n\n2. Ask us.';
+  await page.setViewportSize({ width: 320, height: 720 });
+  await stubWallet(page, answer);
+  await page.goto('/?module=inline');
+  await ask(page, 'Which plan?');
+
+  const steps = page.locator('.aic-answer > ol > li');
+  await expect(page.locator('.aic-answer > ol')).toHaveCount(1);
+  await expect(steps).toHaveCount(2);
+  await expect(steps.nth(0).locator('> .aic-table tbody td').first()).toHaveText('Free');
+  await expect(steps.nth(0).locator('> ul > li')).toHaveText('Pick one.');
+  const frame = steps.nth(0).locator('> .aic-table');
+  expect(await frame.evaluate((box) => box.scrollWidth > box.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  expect(await page.locator('.aic-answer').evaluate((box) => box.scrollWidth <= box.clientWidth)).toBe(true);
+});

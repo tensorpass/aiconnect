@@ -97,6 +97,17 @@
   list-style: circle;
 }
 
+/* A table written under an item's words sits one gap below them, as a list or a paragraph does. The list's one column
+   is no wider than the list, so a table wider than the module scrolls sideways inside its frame, as at the margin,
+   where it would otherwise run past the module's edge. */
+.aic-answer :is(ul, ol) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.aic-answer li > .aic-table {
+  margin-block-start: 5px;
+}
+
 .aic-answer hr {
   width: 100%;
   height: 0;

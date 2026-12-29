@@ -111,6 +111,48 @@ test('a table ends at a blank line, at a line without a pipe and at another bloc
   assert.equal(table('| A |\n|---|\n| 1 |\nThanks.').rows.length, 1);
 });
 
+test('a table written under a list item stays in that item, and the bullets and steps after it stay there too', () => {
+  const answer = '1. Drivers\' championship:\n\n   | Pos | Driver |\n   | --- | --- |\n   | 1 | Antonelli |\n\n'
+    + '   - He also had the most wins.\n\n2. Next question';
+  const blocks = answerBlocks(answer);
+  assert.deepEqual(blocks.map((block) => block.kind), ['list']);
+  const [list] = blocks;
+  assert.ok(list.kind === 'list');
+  assert.equal(list.items.length, 2);
+  const inner = list.items[0].blocks ?? [];
+  assert.deepEqual(inner.map((block) => block.kind), ['table', 'list']);
+  const [grid, bullets] = inner;
+  assert.deepEqual(grid.kind === 'table' && grid.rows, [[text('1'), text('Antonelli')]]);
+  assert.equal(bullets.kind === 'list' && bullets.items.length, 1);
+  // Right under the step's words, a table joins it too.
+  assert.deepEqual(answerBlocks('- Plans:\n  | A |\n  |---|\n  | 1 |\n- Next').map((block) => block.kind), ['list']);
+});
+
+test('a table indented to the words of a nested item stays in that item, not in the step around it', () => {
+  const [list] = answerBlocks('1. Plans:\n   - Free:\n\n     | A |\n     |---|\n     | 1 |\n\n   - Team\n2. Ask');
+  const steps = list.kind === 'list' ? list.items : [];
+  assert.equal(steps.length, 2);
+  const bullets = steps[0].blocks?.[0];
+  assert.ok(bullets && bullets.kind === 'list');
+  assert.deepEqual(bullets.items.map((item) => item.blocks?.map((block) => block.kind)), [['table'], undefined]);
+});
+
+test('a table at the margin, or a line at the margin after a table in an item, ends the list', () => {
+  const kinds = (source: string) => answerBlocks(source).map((block) => block.kind);
+  assert.deepEqual(kinds('1. Plans:\n| A |\n|---|\n| 1 |\n2. Next'), ['list', 'table', 'list']);
+  assert.deepEqual(kinds('1. Plans:\n\n   | A |\n   |---|\n   | 1 |\nThanks.'), ['list', 'paragraph']);
+  assert.deepEqual(kinds('1. Plans:\n\n   | A |\n   |---|\n   | 1 |\n   Thanks.'), ['list']);
+});
+
+test('while streaming, a table written under a list item shows the rows received so far', () => {
+  const whole = answerBlocks('1. Plans:\n\n   | A | B |\n   |---|---|\n   | 1 | 2 |\n   | 3', true);
+  const [list] = whole;
+  const grid = list.kind === 'list' ? list.items[0].blocks?.[0] : undefined;
+  assert.deepEqual(grid?.kind === 'table' && grid.rows, [[text('1'), text('2')], [text('3'), []]]);
+  assert.deepEqual(answerBlocks('1. Plans:\n\n   | A | B |', true).map((block) => block.kind), ['list']);
+  assert.doesNotMatch(JSON.stringify(answerBlocks('1. Plans:\n\n   | A | B |\n   | ---', true)), /---|\| A/);
+});
+
 test('while streaming, the marks of a table that is not whole wait for the rest of it', () => {
   const shape = (source: string) => answerBlocks(source, true).map((block) => block.kind);
   assert.deepEqual(shape('| A | B |\n| ---'), []);

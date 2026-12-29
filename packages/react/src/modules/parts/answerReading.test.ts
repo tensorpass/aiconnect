@@ -23,6 +23,9 @@ const ANSWERS = [
   // Bold words holding italic ones and the reverse, whose marks close only once their last asterisk arrives.
   '**I\'d pick *Piranesi* tonight**\n***Piranesi* is calm** and *I loved **Piranesi** most*\n- **2 * 12 = 24 euros**\n'
     + '| ***a** b* | *Piranesi***Gilead** |\n|---|---|\n| **a *b* c** | *x **y*** |',
+  // Tables written under list items, whose rows arrive one piece at a time and whose lists go on after them.
+  '1. Standings:\n\n   | Pos | Driver |\n   |---|---|\n   | 1 | Antonelli |\n   | 2 | Russell\n\n   - Most wins.\n'
+    + '2. Next\n   | A |\n   |---|\n   | 1 |\nDone.\n- b\n  - c\n\n    | D |\n    |---|\n    | 2 |\n  - e',
   // Escapes inside and around bold and italic words, which an escaped asterisk neither opens nor closes.
   '**5 \\* 3 = 15** and \\*not italic\\* in *a **b** c*\n**I\'d pick *Piranesi* tonight**, file\\_name\n'
     + '\\# no heading\n- \\- item ***x** y*\n| \\| A | B \\\\|\n|---|---|\n| **a *b* c** | \\* |',

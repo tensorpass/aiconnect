@@ -18,7 +18,7 @@
 
 import { inlineRuns, joinLine } from './answerInline.ts';
 import type { InlineRun } from './answerInline.ts';
-import { addItemLine, addListItem, listItem } from './answerList.ts';
+import { addItemLine, addListItem, itemAt, listItem } from './answerList.ts';
 import type { OpenItem } from './answerList.ts';
 import { readTable, waitsForTable } from './tableMarkdown.ts';
 import type { TableAlign, TableSource } from './tableMarkdown.ts';
@@ -225,6 +225,24 @@ function addTable(blocks: AnswerBlock[], lines: string[], at: number): number {
   return source?.taken ?? 0;
 }
 
+// Adds the table that opens at `lines[at]` to the open list item whose words its indentation reaches, as CommonMark
+// reads a block written under an item (itemAt in answerList.ts), and returns the lines it took, or 0 when it is no
+// table or reaches no item. The step that shows a table keeps it, and the bullets and steps after it stay in their
+// lists, where a table at the margin ends them.
+function addItemTable(state: LinesState, at: number): number {
+  const { lines } = state.reading;
+  const line = lines[at];
+  const lead = line.slice(0, line.length - line.trimStart().length);
+  const home = line.includes('|') ? itemAt(state.blocks, state.open, lead) : null;
+  const source = home && !opensBlock(line) ? readTable(lines, at, opensBlock) : null;
+  if (!home || !source) {
+    return 0;
+  }
+  (home.item.blocks ??= []).push(tableBlock(source));
+  state.open = home.open;
+  return source.taken;
+}
+
 interface Reading {
   lines: string[];
   streaming: boolean;
@@ -288,6 +306,12 @@ function readLine(state: LinesState, at: number): number {
   if (!line.trim()) {
     state.afterBlank = true;
     return 1;
+  }
+  const inItem = addItemTable(state, at);
+  if (inItem > 0) {
+    // The line after a table is the line after a block: one at the margin ends the list, as after a code block.
+    state.afterBlank = true;
+    return inItem;
   }
   const taken = addQuote(state.blocks, state.reading, at) || addTable(state.blocks, lines, at);
   if (taken === 0 && streaming && at === lines.length - 1 && TABLE_ROW.test(line)) {
