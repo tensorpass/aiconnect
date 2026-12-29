@@ -1,7 +1,8 @@
-// The mark that keeps Arabic letters upright in an answer: emphasised words and a stopped answer carry it when they
-// hold Arabic letters, whatever other script stands beside them, and carry none in the other scripts. The answer is
-// closed to the browser's translator while it streams, since a translator replaces the text nodes React still writes
-// into, and open to it once it ends.
+// A Markdown heading of the answer is a real heading, an h3 to h6 under the module's h2 title, so a screen reader lists
+// the answer's sections. The mark that keeps Arabic letters upright in an answer: emphasised words and a stopped answer
+// carry it when they hold Arabic letters, whatever other script stands beside them, and carry none in the other
+// scripts. The answer is closed to the browser's translator while it streams, since a translator replaces the text
+// nodes React still writes into, and open to it once it ends.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -50,4 +51,15 @@ test('the answer is closed to the browser\'s translator while it streams, and op
   const text = 'Yes, we ship to **France**.';
   assert.match(draw(text, false, true), /^<div class="aic-answer" translate="no">/);
   assert.doesNotMatch(draw(text), /translate=/);
+});
+
+test('a heading of the answer is an h3 to h6 under the module\'s h2 title, and a paragraph stays a paragraph', () => {
+  assert.equal(
+    draw('## Root cause\n\nThe alias is missing.'),
+    '<div class="aic-answer"><h3 class="aic-answer-heading">Root cause</h3><p>The alias is missing.</p></div>',
+  );
+  const levels = (text: string) => [...draw(text).matchAll(/<(h\d)/g)].map((match) => match[1]);
+  assert.deepEqual(levels('# One\n\n## Two\n\n### Three\n\n#### Four\n\n##### Five\n\n###### Six'),
+    ['h3', 'h3', 'h4', 'h5', 'h6', 'h6']);
+  assert.deepEqual(levels('Shipping\n===\n\nReturns\n---'), ['h3', 'h3']);
 });

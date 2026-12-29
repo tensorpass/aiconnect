@@ -15,6 +15,7 @@ import type { ConnectOption } from './connectOptions.ts';
 import { linkTarget, useLocalAccess, walletStep } from '../walletStep.ts';
 import type { WalletLink } from '../walletStep.ts';
 import { AfterPick } from './AfterPick.tsx';
+import { askWallet } from './askWallet.ts';
 import { OptionMark } from './OptionMark.tsx';
 
 // What a row says, and the line under it: the wallet's row names the app where the wallet runs in it.
@@ -107,7 +108,7 @@ export function ConnectChoices({ children, leads = false }: ConnectChoicesProps)
     : walletOptions(client.webAccounts, client.walletOpensOnAccount);
   const pick = (option: ConnectOption) => {
     if (!missing) {
-      void client.connect(option === WALLET_OPTION ? undefined : { provider: option.id });
+      void askWallet(client, option === WALLET_OPTION ? undefined : option.id);
     } else if (option.account) {
       void client.signIn(option.account);
     } else {
