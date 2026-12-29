@@ -10,12 +10,13 @@
 
 import { leadsToSitePage } from '@tensorpass/aiconnect';
 
-// A text run marked `isolated` is drawn apart from the text around it, in the direction of its first letter: a path
-// segment of an address in another script, or a number that numberOrder.ts marks, which has no letter and reads left
-// to right. A link marked `address` is labelled with its own address and is drawn left to right whatever the
+// A text run marked `isolated` is drawn apart from the text around it. A path segment of an address in another script
+// (`true`) takes the direction of its first letter. A number that numberOrder.ts marks (`ltr`) is drawn left to right
+// whatever its digits, since a browser lays out the groups of a number in Arabic digits from right to left even apart
+// from the text. A link marked `address` is labelled with its own address and is drawn left to right whatever the
 // direction of the answer around it.
 export type InlineRun =
-  | { kind: 'text'; text: string; isolated?: true }
+  | { kind: 'text'; text: string; isolated?: true | 'ltr' }
   | { kind: 'strong'; runs: InlineRun[] }
   | { kind: 'em'; runs: InlineRun[] }
   | { kind: 'code'; text: string }

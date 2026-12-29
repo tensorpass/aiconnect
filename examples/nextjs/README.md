@@ -12,7 +12,7 @@ npm start
 
 The page is at http://localhost:3000. Click the Bookshop assistant button above the list, connect your AI in the panel, and ask for a book, such as "A calm book for tonight". The panel shows "Searching the catalog" while the model calls `search_books`, then answers from the books the tool returned. `npm run dev` runs the same app in development mode.
 
-To try it, use a desktop browser with AI Wallet installed and one account connected, or choose Sign in with OpenRouter in the connect window.
+To try it, use a desktop browser with AI Wallet installed and one account connected, or choose Continue with OpenRouter in the connect window.
 
 ## The site key
 
@@ -40,7 +40,7 @@ The server renders `BookChat` too, as Next.js renders every client component. A 
 
 1. It is served on the site's own origin, so the browser needs no CORS setup.
 2. It is stateless. Each POST gets a new `McpServer` and a new `WebStandardStreamableHTTPServerTransport` with `sessionIdGenerator: undefined`, and the transport answers it with an event stream. GET and DELETE get 405.
-3. Its one tool, `search_books`, reads published data, so it needs no login. Each visitor address gets 60 requests a minute, read from the `X-Real-IP` header that Vercel and nginx set, and the request body is capped at 16 KB. The counts live in the server's memory, which fits one process; a site that runs several copies keeps them in a shared store.
+3. Its one tool, `search_books`, reads published data, so it needs no login. Each visitor address gets 60 requests a minute, read from the `X-Real-IP` header. Vercel sets it to the visitor's address. nginx and Caddy set it only once their config writes it, with `proxy_set_header X-Real-IP $remote_addr;` in nginx or `header_up X-Real-IP {remote_host}` in Caddy, and until then pass on the value the request sent. Under a plain `npm start` nothing sets it, so every visitor who sends no such header shares one count of 60. Behind Cloudflare, pass `'cf-connecting-ip'` to `visitorAddress` in `app/api/mcp/route.ts`, and behind a proxy that writes only `X-Forwarded-For`, such as a default Caddy, pass `'x-forwarded-for'`, as `lib/rateLimit.mjs` explains. The request body is capped at 16 KB. The counts live in the server's memory, which fits one process; a site that runs several copies keeps them in a shared store.
 4. The tool is registered with `server.registerTool`, a zod input schema and `annotations: { readOnlyHint: true, openWorldHint: false }`.
 5. Each result is checked with `checkToolResult` against the chat policy in `lib/chatPolicy.ts`, the same policy the panel takes as `guards`, before it leaves the server.
 

@@ -2,7 +2,7 @@
 // it shows no buttons, and runs the call with the site's token; a wrong code leaves the call declined with the site's
 // reason; an answer the step did not offer declines the call with no check; a call handed to a second person keeps
 // its card with the ticket, which the chat follows once rendered, so the card shows the second person's approval with
-// the result, a refusal, the visitor's withdrawal or the expiry.
+// the result, a refusal, the visitor's withdrawal or the expiry, and the next question's model reads the same.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -18,15 +18,15 @@ const { followTicket } = await import('./cosignWatch.ts');
 const REFUND: ToolCall = { id: 'r1', name: 'refund_order', arguments: { order: 7 } };
 const DELETE: ToolCall = { id: 'd1', name: 'delete_order', arguments: { order: 7 } };
 
-// A session that asks for `call` at the first question, then answers in text.
-function callingSession(call: ToolCall) {
+// A session that asks for `calls` at the first question, then answers in text.
+function callingSession(...calls: ToolCall[]) {
   const requests: ChatRequest[] = [];
   const session: ProviderSession = {
     providerId: 'aiwallet', model: 'm',
     chat: async (request): Promise<ChatResponse> => {
       requests.push(request);
       if (requests.length === 1) {
-        const message = { role: 'assistant' as const, content: '', toolCalls: [call] };
+        const message = { role: 'assistant' as const, content: '', toolCalls: calls };
         return { message, finishReason: 'toolCalls', model: 'm' };
       }
       request.onText?.('Done.');
@@ -207,6 +207,76 @@ test('the visitor withdraws a request, and the site hears it', async () => {
   assert.deepEqual(site.withdrawn, ['c1']);
   runCleanups();
 });
+
+// The result of the call `id` as the last request to the model carries it, out of the guard's envelope.
+function readByModel(requests: ChatRequest[], id: string): string | undefined {
+  const result = requests.at(-1)!.messages.find((message) => message.role === 'tool' && message.toolCallId === id);
+  return result && String(result.content).replace(/<\/?tool-result-\w+>/g, '').trim();
+}
+
+// Renders the chat again with its effects, which follow the tickets of its turns.
+function useRendered(options: Parameters<typeof useAiChat>[0]) {
+  nextRender();
+  const chat = useAiChat(options);
+  runEffects();
+  return chat;
+}
+
+const DECISIONS: { outcome: CosignOutcome | 'withdrawn'; status: string; reads: string }[] = [
+  { outcome: { status: 'approved', result: 'Order 7 was deleted.' }, status: 'cosigned',
+    reads: 'Dana has approved this action since, and it ran. Its result: Order 7 was deleted.' },
+  { outcome: { status: 'approved' }, status: 'cosigned', reads: 'Dana has approved this action since, and it ran.' },
+  { outcome: { status: 'refused' }, status: 'refused',
+    reads: 'Tool error: Dana refused this action, so it did not run. Call it again only if the visitor asks you to.' },
+  { outcome: 'withdrawn', status: 'withdrawn', reads: 'Tool error: the visitor withdrew the request for approval by '
+    + 'Dana, so it did not run. Call it again only if the visitor asks you to.' },
+  { outcome: { status: 'expired' }, status: 'expired', reads: 'Tool error: the time for approval by Dana passed with '
+    + 'no answer in this chat. The action\'s outcome is unknown; check before doing it again.' },
+];
+
+for (const { outcome, status, reads } of DECISIONS) {
+  test(`the model of the next question reads what the second person decided: ${JSON.stringify(outcome)}`, async () => {
+    const site = cosignSite();
+    const { session, requests } = callingSession(DELETE);
+    connect(session);
+    const options = { system: 'You run a shop.', tools: shop().tools, approval: site.policy };
+    await useRendered(options).send('Delete order 7');
+    await useRendered(options).send('Is it done?');
+    assert.match(readByModel(requests, 'd1')!, /^This action is waiting for approval by Dana\./);
+    useRendered(options);
+    if (outcome === 'withdrawn') {
+      turns()[0].tools[0].withdraw?.();
+    } else {
+      site.decide(outcome);
+    }
+    await until(() => turns()[0].tools[0].approval?.status === status);
+    await useRendered(options).send('Is it done now?');
+    assert.equal(readByModel(requests, 'd1'), reads);
+    runCleanups();
+  });
+}
+
+test('a call handed to a second person stays in the conversation when the visitor stops the answer before its end',
+  async () => {
+    const site = cosignSite();
+    const { session, requests } = callingSession(DELETE, REFUND);
+    connect(session);
+    const policy: ApprovalPolicy = { ...site.policy, rules: [...site.policy.rules!, { tool: 'refund_order',
+      effect: 'ask' }] };
+    const options = { system: 'You run a shop.', tools: shop().tools, approval: policy };
+    const chat = useRendered(options);
+    const sent = chat.send('Delete order 7 and refund it');
+    await until(() => Boolean(turns()[0]?.tools[1]?.decide));
+    chat.stop();
+    await sent;
+    useRendered(options);
+    site.decide({ status: 'approved', result: 'Order 7 was deleted.' });
+    await until(() => turns()[0].tools[0].approval?.status === 'cosigned');
+    await useRendered(options).send('Is it done?');
+    assert.match(readByModel(requests, 'd1')!, /Its result: Order 7 was deleted\.$/);
+    assert.equal(readByModel(requests, 'r1'), undefined, 'the call whose card never got an answer leaves');
+    runCleanups();
+  });
 
 test('a ticket settles as refused, or expires at its time when the second person never answers', async (context) => {
   const ticket = (expiresAt: number): CosignTicket => ({ id: 'c9', approver: 'Dana', expiresAt });

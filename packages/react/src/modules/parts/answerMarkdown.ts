@@ -1,7 +1,8 @@
 // The answer's text as the blocks a module draws: paragraphs, headings, bulleted or numbered lists nested as
 // CommonMark nests them (answerList.ts), each made of inline runs (answerInline.ts), fenced code blocks, dividers,
 // GFM pipe tables (tableMarkdown.ts) and quotations. Models write light Markdown even when asked for plain text, so
-// the module shows it as formatting.
+// the module shows it as formatting. A block indented to the words of a list item, such as the command or the table
+// of a step, is drawn inside that item, as CommonMark reads it.
 // A line of three dashes, asterisks or underscores or more, spaced or not, is the divider a model writes between
 // sections, and a line of `=` or `-` right under a paragraph turns that paragraph into a heading, as CommonMark
 // reads both. A code block shows the lines received so far as soon as its fence opens. A link the
@@ -18,8 +19,8 @@
 
 import { inlineRuns, joinLine } from './answerInline.ts';
 import type { InlineRun } from './answerInline.ts';
-import { addItemLine, addListItem, listItem } from './answerList.ts';
-import type { OpenItem } from './answerList.ts';
+import { addItemLine, addListItem, itemAt, listItem, underItem } from './answerList.ts';
+import type { BlockHome, OpenItem } from './answerList.ts';
 import { readTable, waitsForTable } from './tableMarkdown.ts';
 import type { TableAlign, TableSource } from './tableMarkdown.ts';
 import { nameMixedDirection, withDirection } from './textDirection.ts';
@@ -34,7 +35,8 @@ export interface ListItem {
 export type AnswerBlock =
   // A paragraph or a heading names its direction where its first letter does not give it (nameMixedDirection).
   | { kind: 'paragraph'; runs: InlineRun[]; dir?: Direction }
-  | { kind: 'heading'; runs: InlineRun[]; dir?: Direction }
+  // A heading keeps its Markdown level, 1 for `#` or a line of `=` under it, 2 for `##` or a line of `-`.
+  | { kind: 'heading'; level: number; runs: InlineRun[]; dir?: Direction }
   // A list's direction is that of the text above it, or of its own first letter (listDirection).
   | { kind: 'list'; ordered: boolean; start?: number; items: ListItem[]; dir?: 'rtl' | 'ltr' }
   | { kind: 'code'; language: string; text: string }
@@ -50,7 +52,7 @@ export type AnswerBlock =
 // The `s` flag lets a heading's words and a fence's info hold a lone `\r` or a line separator: without it `(.*)$`
 // failed on one at the end of a line and tried again from every split of the spaces or marks before it, 90 ms on a
 // line of 16,000 of them.
-const HEADING = /^\s*#{1,6}\s+(.*)$/s;
+const HEADING = /^\s*(#{1,6})\s+(.*)$/s;
 // A divider, as CommonMark reads one (a thematic break): three or more of the same mark, with spaces between
 // them or not, indented by three spaces at most. It is read before a list item, since `* * *` and `- - -`
 // start as bullets.
@@ -96,7 +98,7 @@ function addLine(state: LinesState, line: string, above: string): void {
   const last = blocks.at(-1);
   const inParagraph = last?.kind === 'paragraph' && !afterBlank;
   if (inParagraph && UNDERLINE.test(line)) {
-    blocks[blocks.length - 1] = { kind: 'heading', runs: last.runs };
+    blocks[blocks.length - 1] = { kind: 'heading', level: line.trimStart().startsWith('=') ? 1 : 2, runs: last.runs };
     return;
   }
   if (RULE.test(line)) {
@@ -110,7 +112,7 @@ function addLine(state: LinesState, line: string, above: string): void {
   }
   const heading = HEADING.exec(line);
   if (heading) {
-    blocks.push({ kind: 'heading', runs: inlineRuns(withoutClosingHashes(heading[1])) });
+    blocks.push({ kind: 'heading', level: heading[1].length, runs: inlineRuns(withoutClosingHashes(heading[2])) });
     return;
   }
   const open = addItemLine(blocks, state.open, { text: line, above, afterBlank });
@@ -166,7 +168,8 @@ interface OpenCode {
   lines: string[];
 }
 
-// Opens a code block on a fence line, after the blocks read so far.
+// Opens a code block on a fence line, after `blocks`: the blocks read so far, which ends the lists above it, or the
+// blocks of the list item the fence is written under (addUnderItem).
 function openCode(line: string, blocks: AnswerBlock[]): OpenCode | null {
   const fence = FENCE.exec(line);
   if (!fence) {
@@ -272,25 +275,99 @@ interface LinesState {
   open: OpenItem[];
 }
 
+// The lines from `at` on that are written under the item whose words start at `column`, without its indentation,
+// while `keeps` accepts them: the lines a quotation or a table under that item takes.
+function linesUnder(lines: string[], at: number, column: number, keeps: (line: string) => boolean): string[] {
+  const under: string[] = [];
+  for (let end = at; end < lines.length; end += 1) {
+    const inside = underItem(lines[end], column);
+    if (inside === null || !keeps(inside)) {
+      break;
+    }
+    under.push(inside);
+  }
+  return under;
+}
+
+const isRow = (line: string): boolean => line.includes('|');
+
+// The lines that a block opening at `lines[at]` under the item at `column` reads, without the item's indentation: the
+// lines of its quotation, or the rows of its table once a header row and a delimiter row open one. Any other line is
+// read alone, so each line of a long step is read once.
+function blockLines({ lines, depth }: Reading, at: number, column: number): string[] {
+  const first = underItem(lines[at], column) ?? '';
+  if (QUOTE.test(first)) {
+    return depth < QUOTE_DEPTH ? linesUnder(lines, at, column, (line) => QUOTE.test(line)) : [first];
+  }
+  const head = isRow(first) && !opensBlock(first) ? linesUnder(lines.slice(at, at + 2), 0, column, isRow) : [];
+  return head.length === 2 && readTable(head, 0, opensBlock) ? linesUnder(lines, at, column, isRow) : [first];
+}
+
+// Reads the block that opens at `lines[at]` under the open list item `home` into that item's blocks, as CommonMark
+// reads a block indented to an item's words: a code block, a quotation, a table, a divider or a heading. Its lines are
+// read without the item's indentation, so a block under a nested item reads as one at the margin does. Returns the
+// lines it took, or 0 when the line opens no such block.
+function addUnderItem(state: LinesState, home: BlockHome, at: number): number {
+  const { lines, streaming, depth } = state.reading;
+  const under = blockLines(state.reading, at, home.column);
+  const [first] = under;
+  const inner = home.item.blocks ?? [];
+  const count = inner.length;
+  state.code = openCode(lines[at], inner);
+  const quoted = { lines: under, streaming: streaming && at + under.length === lines.length, depth };
+  let taken = state.code ? 1 : addQuote(inner, quoted, 0) || addTable(inner, under, 0);
+  if (taken === 0 && RULE.test(first)) {
+    inner.push({ kind: 'rule' });
+    taken = 1;
+  }
+  const heading = taken === 0 ? HEADING.exec(first) : null;
+  if (heading) {
+    inner.push({ kind: 'heading', level: heading[1].length, runs: inlineRuns(withoutClosingHashes(heading[2])) });
+    taken = 1;
+  }
+  if (inner.length > count) {
+    home.item.blocks = inner;
+    state.open = home.open;
+  }
+  return taken;
+}
+
 // Reads the line at `at` into the blocks and returns how many lines it took. A table or a quotation takes the
-// lines that follow it too. A line that starts with a pipe at the end of a streaming answer waits.
+// lines that follow it too. A line that starts with a pipe at the end of a streaming answer waits. A block indented
+// to the words of an open list item goes into that item (addUnderItem).
 function readLine(state: LinesState, at: number): number {
   const { lines, streaming } = state.reading;
   const line = lines[at];
   if (state.code) {
     state.code = addCodeLine(state.code, line);
-    return 1;
-  }
-  state.code = openCode(line, state.blocks);
-  if (state.code) {
+    // The line after a closing fence continues no paragraph, so a line at the margin after a code block written under
+    // a list item ends that list, while a line indented to the item's words stays in the item.
+    if (!state.code) {
+      state.afterBlank = true;
+    }
     return 1;
   }
   if (!line.trim()) {
     state.afterBlank = true;
     return 1;
   }
+  // A line that opens a list item goes to addLine, unless it is a divider such as `* * *`.
+  const home = listItem(line) && !RULE.test(line) ? null : itemAt(state.blocks, state.open, line);
+  const underHome = home ? addUnderItem(state, home, at) : 0;
+  if (underHome > 0) {
+    // The line after a block written in an item continues no paragraph either.
+    state.afterBlank = true;
+    return underHome;
+  }
+  if (!home) {
+    state.code = openCode(line, state.blocks);
+    if (state.code) {
+      return 1;
+    }
+  }
   const taken = addQuote(state.blocks, state.reading, at) || addTable(state.blocks, lines, at);
-  if (taken === 0 && streaming && at === lines.length - 1 && TABLE_ROW.test(line)) {
+  const row = (home && underItem(line, home.column)) ?? line;
+  if (taken === 0 && streaming && at === lines.length - 1 && TABLE_ROW.test(row)) {
     return 1;
   }
   if (taken === 0) {

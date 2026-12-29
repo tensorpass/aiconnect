@@ -333,7 +333,11 @@ function chunk(context: AnswerContext, model: string, delta: Record<string, unkn
 
 async function stream(answer: WalletAnswer, write: EventWriter, context: AnswerContext): Promise<void> {
   const answering = (await answer.started).model;
-  write.send(chunk(context, answering, { role: 'assistant', content: '' }));
+  // The first chunk comes before the answer shows whether it holds text or tool calls, so it carries the role alone,
+  // as the stream's other chunks without text leave `content` out. The AI SDK's chat provider opens a text part for
+  // any content that is not null, so `''` gave a step that only calls a tool an empty text part before the call
+  // (#1891), and a client that appends any `content` it finds would write a `null` before the text.
+  write.send(chunk(context, answering, { role: 'assistant' }));
   for await (const text of answer.texts()) {
     write.send(chunk(context, answering, { content: text }));
   }

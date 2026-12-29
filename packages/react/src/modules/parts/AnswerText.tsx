@@ -13,6 +13,8 @@ import { AnswerCode } from './AnswerCode.tsx';
 import { Runs } from './AnswerRuns.tsx';
 import { AnswerTable } from './AnswerTable.tsx';
 import { hasArabicLetters } from './arabicLetters.ts';
+import { withoutPartialPath } from './pageNames.ts';
+import type { PageNames } from './pageNames.ts';
 import { mixedDirection } from './textDirection.ts';
 import type { Direction } from './textDirection.ts';
 
@@ -52,9 +54,14 @@ const Block = memo(function Block({ block, caret, around }: BlockProps) {
   if (block.kind === 'list') {
     return <AnswerList block={block} caret={caret} />;
   }
-  const className = block.kind === 'heading' ? 'aic-answer-heading' : undefined;
   const dir = around ? mixedDirection(block.runs, around) : block.dir;
-  return <p className={className} dir={dir}><Runs runs={block.runs} caret={caret} /></p>;
+  if (block.kind === 'heading') {
+    // A real heading, so a screen reader lists the answer's sections and can jump between them. The module's title
+    // is an h2, so the answer's headings start at h3: `#` and `##` draw an h3, `###` an h4, down to h6.
+    const Heading = `h${Math.min(6, Math.max(3, block.level + 1))}` as 'h3' | 'h4' | 'h5' | 'h6';
+    return <Heading className="aic-answer-heading" dir={dir}><Runs runs={block.runs} caret={caret} /></Heading>;
+  }
+  return <p dir={dir}><Runs runs={block.runs} caret={caret} /></p>;
 });
 
 // The list names one direction (listDirection in textDirection.ts), so its numbers or bullets stay in one column.
@@ -87,13 +94,18 @@ export interface AnswerTextProps {
   streaming: boolean;
   linkAllowed: (href: string) => boolean;
   blocked?: boolean;
+  // The site's pages by their names, for a path the answer writes alone.
+  names?: PageNames;
 }
 
-export function AnswerText({ text, streaming, linkAllowed, blocked }: AnswerTextProps) {
+export function AnswerText({ text, streaming, linkAllowed, blocked, names }: AnswerTextProps) {
   // The reader keeps the blocks of the text it read last as a cache. The blocks it gives depend on the text alone,
   // so a new answer in the same module, as in the search bar, never shows a block of the one before.
   const [read] = useState(createAnswerReader);
-  const blocks = useMemo(() => read(text, streaming, linkAllowed), [read, text, streaming, linkAllowed]);
+  const shown = streaming && names ? withoutPartialPath(text) : text;
+  const blocks = useMemo(
+    () => read(shown, streaming, linkAllowed, names), [read, shown, streaming, linkAllowed, names],
+  );
   if (blocks.length === 0) {
     return null;
   }

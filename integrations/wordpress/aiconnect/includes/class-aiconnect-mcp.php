@@ -30,6 +30,10 @@ final class AIConnect_Mcp {
 	const MAX_WORDS      = 8;
 	const MIN_WORD       = 3;
 	const PASSAGE_LENGTH = 400;
+	// The posts a search for any of the words reads for each word. WordPress lists first the posts whose title holds
+	// the word, then the newest, so an older post that holds most of the words in its text alone comes after the
+	// first 10 for each word on many shops. 300 for each of MAX_WORDS words is 2,400 ids at most for one search.
+	const WORD_POSTS = 300;
 	// How far before a word the passage looks for the start of its sentence, and how far around it the passage
 	// counts the other words of the query.
 	const PASSAGE_LEAD = 200;
@@ -41,6 +45,21 @@ final class AIConnect_Mcp {
 	// A Japanese word of two Hiragana is such a word too, as です, "is", so Hiragana alone does not count.
 	const MIN_DENSE_WORD = 2;
 	const DENSE_SCRIPTS  = '/[\p{Han}\p{Katakana}\p{Hangul}]/u';
+	// The post types in which page builders keep the templates, headers, footers and pop-ups their editors save:
+	// Elementor's, Elementor Header & Footer Builder's, Happy Addons', ElementsKit's and Popup Maker's. Each is public
+	// so the editor can preview it, and none is a page of the site, so last summer's pop-up offer stays out of the
+	// answers. Every other public type stays, the entries of an FAQ plugin, a forum or a course among them, also when
+	// that plugin leaves them out of the site's own search.
+	const BUILDER_TEMPLATES = array(
+		'elementor_library',
+		'elementor-hf',
+		'ha_library',
+		'elementskit_template',
+		'elementskit_content',
+		'elementskit_widget',
+		'popup',
+		'popup_theme',
+	);
 
 	public static function register_routes(): void {
 		register_rest_route(
@@ -276,7 +295,7 @@ final class AIConnect_Mcp {
 			self::reachable(
 				array(
 					's'              => $word,
-					'posts_per_page' => self::MAX_RESULTS,
+					'posts_per_page' => self::WORD_POSTS,
 					'fields'         => 'ids',
 				)
 			)
@@ -322,9 +341,9 @@ final class AIConnect_Mcp {
 
 	/**
 	 * Reads the posts a query finds among those any visitor can reach: published, without a password, of a public
-	 * post type. Each post is read inside the loop, so the filters of the query, of the content and of the
-	 * excerpt run as on the post's own page, and a membership or paywall plugin hides from the tools what it
-	 * hides from a visitor who is not signed in.
+	 * post type that holds no page builder's templates. Each post is read inside the loop, so the filters of the
+	 * query, of the content and of the excerpt run as on the post's own page, and a membership or paywall plugin
+	 * hides from the tools what it hides from a visitor who is not signed in.
 	 *
 	 * @param array    $query The query's own arguments.
 	 * @param callable $read  Turns the loop's current post into the tool's entry.
@@ -342,7 +361,7 @@ final class AIConnect_Mcp {
 
 	/**
 	 * A query's own arguments, kept to the posts any visitor can reach: published, without a password, of a public
-	 * post type.
+	 * post type that holds no page builder's templates.
 	 *
 	 * @param array $query The query's own arguments.
 	 */
@@ -357,7 +376,8 @@ final class AIConnect_Mcp {
 	}
 
 	private static function public_types(): array {
-		return array_values( array_diff( get_post_types( array( 'public' => true ) ), array( 'attachment' ) ) );
+		$public = get_post_types( array( 'public' => true ) );
+		return array_values( array_diff( $public, array( 'attachment' ), self::BUILDER_TEMPLATES ) );
 	}
 
 	private static function summary( WP_Post $post ): array {
@@ -385,6 +405,12 @@ final class AIConnect_Mcp {
 		$content = self::plain_text( self::shown_content( $post ) );
 		$length  = mb_strlen( $content );
 		$entry   = self::summary( $post );
+		// An excerpt the author wrote comes whole, once, with the first part of the text. WooCommerce keeps a product's
+		// short description there and shows it beside the price, and content does not hold it. It stops at the length
+		// of one part, as content does, so a pasted manual keeps the result within what one step can read.
+		if ( 0 === $start && has_excerpt( $post ) ) {
+			$entry['excerpt'] = mb_substr( self::plain_text( self::shown_excerpt( $post ) ), 0, self::MAX_CONTENT );
+		}
 		// A shopper's choices come once, with the first part of the text.
 		if ( 0 === $start ) {
 			$entry += AIConnect_WooCommerce::variation_fields( $post );

@@ -5,7 +5,7 @@
 import { encodeBase64Text } from '../chatContent.ts';
 import type { ContentPart, ImagePart } from '../types.ts';
 import { blobDataUrl, encodedImage, IMAGE_LONG_SIDE } from './imagePrep.ts';
-import { loadPdfJs } from './pdfModule.ts';
+import { loadPdfData, loadPdfJs } from './pdfModule.ts';
 
 // The pages read from one PDF, and the scanned pages sent as images.
 const MAX_PAGES = 200;
@@ -24,9 +24,34 @@ type PdfLoading = ReturnType<typeof import('pdfjs-dist').getDocument>;
 type PdfDocument = Awaited<PdfLoading['promise']>;
 type PdfPage = Awaited<ReturnType<PdfDocument['getPage']>>;
 
-async function loadPdf(bytes: ArrayBuffer): Promise<PdfLoading> {
-  const pdfjs = await loadPdfJs();
-  return pdfjs.getDocument({ data: new Uint8Array(bytes) });
+// Gives pdf.js the decoders of fax, JBIG2 and JPEG 2000 images and the character maps of fonts a PDF does not hold.
+// Without them it draws such a scan, or such a Chinese or Japanese page, as a white page. A font it finds no file for
+// is drawn with one of the system's. A decoder that cannot run, as where a Content-Security-Policy refuses
+// WebAssembly, is noted in `missingDecoders`.
+const pdfData = (missingDecoders: Set<string>) => class {
+  async fetch({ kind, filename }: { kind: string; filename: string }): Promise<Uint8Array> {
+    try {
+      const data = (await loadPdfData(kind))[filename];
+      if (!data) {
+        throw new Error(`No ${filename} for pdf.js.`);
+      }
+      const bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
+      if (kind === 'wasmUrl') {
+        await WebAssembly.compile(bytes);
+      }
+      return bytes;
+    } catch (error) {
+      if (kind === 'wasmUrl') {
+        missingDecoders.add(filename);
+      }
+      throw error;
+    }
+  }
+};
+
+async function loadPdf(file: Blob, missingDecoders: Set<string>): Promise<PdfLoading> {
+  const [pdfjs, bytes] = await Promise.all([loadPdfJs(), file.arrayBuffer()]);
+  return pdfjs.getDocument({ data: new Uint8Array(bytes), BinaryDataFactory: pdfData(missingDecoders) });
 }
 
 async function pageText(page: PdfPage): Promise<string> {
@@ -46,7 +71,7 @@ async function isMostlyImage(page: PdfPage): Promise<boolean> {
   const saved: number[] = [];
   let scale = 1;
   let covered = 0;
-  fnArray.forEach((operation, index) => {
+  for (const [index, operation] of fnArray.entries()) {
     const args = argsArray[index];
     if (operation === OPS.save) {
       saved.push(scale);
@@ -60,7 +85,7 @@ async function isMostlyImage(page: PdfPage): Promise<boolean> {
     } else if (IMAGE_OPERATIONS.some((name) => operation === OPS[name])) {
       covered += scale;
     }
-  });
+  }
   const [left, bottom, right, top] = page.view;
   return covered >= ((right - left) * (top - bottom)) / 2;
 }
@@ -107,7 +132,8 @@ async function scanImages(pdf: PdfDocument, numbers: number[], scansLength: numb
 
 export interface ReadPdf {
   parts: ContentPart[];
-  // Pages the model will not see: scans for a model without images, and pages past the limits.
+  // Pages the model will not see: scans for a model without images, scans that could not be decoded, and pages past the
+  // limits.
   unread: number;
 }
 
@@ -115,14 +141,18 @@ export interface ReadPdf {
 export async function readPdf(
   file: Blob, name: string, readsImages: boolean, scansLength: number,
 ): Promise<ReadPdf> {
-  const loading = await loadPdf(await file.arrayBuffer());
-  const pdf = await loading.promise;
+  const missingDecoders = new Set<string>();
+  const loading = await loadPdf(file, missingDecoders);
   const texts: string[] = [];
   const scans: number[] = [];
   const stampedScans: number[] = [];
-  const images: ImagePart[] = [];
-  let unread = Math.max(0, pdf.numPages - MAX_PAGES);
+  const images: ContentPart[] = [];
+  let unread: number;
   try {
+    // Inside the `try`, since pdf.js asks a PDF left open, such as one with a password, for the decoders of later PDFs,
+    // whose `missingDecoders` would stay empty.
+    const pdf = await loading.promise;
+    unread = Math.max(0, pdf.numPages - MAX_PAGES);
     for (let number = 1; number <= Math.min(pdf.numPages, MAX_PAGES); number += 1) {
       const page = await pdf.getPage(number);
       const text = await pageText(page);
@@ -139,8 +169,13 @@ export async function readPdf(
     }
     // A page without text reaches the model by its image alone, so it takes its place before a page whose text goes.
     const drawn = readsImages ? [...scans, ...stampedScans].slice(0, MAX_SCANNED_PAGES).sort((a, b) => a - b) : [];
-    images.push(...await scanImages(pdf, drawn, scansLength));
-    unread += scans.length + stampedScans.length - drawn.length;
+    const sent = await scanImages(pdf, drawn, scansLength);
+    // pdf.js draws an image it has no decoder for as white, or leaves it out with no trace when it is a mask, such as
+    // the text of a colour scan. Once it missed a decoder in this PDF, as where a Content-Security-Policy refuses
+    // WebAssembly, any scan of it may have gone white, so none is sent and each counts as unread.
+    const isDecoded = missingDecoders.size === 0;
+    images.push(...(isDecoded ? sent : []));
+    unread += scans.length + stampedScans.length - (isDecoded ? drawn.length : 0);
   } finally {
     await loading.destroy();
   }

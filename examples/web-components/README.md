@@ -15,7 +15,7 @@ npm install
 npm start
 ```
 
-The page is at http://localhost:7107.
+The page is at http://localhost:7107. On a host that names the port in `PORT`, such as Cloud Run, Heroku or Railway, the server listens on that port instead.
 
 ## An app finds the tools
 

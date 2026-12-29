@@ -25,7 +25,8 @@ function readMessage(text, contentType) {
 
 // What the model reads of a tool result, as the AI Connect SDK writes it (packages/core/src/mcpToolResult.ts): the
 // text of a result of text blocks alone, else one JSON document of every block and of structured content that no
-// text block holds. The bytes of an image, a sound or a binary resource stay out, replaced by their size.
+// text block holds and that does more than repeat the blocks. The bytes of an image, a sound or a binary resource
+// stay out, replaced by their size.
 const NOT_INCLUDED = 'not included';
 
 function textValue(text) {
@@ -67,15 +68,31 @@ function mirrors(block, structured) {
   }
 }
 
+// Whether the structured content only repeats the text blocks. The official Python SDK and FastMCP send a typed text,
+// number or list as text and again as `{"result": value}`, and the SDK gives each item of a list a block of its own.
+function repeatsBlocks(structured, content) {
+  const { result, ...others } = { ...structured };
+  const value = typeof result === 'string' ? textValue(result) : result;
+  const inBlocks = (values) => values.length === content.length
+    && content.every((block, index) => blockValue(block) === values[index] || mirrors(block, values[index]));
+  return Object.keys(others).length === 0 && (inBlocks([value]) || (Array.isArray(result) && inBlocks(result)));
+}
+
 export function resultText({ content = [], structuredContent } = {}) {
   const held = structuredContent === undefined || content.some((block) => mirrors(block, structuredContent));
   const structured = held ? undefined : structuredContent;
   if (structured === undefined && content.every((block) => block.type === 'text')) {
     return content.map((block) => block.text).join('\n');
   }
-  return content.length === 0
-    ? JSON.stringify(structured)
-    : JSON.stringify({ content: content.map(blockValue), structuredContent: structured });
+  if (content.length === 0) {
+    return JSON.stringify(structured);
+  }
+  if (!repeatsBlocks(structured, content)) {
+    return JSON.stringify({ content: content.map(blockValue), structuredContent: structured });
+  }
+  // The blocks alone, always as JSON, as the SDK gives them.
+  const text = resultText({ content });
+  return typeof textValue(text) === 'object' ? text : JSON.stringify({ content: content.map(blockValue) });
 }
 
 export function createMcpClient(url, extraHeaders = {}) {

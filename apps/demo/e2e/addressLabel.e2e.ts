@@ -1,7 +1,9 @@
 // A bare address of an answer, drawn in a live browser. In a Hebrew answer its host is drawn left of its path and its
 // segments keep the order they are written in, as an address bar draws them. A U+202E that the answer writes before
 // an address leaves the address in its written order, where it drew `shop.example/moc.lapyap` as
-// `paypal.com/elpmaxe.pohs`. The text a visitor copies from the label is the address, with no invisible character.
+// `paypal.com/elpmaxe.pohs`. A word of the address in Hebrew or Arabic reads right to left inside it. The text a
+// visitor copies from the label is the address, with no invisible character.
+// The addresses are on port 4616, another site for the page, since an address of the page's own site reads as its page.
 
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
@@ -84,26 +86,42 @@ test.afterEach(async ({ page }) => {
 test('a bare address in a Hebrew answer is drawn host first, its segments in the order they are written', async ({
   page,
 }) => {
-  await askInline(page, 'ההחזרות מפורטות בכתובת http://localhost:4615/he/החזרות והמבצעים בכתובת '
-    + 'http://localhost:4615/عروض/2024/12 עד סוף החודש.');
+  await askInline(page, 'ההחזרות מפורטות בכתובת http://localhost:4616/he/החזרות והמבצעים בכתובת '
+    + 'http://localhost:4616/عروض/2024/12 עד סוף החודש.');
   const answer = page.locator('.aic-answer');
-  const returns = answer.locator('a[href="http://localhost:4615/he/החזרות"]');
-  const offers = answer.locator('a[href="http://localhost:4615/عروض/2024/12"]');
-  await expect(returns).toHaveText('localhost:4615/he/החזרות');
-  await expect(offers).toHaveText('localhost:4615/عروض/2024/12');
+  const returns = answer.locator('a[href="http://localhost:4616/he/החזרות"]');
+  const offers = answer.locator('a[href="http://localhost:4616/عروض/2024/12"]');
+  await expect(returns).toHaveText('localhost:4616/he/החזרות');
+  await expect(offers).toHaveText('localhost:4616/عروض/2024/12');
   await expect(returns).toHaveAttribute('dir', 'ltr');
 
-  expect(await drawnInOrder(returns, ['localhost:4615', '/he/', 'החזרות'])).toBe(true);
-  expect(await drawnInOrder(offers, ['localhost:4615', 'عروض', '2024', '12'])).toBe(true);
-  expect(await copiedText(returns)).toBe('localhost:4615/he/החזרות');
-  expect(await copiedText(offers)).toBe('localhost:4615/عروض/2024/12');
+  expect(await drawnInOrder(returns, ['localhost:4616', '/he/', 'החזרות'])).toBe(true);
+  expect(await drawnInOrder(offers, ['localhost:4616', 'عروض', '2024', '12'])).toBe(true);
+  expect(await copiedText(returns)).toBe('localhost:4616/he/החזרות');
+  expect(await copiedText(offers)).toBe('localhost:4616/عروض/2024/12');
+});
+
+test('the Hebrew and Arabic words of an address read right to left, their first letter at the right', async ({
+  page,
+}) => {
+  await askInline(page, 'ההחזרות מפורטות בכתובת http://localhost:4616/he/החזרות והמבצעים בכתובת '
+    + 'http://localhost:4616/عروض/2024/12 עד סוף החודש.');
+  const answer = page.locator('.aic-answer');
+  const words = [['http://localhost:4616/he/החזרות', 'החזרות'], ['http://localhost:4616/عروض/2024/12', 'عروض']];
+  for (const [href, word] of words) {
+    const link = answer.locator(`a[href="${href}"]`);
+    await expect(link).toContainText(word);
+    const first = await edgesOf(link, word.slice(0, 1));
+    const last = await edgesOf(link, word.slice(-1));
+    expect(first.left, word).toBeGreaterThan(last.left);
+  }
 });
 
 test('a right to left override the answer writes before an address leaves the address as written', async ({
   page,
 }) => {
-  await askInline(page, 'Pay here \u202Ehttp://localhost:4615/moc.lapyap today.');
-  const link = page.locator('.aic-answer a[href="http://localhost:4615/moc.lapyap"]');
-  await expect(link).toHaveText('localhost:4615/moc.lapyap');
-  expect(await drawnInOrder(link, ['localhost', '4615', 'moc.lapyap'])).toBe(true);
+  await askInline(page, 'Pay here \u202Ehttp://localhost:4616/moc.lapyap today.');
+  const link = page.locator('.aic-answer a[href="http://localhost:4616/moc.lapyap"]');
+  await expect(link).toHaveText('localhost:4616/moc.lapyap');
+  expect(await drawnInOrder(link, ['localhost', '4616', 'moc.lapyap'])).toBe(true);
 });

@@ -27,7 +27,7 @@ import { WebAccountSource } from './webAccounts/webAccountSource.ts';
 import type { WebAccountOptions } from './webAccounts/webAccountSource.ts';
 import type { PlanAccess } from './webAccounts/tensorPassPlan.ts';
 import type { WebAccountId } from './webAccounts/webAccountStore.ts';
-import { routeWithDraft, takeDraft } from './handOverDraft.ts';
+import { keepReloadDraft, routeWithDraft, takeDraft, takeReloadDraft } from './handOverDraft.ts';
 import type { LocalAccess } from './localConnection/localAccess.ts';
 import { localConnection } from './localConnection/localConnection.ts';
 import { untilStopped } from './untilStopped.ts';
@@ -134,9 +134,9 @@ export class AiConnect {
   // Hands the question a hand over carried to this page to `listener`, for the question box as a draft the
   // visitor sends. In Safari on an iPhone or an iPad the client reads the question once from the page's fragment,
   // a moment after the first listener subscribes, and removes it; in Chrome and the other Chromium browsers on
-  // Android it reads the draft the hand over kept for the page it returned to (localConnection/localSession.ts).
-  // Either way the first listener still subscribed gets it once, and any other browser, and every later listener,
-  // gets nothing.
+  // Android it reads the draft the hand over kept for the page it returned to (localConnection/localSession.ts),
+  // and on a computer the one `reloadForWallet` kept. Either way the first listener still subscribed gets it once,
+  // and any other browser, and every later listener, gets nothing.
   onCarriedQuestion(listener: (question: string) => void): () => void {
     if (this.carriedTaken || typeof window === 'undefined') {
       return () => undefined;
@@ -144,6 +144,13 @@ export class AiConnect {
     this.draftListeners.add(listener);
     queueMicrotask(() => this.handOverDraft());
     return () => this.draftListeners.delete(listener);
+  }
+
+  // Loads the page again once the visitor added the wallet to a browser on a computer, which starts a new extension on
+  // the pages opened after it. The question they sent comes back in the question box as a draft (`onCarriedQuestion`).
+  reloadForWallet(): void {
+    keepReloadDraft(this.carried);
+    window.location.reload();
   }
 
   // Use TensorPass, on Android: opens the TensorPass app with a new session for this tab. Once the visitor is
@@ -186,6 +193,8 @@ export class AiConnect {
   private walletMissing = false;
   // The state the wallet made, once it answered: `sourceState` reads it with the web accounts' state.
   private walletState: ConnectionState | null = null;
+  // The connect requests the wallet has not answered yet.
+  private openConnects = 0;
   // The question `carryQuestion` keeps, and the listeners of `onCarriedQuestion` until the client reads the
   // question a hand over carried.
   private carried = '';
@@ -266,13 +275,20 @@ export class AiConnect {
     return walletHostOf(this.foundWallet ?? presentWallet());
   }
 
+  // Whether the visitor's wallet opens on the account `connect({ provider })` names.
+  get walletOpensOnAccount(): boolean {
+    return (this.foundWallet ?? presentWallet())?.opensOnAccount === true;
+  }
+
   subscribe(listener: Listener): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
 
-  // Asks the wallet to let this site use the visitor's AI. The wallet asks the visitor the first time.
-  async connect(): Promise<void> {
+  // Asks the wallet to let this site use the visitor's AI. The wallet asks the visitor the first time. `provider`
+  // is the AI the visitor picked on the page, by the wallet's id for it, such as `claude`, which the wallet's window
+  // opens on. A wallet older than this field opens on its own first account.
+  async connect({ provider }: { provider?: string } = {}): Promise<void> {
     const wallet = await this.findWallet();
     if (!wallet) {
       this.walletGone();
@@ -281,10 +297,18 @@ export class AiConnect {
     // Connecting the wallet picks it: once the site is connected, the wallet answers.
     this.web.choose(false);
     this.setWalletState({ status: 'connecting' });
+    this.openConnects += 1;
     try {
-      this.apply(wallet, (await wallet.request('connect', this.linkParams)) as WalletLink);
+      const params = provider ? { ...this.linkParams, provider } : this.linkParams;
+      this.apply(wallet, (await wallet.request('connect', params)) as WalletLink);
     } catch (error) {
-      this.setWalletState(connectError(error));
+      // The visitor can ask again while a request is open, so a refusal counts only when no other request is open
+      // and none has connected the site.
+      if (this.openConnects === 1 && this.walletState?.status !== 'connected') {
+        this.setWalletState(connectError(error));
+      }
+    } finally {
+      this.openConnects -= 1;
     }
   }
 
@@ -365,7 +389,15 @@ export class AiConnect {
 
   private adopt(wallet: WalletProvider): WalletProvider {
     this.foundWallet = wallet;
-    wallet.onLink((link) => this.apply(wallet, link));
+    wallet.onLink((link) => {
+      // A wallet the visitor is still setting up says the site is not connected yet, while the connect it is
+      // about to answer is still open. That notice must not take the connect window back to the disconnected
+      // step: the connect's own answer, a decline or a closed wallet window ends the wait.
+      if (!link.connected && this.walletState?.status === 'connecting') {
+        return;
+      }
+      this.apply(wallet, link);
+    });
     return wallet;
   }
 
@@ -415,6 +447,8 @@ export class AiConnect {
       draft = takeDraft(window);
     } else if (kind === 'androidApp') {
       draft = localConnection()?.takeDraft() ?? null;
+    } else if (kind === 'install') {
+      draft = takeReloadDraft();
     }
     if (draft) {
       listener(draft);

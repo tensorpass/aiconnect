@@ -411,8 +411,9 @@ const ANTHROPIC_ERROR_TYPES: Record<number, string> = {
 
 function errorBody(error: WalletRequestError) {
   const type = ANTHROPIC_ERROR_TYPES[error.status] ?? errorType(error.status);
-  if (error.message === THREAD_NOT_FOUND) {
-    return { type: 'error', error: { type, message: error.message, details: { error_code: 'thread_not_found' } } };
+  const code = error.code ?? (error.message === THREAD_NOT_FOUND ? 'thread_not_found' : undefined);
+  if (code) {
+    return { type: 'error', error: { type, message: error.message, details: { error_code: code } } };
   }
   return { type: 'error', error: { type, message: error.message } };
 }
