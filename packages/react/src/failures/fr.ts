@@ -4,17 +4,17 @@ import type { FailureMessages } from './failureMessages.ts';
 
 export const frFailures: FailureMessages = {
   codes: {
-    plan_inactive: 'Votre forfait TensorPass n\'est pas actif. Choisissez un forfait dans {wallet} pour continuer à '
-      + 'l\'utiliser.',
-    plan_budget_spent: 'Votre forfait TensorPass a utilisé son budget de ce mois. Passez à un forfait supérieur dans '
-      + '{wallet}, ou attendez le mois prochain.',
-    plan_level_not_included: 'Votre forfait TensorPass ne comprend pas ce niveau d\'intelligence. Choisissez un '
-      + 'autre niveau dans {wallet}, ou passez à un forfait supérieur.',
+    plan_inactive: 'Votre abonnement TensorPass n\'est pas actif. Choisissez un abonnement dans {wallet} pour '
+      + 'continuer à l\'utiliser.',
+    plan_budget_spent: 'Votre abonnement TensorPass a utilisé son budget de ce mois. Passez à un abonnement '
+      + 'supérieur dans {wallet}, ou attendez le mois prochain.',
+    plan_level_not_included: 'Votre abonnement TensorPass ne comprend pas ce niveau d\'intelligence. Choisissez un '
+      + 'autre niveau dans {wallet}, ou passez à un abonnement supérieur.',
     free_used: 'Vous avez utilisé les réponses gratuites de ce site. Connectez-vous pour continuer.',
     free_busy: 'Les réponses gratuites de ce site sont en pause pour aujourd\'hui. Connectez-vous pour continuer.',
     free_refused: 'Les réponses gratuites ne sont pas disponibles ici. Connectez-vous pour continuer.',
-    free_week_used: 'Vous avez utilisé les réponses gratuites de la semaine. Choisissez un forfait TensorPass pour '
-      + 'continuer.',
+    free_week_used: 'Vous avez utilisé les réponses gratuites de la semaine. Choisissez un abonnement TensorPass '
+      + 'pour continuer.',
     account_signed_out: '{account} vous a déconnecté. Reconnectez-vous à {account} dans {wallet}, puis réessayez.',
     account_key_invalid: 'Votre clé d\'API {account} a été refusée. Remplacez-la dans {wallet}, puis réessayez.',
     account_no_credit: 'Votre compte {account} n\'a plus de crédit. Ajoutez du crédit chez {account}, ou choisissez '
@@ -62,11 +62,12 @@ export const frFailures: FailureMessages = {
     wallet_stopped: 'TensorPass ne répond plus sur ce téléphone. Ouvrez TensorPass, puis réessayez.',
   },
   web: {
-    plan_inactive: 'Votre forfait TensorPass n\'est pas actif. Choisissez un forfait pour continuer à l\'utiliser.',
-    plan_budget_spent: 'Votre forfait TensorPass a utilisé son budget de ce mois. Passez à un forfait supérieur, ou '
-      + 'attendez le mois prochain.',
-    plan_level_not_included: 'Votre forfait TensorPass ne comprend pas ce niveau d\'intelligence. Passez à un '
-      + 'forfait supérieur pour l\'utiliser.',
+    plan_inactive: 'Votre abonnement TensorPass n\'est pas actif. Choisissez un abonnement pour continuer à '
+      + 'l\'utiliser.',
+    plan_budget_spent: 'Votre abonnement TensorPass a utilisé son budget de ce mois. Passez à un abonnement '
+      + 'supérieur, ou attendez le mois prochain.',
+    plan_level_not_included: 'Votre abonnement TensorPass ne comprend pas ce niveau d\'intelligence. Passez à un '
+      + 'abonnement supérieur pour l\'utiliser.',
     account_signed_out: '{account} vous a déconnecté. Connectez de nouveau votre IA pour vous reconnecter.',
     account_no_credit: 'Votre compte {account} n\'a plus de crédit. Ajoutez du crédit sur '
       + 'https://openrouter.ai/settings/credits, ou déconnectez-vous pour connecter un autre compte.',

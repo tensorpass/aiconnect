@@ -1,22 +1,26 @@
 // A search bar that answers. The visitor types or dictates a question in the site's search bar, and the
 // answer streams in a card under it, with the tools it ran, the site's own result cards and the account
 // that answers. The site's own line and the TensorPass credit, when the site gives them, close the module.
-// Each search starts a new conversation; Escape or the bar's clear button empties the bar and the answer.
+// Each search starts a new conversation; Escape or the bar's clear button empties the bar and the answer, and so does
+// the end of the sign in that answered it or of the visitor's on the site.
 
-import { useId, useRef } from 'react';
+import { useCallback, useId, useRef } from 'react';
 import type { FormEvent, KeyboardEvent, RefObject } from 'react';
 import { useAiConnect } from '../AiConnectProvider.tsx';
+import { useConversationEnd } from '../useAiChat.ts';
 import { fieldDirection } from './fieldDirection.ts';
 import { isImeKey } from './inputMethod.ts';
 import { ModuleField } from './useFocusHandoff.ts';
 import { AccountBadge } from './parts/AccountBadge.tsx';
 import { AccountMenu } from './parts/AccountMenu.tsx';
+import { ApprovalAlert } from './parts/ApprovalAlert.tsx';
 import { StopButton } from './parts/Composer.tsx';
 import { DictationBar } from './parts/dictation/DictationBar.tsx';
 import { MicButton, useVoiceAvailable } from './parts/dictation/MicButton.tsx';
 import { useDictation } from './parts/dictation/useDictation.ts';
 import { ConnectStep } from './parts/ConnectStep.tsx';
 import { AnswerError, Suggestions } from './parts/Conversation.tsx';
+import { freeEnded, FreeInvitation } from './parts/FreeAnswers.tsx';
 import { ArrowIcon, CloseIcon, SearchIcon } from './parts/icons.tsx';
 import { ModuleAnalytics } from './parts/moduleAnalytics.ts';
 import { moduleClass } from './parts/moduleClass.ts';
@@ -25,7 +29,7 @@ import { offersPlan, PlanOffer } from './parts/PlanOffer.tsx';
 import { TurnBody } from './parts/TurnBody.tsx';
 import type { TurnView } from './parts/TurnBody.tsx';
 import { useDraftText } from './parts/useDraftText.ts';
-import { useModuleChat } from './parts/useModuleChat.ts';
+import { endedFree, usedUp, useModuleChat } from './parts/useModuleChat.ts';
 import { useModuleHandle } from './parts/useModuleHandle.ts';
 import type { ModuleChat } from './parts/useModuleChat.ts';
 import type { AiModuleProps } from './types.ts';
@@ -39,6 +43,7 @@ function SearchResult(view: TurnView & { chat: ModuleChat }) {
   const { state } = useAiConnect();
   const offersPlans = offersPlan(chat.refusal, state);
   const turn = chat.turns.at(-1);
+  const invites = endedFree(chat.refusal) && freeEnded(state);
   if (!turn && !chat.pendingQuestion) {
     return null;
   }
@@ -46,10 +51,13 @@ function SearchResult(view: TurnView & { chat: ModuleChat }) {
     <div className="aic-search-result" role="region" aria-live="polite" aria-busy={chat.busy}>
       {turn ? (
         <TurnBody turn={turn} view={view} live={chat.busy} stopped={Boolean(turn.stopped)}
-          linkAllowed={chat.linkAllowed} attachments={turn.attachments ?? []} />
+          linkAllowed={chat.linkAllowed} attachments={turn.attachments ?? []} names={chat.names} />
       ) : <ConnectStep pending compact />}
       {offersPlans ? <PlanOffer onActive={chat.retry} /> : null}
-      {chat.error && !offersPlans ? <AnswerError error={chat.error} onRetry={chat.retry} /> : null}
+      {turn && invites ? <FreeInvitation /> : null}
+      {chat.error && !offersPlans && !invites ? (
+        <AnswerError error={chat.error} spent={usedUp(chat.refusal)} onRetry={chat.retry} />
+      ) : null}
       {state.status === 'connected' ? (
         <footer className="aic-search-foot"><AccountBadge live={chat.busy} /><AccountMenu placement="above" /></footer>
       ) : null}
@@ -57,10 +65,12 @@ function SearchResult(view: TurnView & { chat: ModuleChat }) {
   );
 }
 
-// The search bar's text and keys: Enter searches, starting a new conversation, and Escape or the
-// clear button empties the bar and the answer.
-function useSearchBar(chat: ModuleChat) {
+// useSearchBar holds the search bar's text and its keys. Enter searches and starts a new conversation, and Escape or
+// the clear button empties the bar and the answer. The bar's question goes with the sign in that ends, as its answer
+// does, and with the visitor who leaves the site's account, so the next one of the tab does not search it again.
+function useSearchBar(chat: ModuleChat, visitor: AiSearchProps['visitor']) {
   const [text, setText] = useDraftText(chat.draft);
+  useConversationEnd(visitor, useCallback(() => setText(''), [setText]));
   const search = (question: string) => {
     setText(question);
     chat.reset();
@@ -147,7 +157,7 @@ export function AiSearch({ ref, ...props }: AiSearchProps) {
   const { moduleMessages } = useAiConnect();
   // A search answers one question at a time, so it keeps none across pages, even from props spread in for a chat.
   const chat = useModuleChat({ ...props, variant: null });
-  const bar = useSearchBar(chat);
+  const bar = useSearchBar(chat, props.visitor);
   // The search field, which the module's controls hand the focus to when they leave.
   const input = useRef<HTMLInputElement>(null);
   useModuleHandle(ref, bar.search);
@@ -162,6 +172,7 @@ export function AiSearch({ ref, ...props }: AiSearchProps) {
             <SearchResult chat={chat} toolLabels={props.toolLabels} renderToolResults={props.renderToolResults}
               approvalDetails={props.approvalDetails} />
           ) : <Suggestions items={props.suggestions} onPick={bar.search} />}
+          {props.approval ? <ApprovalAlert chat={chat} labels={props.toolLabels} /> : null}
           <ModuleFoot credit={props.credit}>{props.footer}</ModuleFoot>
         </div>
       </ModuleField.Provider>

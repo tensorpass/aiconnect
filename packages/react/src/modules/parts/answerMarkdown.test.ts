@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { answerBlocks, keepAllowedLinks } from './answerMarkdown.ts';
+import type { AnswerBlock } from './answerMarkdown.ts';
 import type { InlineRun } from './answerInline.ts';
 
 test('a titled link the guards do not allow stays as its words', () => {
@@ -245,6 +246,20 @@ test('while streaming, one or two marks that may begin a divider wait for the ne
   ]);
 });
 
+test('while streaming, the hashes of a heading wait for its words', () => {
+  const intro = { kind: 'paragraph', runs: [{ kind: 'text', text: 'Shipping takes 3 days.' }] };
+  for (const partial of ['#', '##', '######']) {
+    assert.deepEqual(answerBlocks(partial, true), [], partial);
+    assert.deepEqual(answerBlocks(`Shipping takes 3 days.\n\n${partial}`, true), [intro], partial);
+    assert.deepEqual(answerBlocks(`Shipping takes 3 days.\n${partial}`, true), [intro], partial);
+  }
+  assert.deepEqual(answerBlocks('## Returns', true), [{ kind: 'heading', runs: [{ kind: 'text', text: 'Returns' }] }]);
+  // Seven hashes open no heading, `#42` is a word, and an answer that ends on its hashes shows them.
+  for (const [text, streaming] of [['#######', true], ['#42', true], ['##', false]] as const) {
+    assert.deepEqual(answerBlocks(text, streaming), [{ kind: 'paragraph', runs: [{ kind: 'text', text }] }], text);
+  }
+});
+
 test('the guards leave a divider as it is', () => {
   assert.deepEqual(keepAllowedLinks(answerBlocks('a\n\n---\n\nb'), () => false)[1], { kind: 'rule' });
 });
@@ -312,16 +327,137 @@ test('while streaming, an unclosed fence shows the lines received so far and a h
   assert.deepEqual(answerBlocks('```', true), [{ kind: 'code', language: '', text: '' }]);
 });
 
-test('a fence under a list item loses its indentation, and the numbered steps after it go on counting', () => {
+test('a fence under a list item loses its indentation and stays in the item, and its list goes on after it', () => {
   const blocks = answerBlocks('1. Install:\n   ```bash\n   npm install\n     --save\n   ```\n'
     + '2. Mount the chat\n3. Ask');
   assert.deepEqual(blocks, [
-    { kind: 'list', ordered: true, start: 1, items: [{ runs: [{ kind: 'text', text: 'Install:' }] }], dir: 'ltr' },
-    { kind: 'code', language: 'bash', text: 'npm install\n  --save' },
     {
-      kind: 'list', ordered: true, start: 2,
-      items: [{ runs: [{ kind: 'text', text: 'Mount the chat' }] }, { runs: [{ kind: 'text', text: 'Ask' }] }],
+      kind: 'list', ordered: true, start: 1, items: [
+        {
+          runs: [{ kind: 'text', text: 'Install:' }],
+          blocks: [{ kind: 'code', language: 'bash', text: 'npm install\n  --save' }],
+        },
+        { runs: [{ kind: 'text', text: 'Mount the chat' }] },
+        { runs: [{ kind: 'text', text: 'Ask' }] },
+      ],
       dir: 'ltr',
     },
   ]);
+});
+
+test('the lines and the items written under a step after its code block stay in that step', () => {
+  const blocks = answerBlocks('1. Set up:\n   - Install it\n\n     ```bash\n     npm install\n     ```\n'
+    + '   - Restart the server\n\n   Then reload the page.\n2. Ask');
+  assert.deepEqual(blocks, [
+    {
+      kind: 'list', ordered: true, start: 1, items: [
+        {
+          runs: [{ kind: 'text', text: 'Set up:' }],
+          blocks: [
+            {
+              kind: 'list', ordered: false, items: [
+                {
+                  runs: [{ kind: 'text', text: 'Install it' }],
+                  blocks: [{ kind: 'code', language: 'bash', text: 'npm install' }],
+                },
+                { runs: [{ kind: 'text', text: 'Restart the server' }] },
+              ],
+              dir: 'ltr',
+            },
+            { kind: 'paragraph', runs: [{ kind: 'text', text: 'Then reload the page.' }] },
+          ],
+        },
+        { runs: [{ kind: 'text', text: 'Ask' }] },
+      ],
+      dir: 'ltr',
+    },
+  ]);
+});
+
+test('a fence at the margin ends the list above it, and so does a line at the margin after a fence in an item', () => {
+  const margin = answerBlocks('1. Install:\n```bash\nnpm install\n```\n2. Ask');
+  assert.deepEqual(margin.map((block) => block.kind), ['list', 'code', 'list']);
+  assert.equal(margin[2].kind === 'list' && margin[2].start, 2);
+  const after = answerBlocks('1. Install:\n   ```bash\n   npm install\n   ```\nDone.');
+  assert.deepEqual(after.map((block) => block.kind), ['list', 'paragraph']);
+  assert.deepEqual(after[1], { kind: 'paragraph', runs: [{ kind: 'text', text: 'Done.' }] });
+});
+
+test('two paragraphs a blank line apart in an item stay two, after a code block and after a nested list', () => {
+  const text = (words: string) => ({ kind: 'paragraph', runs: [{ kind: 'text', text: words }] });
+  const afterCode = answerBlocks('1. Install:\n   ```\n   npm i\n   ```\n\n   First paragraph.\n\n'
+    + '   Second paragraph.\n2. Next');
+  assert.deepEqual(afterCode, [
+    {
+      kind: 'list', ordered: true, start: 1, items: [
+        {
+          runs: [{ kind: 'text', text: 'Install:' }],
+          blocks: [{ kind: 'code', language: '', text: 'npm i' }, text('First paragraph.'), text('Second paragraph.')],
+        },
+        { runs: [{ kind: 'text', text: 'Next' }] },
+      ],
+      dir: 'ltr',
+    },
+  ]);
+  const [afterList] = answerBlocks('1. Set up:\n   - Install it\n\n   First paragraph.\n\n'
+    + '   Second paragraph.\n2. Next');
+  assert.deepEqual(afterList.kind === 'list' && afterList.items[0].blocks?.slice(1), [
+    text('First paragraph.'),
+    text('Second paragraph.'),
+  ]);
+  // A line right under a paragraph, with no blank line between them, still goes on in that paragraph.
+  const [lazy] = answerBlocks('1. Set up:\n   - Install it\n\n   First line.\n   Second line.');
+  assert.equal(lazy.kind === 'list' && lazy.items[0].blocks?.length, 2);
+});
+
+// The kinds of the blocks, with the kinds of the blocks written under each item of a list in brackets.
+function outline(blocks: AnswerBlock[]): string[] {
+  return blocks.map((block) => (block.kind === 'list'
+    ? `list[${block.items.map((item) => outline(item.blocks ?? []).join(' ')).join(' | ')}]`
+    : block.kind));
+}
+
+test('a table written under a step stays in that step, and the bullets after it stay there too', () => {
+  const blocks = answerBlocks('1. Drivers\' championship:\n\n   | Pos | Driver | Points |\n   | --- | --- | --: |\n'
+    + '   | 1 | Kimi Antonelli | 442 |\n\n   - He also had the most wins.\n\n2. Next question');
+  assert.deepEqual(outline(blocks), ['list[table list[] | ]']);
+  const [list] = blocks;
+  const [table] = list.kind === 'list' ? list.items[0].blocks ?? [] : [];
+  assert.deepEqual(table.kind === 'table' && [table.align, table.rows], [
+    [null, null, 'right'],
+    [[[{ kind: 'text', text: '1' }], [{ kind: 'text', text: 'Kimi Antonelli' }], [{ kind: 'text', text: '442' }]]],
+  ]);
+});
+
+test('a quotation written under a numbered or a bulleted step stays in that step, and the bullets after it too', () => {
+  const numbered = answerBlocks('1. First step:\n\n   > quoted words\n\n   - a bullet in the step\n\n2. Second step');
+  const bulleted = answerBlocks('- First step:\n\n  > quoted words\n\n  - second bullet\n\n- Next step');
+  for (const blocks of [numbered, bulleted]) {
+    assert.deepEqual(outline(blocks), ['list[quote list[] | ]']);
+    const [list] = blocks;
+    assert.deepEqual(list.kind === 'list' && list.items[0].blocks?.[0], {
+      kind: 'quote', blocks: [{ kind: 'paragraph', runs: [{ kind: 'text', text: 'quoted words' }] }], dir: 'ltr',
+    });
+  }
+});
+
+test('a heading, a divider and a quotation go into the item their indentation reaches, nested ones included', () => {
+  assert.deepEqual(outline(answerBlocks('1. Step one\n\n   ## Sub heading\n\n   - bullet\n2. Two')), [
+    'list[heading list[] | ]',
+  ]);
+  assert.deepEqual(outline(answerBlocks('1. Step one\n\n   ---\n\n   - bullet\n2. Two')), ['list[rule list[] | ]']);
+  const nested = answerBlocks('1. Step\n   - bullet\n\n     > quoted\n\n   Back in the step.\n2. Two');
+  assert.deepEqual(outline(nested), ['list[list[quote] paragraph | ]']);
+  // A block at the margin still ends the list, and the step after it keeps its number.
+  const margin = answerBlocks('1. Step\n\n| A |\n|---|\n| 1 |\n\n> quoted\n2. Two');
+  assert.deepEqual(outline(margin), ['list[]', 'table', 'quote', 'list[]']);
+  assert.equal(margin[3].kind === 'list' && margin[3].start, 2);
+});
+
+test('while streaming, the header row of a table under an item waits for its delimiter row', () => {
+  assert.deepEqual(outline(answerBlocks('1. Step\n\n   | A | B |', true)), ['list[]']);
+  assert.deepEqual(outline(answerBlocks('1. Step\n\n   | A | B |\n   |---|---|', true)), ['list[table]']);
+  // Under a nested item, the row is indented by more than the three spaces a table at the margin may have.
+  assert.deepEqual(outline(answerBlocks('- a\n  - b\n\n    | A | B |', true)), ['list[list[]]']);
+  assert.deepEqual(outline(answerBlocks('- a\n  - b\n\n    | A | B |\n    |---|---|', true)), ['list[list[table]]']);
 });

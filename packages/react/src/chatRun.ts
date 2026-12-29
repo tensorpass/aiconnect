@@ -22,6 +22,7 @@ import { runApproval, withActivity } from './chatApproval.ts';
 import { failureText } from './messages.ts';
 import type { FailureMessages, ModuleMessages } from './messages.ts';
 import { recordedGuard, recordedSession, RunRecord } from './runRecord.ts';
+import { withSettledCosigns } from './settledCosigns.ts';
 import { withinRequestBudget } from './transcriptBudget.ts';
 import { lastTurnHooks } from './turnHooks.ts';
 import type { TurnHooks } from './turnHooks.ts';
@@ -155,6 +156,7 @@ function conversationOf(run: QuestionRun, messages: ChatMessage[]): Conversation
     approval: approval && runApproval({
       ...approval, guard, updateTurn: writes.updateTurn, callShown,
       keepBlock: (call, reason) => record.blocked(call, reason),
+      keepRequest: (call, approver) => record.cosigning(call, approver),
     }),
     ...(conversationId && { conversationId }),
   };
@@ -166,7 +168,8 @@ function conversationOf(run: QuestionRun, messages: ChatMessage[]): Conversation
 // question never reaches it. The answer the guard stopped leaves the conversation, its calls never having run. The
 // turn keeps the words of the answers saved before, and the safe answer takes the place of the words written since.
 function showStop(stop: GuardStop, run: QuestionRun, copy: ModuleMessages) {
-  const safeAnswer = run.guard.policy.safeAnswer ?? (stop.stage === 'question' ? copy.guardQuestion : copy.guardAnswer);
+  const refusal = stop.reason === 'too-long' ? copy.guardTooLong : copy.guardQuestion;
+  const safeAnswer = run.guard.policy.safeAnswer ?? (stop.stage === 'question' ? refusal : copy.guardAnswer);
   run.record.interrupted();
   const takeBack = run.turn.takeBackText();
   run.writes.updateTurn((turn) => {
@@ -362,9 +365,11 @@ function keptTurn(turn: ChatTurn, run: QuestionRun): ChatTurn {
 // stop leaves it (`keptTurn`).
 async function runAnswer(context: SendContext, answer: RunningAnswer, opening: TurnOpening,
   work: (run: QuestionRun) => Promise<void>): Promise<void> {
-  const { connection, guard, tools, approval, setFailure, conversationId } = context;
+  const { connection, guard, tools, approval, setFailure, conversationId, transcript, turns } = context;
   const { signal } = answer.controller;
   setFailure(null);
+  // The model reads what a second person decided since the last run, which reached the card alone.
+  transcript.current = withSettledCosigns(transcript.current, turns.current);
   openTurn(context, opening);
   const writes = runWrites(signal, context);
   const turn = lastTurnHooks(writes.updateTurn, guard);
@@ -408,6 +413,7 @@ function continueLast(context: SendContext, change: (turn: ChatTurn) => ChatTurn
 export function allowCall(call: ToolCall, context: SendContext): Promise<void> {
   const allowed = (turn: ChatTurn) => withActivity({ ...turn, stopped: false, failed: false }, call, (activity) => ({
     ...activity, approval: { ...activity.approval, status: 'approved' }, allowAnyway: undefined,
+    answerBefore: turn.answer.length,
   }), context.guard.toolVisible(call.name));
   return continueLast(context, allowed, call);
 }

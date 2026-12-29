@@ -71,7 +71,7 @@ function linkedWallet(link: Partial<ConnectedState>, ...replies: Reply[]) {
     inputs.push(JSON.parse(String(init?.body)).input);
     return walletFetch(input, init);
   };
-  return { requests, inputs, openai: createOpenAI({ apiKey: 'aiwallet', fetch }) };
+  return { requests, inputs, fetch, openai: createOpenAI({ apiKey: 'aiwallet', fetch }) };
 }
 
 function scriptedWallet(...replies: Reply[]) {
@@ -316,6 +316,16 @@ test('a function_call_output\'s text items reach the model an item to a line, so
   });
 });
 
+test('the text items of a system or developer message reach the model as paragraphs, not run together', () => {
+  const url = new URL('https://api.openai.com/v1/responses');
+  for (const role of ['system', 'developer']) {
+    const content = [{ type: 'input_text', text: 'Answer in French.' }, { type: 'input_text', text: 'Keep it short.' }];
+    const input = [{ role, content }, { role: 'user', content: 'Hi' }];
+    const { request } = createOpenAiResponses().read({ input, store: false }, url);
+    assert.deepEqual(request.messages[0], { role: 'system', content: 'Answer in French.\n\nKeep it short.' }, role);
+  }
+});
+
 // Each event of OpenAI's Responses stream has a sequence number, the error event too. The Vercel AI SDK refuses an
 // error event without one, and gave a TypeValidationError in place of the failure.
 test('a failure after the stream began takes the next sequence number, and the Vercel AI SDK reads it', async () => {
@@ -359,4 +369,90 @@ test('a text format other than text, json_object or json_schema is refused with 
   assert.throws(() => formatOf({ type: { toString: null } }), {
     status: 400, message: 'The field text.format.type of the request is not a text',
   });
+});
+
+test('the last configuration_update that sets a text format decides the format of the answer', () => {
+  const url = new URL('https://api.openai.com/v1/responses');
+  const formatOf = (updates: Record<string, unknown>[], format?: unknown) => {
+    const items = updates.map((update) => ({ type: 'configuration_update', ...update }));
+    const input = [...items, { role: 'user', content: 'Hi' }];
+    const { request } = createOpenAiResponses().read({ input, text: { format } }, url);
+    assert.deepEqual(request.messages, [{ role: 'user', content: 'Hi' }]);
+    return request.options?.responseFormat;
+  };
+  const schema = { type: 'object', properties: { city: { type: 'string' } } };
+  const city = { type: 'json_schema', name: 'city', schema };
+  const asked = { type: 'json', name: 'city', schema, strict: undefined };
+  const effort = { reasoning: { effort: 'high' } };
+  assert.deepEqual(formatOf([{ text: { format: city } }]), asked);
+  assert.deepEqual(formatOf([{ id: 'cu_1', ...effort, text: { format: city } }]), asked);
+  assert.deepEqual(formatOf([{ text: { format: city } }, effort]), asked);
+  assert.deepEqual(formatOf([{ text: null }], city), asked);
+  assert.deepEqual(formatOf([{ text: { format: city } }], { type: 'text' }), asked);
+  assert.equal(formatOf([{ text: { format: city } }, { text: { format: { type: 'text' } } }]), undefined);
+  assert.equal(formatOf([{ text: { format: { type: 'text' } } }], city), undefined);
+  assert.throws(() => formatOf([{ text: { format: { type: 'xml' } } }]), {
+    status: 400, message: 'AI Wallet does not take the xml response format',
+  });
+});
+
+test('a json_schema text format without its schema is refused with a 400 that names the field', () => {
+  const schema = { type: 'object', properties: { city: { type: 'string' } } };
+  const refusal = { status: 400, message: 'The field text.format.schema of the request is not an object' };
+  // The last one is the shape of the chat completions API, whose schema sits inside `json_schema`.
+  for (const format of [{}, { schema: null }, { schema: 'city' }, { schema: [] }, { json_schema: { schema } }]) {
+    const body = { input: 'Hi', text: { format: { type: 'json_schema', name: 'city', ...format } } };
+    const read = () => createOpenAiResponses().read(body, new URL('https://api.openai.com/v1/responses'));
+    assert.throws(read, refusal, JSON.stringify(format));
+  }
+});
+
+// The `text` of each response object the fetch writes for a request: the body of a whole answer, or the response of
+// each `response.created`, `response.completed` and `response.incomplete` event of a streamed one.
+async function responseTexts(body: Record<string, unknown>, reply: Reply): Promise<[string, unknown][]> {
+  const response = await scriptedWallet(reply).fetch('https://api.openai.com/v1/responses', {
+    method: 'POST', body: JSON.stringify({ model: MODEL, input: 'Hi', ...body }),
+  });
+  const raw = await response.text();
+  if (!body.stream) {
+    return [['body', JSON.parse(raw).text]];
+  }
+  const events = raw.split('\n').filter((line) => line.startsWith('data: {')).map((line) => JSON.parse(line.slice(6)));
+  return events.filter((event) => event.response).map((event) => [event.type, event.response.text]);
+}
+
+// LangChain reads the text format of `response.completed` to parse a structured answer it streamed.
+test('every Responses answer names the text format the request asked for, whole or streamed', async () => {
+  const schema = { type: 'object', properties: { city: { type: 'string' } } };
+  const city = { type: 'json_schema', name: 'city', schema };
+  const update = (format: unknown) => [
+    { type: 'configuration_update', text: { format } }, { role: 'user', content: 'Hi' },
+  ];
+  const cases: [Record<string, unknown>, unknown][] = [
+    [{}, { type: 'text' }],
+    [{ text: { format: { type: 'text' } } }, { type: 'text' }],
+    [{ text: { format: { type: 'json_object' } } }, { type: 'json_object' }],
+    [{ text: { format: { ...city, strict: true } } }, { ...city, strict: true }],
+    [{ text: { format: city } }, city],
+    [{ text: { format: { ...city, strict: false } } }, { ...city, strict: false }],
+    [{ input: update({ ...city, strict: false }) }, { ...city, strict: false }],
+    [{ text: { format: city }, input: update({ type: 'text' }) }, { type: 'text' }],
+  ];
+  for (const [request, format] of cases) {
+    const label = JSON.stringify(request);
+    const whole = await responseTexts(request, textReply('{"city":"Paris"}'));
+    assert.deepEqual(whole, [['body', { format }]], label);
+    const streamed = await responseTexts({ ...request, stream: true }, textReply('{"city":"Paris"}'));
+    assert.deepEqual(streamed, [['response.created', { format }], ['response.completed', { format }]], label);
+  }
+});
+
+test('an incomplete streamed answer names its text format', async () => {
+  const cut: Reply = {
+    texts: ['{"city"'],
+    response: { message: { role: 'assistant', content: '{"city"' }, finishReason: 'length', model: 'm', usage: USAGE },
+  };
+  const format = { type: 'json_object' };
+  assert.deepEqual(await responseTexts({ stream: true, text: { format } }, cut),
+    [['response.created', { format }], ['response.incomplete', { format }]]);
 });

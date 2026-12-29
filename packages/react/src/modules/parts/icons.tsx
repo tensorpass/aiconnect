@@ -1,8 +1,7 @@
 // The modules' drawn icons, in the AI Wallet's one stroke family (24 grid, round caps and joins).
-// The wave is the wallet's mark: the contactless arcs that light up while the visitor's AI answers.
+// The wave is three contactless arcs that light up while the visitor's AI answers.
 
 import type { ReactNode } from 'react';
-import { WAVE_ARCS, WAVE_STROKE_WIDTH } from '../../launcher.ts';
 
 interface StrokeProps {
   children: ReactNode;
@@ -20,7 +19,11 @@ function Stroke({ children, size = 18, width = 2, className }: StrokeProps) {
   );
 }
 
-// The three arcs, each its own path so a live answer can light them one after the other.
+// Three arcs on a 24 grid, each its own path so a live answer can light them
+// one after the other.
+const WAVE_ARCS = ['M6 8.5a5 5 0 0 1 0 7', 'M10.5 5.5a9.5 9.5 0 0 1 0 13', 'M15 2.5a14 14 0 0 1 0 19'];
+const WAVE_STROKE_WIDTH = 2.4;
+
 export const WaveIcon = ({ size = 18, className }: { size?: number; className?: string }) => (
   <Stroke size={size} width={WAVE_STROKE_WIDTH} className={className}>
     {WAVE_ARCS.map((arc, index) => <path key={arc} className={`aic-w${index + 1}`} d={arc} />)}
@@ -58,6 +61,9 @@ export const CheckIcon = () => <Stroke size={12} width={3}><path d="m5 12 5 5 9-
 
 // Points along the reading direction; the stylesheet mirrors it in right to left.
 export const ArrowIcon = () => <Stroke size={16} className="aic-arrow"><path d="M5 12h14M13 6l6 6-6 6" /></Stroke>;
+
+// Points down, on a line that opens a list under it.
+export const DownIcon = () => <Stroke size={14}><path d="m6 9 6 6 6-6" /></Stroke>;
 
 export const PaperclipIcon = () => (
   <Stroke size={18}>

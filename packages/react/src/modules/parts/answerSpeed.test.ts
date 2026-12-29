@@ -4,16 +4,13 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { processorTime } from '../../../../core/src/processorTime.testing.ts';
 import { answerBlocks } from './answerMarkdown.ts';
 
 // The median time of reading `text`, after one reading that compiles the code.
 function readTime(text: string): number {
   answerBlocks(text, true);
-  const times = Array.from({ length: 21 }, () => {
-    const started = performance.now();
-    answerBlocks(text, true);
-    return performance.now() - started;
-  });
+  const times = Array.from({ length: 21 }, () => processorTime(() => answerBlocks(text, true)));
   return times.sort((a, b) => a - b)[10];
 }
 
@@ -67,6 +64,20 @@ test('a table of 2,000 rows and a quotation of 2,000 lines are read in a few mil
   assert.ok(readTime(Array.from({ length: 2000 }, (_, index) => `> line ${index}`).join('\n')) < 100);
 });
 
+// A line under a list item that may open a quotation or a table reads the lines after it only while they can belong to
+// that block. Read to the end of the step from each such line, a step of 16,000 lines that each hold a pipe took 41 s.
+test('a step of 4,000 lines that hold a pipe or a quotation mark is read in a few milliseconds', () => {
+  const texts = [
+    `1. a\n${'   a | b\n'.repeat(4000)}`,
+    `1. a\n${'   | a |\n   |---|---|\n'.repeat(2000)}`,
+    `> > > > 1. a\n${'> > > >    > q\n'.repeat(4000)}`,
+  ];
+  for (const text of texts) {
+    const time = readTime(text);
+    assert.ok(time < 100, `${JSON.stringify(text.slice(0, 12))}: ${time.toFixed(2)} ms per reading`);
+  }
+});
+
 // A heading's closing run is read back from the end of its line: a pattern that tried every split of a run of
 // spaces between the words and the end took 6 to 10 s on the first of these lines.
 test('a heading line of 16,000 characters of spaces or hashes is read in a few milliseconds', () => {
@@ -98,5 +109,17 @@ test('lists nested 16,000 characters deep or wide, and lines ending in a lone \\
   for (const text of texts) {
     const time = readTime(text);
     assert.ok(time < 20, `${JSON.stringify(text.slice(0, 8))}: ${time.toFixed(2)} ms per reading`);
+  }
+});
+
+// The direction of a paragraph is worked out once, from the directions named above it. Worked out again from each
+// paragraph under it, 18 paragraphs of one Arabic digit took 126 ms and 1,000 short Arabic ones 350 ms.
+test('an answer of 1,000 right to left or mixed paragraphs is read in a few milliseconds', () => {
+  const paragraphs = ['هذه جملة عربية قصيرة.', 'word كتاب', 'word كتاب\nكتاب', 'Piranesi كتاب', '١'];
+  for (const paragraph of paragraphs) {
+    for (const end of ['', '\n\n- a', '\n\nword كتاب']) {
+      const time = readTime(Array(1000).fill(paragraph).join('\n\n') + end);
+      assert.ok(time < 60, `${JSON.stringify(paragraph + end)}: ${time.toFixed(2)} ms per reading`);
+    }
   }
 });

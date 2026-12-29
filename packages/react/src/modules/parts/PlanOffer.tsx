@@ -1,7 +1,6 @@
 // The chat's offer to subscribe, in place of the error, when the TensorPass account the visitor signed in
-// with has no plan yet, or used the free answers of its week: the plans with their levels and monthly price as
-// TensorPass sends them, and a button for each that opens TensorPass's billing page in a new tab. When the page
-// regains focus, the subscription is read once; once it is active, the visitor's question goes out on its own.
+// with has no plan yet, or used the free answers of its week. Each plan opens the billing page. When the visitor
+// returns, the offer checks the subscription and retries their question once the plan is active.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
@@ -80,11 +79,19 @@ function usePlans(access: PlanAccess | null, onActive: () => void) {
   useEffect(() => {
     // The counts object stays the same for the offer's life, so the cleanup advances the one the reads compare with.
     const shared = counts.current;
+    // Back from checkout in the same web view can restore the offer from the page cache without a focus event.
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        read();
+      }
+    };
     read();
     window.addEventListener('focus', read);
+    window.addEventListener('pageshow', restored);
     return () => {
       shared.mount += 1;
       window.removeEventListener('focus', read);
+      window.removeEventListener('pageshow', restored);
     };
   }, [read]);
   return { plans, read };

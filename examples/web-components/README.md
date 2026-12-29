@@ -15,7 +15,14 @@ npm install
 npm start
 ```
 
-The page is at http://localhost:7107.
+The page is at http://localhost:7107. On a host that names the port in `PORT`, such as Cloud Run, Heroku or Railway, the server listens on that port instead.
+
+## An app finds the tools
+
+An app that opens the page, such as the TensorPass app, finds the shop's tools with nothing to set up. The page links its
+MCP Server Card at `/mcp/server-card` with `<link rel="mcp">`, and the AI Catalog at `/.well-known/ai-catalog.json`
+lists the same card. The card gives the full address of `/api/mcp`, made from the `Host` and `X-Forwarded-Proto` headers
+of the request, so a proxy in front of the server sets both.
 
 ## A chat on another site
 
@@ -61,6 +68,7 @@ word and added spacing pulls them apart.
 | `index.html` | The page, the script tag and the chat element with its system prompt, suggestions and tool labels |
 | `server.mjs` | Serves the page and the Streamable HTTP MCP server at `/api/mcp` |
 | `catalog.mjs` | The five books and the `search_books` tool |
+| `discovery.mjs` | The Server Card and the AI Catalog, tested in `discovery.test.mjs` |
 | `cors.mjs` | The answers to a browser on another origin, tested in `cors.test.mjs` |
 
 The [Web Components guide](https://tensorpass.app/docs/modules/web-components) lists every attribute of the chat.

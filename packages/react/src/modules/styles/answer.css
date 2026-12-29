@@ -14,14 +14,21 @@
   overflow-wrap: anywhere;
 }
 
-/* Each paragraph takes the direction of its own first words, so an English answer reads left to
-   right inside a Hebrew module and the reverse. A list takes the direction of the text above it
+/* Each paragraph and each question takes the direction of its own first words, so an English answer reads left to
+   right inside a Hebrew module and the reverse. A paragraph or a question that names its direction, such as an Arabic
+   one that opens with a Latin name (textDirection.ts), keeps it: `plaintext` reads the direction from the first
+   letter whatever `dir` says, so a named direction needs `isolate`. A list takes the direction of the text above it
    (textDirection.ts), so its numbers stay in one column. A browser gives a list item the alignment of
    its parent as a fixed side (text-align: match-parent), which Safari and Chrome up to 133 at least
    resolve to "right" in a right to left module, so an item aligns to its own start. */
 .aic-answer p,
 .aic-question {
   unicode-bidi: plaintext;
+}
+
+.aic-answer p[dir],
+.aic-question[dir]:not([dir='auto']) {
+  unicode-bidi: isolate;
 }
 
 .aic-answer li {
@@ -44,9 +51,26 @@
   font-weight: 700;
 }
 
-/* The indent for the numbers and bullets is the item's margin, on the start side of the list. */
+/* Arabic has no italic, so its emphasised words stand upright and heavier than the words around them, `bolder`
+   rather than a fixed weight so they are never lighter than bold words around them. Inside bold words and headings
+   the difference shows only as far as the font has a heavier face. :where() keeps the weight of the selector
+   without the mark, so a site's own rule on `.aic-answer em` loaded after this stylesheet still wins. */
+.aic-answer em:where([data-arabic]) {
+  font-style: normal;
+  font-weight: bolder;
+}
+
+/* Bold words inside them are heavier in turn, where the 700 of bold words is the weight they already have. */
+.aic-answer :where(em[data-arabic]) strong {
+  font-weight: bolder;
+}
+
+/* The indent for the numbers and bullets is the item's margin, on the start side of the list. Its one column
+   is no wider than the list, as the answer's own, so a code block or a table written under an item scrolls sideways
+   inside it. */
 .aic-answer :is(ul, ol) {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 5px;
   margin: 0;
   padding: 0;
@@ -68,9 +92,10 @@
   white-space: pre-wrap;
 }
 
-/* A list or a paragraph written under an item's words sits inside the item, one gap below them, and the
-   item's margin indents it. Bullets inside a bullet are circles, as a browser draws them by default. */
-.aic-answer li > :is(ul, ol, p) {
+/* A list, a paragraph, a heading, a code block, a table, a quotation or a divider written under an item's words sits
+   inside the item, one gap below them, and the item's margin indents it. Bullets inside a bullet are circles, as a
+   browser draws them by default. */
+.aic-answer li > :is(ul, ol, p, .aic-code, .aic-table, blockquote, hr) {
   margin-block-start: 5px;
 }
 
@@ -104,7 +129,7 @@
   color: var(--aic-ink);
   font-weight: 700;
   text-decoration: underline;
-  text-decoration-color: var(--aic-border);
+  text-decoration-color: var(--aic-field-edge);
   text-decoration-thickness: 2px;
   text-underline-offset: 3px;
 }
@@ -318,4 +343,9 @@
 .aic-answer[data-blocked] {
   color: var(--aic-muted);
   font-style: italic;
+}
+
+/* Arabic letters stay upright here too, and the muted colour alone sets the answer apart. */
+.aic-answer[data-blocked]:where([data-arabic]) {
+  font-style: normal;
 }

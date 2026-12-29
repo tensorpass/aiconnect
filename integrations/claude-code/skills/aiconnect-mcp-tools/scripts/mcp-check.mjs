@@ -5,10 +5,12 @@
 //   node mcp-check.mjs --url http://localhost:3000/api/mcp [--calls calls.json] [--header 'Name: value']
 //
 // calls.json lists realistic calls: [{ "tool": "search_events", "args": { "city": "Lyon" }, "expect": "results" }],
-// with "expect" one of results, empty or error. Without it, each tool is called once with the smallest
-// valid arguments. The exit code is 0 when every rule holds and every call answers as expected.
+// with "expect" one of results, empty or error. Without it, each tool is called once with sample
+// arguments. A call that names no "expect" and gets an error reads as NOT TESTED, since the tool refused its
+// arguments and never ran. The exit code is 0 when every rule holds and every call answers as expected.
 
 import { readFile } from 'node:fs/promises';
+import { longNumbers } from './longNumbers.mjs';
 import { createMcpClient } from './mcpClient.mjs';
 
 const TOOL_NAME = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/;
@@ -54,7 +56,7 @@ function reviewTool(tool) {
   return [...findings, ...propertyFindings(tool)];
 }
 
-// The smallest valid arguments: every required field with its first allowed value or a plain sample.
+// Sample arguments: every required field with its first allowed value or a plain sample.
 function smallestArguments(tool) {
   const schema = tool.inputSchema ?? {};
   const args = {};
@@ -75,6 +77,9 @@ function smallestArguments(tool) {
   return args;
 }
 
+// What a tool that found nothing answers. The last two are an empty typed list and dict of the Python SDK 1.x.
+const EMPTY = new Set(['', '[]', '{}', '{"result":[]}', '{"result":{}}']);
+
 function outcomeOf(answer) {
   if (answer.status >= 500 || (answer.error && !answer.isError)) {
     return 'failure';
@@ -82,8 +87,7 @@ function outcomeOf(answer) {
   if (answer.isError) {
     return 'error';
   }
-  const trimmed = answer.text.trim();
-  return trimmed === '[]' || trimmed === '{}' || trimmed === '' ? 'empty' : 'results';
+  return EMPTY.has(answer.text.trim()) ? 'empty' : 'results';
 }
 
 async function runCall(client, call) {
@@ -91,10 +95,20 @@ async function runCall(client, call) {
   const answer = await client.callTool(call.tool, call.args ?? {});
   const outcome = outcomeOf(answer);
   const expected = call.expect ?? (outcome === 'failure' ? 'results' : outcome);
-  const ok = outcome === expected && answer.text.length <= MAX_RESULT_BYTES;
+  const long = longNumbers(answer.text);
+  const refused = !call.expect && outcome === 'error';
+  const ok = !refused && outcome === expected && answer.text.length <= MAX_RESULT_BYTES && !long.length;
   const preview = (answer.text || JSON.stringify(answer.error)).replace(/\s+/g, ' ').slice(0, 160);
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${call.tool} ${JSON.stringify(call.args ?? {})}  ${outcome}, `
+  const problem = refused ? 'NOT TESTED' : 'FAIL';
+  console.log(`${ok ? 'PASS' : problem}  ${call.tool} ${JSON.stringify(call.args ?? {})}  ${outcome}, `
     + `${answer.text.length} bytes, ${Date.now() - started} ms\n      ${preview}`);
+  if (refused) {
+    console.log(`      ${call.tool} refused these arguments: pass --calls with realistic ones, and "expect": "error" `
+      + 'on a call meant to be refused');
+  }
+  if (long.length) {
+    console.log(`      ${call.tool} returns ${long.join(', ')}, too long for JavaScript to hold exactly: use shorter ids`);
+  }
   return ok;
 }
 
