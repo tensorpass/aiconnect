@@ -22,7 +22,8 @@
 // marked `free`. A page they answer takes back only theirs and leaves another account's for that account to take back
 // once it connects, as on the Android phone above. Once a wallet or an account connected the page during this visit,
 // they keep nothing until New chat, since the turns on the page are that account's. Their end forgets nothing, so a
-// sign in on that page goes on with the conversation.
+// sign in on that page goes on with the conversation, and so does the account the visitor picked there when it answers
+// a later page (pickedAccount.ts).
 //
 // A conversation kept for a visitor signed in to the site's own accounts goes back to that visitor alone
 // (siteVisitor.ts). While the site does not tell who is signed in, the page leaves the record as it is, shows none of
@@ -47,6 +48,7 @@ import {
 } from './savedConversation.ts';
 import type { Answerer, ChatVariant, SavedConversation } from './savedConversation.ts';
 import type { RunningAnswer } from './chatRun.ts';
+import { forgetPick, takePick } from './pickedAccount.ts';
 import { visitorClaim } from './siteVisitor.ts';
 import type { SiteVisitor } from './siteVisitor.ts';
 import type { ChatTurn } from './useAiChat.ts';
@@ -188,9 +190,9 @@ function leftBehind(kept: KeptChat, keptFor: string | null | undefined): boolean
 
 // Takes back what an earlier page kept under `key`, when the account that answers this page may go on with it. A
 // conversation of another account, or of another sign in, is forgotten, since its questions and its tools' results
-// belong to that sign in, and so is one of another visitor of the site. The free answers leave another account's
-// instead, for its account to take back once it connects, and get null, as does a page whose site does not tell yet
-// who is signed in.
+// belong to that sign in, and so is one of another visitor of the site. A free conversation goes on with the account
+// the visitor picked as the free answers ended. The free answers leave another account's instead, for its account to
+// take back once it connects, and get null, as does a page whose site does not tell yet who is signed in.
 function takeBack(key: string, answering: Answerer, kept: KeptChat, conversationRef: RefObject<string | null>):
   boolean | null {
   // Once the free answers ended, no model reads the result of a waiting call, so the call reads as interrupted.
@@ -204,7 +206,8 @@ function takeBack(key: string, answering: Answerer, kept: KeptChat, conversation
   if (claim === 'wait' || (claim === 'take' && !answered && answering.free)) {
     return null;
   }
-  if (claim === 'forget' || !answered) {
+  const picked = !answered && saved.free === true && takePick(answering.account);
+  if (claim === 'forget' || !(answered || picked)) {
     forgetSaved(key);
     return false;
   }
@@ -234,6 +237,10 @@ function useTakeBack({ key, client, visitor }: KeptChat, latest: RefObject<KeptC
           setRestored(taken);
         }
       } else if (state.status === 'connected') {
+        if (answeredRef.current === 'free') {
+          // The account picked on this page goes on with its conversation, so no later page needs the pick.
+          forgetPick();
+        }
         answeredRef.current = 'linked';
       } else if (answeredRef.current === 'linked' && LOST.has(state.status)) {
         forgetSaved(key);
@@ -330,6 +337,7 @@ export function useKeptConversation(kept: KeptChat): {
     // It belongs to whoever answers it from now on, under an id of its own.
     keptForRef.current = undefined;
     if (key && ownsRef.current) {
+      forgetPick();
       forgetSaved(key);
       if (conversationRef.current) {
         forgetConversationTasks(conversationRef.current);

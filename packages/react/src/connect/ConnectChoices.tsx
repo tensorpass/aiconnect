@@ -12,6 +12,7 @@ import { withAccount } from '../webAccountMessages.ts';
 import { connectOptions, WALLET_OPTION, walletOptions } from './connectOptions.ts';
 import type { ConnectChoiceMessages } from './connectMessages.ts';
 import type { ConnectOption } from './connectOptions.ts';
+import { keepPick } from '../pickedAccount.ts';
 import { linkTarget, useLocalAccess, walletStep } from '../walletStep.ts';
 import type { WalletLink } from '../walletStep.ts';
 import { AfterPick } from './AfterPick.tsx';
@@ -106,6 +107,9 @@ export function ConnectChoices({ children, leads = false }: ConnectChoicesProps)
   const { first, more } = missing ? connectOptions(client.webAccounts)
     : walletOptions(client.webAccounts, client.walletOpensOnAccount);
   const pick = (option: ConnectOption) => {
+    if (state.status === 'noWallet' && state.free?.ended) {
+      keepPick(option.account ?? null);
+    }
     if (!missing) {
       void client.connect(option === WALLET_OPTION ? undefined : { provider: option.id });
     } else if (option.account) {
