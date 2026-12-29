@@ -271,6 +271,21 @@ function useTakeBacks(chat: ChatState, system: string, forget: () => void) {
   return { reset, dropFailedTurn };
 }
 
+// Whether the conversation remembers a tool the visitor approved for the rest of it, read as each change of the turns
+// settles, and `clearApprovals`, which forgets every such tool. An answer that runs reads the same memory, so its next
+// call asks again too. The blocks of the Auto classifier stay counted.
+function useRememberedApprovals({ approvalMemoryRef, turns }: ChatState) {
+  const [remembersApprovals, setRemembers] = useState(false);
+  useLayoutEffect(() => {
+    setRemembers(approvalMemoryRef.current.approvedKinds.size > 0);
+  }, [approvalMemoryRef, turns]);
+  const clearApprovals = useCallback(() => {
+    approvalMemoryRef.current.approvedKinds.clear();
+    setRemembers(false);
+  }, [approvalMemoryRef]);
+  return { remembersApprovals, clearApprovals };
+}
+
 // Runs `end` once the sign in of the web account that answered the chat ends, by the visitor, because its credential
 // stopped opening the account, or because another sign in replaced it (`signInEnded`). React unmounts the effects of a
 // chat it keeps hidden, as in an Activity, which Next.js uses for the pages a visitor left, so the chat reads the state
@@ -316,7 +331,8 @@ export function useConversationEnd(visitor: SiteVisitor, end: () => void): void 
 
 // The chat, with its conversation kept under `key` (useKeptConversation.ts), or under none when it is null. The
 // modules give a key of their own form, and their Try again continues a turn whose tools ran before its answer failed
-// with `continueTurn`, which `useAiChat` leaves out.
+// with `continueTurn`. They also show the approvals the conversation remembers and clear them. `useAiChat` leaves out
+// both.
 export function useChatKeptUnder(options: UseAiChatOptions, key: string | null) {
   const { system, guards, visitor } = options;
   const { client, state } = useAiConnect();
@@ -337,6 +353,7 @@ export function useChatKeptUnder(options: UseAiChatOptions, key: string | null) 
   // The turns, the running answer, the approvals and the conversation the tab kept belong to the sign in that answered
   // them and to the visitor signed in to the site.
   useConversationEnd(visitor, reset);
+  const approvals = useRememberedApprovals(chat);
 
   const answering = answeringState(state);
   const aiChat = {
@@ -356,7 +373,7 @@ export function useChatKeptUnder(options: UseAiChatOptions, key: string | null) 
     // The page took back the conversation an earlier page kept.
     restored,
   };
-  return { chat: aiChat, continueTurn: continueLast };
+  return { chat: aiChat, continueTurn: continueLast, ...approvals };
 }
 
 export function useAiChat(options: UseAiChatOptions) {
