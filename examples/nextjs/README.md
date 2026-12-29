@@ -4,6 +4,8 @@ A bookshop page in the Next.js App Router. AI Connect's side panel recommends bo
 
 ## Run it
 
+You need Node.js 22.18 or later, since `npm test` runs the TypeScript test files directly in Node.
+
 ```bash
 npm install
 npm run build
