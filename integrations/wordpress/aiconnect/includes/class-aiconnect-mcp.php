@@ -386,9 +386,10 @@ final class AIConnect_Mcp {
 		$length  = mb_strlen( $content );
 		$entry   = self::summary( $post );
 		// An excerpt the author wrote comes whole, once, with the first part of the text. WooCommerce keeps a product's
-		// short description there and shows it beside the price, and content does not hold it.
+		// short description there and shows it beside the price, and content does not hold it. It stops at the length
+		// of one part, as content does, so a pasted manual keeps the result within what one step can read.
 		if ( 0 === $start && has_excerpt( $post ) ) {
-			$entry['excerpt'] = self::plain_text( self::shown_excerpt( $post ) );
+			$entry['excerpt'] = mb_substr( self::plain_text( self::shown_excerpt( $post ) ), 0, self::MAX_CONTENT );
 		}
 		// A shopper's choices come once, with the first part of the text.
 		if ( 0 === $start ) {
