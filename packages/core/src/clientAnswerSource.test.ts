@@ -114,6 +114,68 @@ test('with the wallet installed and the site not connected in it, the web accoun
   assert.equal(client.state.status === 'connected' && client.state.reads, undefined);
 });
 
+test('an unsuccessful interactive connect reports a connection failure', async () => {
+  pageWithWallet(new Map(), { connected: false }, async () => ({ connected: false }));
+
+  const client = new AiConnect();
+
+  assert.equal((await client.settledState()).status, 'disconnected');
+
+  await client.connect();
+
+  const state = client.state;
+  assert.equal(state.status, 'error');
+  assert.equal(state.status === 'error' && state.code, 'site_not_connected');
+});
+
+test('a visitor can retry an unsuccessful interactive connect', async () => {
+  let attempts = 0;
+  const { notify } = pageWithWallet(new Map(), { connected: false }, async () => {
+    attempts += 1;
+    return attempts === 1 ? { connected: false } : CLAUDE;
+  });
+
+  const client = new AiConnect();
+  await client.settledState();
+
+  await client.connect();
+  assert.equal(client.state.status, 'error');
+
+  await client.connect();
+  assert.equal(answering(client.state), 'Claude');
+  assert.equal(attempts, 2);
+
+  notify({ connected: false });
+  assert.equal(client.state.status, 'disconnected');
+});
+
+test('an explicit no_account failure keeps the wallet error code', async () => {
+  pageWithWallet(new Map(), { connected: false }, async () => {
+    throw new WalletRequestError('No AI account', 403, undefined, 'no_account');
+  });
+
+  const client = new AiConnect();
+  await client.settledState();
+
+  await client.connect();
+
+  const state = client.state;
+  assert.equal(state.status, 'error');
+  assert.equal(state.status === 'error' && state.code, 'no_account');
+});
+
+test('an unsuccessful wallet connect leaves the web account answering', async () => {
+  pageWithWallet(new Map([[WEB_ACCOUNT_KEY, SIGNED_IN]]), { connected: false },
+    async () => ({ connected: false }));
+
+  const client = new AiConnect();
+  await client.settledState();
+
+  await client.connect();
+
+  assert.equal(answering(client.state), 'openrouter');
+});
+
 test('a declined connect leaves the web account answering', async () => {
   pageWithWallet(new Map([[WEB_ACCOUNT_KEY, SIGNED_IN]]), { connected: false }, async () => {
     throw new WalletRequestError('The visitor declined', 403, 'declined');
