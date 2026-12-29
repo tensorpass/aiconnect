@@ -477,18 +477,17 @@ final class AIConnect_Mcp {
 	}
 
 	/**
-	 * The excerpt as the_excerpt() shows it: the one the author wrote, or the start of the shown content.
+	 * The excerpt as the_excerpt() shows it: the one the author wrote, or the start of the content before more.
 	 *
 	 * @param WP_Post $post The loop's current post.
 	 */
 	private static function shown_excerpt( WP_Post $post ): string {
 		$excerpt = get_the_excerpt( $post );
 		// WordPress builds an automatic excerpt by stripping tags, which joins $19<sup>99</sup> into $1999
-		// before plain_text() sees the markup. get_the_content() still has that markup. A get_the_excerpt
-		// filter that replaced the automatic excerpt, as a membership plugin does, stays.
+		// before plain_text() sees the markup. A get_the_excerpt filter that replaced the automatic excerpt,
+		// as a membership plugin does, stays.
 		if ( '' === $post->post_excerpt && $excerpt === wp_trim_excerpt( '', $post ) ) {
-			// get_the_content() stops at <!--more-->, as WordPress's automatic excerpt does. The shown content
-			// of the page does not, and would put the text after more into the excerpt.
+			// get_the_content() stops at <!--more-->, as WordPress's automatic excerpt does.
 			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress's own filter.
 			$excerpt = apply_filters( 'the_content', get_the_content( '', false, $post ) );
 		}
