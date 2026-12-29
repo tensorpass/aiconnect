@@ -339,6 +339,6 @@ The SDK is open source under the Apache License, Version 2.0 ([LICENSE](LICENSE)
 
 ## AI models
 
-Claude Sonnet 5.6: wrote the README changes
+Claude Opus 5.5: wrote the README changes
 
 The names TensorPass, AI Connect and AI Wallet and the TensorPass mark are trademarks of TensorPass. As section 6 of the licence says, it grants no right to use them beyond naming the origin of the software.
