@@ -297,7 +297,20 @@ export class AiConnect {
     this.setWalletState({ status: 'connecting' });
     try {
       const params = provider ? { ...this.linkParams, provider } : this.linkParams;
-      this.apply(wallet, (await wallet.request('connect', params)) as WalletLink);
+      const link = (await wallet.request('connect', params)) as WalletLink;
+
+      // An unsuccessful interactive connection needs feedback,
+      // unlike an ordinary status check.
+      if (link.connected === false) {
+        this.setWalletState({
+          status: 'error',
+          message: NOT_CONNECTED.disconnected,
+          code: 'site_not_connected',
+        });
+        return;
+      }
+
+      this.apply(wallet, link);
     } catch (error) {
       this.setWalletState(connectError(error));
     }
