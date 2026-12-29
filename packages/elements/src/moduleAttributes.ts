@@ -12,6 +12,7 @@
 import type { ApprovalMode, ApprovalSetting, GuardPolicy, ToolSource } from '@tensorpass/aiconnect';
 import type { AttachmentPolicy } from '@tensorpass/aiconnect/attachments';
 import { builtInModuleMessages } from '@tensorpass/aiconnect-react';
+import { isOn } from './booleanAttribute.ts';
 import { spokenLanguage } from './languageTag.ts';
 import type { ReactNode } from 'react';
 import type { AiModuleProps, Locale, ModuleCredit } from '@tensorpass/aiconnect-react';
@@ -115,10 +116,10 @@ const isCreditLink = (value: unknown): value is { href: string } => (
 // An attribute that turns something on, alone or with its settings in JSON. Astro, React 18 and Svelte write a boolean
 // as text, so `true` is the attribute alone and `false` is no attribute.
 function switchAttribute<T>(element: HTMLElement, name: string, alone: T, valid: (value: unknown) => value is T) {
-  const value = element.getAttribute(name)?.trim();
-  if (value === 'false') {
+  if (!isOn(element, name)) {
     return undefined;
   }
+  const value = element.getAttribute(name)?.trim();
   return value === '' || value === 'true' ? alone : jsonAttribute(element, name, valid);
 }
 
