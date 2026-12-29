@@ -38,6 +38,14 @@ async function sourceOn(url: string): Promise<McpToolSource> {
 // Lets the requests in flight reach the server.
 const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 
+// Waits until `ready` holds, for 5 seconds at most: the assertion after it says what is missing.
+async function until(ready: () => boolean): Promise<void> {
+  const deadline = Date.now() + 5_000;
+  while (!ready() && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
 // Lets the notifications in flight on real HTTP arrive while the client's clock is mocked.
 async function arrived(): Promise<void> {
   for (let turn = 0; turn < 5; turn += 1) {
@@ -115,6 +123,31 @@ for (const [revision, serve] of SERVERS) {
     assert.deepEqual(server.cancels(), [taskId]);
     assert.equal(tab.size, 0);
   });
+
+  // A chat may stop, or leave the page, while the MCP client still loads or connects, so the signal is aborted before
+  // the wait for the task begins.
+  test(`a ${revision} call resumed after Stop cancels its task, and one resumed after the page left keeps it`,
+    async (t) => {
+      const tab = openTab(t);
+      const server = serve();
+      const url = await listening(server.http, t);
+      const before = await sourceOn(url);
+      void before.callTool('report', {}, { ...CHAT, callId: 'c1', signal: pageLeftAtEnd(t) }).catch(() => {});
+      const taskId = await server.created;
+      await until(() => tab.size === 1);
+      const ends = (signal: AbortSignal) => Promise.race([
+        new McpToolSource(url).resume('report', 'c1', { ...CHAT, signal })!.then(() => 'resolved', () => 'rejected'),
+        new Promise((resolve) => setTimeout(resolve, 3_000, 'still waiting').unref()),
+      ]);
+      assert.equal(await ends(AbortSignal.abort(leftPage())), 'rejected', 'the page that left');
+      await settle();
+      assert.deepEqual(server.cancels(), [], 'leaving cancels nothing');
+      assert.deepEqual([...tab.values()], [taskId], 'the next page finds the task');
+      assert.equal(await ends(AbortSignal.abort()), 'rejected', 'the visitor who stopped');
+      await until(() => server.cancels().length > 0);
+      assert.deepEqual(server.cancels(), [taskId]);
+      assert.equal(tab.size, 0);
+    });
 
   test(`a ${revision} task that fails reads to the model as a tool error`, async (t) => {
     openTab(t);

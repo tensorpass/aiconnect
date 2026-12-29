@@ -302,11 +302,12 @@ test('a callback that throws, or returns anything but a node, draws nothing and 
     await stream(page, 1);
     await expect(chat.getByRole('button', { name: 'Send' })).toBeVisible();
   }
+  // Once for each turn, however many pieces its answer had. The callback runs once the log of the chat stops being
+  // busy, a moment after the answer ends.
+  await expect.poll(() => errors.length).toBe(2);
+  expect(errors[0]).toContain('no such book');
   await expect(chat.locator('.aic-results')).toHaveCount(0);
   await expect(page).not.toHaveTitle('ran');
-  // Once for each turn, however many pieces its answer had.
-  expect(errors).toHaveLength(2);
-  expect(errors[0]).toContain('no such book');
 });
 
 test('a property set before the script loads draws the cards', async ({ page }) => {

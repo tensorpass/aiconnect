@@ -12,6 +12,10 @@
 //
 // Version 0.1.26 kept its entries under `aiconnect:mcp-task:<server address>:<call id>`, with no conversation. The
 // source reads none of them and drops those of its server as it starts (`TaskRecord`).
+//
+// `hasMcpTask` reads the record without a source, for a module that loads the MCP client only once it needs it.
+
+import { mcpServerAddress } from '../mcpServerAddress.ts';
 
 const KEY_PREFIX = 'aiconnect:task:';
 const OLD_KEY_PREFIX = 'aiconnect:mcp-task:';
@@ -52,6 +56,24 @@ export interface CallAddress {
   conversationId: string;
 }
 
+// Gives the key a call's task is recorded under.
+// Input: `server`, the resolved address of the MCP server, and the call's own id and conversation.
+// Output: the key, the same in the tab's storage and in a source's memory.
+function taskKey(server: string, { callId, conversationId }: CallAddress): string {
+  return `${conversationPrefix(conversationId)}${server}:${callId}`;
+}
+
+// Says at once whether the tab holds a task for a call, before any MCP client is loaded: `ToolSource.resume` must give
+// null synchronously for a call its source holds nothing for.
+// Input: `url`, the server's address as the site gave it, and `call`, the call's own id and conversation.
+// Output: true when the tab's storage names a task for that call on that server. False when it names none, when the
+// page has no storage or the browser blocks it, and when `url` is no address. It never throws, sends no request and
+// changes nothing. A task a source keeps in memory alone, for want of storage, is known to that source only.
+export function hasMcpTask(url: string | URL, call: CallAddress): boolean {
+  const taskId = attempt(() => tabStorage()?.getItem(taskKey(String(mcpServerAddress(url)), call)) ?? null);
+  return taskId !== null;
+}
+
 export class TaskRecord {
   private readonly server: string;
   private readonly memory = new Map<string, string>();
@@ -67,8 +89,8 @@ export class TaskRecord {
   }
 
   // The key of the call, in the tab's storage and in memory.
-  private keyOf({ callId, conversationId }: CallAddress): string {
-    return `${conversationPrefix(conversationId)}${this.server}:${callId}`;
+  private keyOf(call: CallAddress): string {
+    return taskKey(this.server, call);
   }
 
   get(call: CallAddress): string | null {

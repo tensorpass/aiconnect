@@ -66,8 +66,8 @@ test('Brave on an iPhone hands the page over, with its default user agent and wi
   for (const [userAgent, brave] of [[defaultAgent, true], [defaultAgent, false], [SAFARI_17, true]] as const) {
     assert.deepEqual(walletRouteOf(signals(userAgent, { brave }), PAGE), handOver, `${userAgent} ${brave}`);
   }
-  assert.deepEqual(iosBrowserOf(defaultAgent), { safari: false, version: 17 });
-  assert.deepEqual(iosBrowserOf(SAFARI_17, 0, true), { safari: false, version: 17 });
+  assert.deepEqual(iosBrowserOf(defaultAgent), { safari: false, version: 17, webView: false });
+  assert.deepEqual(iosBrowserOf(SAFARI_17, 0, true), { safari: false, version: 17, webView: false });
   // An iPad's Brave in desktop mode sends a Mac's Safari user agent, with no iPadOS version to read.
   const ipadAsMac = signals(`${MAC} Version/17.4 Safari/605.1.15`, { brave: true, touchPoints: 5 });
   assert.deepEqual(walletRouteOf(ipadAsMac, PAGE), { kind: 'iphoneBrowser', safariUrl: null, appUrl: APP_URL });
@@ -168,7 +168,7 @@ test('an iPad that presents itself as a Mac takes the iPhone\'s route, told apar
   const safari = `${MAC} Version/17.4 Safari/605.1.15`;
   const chrome = `${MAC} CriOS/142.0.7444.77 Version/17.4 Safari/604.1`;
   assert.equal(iosBrowserOf(safari), null);
-  assert.deepEqual(iosBrowserOf(safari, 5), { safari: true, version: 0 });
+  assert.deepEqual(iosBrowserOf(safari, 5), { safari: true, version: 0, webView: false });
   assert.deepEqual(walletRouteOf(signals(safari, { touchPoints: 5 }), PAGE), {
     kind: 'iphoneSafari', appUrl: 'https://tensorpass.app/wallet?browser=safari', appBrowserUrl: APP_URL,
   });
@@ -180,7 +180,8 @@ test('an iPad that presents itself as a Mac takes the iPhone\'s route, told apar
   for (const touchPoints of [0, 1]) {
     assert.equal(walletRouteOf(signals(safari, { touchPoints }), PAGE).kind, 'install');
   }
-  assert.deepEqual(iosBrowserOf(`${IPAD_17} CriOS/142.0 Mobile/15E148 Safari/604.1`), { safari: false, version: 17 });
+  assert.deepEqual(iosBrowserOf(`${IPAD_17} CriOS/142.0 Mobile/15E148 Safari/604.1`),
+    { safari: false, version: 17, webView: false });
 });
 
 test('Firefox on an iPad, which sends Safari\'s Mac user agent, gets Safari\'s route with the app\'s browser', () => {
@@ -204,4 +205,23 @@ test('Firefox on an iPad, which sends Safari\'s Mac user agent, gets Safari\'s r
   assert.deepEqual(walletRouteOf(signals(firefoxIpad, { touchPoints: 0 }), PAGE), {
     kind: 'install', browser: 'safari', url: 'https://tensorpass.app/wallet?browser=safari',
   });
+});
+
+test('iosBrowserOf tells the web view of an iPhone or iPad app from Safari and the other browsers', () => {
+  const instagram = `${IPHONE_17} Mobile/15E148 Instagram 459.0.0.32.64 (iPhone13,3; iOS 17_4) Safari/604.1`;
+  const cases: [string, number, boolean, boolean][] = [
+    // The system's web view sends no `Version/`, as an app built with webview_flutter or react-native-webview does.
+    [`${IPHONE_17} Mobile/15E148`, 0, false, true],
+    [instagram, 0, false, true],
+    [MAC, 5, false, true],
+    [SAFARI_17, 0, false, false],
+    [CHROME_IOS, 0, false, false],
+    [FIREFOX_IOS, 0, false, false],
+    [EDGE_IOS, 0, false, false],
+    [`${IPHONE_17} Mobile/15E148`, 0, true, false],
+    [`${MAC} Version/17.4 Safari/605.1.15`, 5, false, false],
+  ];
+  for (const [userAgent, touchPoints, brave, webView] of cases) {
+    assert.equal(iosBrowserOf(userAgent, touchPoints, brave)?.webView, webView, `${userAgent} ${brave}`);
+  }
 });

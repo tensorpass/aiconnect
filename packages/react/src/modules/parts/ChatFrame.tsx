@@ -17,6 +17,7 @@ import { ModuleField } from '../useFocusHandoff.ts';
 import type { AiModuleProps } from '../types.ts';
 import { AccountBadge } from './AccountBadge.tsx';
 import { AccountMenu } from './AccountMenu.tsx';
+import { AnswerAnnouncement } from './AnswerAnnouncement.tsx';
 import { ApprovalAlert } from './ApprovalAlert.tsx';
 import { DropZone } from './attachments/DropZone.tsx';
 import { useAttachments } from './attachments/useAttachments.ts';
@@ -91,6 +92,7 @@ export function ChatFrame({ module, chat, fieldRef, layer = ALWAYS_SHOWN, ...hea
             <Conversation chat={chat} intro={module.intro ?? moduleMessages.intro} suggestions={module.suggestions}
               toolLabels={module.toolLabels} renderToolResults={module.renderToolResults}
               approvalDetails={module.approvalDetails} />
+            <AnswerAnnouncement chat={chat} />
             {module.approval ? <ApprovalAlert chat={chat} labels={module.toolLabels} /> : null}
             <Composer key={box} busy={chat.busy} held={Boolean(chat.pendingQuestion)}
               placeholder={module.placeholder ?? moduleMessages.placeholder} onSend={chat.ask}

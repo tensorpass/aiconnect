@@ -31,7 +31,8 @@ export interface AiModuleProps {
   // The site's tools. Give `mcp` instead to read them from the site's MCP server.
   tools?: ToolSource;
   // The address of the site's MCP server, such as `/api/mcp`. The module connects to it when the
-  // first question is sent.
+  // first question is sent, or as the page loads when the conversation it takes back holds a call whose task the tab
+  // recorded.
   mcp?: string;
   // The heading of the module. The built in copy says "Ask AI" (or "AI mode" for the full page).
   title?: string;
