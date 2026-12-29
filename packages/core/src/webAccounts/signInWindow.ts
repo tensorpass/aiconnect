@@ -152,6 +152,33 @@ export function pendingAnswer(
   return pending ? answerIn(address, pending.state, { allowStateless: pending.account === 'openrouter' }) : null;
 }
 
+// OpenRouter sends a refusal back to the callback address bare: its PKCE guide says the state is "Not returned when
+// the user denies access" and names no `error`, and the return #1956 recorded after Deny on 28 December 2026 carried
+// no parameter at all. So the return page reads an address with none of CALLBACK_PARAMS as that refusal, while an
+// OpenRouter sign in marked less than SIGN_IN_WAIT_MS ago waits. Every other account sends `error` with its refusal.
+export function refusalIn(
+  address: string,
+  pending: { state: string; account: WebAccountId } | null,
+): SignInResult | null {
+  const params = new URL(address).searchParams;
+  if (pending?.account !== 'openrouter' || CALLBACK_PARAMS.some((name) => params.has(name))) {
+    return null;
+  }
+  return { state: pending.state, error: 'access_denied' };
+}
+
+// Whether this page runs in a window a page of its own origin opened, as the sign in's popup does. A tab the visitor
+// opened has no opener, and the opener of another origin cannot be read.
+export function openedBySite(): boolean {
+  return attempt(() => window.opener?.location.origin === location.origin) === true;
+}
+
+// Whether `address` is the page at `target`, whatever its query and fragment.
+export function samePage(address: string, target: string): boolean {
+  const [page, other] = [new URL(address), new URL(target)];
+  return page.origin === other.origin && page.pathname === other.pathname;
+}
+
 function isResult(data: unknown): data is SignInResult & { type: string } {
   const message = data as Record<string, unknown> | null;
   return message?.type === MESSAGE_TYPE && typeof message.state === 'string';
