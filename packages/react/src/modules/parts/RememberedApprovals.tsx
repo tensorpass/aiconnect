@@ -17,6 +17,11 @@ export function RememberedApprovals({ chat }: RememberedApprovalsProps) {
   const { moduleMessages: copy } = useModuleCopy();
   // The number of turns when the visitor cleared the approvals: the next question or a new chat takes the words away.
   const [clearedAt, setClearedAt] = useState<number | null>(null);
+  // Fewer turns than then means New chat ran, and the count is forgotten: the new chat's own questions would otherwise
+  // reach the same number and bring the words back.
+  if (clearedAt !== null && chat.turns.length < clearedAt) {
+    setClearedAt(null);
+  }
   const handoff = useFocusHandoff<HTMLButtonElement>();
   const clear = () => {
     chat.clearApprovals();

@@ -82,6 +82,20 @@ test('approvals cleared while an answer runs make its next order ask', async ({ 
   await expect(card(page)).toContainText('Gilead');
 });
 
+test('after Ask me first and New chat, the new chat\'s first order says nothing of cleared approvals', async ({
+  page, context,
+}) => {
+  await playGateway(context, { active: true, script: playedShop().script });
+  await rememberFirstOrder(page);
+  await clearButton(page).click();
+  await expect(page.locator('.aic-remembered[aria-live="polite"]')).toHaveText('Approvals cleared.');
+  await page.locator('.aic-head .aic-round').first().click();
+  await expect(page.locator('.aic-turn')).toHaveCount(0);
+  await order(page, 'o2');
+  await expect(card(page)).toContainText('Gilead');
+  await expect(page.locator('.aic-remembered[aria-live="polite"]')).toHaveText('');
+});
+
 test('New chat takes the bar away, and the bar reads in Arabic', async ({ page, context }) => {
   await playGateway(context, { active: true, script: playedShop().script });
   await rememberFirstOrder(page, 'ar');
