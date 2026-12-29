@@ -240,3 +240,19 @@ test('the same image in separate tool messages costs its bytes each time', () =>
   assert.equal(typeof oldest.content, 'string');
   assert.deepEqual(newer, messages.slice(1));
 });
+
+// A site that cuts a long text with `slice` can keep half of an emoji, which Claude and ChatGPT refuse (#2129).
+test('a tool result cut inside an emoji reaches the model with a replacement character', () => {
+  const whole = 'Chat \u{1F4AC} here';
+  const messages: ChatMessage[] = [
+    { role: 'tool', toolCallId: 'a', name: 'read', content: whole.slice(0, 6) },
+    { role: 'tool', toolCallId: 'b', name: 'read', content: [{ type: 'text', text: whole.slice(6) }] },
+    { role: 'tool', toolCallId: 'c', name: 'read', content: whole },
+  ];
+
+  const sent = toolResultsForModel(messages, false);
+
+  assert.equal(sent[0]?.content, 'Chat \uFFFD');
+  assert.deepEqual(sent[1]?.content, [{ type: 'text', text: '\uFFFD here' }]);
+  assert.equal(sent[2]?.content, whole);
+});

@@ -167,15 +167,37 @@ function fitted(message: ToolMessage, messageIndex: number, kept: Set<string>): 
   return { ...message, content: hasImages(content) ? content : toolResultStandIn(message.content) };
 }
 
+// Half of an emoji or another two unit character, as a text cut between them keeps. Claude and ChatGPT refuse a whole
+// request that holds one, so the model reads the replacement character in its place.
+const HALF_CHARACTER = /\p{Surrogate}/gu;
+
+function wholeText(text: string): string {
+  return text.replace(HALF_CHARACTER, '\uFFFD');
+}
+
+function withWholeCharacters(message: ChatMessage): ChatMessage {
+  if (message.role !== 'tool') {
+    return message;
+  }
+  const { content } = message;
+  if (typeof content === 'string') {
+    return { ...message, content: wholeText(content) };
+  }
+  return { ...message, content: content.map((part) =>
+    part.type === 'text' ? { ...part, text: wholeText(part.text) } : part) };
+}
+
 /**
  * The messages with each tool result as the model of the request reads it. With `images`, the images of the
  * newest results are kept, 20 images and 4 MB at most, and the older ones get their stand in. Without it, every
  * result that holds images reads as its stand in, so a wallet or a model that takes no images never receives one.
+ * A text cut inside an emoji is repaired, in the results of this turn and in those of earlier ones.
  */
 export function toolResultsForModel(messages: ChatMessage[], images: boolean): ChatMessage[] {
-  if (!messages.some((message) => message.role === 'tool' && hasImages(message.content))) {
-    return messages;
+  const whole = messages.map(withWholeCharacters);
+  if (!whole.some((message) => message.role === 'tool' && hasImages(message.content))) {
+    return whole;
   }
-  const kept = images ? keptImages(messages) : new Set<string>();
-  return messages.map((message, index) => (message.role === 'tool' ? fitted(message, index, kept) : message));
+  const kept = images ? keptImages(whole) : new Set<string>();
+  return whole.map((message, index) => (message.role === 'tool' ? fitted(message, index, kept) : message));
 }
