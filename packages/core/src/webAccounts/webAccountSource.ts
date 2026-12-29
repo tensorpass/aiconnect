@@ -119,6 +119,7 @@ export class WebAccountSource {
   private readonly readsLookups = new Map<WebAccountId, Promise<void>>();
   private pending: Watched | null = null;
   private signingIn: WebAccountId | null = null;
+  private finishing = false;
   private failure: WebSignInFailure | undefined;
   // The key the last sign out left working, until the next sign in.
   private activeKey: ActiveWebKey | undefined;
@@ -145,7 +146,7 @@ export class WebAccountSource {
     // followed it in the tab, so its state is read again from the store.
     globalThis.addEventListener?.('pageshow', (event: PageTransitionEvent) => {
       if (event.persisted) {
-        if (this.signingIn && !this.pending) {
+        if (this.signingIn && !this.pending && !this.finishing) {
           this.signingIn = null;
         }
         this.onChange();
@@ -356,25 +357,30 @@ export class WebAccountSource {
   // Trades the code for the credential. An attempt aborted meanwhile sets nothing: a newer sign in or a sign
   // out owns the state.
   private async finish(pending: PendingSignIn, result: SignInResult, signal: AbortSignal): Promise<void> {
-    const account = this.accounts.get(pending.account);
-    if (!account || !result.code) {
-      this.fail(failureOf(pending.account, result));
-      return;
-    }
+    this.finishing = true;
     try {
-      const credential = await account.exchange({
-        code: result.code, verifier: pending.verifier, redirectUri: pending.redirectUri, signal,
-      });
-      if (signal.aborted) {
+      const account = this.accounts.get(pending.account);
+      if (!account || !result.code) {
+        this.fail(failureOf(pending.account, result));
         return;
       }
-      this.store.save(credential);
-      this.signingIn = null;
-      this.onChange();
-    } catch (error) {
-      if (!signal.aborted) {
-        this.fail({ account: pending.account, reason: 'failed', message: (error as Error).message ?? String(error) });
+      try {
+        const credential = await account.exchange({
+          code: result.code, verifier: pending.verifier, redirectUri: pending.redirectUri, signal,
+        });
+        if (signal.aborted) {
+          return;
+        }
+        this.store.save(credential);
+        this.signingIn = null;
+        this.onChange();
+      } catch (error) {
+        if (!signal.aborted) {
+          this.fail({ account: pending.account, reason: 'failed', message: (error as Error).message ?? String(error) });
+        }
       }
+    } finally {
+      this.finishing = false;
     }
   }
 

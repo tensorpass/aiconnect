@@ -134,6 +134,35 @@ test('a page given back after a redirect sign in leaves the waiting step', async
   }
 });
 
+test('a persisted pageshow during the code exchange leaves the sign in waiting', async () => {
+  const browser = installBrowser({ href: `${ORIGIN}/books` });
+  Object.assign(globalThis, { addEventListener: window.addEventListener.bind(window) });
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const fetch: HttpFetch = async (url) => {
+    await held;
+    return exchangeFetch(url);
+  };
+  try {
+    const page = source(new WebAccountStore(mapStorage()), fetch);
+    await page.web.signIn('tensorpass');
+    const state = new URL(browser.popups[0].location.href).searchParams.get('state');
+    browser.deliver({ type: 'aiconnect:sign-in', state, code: 'code-1' }, ORIGIN);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(page.web.state().status, 'signingIn');
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    assert.equal(page.web.state().status, 'signingIn');
+    release();
+    const connected = await until(page.changes, 'connected');
+    assert.equal(connected.status === 'connected' && connected.account, 'tensorpass');
+  } finally {
+    release();
+    Reflect.deleteProperty(globalThis, 'addEventListener');
+  }
+});
+
 test('a new sign in clears the key page, and a TensorPass sign out revokes its token with no key page', async () => {
   const browser = installBrowser({ href: `${ORIGIN}/` });
   const calls: string[] = [];
