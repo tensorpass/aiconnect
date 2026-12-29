@@ -1,7 +1,8 @@
 // What a turn shows under its question: the site's tools as they run, a thinking line until the first
-// words arrive, the answer as it streams, a line once the visitor stopped it, and, once it ended, the site's own
-// result cards. It reads the modules' copy alone, so a host draws it for a turn of its own. The modules draw it through
-// ModuleTurnBody, which also waits for their live region before it draws what comes once the answer ends.
+// words arrive, the answer as it streams, a line once the visitor stopped it or a failure ended it once its tools ran,
+// and, once it ended, the site's own result cards. It reads the modules' copy alone, so a host draws it for a turn of
+// its own. The modules draw it through ModuleTurnBody, which also waits for their live region before it draws what
+// comes once the answer ends.
 
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import { useModuleCopy } from '../../ModuleCopyContext.ts';
@@ -41,6 +42,9 @@ export interface TurnBodyProps {
   attachments: PreparedAttachment[];
   // The site's pages by their names (pageNames.ts).
   names?: PageNames;
+  // The words of the failure that ended this turn once its tools ran, which a module keeps on the turn once a later
+  // question took the failure away (useModuleChat.ts).
+  failure?: string | null;
 }
 
 export function TurnBody(props: TurnBodyProps) {
@@ -57,7 +61,7 @@ export interface ModuleTurnBodyProps extends TurnBodyProps {
 // for its region to stop being busy, since a screen reader never says what a busy region gained. The answer itself
 // ends with `live`, so its last words come in while the region is busy, and the announcement says them once.
 export function ModuleTurnBody(props: ModuleTurnBodyProps) {
-  const { turn, live, regionBusy, stopped, view, linkAllowed, attachments, names } = props;
+  const { turn, live, regionBusy, stopped, view, linkAllowed, attachments, names, failure } = props;
   const { moduleMessages } = useModuleCopy();
   const ended = !live && !regionBusy;
   // The cards wait for the end of the answer above them: drawn as each tool ended, they pushed the visitor down past
@@ -73,6 +77,7 @@ export function ModuleTurnBody(props: ModuleTurnBodyProps) {
       <AnswerText text={turn.answer} streaming={live && Boolean(turn.answer)} linkAllowed={linkAllowed}
         blocked={Boolean(turn.blocked)} names={names} />
       {stopped ? <p className="aic-stopped"><i aria-hidden="true" />{moduleMessages.stopped}</p> : null}
+      {failure && !live ? <p className="aic-stopped aic-turn-failure">{failure}</p> : null}
       {results ? <div className="aic-results">{results}</div> : null}
     </>
   );

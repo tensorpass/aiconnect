@@ -4,7 +4,9 @@
 // from, whose client finishes it. A popup the browser does not let close shows one line saying so. It
 // imports nothing else of the SDK, so the page stays small.
 
-import { pendingAnswer, redirectedSignIn, returnToOpener, windowMark, withAnswer } from './signInWindow.ts';
+import {
+  openedBySite, pendingAnswer, redirectedSignIn, refusalIn, returnToOpener, samePage, windowMark, withAnswer,
+} from './signInWindow.ts';
 
 // The line a popup shows when the browser keeps it open, in the languages of the connect window.
 const CLOSE_LINES: Record<string, string> = {
@@ -37,18 +39,23 @@ function showCloseLine(): void {
 }
 
 // Runs on the return page's load and answers what the page was: a popup's return, a tab's return, or a
-// visit with no sign in waiting, which leaves the page as it is.
+// visit with no sign in waiting, which leaves the page as it is. OpenRouter's refusal comes back bare (`refusalIn`),
+// which the page reads only in the popup the site opened, or in the tab that left for the sign in when it came back
+// to the return page it gave, so a visit of the page in another tab reads nothing (#54). A refusal shows no line.
 export function finishSignIn(): SignInReturn {
-  const answer = pendingAnswer(location.href, windowMark());
-  if (answer) {
-    returnToOpener(answer);
-    if (!window.closed) {
+  const mark = windowMark();
+  const answer = pendingAnswer(location.href, mark);
+  const refusal = answer || !openedBySite() ? null : refusalIn(location.href, mark);
+  if (answer ?? refusal) {
+    returnToOpener((answer ?? refusal)!);
+    if (answer && !window.closed) {
       showCloseLine();
     }
     return 'window';
   }
   const pending = redirectedSignIn();
-  const returned = pendingAnswer(location.href, pending);
+  const returned = pendingAnswer(location.href, pending)
+    ?? (pending && samePage(location.href, pending.redirectUri) ? refusalIn(location.href, pending) : null);
   if (!pending || !returned) {
     return 'none';
   }

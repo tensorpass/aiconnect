@@ -133,3 +133,52 @@ test('an Android web view that opens windows sends the page itself to the billin
     Object.defineProperty(globalThis, 'navigator', navigator!);
   }
 });
+
+// The user agent of a web view in an iPhone app, from #1665. react-native-webview gives such a page no second window:
+// it loads the tab's empty address in the page's own web view and answers null, so the shop is gone before the
+// billing page.
+const IOS_WEBVIEW = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 '
+  + '(KHTML, like Gecko) Mobile/15E148';
+
+test('a web view inside an iPhone app sends the page itself to the billing page and opens no tab', async () => {
+  const navigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { userAgent: IOS_WEBVIEW, platform: 'iPhone', maxTouchPoints: 5 }, configurable: true,
+  });
+  try {
+    const { calls, shop } = page('blocked');
+    shop.open = () => {
+      calls.push('shop.open');
+      return null;
+    };
+    const { access, reply } = billing(calls);
+    const opening = openBillingPage(access, 'pro');
+    reply.resolve(BILLING);
+    await opening;
+    assert.deepEqual(calls, ['billingPage pro', `shop.assign ${BILLING}`], 'no tab is opened for the checkout');
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', navigator!);
+  }
+});
+
+// Safari on an iPhone keeps its tab: its user agent carries `Version/`, which a web view's lacks.
+const IOS_SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 '
+  + '(KHTML, like Gecko) Version/18.7 Mobile/15E148 Safari/604.1';
+
+test('Safari on an iPhone still opens the billing page in a new tab', async () => {
+  const navigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { userAgent: IOS_SAFARI, platform: 'iPhone', maxTouchPoints: 5 }, configurable: true,
+  });
+  try {
+    const { calls, tab } = page('tab');
+    const { access, reply } = billing(calls);
+    const opening = openBillingPage(access, 'pro');
+    reply.resolve(BILLING);
+    await opening;
+    assert.deepEqual(calls, ['tab.opener=null', 'billingPage pro']);
+    assert.equal(tab.location.href, BILLING);
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', navigator!);
+  }
+});

@@ -499,7 +499,7 @@ function errorBody(error: WalletRequestError) {
 function streamError(error: WalletRequestError, context: AnswerContext): StreamError {
   return {
     data: {
-      type: 'error', sequence_number: nextSequence.get(context) ?? 0, code: errorType(error.status),
+      type: 'error', sequence_number: nextSequence.get(context) ?? 0, code: error.code ?? errorType(error.status),
       message: error.message, param: null,
     },
     event: 'error',
