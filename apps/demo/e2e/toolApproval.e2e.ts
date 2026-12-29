@@ -61,6 +61,8 @@ test('Ask: a read only search runs with no card, an approved order runs once, a 
   await expect(card).toContainText('Approve this action? Order a book');
   await expect(card.locator('.order-details')).toContainText('Piranesi');
   await expect(card.getByRole('button')).toHaveText(['Approve', 'Decline', 'Always approve in this chat']);
+  await expect(page.locator('.aic-caret')).toHaveCount(1);
+  await expect(page.locator('.aic-caret')).toBeHidden();
   expect(model.toolResult('o1')).toBeUndefined();
   await card.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.locator('.aic-answer').last()).toContainText('Your order 1 is placed.');

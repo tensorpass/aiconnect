@@ -333,6 +333,12 @@
   background: var(--aic-cyan);
 }
 
+/* A turn waiting on the visitor's approval is not still writing, so its answer drops the caret until the card is
+   answered. The tool list sits just before the answer in TurnBody.tsx. */
+.aic-tools:has(.aic-approval[data-state='pending']) ~ .aic-answer .aic-caret {
+  display: none;
+}
+
 /* The site's safe answer, shown in place of a question or an answer the guards stopped. */
 .aic-answer[data-blocked] {
   color: var(--aic-muted);
