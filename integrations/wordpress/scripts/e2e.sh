@@ -94,6 +94,9 @@ product --name='Trail Runner Laces' --regular_price=5 --manage_stock=true --stoc
 # e2e/hidden-prices.php hides the price of these two, as a plugin that hides prices does.
 product --name='Trail Runner Gloves' --regular_price=40 --sale_price=30 --manage_stock=true --stock_quantity=5
 product --name='Trail Runner Poles' --regular_price=60
+# Two gift cards the shop shows in its search results only and hides everywhere, which WooCommerce's search leaves out.
+product --name='Gift card search' --regular_price=20 --catalog_visibility=search
+product --name='Gift card staff' --regular_price=20 --catalog_visibility=hidden
 
 # The WooCommerce tests, once for each stock display setting of the shop, which the pass names in WP_WOOCOMMERCE.
 for format in always low_amount no_amount; do
