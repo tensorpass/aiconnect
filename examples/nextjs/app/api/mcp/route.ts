@@ -49,10 +49,11 @@ function bookServer(): McpServer {
 }
 
 export async function POST(request: Request): Promise<Response> {
-  // X-Real-IP is the header Vercel overwrites with the visitor's address. nginx sets it only with
-  // `proxy_set_header X-Real-IP $remote_addr;`, and under a plain `npm start` nothing sets it, so every visitor
-  // who sends no such header shares one count. Behind another proxy, name the header that proxy sets, since a
-  // header the visitor sends unchanged lets one visitor invent addresses.
+  // X-Real-IP is the header Vercel overwrites with the visitor's address. nginx and Caddy write it only once their
+  // config says so (`proxy_set_header X-Real-IP $remote_addr;`, `header_up X-Real-IP {remote_host}`) and pass on the
+  // value the request sent until then, and under a plain `npm start` nothing sets it, so every visitor who sends no
+  // such header shares one count. Behind another proxy, name the header that proxy sets, since a header the visitor
+  // sends unchanged lets one visitor invent addresses.
   const allowed = rateLimit(visitorAddress(request.headers, 'x-real-ip'));
   if (!allowed.ok) {
     return tooManyRequests(allowed.retryAfterSeconds);

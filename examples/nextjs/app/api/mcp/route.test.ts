@@ -1,8 +1,8 @@
 // The MCP route as the page's McpToolSource meets it: each POST is answered on its own with an event stream, the list
 // holds the one read only tool, a call returns the books as JSON, a page limit written as text still filters, a limit
-// above the longest book returns every book, GET
-// and DELETE get 405, an address past its 60 requests a minute gets 429 with Retry-After, and a body over 16 KB gets
-// 413. The limiter keeps its counts for the whole file, so each of those tests sends from its own address.
+// above the longest book returns every book, GET and DELETE get 405, an address past its 60 requests a minute gets 429
+// with Retry-After, and a body over 16 KB gets 413. The limiter keeps its counts for the whole file, so each of those
+// tests sends from its own address.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
