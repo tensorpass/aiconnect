@@ -1,8 +1,9 @@
-// The answer's light Markdown in a live browser: a heading without its closing hashes, a numbered recipe whose
-// explanation lines stay inside their step, a `<br>` that breaks a cell's line, bold words that hold italic ones,
-// escapes shown without their backslash, autolinks shown without their brackets, and the steps written under a step
-// drawn inside it. While the answer streams, bold words whose italic ones have not closed show no italics, and an item
-// moves under the item above it once its indentation arrives.
+// The answer's light Markdown in a live browser: a heading without its closing hashes, which keeps its look under a
+// site's own styles for h1 to h6, a numbered recipe whose explanation lines stay inside their step, a `<br>` that
+// breaks a cell's line, bold words that hold italic ones, escapes shown without their backslash, autolinks shown
+// without their brackets, and the steps written under a step drawn inside it. While the answer streams, bold words
+// whose italic ones have not closed show no italics, and an item moves under the item above it once its indentation
+// arrives.
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -30,7 +31,7 @@ async function stubWallet(page: Page, answer?: string) {
         onEvent?.({ kind: 'start', providerName: 'Test AI', model: 'test-model' });
         if (fixedAnswer !== undefined) {
           onEvent?.({ kind: 'text', delta: fixedAnswer });
-          return { text: fixedAnswer, model: 'test-model', toolCalls: [] };
+          return { message: { role: 'assistant', content: fixedAnswer }, finishReason: 'stop', model: 'test-model' };
         }
         let text = '';
         await new Promise<void>((resolve) => {
@@ -40,7 +41,7 @@ async function stubWallet(page: Page, answer?: string) {
           };
           win.__finishStream = () => resolve();
         });
-        return { text, model: 'test-model', toolCalls: [] };
+        return { message: { role: 'assistant', content: text }, finishReason: 'stop', model: 'test-model' };
       },
     };
     Object.assign(window, { aiwallet: wallet });
@@ -51,6 +52,14 @@ async function ask(page: Page, question: string) {
   await page.getByRole('textbox', { name: 'Ask a question' }).fill(question);
   await page.getByRole('button', { name: 'Send' }).click();
 }
+
+// Each test asks one question, and its answer has to end as a visitor's does: the chat stops answering and shows
+// no failure. A wallet whose answer the SDK cannot read leaves the text it streamed on the page under "Something
+// went wrong", so the drawing would be checked on a failed answer.
+test.afterEach(async ({ page }) => {
+  await expect(page.locator('.aic-stop')).toHaveCount(0);
+  await expect(page.locator('.aic-error')).toHaveCount(0);
+});
 
 test('headings, recipe steps, cell breaks, nested emphasis, escapes and autolinks draw as GitHub draws them', async ({
   page,
@@ -95,8 +104,68 @@ test('headings, recipe steps, cell breaks, nested emphasis, escapes and autolink
   await expect(sentence.locator('strong').nth(1)).toHaveText('5 * 3 = 15');
 
   const links = text.locator('p').filter({ hasText: 'Read it at' });
-  await expect(links).toHaveText('Read it at localhost:4615/books/piranesi, or at the shelf.');
+  await expect(links).toHaveText('Read it at this page, or at the shelf.');
   await expect(links.locator('a').first()).toHaveAttribute('href', 'http://localhost:4615/books/piranesi');
+});
+
+// In the React modules the answer is part of the page, so a site's own rules for h1 to h6 reach its headings.
+const SITE_HEADINGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
+const SITE_HEADING_STYLES = [
+  `${SITE_HEADINGS.join(', ')} { margin: 30px 0; padding: 12px; border-bottom: 3px solid red; background: yellow;`,
+  '  box-shadow: 0 0 4px red; font: italic 300 32px/2 serif; color: red; text-transform: uppercase;',
+  '  letter-spacing: 0.12em; text-align: center; text-decoration: underline; }',
+  `${SITE_HEADINGS.map((tag) => `${tag}::before`).join(', ')} { content: "# "; }`,
+  `${SITE_HEADINGS.map((tag) => `${tag}::after`).join(', ')} { content: " §"; }`,
+].join('\n');
+
+test('a site\'s own styles for h1 to h6 leave the answer\'s headings as the answer draws them', async ({ page }) => {
+  await stubWallet(page, '# Shipping\n\n## Returns\n\n### Refunds\n\nOrders ship in 3 days.');
+  await page.goto('/?module=inline');
+  await page.addStyleTag({ content: SITE_HEADING_STYLES });
+  await ask(page, 'How do you ship?');
+
+  const text = page.locator('.aic-answer');
+  await expect(text.getByRole('heading', { level: 3, name: 'Shipping' })).toBeVisible();
+  await expect(text.getByRole('heading', { level: 3, name: 'Returns' })).toBeVisible();
+  await expect(text.getByRole('heading', { level: 4, name: 'Refunds' })).toBeVisible();
+  const look = (element: Element) => {
+    const style = getComputedStyle(element);
+    return {
+      font: [style.fontStyle, style.fontSize, style.lineHeight, style.fontFamily].join(' '),
+      text: [style.textTransform, style.letterSpacing, style.textAlign, style.textDecorationLine].join(' '),
+      box: [style.paddingTop, style.marginBottom, style.borderBottomWidth, style.backgroundColor, style.boxShadow]
+        .join(' '),
+      marks: [getComputedStyle(element, '::before').content, getComputedStyle(element, '::after').content].join(' '),
+    };
+  };
+  const paragraph = await text.locator('p').evaluate(look);
+  for (const heading of await text.locator('.aic-answer-heading').all()) {
+    expect(await heading.evaluate(look)).toEqual({ ...paragraph, marks: 'none none' });
+    await expect(heading).toHaveCSS('font-weight', '800');
+  }
+});
+
+test('Arabic questions, headings and paragraphs align right, while Latin text stays left', async ({ page }) => {
+  await stubWallet(page, [
+    '# العنوان الأول', '**عنوان بخط عريض**', 'هذه فقرة بالعربية.', '- نقطة', '1. خطوة', 'English.', 'En français.',
+  ].join('\n\n'));
+  await page.goto('/?module=inline');
+  // Reproduce the fixed alignment Firefox gives every <li> even in browsers that inherit "start".
+  await page.addStyleTag({ content: 'li { text-align: left; }' });
+  await ask(page, 'ما هي الخطوات اللازمة لإعداد هذه الوصفة في المنزل؟\nشكرا');
+
+  const blocks = page.locator('.aic-question, .aic-answer p, .aic-answer-heading, .aic-answer li');
+  await expect(blocks.last()).toHaveText('En français.');
+  // Measure the last line's words, not the direction inherited from the module: unicode-bidi can draw them the
+  // other way. The question's box fits its longest line, so only its short last line shows a side.
+  const sides = await blocks.evaluateAll((elements) => elements.map((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element.classList.contains('aic-question') ? element.lastChild! : element);
+    const words = [...range.getClientRects()].at(-1)!;
+    const box = element.getBoundingClientRect();
+    return box.right - words.right < words.left - box.left ? 'right' : 'left';
+  }));
+  expect(sides).toEqual(['right', 'right', 'right', 'right', 'right', 'right', 'left', 'left']);
 });
 
 test('while bold words stream, an italic word shows only once its closing asterisk arrives', async ({ page }) => {

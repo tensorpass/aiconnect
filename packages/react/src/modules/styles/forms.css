@@ -4,7 +4,8 @@
    right in left to right languages and on the left in right to left ones, and take the whole screen
    on a phone. A form that covers the screen sits on the visual viewport, the part of the page the
    keyboard leaves visible, through --aic-viewport-top and --aic-viewport-height (pageLock.ts), and
-   fills the window where the browser has no visual viewport. */
+   fills the window where the browser has no visual viewport. Below it, it paints the part of the
+   window the keyboard hides in its own colour. */
 
 @keyframes aic-slide-in {
   from { opacity: 0; transform: translateX(var(--aic-m-slide)); }
@@ -41,6 +42,16 @@
   overflow: visible;
   background: transparent;
   color: inherit;
+  /* With the keyboard open, the window reaches below the visual viewport a covering form sits on, and Safari on an
+     iPhone shows the page through its bars there. --aic-hidden is the height of that part: 0 with the keyboard
+     closed or without a visual viewport. The panel and the popup on a phone and the full page paint it below their
+     box with a border image, which moves nothing in their layout. --aic-hidden-paint is the height they paint. In a
+     border image width, 100% is the box and the part below it, so the clamp gives the whole hidden part to a form
+     that reaches the bottom of the visual viewport, and 0 to a form a site's rule ends higher up, as #697 allows,
+     where the page stays visible below it. */
+  --aic-hidden: max(0px, 100dvh - var(--aic-viewport-top, 0px) - var(--aic-viewport-height, 100dvh));
+  --aic-hidden-paint: clamp(0px, (100% - var(--aic-hidden) - var(--aic-viewport-height, 100dvh) + 1px) * 10000,
+    var(--aic-hidden));
 }
 
 /* The panel, the popup and the full page take the focus as a whole to hold the keyboard. They are
@@ -57,6 +68,14 @@
   border-radius: var(--aic-radius);
   background: var(--aic-surface);
   box-shadow: var(--aic-m-raise);
+}
+
+/* Chromium and Firefox apply `overscroll-behavior: contain` to a box with nothing to scroll too. Set in the page, an
+   empty conversation or a question box of one line would then stop the wheel and hold the page the visitor scrolls
+   past, so both contain their scroll only while they have one (Conversation.tsx and Composer.tsx). The other forms
+   lie over the page, so they keep `contain` as it is. */
+.aic-inline :is(.aic-log, .aic-field-input):not([data-scrolls]) {
+  overscroll-behavior: auto;
 }
 
 .aic-panel {
@@ -79,13 +98,42 @@
   left: 0;
 }
 
+/* The opening buttons while their chat is open: the launcher is pressed in, and the floating button's mark turns into
+   a close mark. */
+.aic-launcher[aria-expanded='true'] {
+  background: var(--aic-fill, color-mix(in srgb, var(--aic-ink) 7%, var(--aic-surface)));
+  box-shadow: 0 0 0 1px var(--aic-border);
+  transform: none;
+}
+
+.aic-fab-mark,
+.aic-fab-close {
+  transition: opacity 200ms ease, transform 280ms var(--aic-m-ease);
+}
+
+.aic-fab-close {
+  display: grid;
+  opacity: 0;
+  transform: rotate(-90deg) scale(0.6);
+}
+
+.aic-fab[data-open] .aic-fab-mark {
+  opacity: 0;
+  transform: rotate(90deg) scale(0.6);
+}
+
+.aic-fab[data-open] .aic-fab-close {
+  opacity: 1;
+  transform: none;
+}
+
 .aic-popup {
   position: fixed;
   right: 20px;
-  bottom: calc(max(20px, env(safe-area-inset-bottom)) + 74px);
+  bottom: calc(max(20px, env(safe-area-inset-bottom)) + 64px);
   z-index: var(--aic-layer);
   width: min(var(--aic-popup-width), calc(100vw - 32px));
-  height: min(var(--aic-popup-height), calc(100dvh - 120px));
+  height: min(var(--aic-popup-height), calc(100dvh - 110px));
   overflow: hidden;
   border: 1px solid var(--aic-border);
   border-radius: var(--aic-radius);
@@ -114,6 +162,8 @@
   display: flex;
   justify-content: center;
   background: var(--aic-ground);
+  border-image: linear-gradient(var(--aic-ground), var(--aic-ground)) 0 0 1 / 0 0 var(--aic-hidden-paint)
+    / 0 0 var(--aic-hidden);
   animation: aic-fade-up 260ms var(--aic-m-ease);
 }
 
@@ -169,7 +219,7 @@
   height: 40px;
 }
 
-.aic-page .aic-empty:has(.aic-note) .aic-empty-ring {
+.aic-page .aic-empty:has(:is(.aic-note, .aic-invite)) .aic-empty-ring {
   display: none;
 }
 
@@ -180,10 +230,9 @@
   letter-spacing: -0.03em;
 }
 
-/* The connection step under the suggestions, whichever form it takes: the wallet's note alone, the card holding
-   the note and the sign ins, or the step of a sign in in progress. The page's empty conversation centres its
-   children, so the cap and the surface go on the step's outer element, and a note inside the card fills it. */
-.aic-page .aic-empty > :is(.aic-note, .aic-connect-card, .aic-web-step) {
+/* The connection step under the suggestions, whichever form it takes: the AIs the visitor may pick, the wallet's
+   note, or the step of a sign in in progress. */
+.aic-page .aic-empty > :is(.aic-note, .aic-invite, .aic-web-step) {
   max-width: 460px;
   background: var(--aic-surface);
   box-shadow: var(--aic-m-raise);
@@ -228,6 +277,8 @@
     height: var(--aic-viewport-height, 100%);
     border: 0;
     border-radius: 0;
+    border-image: linear-gradient(var(--aic-surface), var(--aic-surface)) 0 0 1 / 0 0 var(--aic-hidden-paint)
+      / 0 0 var(--aic-hidden);
   }
 
   .aic-popup:not([hidden]) ~ .aic-fab {

@@ -189,8 +189,9 @@ async function classify(context: GateContext, call: ToolCall, tool: ToolDefiniti
 }
 
 // What the gate settles for a call: the content the model reads in place of its run, or the run, with the approval
-// token of a call the visitor's factor confirmed.
-export type GateOutcome = { refusal: string } | { approvalToken?: string };
+// token of a call the visitor's factor confirmed. `turnedDown` marks a card the visitor declined or let expire, and
+// not a factor that failed, since the visitor meant to approve that call.
+export type GateOutcome = { refusal: string; turnedDown?: true } | { approvalToken?: string };
 
 const RUN: GateOutcome = {};
 const outcomeOf = (refusal: string | null): GateOutcome => (refusal === null ? RUN : { refusal });
@@ -237,11 +238,11 @@ async function verifyVisitor(context: GateContext, call: ToolCall, tool: ToolDef
   const answer = await cardAnswer(context, request, timeoutMs);
   if (answer === EXPIRED) {
     approval.onUpdate?.(call, { status: 'expired' }, tool);
-    return { refusal: expired(timeoutMs) };
+    return { refusal: expired(timeoutMs), turnedDown: true };
   }
   if (answer === 'decline') {
     approval.onUpdate?.(call, { status: 'declined' }, tool);
-    return { refusal: DECLINED };
+    return { refusal: DECLINED, turnedDown: true };
   }
   const code = typeof answer === 'object' ? answer.code : undefined;
   const checked = await checkFactor(context, verifyAction, { call, tool, code }, deadline);
@@ -287,10 +288,18 @@ async function askSecondPerson(context: GateContext, call: ToolCall, tool: ToolD
   return { refusal: waitingForApproval(ticket.approver) };
 }
 
-// The factor first, then the second person, who receives the visitor's token.
+// The factor first, then the second person, who receives the visitor's token. The factor left the card approved, so a
+// request for the second person that is not sent settles the card as declined, since the call did not run.
 async function verifyThenCosign(context: GateContext, call: ToolCall, tool: ToolDefinition): Promise<GateOutcome> {
   const verified = await verifyVisitor(context, call, tool);
-  return 'refusal' in verified ? verified : askSecondPerson(context, call, tool, verified.approvalToken);
+  if ('refusal' in verified) {
+    return verified;
+  }
+  const asked = await askSecondPerson(context, call, tool, verified.approvalToken);
+  if ('refusal' in asked && (asked.refusal === NO_COSIGN || asked.refusal === UNSENT_COSIGN)) {
+    context.approval.onUpdate?.(call, { status: 'declined' }, tool);
+  }
+  return asked;
 }
 
 // What the gate settles for the call: its refusal, or its run. `changesData` is the model's word that a call to a tool
@@ -313,7 +322,8 @@ export async function gateToolCall(context: GateContext, call: ToolCall, changes
     case 'ask': {
       const reason = decision.reason === 'rule' || decision.reason === 'readOnlyClaim' ? decision.reason : 'mode';
       const fellBack = reason === 'mode' && memory.fellBack;
-      return outcomeOf(await askVisitor(context, { call, tool, reason, fellBack, signal: context.signal }));
+      const refusal = await askVisitor(context, { call, tool, reason, fellBack, signal: context.signal });
+      return refusal === null ? RUN : { refusal, turnedDown: true };
     }
     case 'verify':
       return verifyVisitor(context, call, tool);

@@ -20,6 +20,8 @@ export interface WalletChatParams {
 // the wallet keeps for the site's TensorPass plan sign in.
 export interface WalletLinkParams {
   devId?: string;
+  // With `connect`, the AI the visitor picked on the page, by the wallet's id for it.
+  provider?: string;
 }
 
 // What a chat streams to the page before its result: one `start` naming who answers, sent before
@@ -41,6 +43,10 @@ export class WalletRequestError extends Error {
   readonly reason?: WalletRefusal;
   // What failed, which the site words for the visitor (failures.ts).
   readonly code?: WalletFailureCode;
+  // The seconds the provider asked the page to wait before it tries again, from the `Retry-After` of a web account's
+  // refusal that named a wait of 60 seconds or less. `AiConnect.fetch` answers with it as `retry-after`, which the AI
+  // SDKs follow. The constructor takes no more parameters, so the session that read it sets it on the error.
+  readonly retryAfter?: number;
 
   constructor(message: string, status: number, reason?: WalletRefusal, code?: WalletFailureCode) {
     super(message);
@@ -61,6 +67,9 @@ export interface WalletProvider {
   isAIWallet: true;
   // Where the wallet runs. A wallet older than this field leaves it out, and runs as an extension.
   readonly host?: WalletHost;
+  // Whether `connect` opens the wallet on the account its params name in `provider`. A wallet before 0.2.7 leaves
+  // it out, and opens on its own list.
+  readonly opensOnAccount?: boolean;
   // A chat streams its events to `onEvent`. Aborting `signal` rejects the request with the signal's
   // reason, and the wallet stops the chat it runs for it.
   request(

@@ -1,6 +1,6 @@
-// The free answers TensorPass gives a visitor of a site that set its site key, before they sign in to anything: 3
-// answers in 24 hours on the site, counted by TensorPass's gateway (the owner's decision of 17 December 2026). A site
-// without a site key gets none, and its visitors see the connect step as before.
+// The free answers TensorPass gives a visitor of a site that set its site key, before they sign in to anything.
+// TensorPass's gateway counts them (the owner's decision of 17 December 2026). A site without a site key gets none, and
+// its visitors see the connect step as before.
 //
 // Before its first answer, the page asks the gateway for a proof of work, solves it, and trades the solution for a
 // pass of 15 minutes, which every answer carries with the fingerprint. A pass the gateway no longer takes is replaced
@@ -161,7 +161,7 @@ export class FreeAnswers {
     this.chatSession ??= webSession({
       providerId: 'tensorpass', providerName: NAME, model: MODEL, endpoint: `${this.gateway}/_plan/free/chat`,
       credential: async () => null, renew: async () => null, onRefused: () => undefined,
-      fetch: (input, init) => this.chat(input, init),
+      fetch: (input, init) => this.chat(input, init), mixesProviders: true,
     });
     return this.chatSession;
   }

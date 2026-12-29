@@ -19,8 +19,6 @@ export interface WalletLink {
   newTab: boolean;
   // Every link after the first is a second choice.
   secondary: boolean;
-  // The store install link carries the marks of the plans the wallet answers with.
-  marks: boolean;
 }
 
 export interface WalletStep {
@@ -35,7 +33,7 @@ export interface WalletStep {
 }
 
 function link(label: string, href: string, newTab: boolean, secondary = false): WalletLink {
-  return { label, href, newTab, secondary, marks: false };
+  return { label, href, newTab, secondary };
 }
 
 function androidStep(access: LocalAccess, messages: PickerMessages): WalletStep {
@@ -60,14 +58,18 @@ export function walletStep(route: WalletRoute, messages: PickerMessages, access:
         title: messages.installTitle,
         text: installText(messages, route.browser),
         aside: alreadyAddedLine(messages, route.browser),
-        links: [{ ...link(installLabel(messages, route.browser), route.url, true), marks: true }],
+        links: [link(installLabel(messages, route.browser), route.url, true)],
       };
     case 'iphoneSafari': {
       const links = [link(phone.appButton, route.appUrl, true)];
       if (route.appBrowserUrl) {
         links.push(link(phone.appBrowserButton, route.appBrowserUrl, false, true));
       }
-      return { title: phone.appTitle, text: phone.appText, aside: alreadyAddedLine(messages, 'safari'), links };
+      // Safari on an iPad, which presents as a Mac and so has `appBrowserUrl`, keeps a button for extensions beside the
+      // address, as on a Mac. An iPhone lists them in the Page Menu alone.
+      const iphoneLine = route.appBrowserUrl ? undefined : phone.alreadyAdded;
+      const aside = iphoneLine ?? messages.safariAlreadyAdded;
+      return { title: phone.appTitle, text: phone.appText, aside, links };
     }
     case 'androidApp':
       return androidStep(access, messages);

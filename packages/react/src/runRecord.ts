@@ -4,17 +4,20 @@
 // each piece as soon as it exists:
 //
 // 1. The model's answer that asks for tools joins it as it arrives, before any of them runs, after the visitor's
-//    question when the run asked one (`recordedSession`).
+//    question when the run asked one (`recordedSession`). Each of its calls holds an id no other call of the
+//    conversation and no call the chat shows holds, given before the record, the loop and the turn read it.
 // 2. Each tool's result joins it as the tool returns it, in the words `onToolResult` gives: its text, or the stand in
 //    of a result with images. A call the Auto classifier blocked joins it with its block as the classifier gives it,
-//    since the turn offers to allow that call anyway, which continues the exchange from the block.
+//    since the turn offers to allow that call anyway, which continues the exchange from the block. A call handed to a
+//    second person joins it with its wait as the site takes the request, since that person may approve it once the run
+//    ended.
 // 3. Each request to the model carries every message of the run so far, as the loop holds them: they take the place
 //    of what the record saved, the results of the calls the loop refused and the tools' images included. The guard
 //    puts the request in its envelopes, so the record reads it as the guard receives it (`recordedGuard`).
 // 4. At the run's end, the messages the loop returns take their place. A run that fails or stops keeps what it saved:
 //    a call that started and has no result gets the interrupted result (interruptedCalls.ts), a blocked call keeps its
-//    block, any other call that never started leaves its answer, and an answer left with no call leaves the
-//    conversation, its words with it.
+//    block and a call handed to a second person its wait, any other call that never started leaves its answer, and an
+//    answer left with no call leaves the conversation, its words with it.
 //
 // Each write replaces the run's own messages at the end of the transcript, and each write ahead of the end keeps the
 // conversation for the next page at once (useKeptConversation.ts). sessionStorage writes are synchronous, so a page
@@ -23,7 +26,8 @@
 import type {
   AssistantMessage, ChatGuard, ChatMessage, ProviderSession, ToolCall,
 } from '@tensorpass/aiconnect';
-import { blocked } from '@tensorpass/aiconnect/approval';
+import { withUniqueCallIds } from '@tensorpass/aiconnect';
+import { blocked, waitingForApproval } from '@tensorpass/aiconnect/approval';
 import { interruptedResult, withInterruptedResults } from './interruptedCalls.ts';
 
 // The id the conversation loop gives a blocked call the visitor allowed anyway, the block holding the call's own id
@@ -47,7 +51,8 @@ export class RunRecord {
   private entries: ChatMessage[] = [];
   // The messages of the transcript the last write gave.
   private written = 0;
-  // The calls that stay in their answer whatever ends the run: those that started and those the classifier blocked.
+  // The calls that stay in their answer whatever ends the run: those that started, those the classifier blocked and
+  // those handed to a second person.
   private readonly settledIds = new Set<string>();
   // The id a call allowed anyway goes under, by the call's own.
   private readonly sentIds = new Map<string, string>();
@@ -106,8 +111,13 @@ export class RunRecord {
   // A call the Auto classifier blocked, with the block the model reads in place of its run, in the words of the
   // approval gate (approval/approvalGate.ts of the core).
   blocked(call: ToolCall, reason: string): void {
-    this.settledIds.add(call.id);
-    this.save([...this.entries, { role: 'tool', toolCallId: call.id, name: call.name, content: blocked(reason) }]);
+    this.settled(call, blocked(reason));
+  }
+
+  // A call handed to the second person `approver`, with the wait the model reads in place of its run, in the words of
+  // the approval gate, until that person decides (settledCosigns.ts).
+  cosigning(call: ToolCall, approver: string): void {
+    this.settled(call, waitingForApproval(approver));
   }
 
   // The run's messages a request to the model carries, as the loop holds them. The first request carries none.
@@ -128,10 +138,10 @@ export class RunRecord {
     this.save([...this.entries, message], false);
   }
 
-  // The end of a run that failed or stopped: the calls of the last answer that neither started nor were blocked leave
-  // it, and each call that started without a result gets the interrupted result, a resumed one included, unless the
-  // run leaves them waiting (`leavesWaiting`): a chat that left the page leaves them to the page that shows it next,
-  // which asks the source to resume them.
+  // The end of a run that failed or stopped: the calls of the last answer that neither started nor were blocked or
+  // handed to a second person leave it, and each call that started without a result gets the interrupted result, a
+  // resumed one included, unless the run leaves them waiting (`leavesWaiting`): a chat that left the page leaves them
+  // to the page that shows it next, which asks the source to resume them.
   interrupted(leavesWaiting = false): void {
     const reply = this.lastReply;
     this.lastReply = null;
@@ -157,6 +167,12 @@ export class RunRecord {
     return this.lastReply?.toolCalls ?? [];
   }
 
+  // A call the gate settled without running it, which stays in its answer with what the model reads of it.
+  private settled(call: ToolCall, content: string): void {
+    this.settledIds.add(call.id);
+    this.save([...this.entries, { role: 'tool', toolCallId: call.id, name: call.name, content }]);
+  }
+
   private save(entries: ChatMessage[], keep = true): void {
     this.entries = entries;
     const messages = this.asked && entries.length > 0 ? [this.asked, ...entries] : entries;
@@ -167,8 +183,11 @@ export class RunRecord {
 
 // The session the loop asks, which gives the record each answer whose tool calls the loop runs: an answer cut by its
 // token limit, one given when no tool was offered and one that came once the request was stopped, by the visitor or
-// by the guard that cut it, run none.
-export function recordedSession(session: ProviderSession, record: RunRecord): ProviderSession {
+// by the guard that cut it, run none. A call that comes with no id, or with one the request's messages or a call the
+// chat shows (`shown`) holds, gets an id of its own first (callIds.ts of the core): the chat finds each call's card
+// and row by its id, and a card a Stop left on a turn keeps its call's id although the conversation no longer holds
+// that call. The loop reads the same messages and leaves the ids as they come.
+export function recordedSession(session: ProviderSession, record: RunRecord, shown: () => string[]): ProviderSession {
   return {
     get providerId() {
       return session.providerId;
@@ -178,11 +197,12 @@ export function recordedSession(session: ProviderSession, record: RunRecord): Pr
     },
     async chat(request) {
       const response = await session.chat(request);
-      const { message, finishReason } = response;
-      if (message.toolCalls?.length && request.tools?.length && finishReason !== 'length' && !request.signal?.aborted) {
+      const message = withUniqueCallIds(response.message, request.messages, shown());
+      if (message.toolCalls?.length && request.tools?.length && response.finishReason !== 'length'
+        && !request.signal?.aborted) {
         record.replied(message);
       }
-      return response;
+      return message === response.message ? response : { ...response, message };
     },
   };
 }

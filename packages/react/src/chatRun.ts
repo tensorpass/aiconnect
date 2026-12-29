@@ -19,9 +19,11 @@ import type {
 } from '@tensorpass/aiconnect';
 import { partsForModel, UNKNOWN_READS } from '@tensorpass/aiconnect/attachments';
 import { runApproval, withActivity } from './chatApproval.ts';
+import { withInterruptedResults } from './interruptedCalls.ts';
 import { failureText } from './messages.ts';
 import type { FailureMessages, ModuleMessages } from './messages.ts';
 import { recordedGuard, recordedSession, RunRecord } from './runRecord.ts';
+import { withSettledCosigns } from './settledCosigns.ts';
 import { withinRequestBudget } from './transcriptBudget.ts';
 import { lastTurnHooks } from './turnHooks.ts';
 import type { TurnHooks } from './turnHooks.ts';
@@ -118,6 +120,8 @@ export interface ChatApproval {
 
 interface QuestionRun {
   session: ProviderSession;
+  // The ids of the calls the chat shows, in every turn, which no call of the run's answers takes.
+  shownCalls: () => string[];
   // Whether the tools' images reach the model of this question.
   toolImages: boolean;
   tools?: ToolSource;
@@ -128,17 +132,19 @@ interface QuestionRun {
   writes: RunWrites;
   turn: TurnHooks;
   approval?: ChatApproval;
+  // The id of the conversation, which each call and each resume passes to the tool source.
+  conversationId?: string;
 }
 
 // The options every run of the chat gives the conversation loop, with the session and the guard through which the
 // run's record follows it. The tools' images of earlier questions count in the request as the model will read them, so
 // they give way before the visitor's attachments do.
 function conversationOf(run: QuestionRun, messages: ChatMessage[]): ConversationOptions {
-  const { session, tools, guard, toolImages, signal, writes, approval, turn, record } = run;
+  const { session, shownCalls, tools, guard, toolImages, signal, writes, approval, turn, record, conversationId } = run;
   const { onText, callShown } = turn;
   const sent = withinRequestBudget(toolResultsForModel(messages, toolImages));
   return {
-    session: recordedSession(session, record), guard: recordedGuard(guard, sent.length, record),
+    session: recordedSession(session, record, shownCalls), guard: recordedGuard(guard, sent.length, record),
     tools, toolImages, signal, onText, messages: sent,
     onToolCall: (call) => {
       record.started(call);
@@ -151,7 +157,9 @@ function conversationOf(run: QuestionRun, messages: ChatMessage[]): Conversation
     approval: approval && runApproval({
       ...approval, guard, updateTurn: writes.updateTurn, callShown,
       keepBlock: (call, reason) => record.blocked(call, reason),
+      keepRequest: (call, approver) => record.cosigning(call, approver),
     }),
+    ...(conversationId && { conversationId }),
   };
 }
 
@@ -161,7 +169,8 @@ function conversationOf(run: QuestionRun, messages: ChatMessage[]): Conversation
 // question never reaches it. The answer the guard stopped leaves the conversation, its calls never having run. The
 // turn keeps the words of the answers saved before, and the safe answer takes the place of the words written since.
 function showStop(stop: GuardStop, run: QuestionRun, copy: ModuleMessages) {
-  const safeAnswer = run.guard.policy.safeAnswer ?? (stop.stage === 'question' ? copy.guardQuestion : copy.guardAnswer);
+  const refusal = stop.reason === 'too-long' ? copy.guardTooLong : copy.guardQuestion;
+  const safeAnswer = run.guard.policy.safeAnswer ?? (stop.stage === 'question' ? refusal : copy.guardAnswer);
   run.record.interrupted();
   const takeBack = run.turn.takeBackText();
   run.writes.updateTurn((turn) => {
@@ -203,17 +212,23 @@ export interface SendContext {
   tools?: ToolSource;
   approval?: ChatApproval;
   transcript: RefObject<ChatMessage[]>;
+  // The turns as written last.
+  turns: RefObject<ChatTurn[]>;
   // Where the messages of each turn begin in the transcript, turn by turn, so the conversation kept for the next page
   // gives each turn its own (savedConversation.ts).
   turnStarts: RefObject<number[]>;
   keep: () => void;
   restarts: RefObject<number>;
   running: RefObject<RunningAnswer | null>;
+  // Whether the last answer failed with an error a browser's cancellation as the page goes gives (showFailure).
+  cancelledFailure: RefObject<boolean>;
   setTurns: Dispatch<SetStateAction<ChatTurn[]>>;
   setFailure: Dispatch<SetStateAction<AnswerFailure | null>>;
   setBusy: Dispatch<SetStateAction<boolean>>;
   copy: ModuleMessages;
   failures: { client: AiConnect; messages: FailureMessages };
+  // The id of the conversation the chat keeps (useKeptConversation.ts), absent for a chat that keeps none.
+  conversationId?: string;
 }
 
 // The words of a failed answer, from its code. An account signed in on the page answers with no wallet.
@@ -254,19 +269,28 @@ async function settledReads(run: QuestionRun, context: SendContext): Promise<Rea
   return connection.reads ?? UNKNOWN_READS;
 }
 
+// The codes an answer ends with when the browser cancels its request as the page goes. A web account reads the cut
+// request as an interrupted answer once its first words arrived, and as a provider it could not reach before them
+// (brokenStream and reaching, openAiCompatibleSession.ts of the core), and the wallet's own page answers an error no
+// code explains. Every other code names the answer's own end, such as no credit left or a provider that answered an
+// error, which stays a failure wherever the page goes next (savedConversation.ts).
+const CANCELLED_CODES = new Set<WalletFailureCode | null>([null, 'answer_interrupted', 'provider_unreachable']);
+
 // Shows an answer that failed. The calls and results the run saved before the failure are in the conversation, so the
 // model reads what the tools did, such as an order placed, and Try again continues the turn from their results in
 // place of running them again; the turn keeps their calls and loses the words written since. A question that added
 // nothing to the conversation leaves its turn failed, and Try again asks it again. A run that continues a turn, after
 // Allow anyway or Try again, continues an exchange the conversation already holds.
 function showFailure(cause: unknown, run: QuestionRun, context: SendContext) {
+  const failure = answerFailure(cause, context);
+  context.cancelledFailure.current = CANCELLED_CODES.has(failure.code);
   run.record.interrupted();
   if (run.record.asked && !run.record.kept) {
     run.writes.updateTurn((turn) => ({ ...turn, failed: true }));
   } else {
     run.writes.updateTurn(run.turn.takeBackText());
   }
-  context.setFailure(answerFailure(cause, context));
+  context.setFailure(failure);
 }
 
 // Keeps the messages the run added, the answer that ended it last, in place of what it saved as it went. A session
@@ -303,12 +327,16 @@ const withoutAllowAnyway = (turn: ChatTurn): ChatTurn => (turn.tools.some((activ
 
 // Opens the run's turn. A question's turn holds the messages from the end of the transcript on, since the run
 // before it has ended and written all it keeps, whatever its calls became: run, refused by a rule, declined,
-// interrupted or never started.
+// interrupted or never started. A call may still wait for its result there, left to a page that never asked the source
+// for it: React hid the chat and showed it again, or the visitor asked before the page connected. The question ends
+// that wait, so the call gets the interrupted result first. Without it the model would get a call with no result,
+// which Anthropic refuses with a 400.
 function openTurn({ setTurns, transcript, turnStarts }: SendContext, opening: TurnOpening): void {
   if ('continued' in opening) {
     setTurns((current) => updateLast(current, opening.continued));
     return;
   }
+  transcript.current = withInterruptedResults(transcript.current);
   turnStarts.current = [...turnStarts.current, transcript.current.length];
   setTurns((current) => [...current.map(withoutAllowAnyway), opening.asked]);
 }
@@ -353,15 +381,18 @@ function keptTurn(turn: ChatTurn, run: QuestionRun): ChatTurn {
 // stop leaves it (`keptTurn`).
 async function runAnswer(context: SendContext, answer: RunningAnswer, opening: TurnOpening,
   work: (run: QuestionRun) => Promise<void>): Promise<void> {
-  const { connection, guard, tools, approval, setFailure } = context;
+  const { connection, guard, tools, approval, setFailure, conversationId, transcript, turns } = context;
   const { signal } = answer.controller;
   setFailure(null);
+  // The model reads what a second person decided since the last run, which reached the card alone.
+  transcript.current = withSettledCosigns(transcript.current, turns.current);
   openTurn(context, opening);
   const writes = runWrites(signal, context);
   const turn = lastTurnHooks(writes.updateTurn, guard);
   const record = new RunRecord({ write: writes.lasting.record, settle: turn.settle, unsettle: turn.unsettle });
-  const run: QuestionRun = { session: connection.session, toolImages: false, tools, guard, signal, writes, turn, record,
-    approval };
+  const shownCalls = () => context.turns.current.flatMap((shown) => shown.tools.map((activity) => activity.call.id));
+  const run: QuestionRun = { session: connection.session, shownCalls, toolImages: false, tools, guard, signal, writes,
+    turn, record, approval, ...(conversationId && { conversationId }) };
   answer.asKept = (shown) => keptTurn(shown, run);
   try {
     await work(run);
@@ -398,6 +429,7 @@ function continueLast(context: SendContext, change: (turn: ChatTurn) => ChatTurn
 export function allowCall(call: ToolCall, context: SendContext): Promise<void> {
   const allowed = (turn: ChatTurn) => withActivity({ ...turn, stopped: false, failed: false }, call, (activity) => ({
     ...activity, approval: { ...activity.approval, status: 'approved' }, allowAnyway: undefined,
+    answerBefore: turn.answer.length,
   }), context.guard.toolVisible(call.name));
   return continueLast(context, allowed, call);
 }

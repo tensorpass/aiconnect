@@ -10,6 +10,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { expect, test } from '@playwright/test';
 import type { BrowserContext, Page } from '@playwright/test';
+import { logInAsAdmin } from './adminLogin.ts';
 
 const SITE = 'http://localhost:5046';
 const MCP_URL = `${SITE}/wp-json/aiconnect/v1/mcp`;
@@ -97,8 +98,19 @@ test('the MCP server serves the published posts and pages only', async () => {
   const shaped = JSON.parse(toolText(await client.callTool({ name: 'get_post', arguments: { id: shaping.id } })));
   expect(shaped.content).toBe('Shaping Fold the dough\'s edges in. Fold Roll');
 
+  // WordPress writes the apostrophe of a title as the entity &#8217;, which the title gives as a character.
+  const proof = await client.callTool({ name: 'search_posts', arguments: { query: 'autolyse' } });
+  const [note] = JSON.parse(toolText(proof));
+  expect(note.title).toBe('Don’t rush the proof');
+
   const draft = await client.callTool({ name: 'search_posts', arguments: { query: 'rye' } });
   expect(toolText(draft)).toContain('No post or page matches');
+  // Elementor's saved pop-up is published, and no page of the site. An FAQ plugin's entry stays, though the plugin
+  // leaves it out of the site's own search as Elementor does its templates.
+  const template = await client.callTool({ name: 'search_posts', arguments: { query: 'baguette' } });
+  expect(toolText(template)).toContain('No post or page matches');
+  const [faq] = JSON.parse(toolText(await client.callTool({ name: 'search_posts', arguments: { query: 'banneton' } })));
+  expect(faq.title).toBe('Can I bring my own banneton?');
   const missing = await client.callTool({ name: 'get_post', arguments: { id: 999999 } });
   expect(missing.isError).toBe(true);
   const noId = await client.callTool({ name: 'get_post', arguments: {} });
@@ -189,13 +201,21 @@ test('the block writes the chat with the site\'s MCP server, return page and dev
   await expect(element).toHaveAttribute('dev-id', DEV_ID);
   await expect(page.getByRole('button', { name: 'Ask the club', exact: true })).toBeVisible();
   await expect(page.locator('script[src*="aiconnect-elements.js"]')).toHaveAttribute('defer', '');
+  // LiteSpeed Cache leaves a script with this attribute in the plugin's folder, beside the parts it loads.
+  await expect(page.locator('script[src*="aiconnect-elements.js"]')).toHaveAttribute('data-no-optimize', '1');
+});
+
+test('the chat names the user signed in to the site by a hash, and says when nobody is', async ({ page }) => {
+  const element = page.locator('aiconnect-chat');
+  await page.goto(`${SITE}/ask-block/`);
+  await expect(element).toHaveAttribute('visitor', '');
+  await logInAsAdmin(page, SITE);
+  await page.goto(`${SITE}/ask-block/`);
+  await expect(element).toHaveAttribute('visitor', /^[0-9a-f]{12}$/);
 });
 
 test('the editor inserts the chat block and shows its settings', async ({ page }) => {
-  await page.goto(`${SITE}/wp-login.php`);
-  await page.getByLabel('Username or Email Address').fill('admin');
-  await page.getByLabel('Password', { exact: true }).fill(process.env.WP_ADMIN_PASSWORD ?? '');
-  await page.getByRole('button', { name: 'Log In' }).click();
+  await logInAsAdmin(page, SITE);
   await page.goto(`${SITE}/wp-admin/post-new.php`);
   const welcome = page.getByRole('dialog', { name: /Welcome/ });
   if (await welcome.isVisible({ timeout: 5000 }).catch(() => false)) {
@@ -270,6 +290,21 @@ test('get_post gives a long page in parts, each saying where the next one starts
   await client.close();
 });
 
+// Chinese writes most words in two characters, such as 退款, a refund, which the search for some of a query's words
+// left out with the words of one or two letters, such as "of" and "to", so it found nothing for a Chinese query.
+test('a search for some of its words keeps the two character words of Chinese', async () => {
+  const client = await mcpClient();
+  const result = await client.callTool({ name: 'search_posts', arguments: { query: '退款 政策' } });
+  const pages: { title: string }[] = JSON.parse(toolText(result));
+  expect(pages.map((page) => page.title)).toContain('退课须知');
+  // です, "is", stands on the page as on most Japanese pages, and says nothing about its subject.
+  const japanese = await client.callTool({ name: 'search_posts', arguments: { query: '返品 です' } });
+  expect(toolText(japanese)).toBe('No post or page matches "返品 です". Try other words.');
+  const none = await client.callTool({ name: 'search_posts', arguments: { query: 'of to' } });
+  expect(toolText(none)).toBe('No post or page matches "of to". Try other words.');
+  await client.close();
+});
+
 // On 18 December 2026 a visitor's model searched "classes cancellation refund", which WordPress found nowhere since
 // no page holds all three words, and answered that the site has no refund policy. Another time it found the page,
 // read its first 8,000 characters and gave the same answer, the refund being in the part after.
@@ -293,5 +328,43 @@ test('a search finds the pages with some of its words, and a long page\'s passag
   expect((await search('refund'))[0].title).toBe('Class questions');
   const none = await client.callTool({ name: 'search_posts', arguments: { query: 'croissant lamination' } });
   expect(toolText(none)).toBe('No post or page matches "croissant lamination". Try other words.');
+  await client.close();
+});
+
+// The search for some of a query's words read 10 posts for each word, the ones whose title holds it and then the
+// newest, so it missed an older post that holds three of the words in its text and gave newer ones that hold one.
+test('a search puts first the post with the most of its words, when more than 10 posts hold each word', async () => {
+  const client = await mcpClient();
+  const [post] = JSON.parse(toolText(
+    await client.callTool({ name: 'search_posts', arguments: { query: 'waterproof leather boots size 38' } }),
+  ));
+  expect(post.title).toBe('Alpine walker');
+  await client.close();
+});
+
+// get_post gave the words of a link without its address, and the chat's answer may link only to an address a tool
+// gave as a field, so it named a page's booking button and could not link to it.
+test('get_post gives the links of a page with their words, http, https and mailto alone', async () => {
+  const client = await mcpClient();
+  const [page] = JSON.parse(toolText(
+    await client.callTool({ name: 'search_posts', arguments: { query: 'first visit' } }),
+  ));
+  const read = JSON.parse(toolText(await client.callTool({ name: 'get_post', arguments: { id: page.id } })));
+  expect(read.links).toEqual([
+    { text: 'Book your free visit', url: 'https://calendly.com/club/first-visit' },
+    { text: 'write to us', url: 'mailto:hello@club.example' },
+    { text: 'our prices', url: `${SITE}/prices/` },
+  ]);
+  await client.close();
+});
+
+// Burmese, Hindi, Bengali, Tamil and Thai write their vowels as combining marks, and the search cut each word at its
+// marks, so a Burmese query of three words, two of them on the page, found nothing.
+test('a search keeps the combining marks of a word, so a Burmese query finds a page with two words', async () => {
+  const client = await mcpClient();
+  const [page] = JSON.parse(toolText(
+    await client.callTool({ name: 'search_posts', arguments: { query: 'အတန်း ပယ်ဖျက် မူဝါဒ' } }),
+  ));
+  expect(page.title).toBe('အတန်း မေးခွန်းများ');
   await client.close();
 });

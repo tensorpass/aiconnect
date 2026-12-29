@@ -6,7 +6,7 @@
 // its text, for the visitor to send. While a question asked before the connection waits for it, Send stays held and
 // the next question stays in the box.
 
-import { useEffect } from 'react';
+import { useContext, useEffect } from 'react';
 import type { ChangeEvent, ClipboardEvent, FormEvent, KeyboardEvent, RefObject } from 'react';
 import type { Dictation, ReadableParts } from '@tensorpass/aiconnect';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
@@ -14,6 +14,7 @@ import { useModuleCopy } from '../../ModuleCopyContext.ts';
 import { fieldDirection } from '../fieldDirection.ts';
 import { isImeKey } from '../inputMethod.ts';
 import { COARSE_POINTER, useMediaQuery } from '../mediaQuery.ts';
+import { ModuleLayer } from '../moduleLayer.ts';
 import { useFocusHandoff } from '../useFocusHandoff.ts';
 import { AttachButton } from './attachments/AttachButton.tsx';
 import { ComposerAttachments } from './attachments/AttachmentRows.tsx';
@@ -49,7 +50,7 @@ export interface ComposerProps {
 const MAX_FIELD_HEIGHT = 168;
 
 // Fits the box to its text, rounded up to a whole pixel so a single line never shows a scrollbar, and
-// lets it scroll once the text is taller than the box may grow.
+// lets it scroll once the text is taller than the box may grow. `data-scrolls` tells forms.css so.
 export function fitHeight(field: HTMLTextAreaElement | null): void {
   if (!field) {
     return;
@@ -57,7 +58,9 @@ export function fitHeight(field: HTMLTextAreaElement | null): void {
   field.style.height = 'auto';
   const needed = Math.ceil(field.scrollHeight);
   field.style.height = `${Math.min(needed, MAX_FIELD_HEIGHT)}px`;
-  field.style.overflowY = needed > MAX_FIELD_HEIGHT ? 'auto' : 'hidden';
+  const scrolls = needed > MAX_FIELD_HEIGHT;
+  field.style.overflowY = scrolls ? 'auto' : 'hidden';
+  field.toggleAttribute('data-scrolls', scrolls);
 }
 
 // Stop leaves when the answer ends, whether the visitor stopped it or it ended on its own, and Send takes its
@@ -81,12 +84,6 @@ type QuestionTextOptions = Pick<ComposerProps, 'busy' | 'held' | 'onSend' | 'fie
 function useQuestionText({ busy, held, onSend, fieldRef, attachments, draft = '' }: QuestionTextOptions) {
   const [text, setText] = useDraftText(draft);
   const touch = useMediaQuery(COARSE_POINTER);
-  // A draft takes the height of its text, as a typed question does.
-  useEffect(() => {
-    if (draft) {
-      fitHeight(fieldRef.current);
-    }
-  }, [draft, fieldRef]);
   const ready = attachments?.ready ?? [];
   const canSend = !busy && !held && !attachments?.reading && (Boolean(text.trim()) || ready.length > 0);
   const submit = () => {
@@ -99,6 +96,7 @@ function useQuestionText({ busy, held, onSend, fieldRef, attachments, draft = ''
     if (fieldRef.current) {
       fieldRef.current.style.height = '';
       fieldRef.current.style.overflowY = '';
+      fieldRef.current.removeAttribute('data-scrolls');
     }
   };
   return {
@@ -126,11 +124,18 @@ function useQuestionText({ busy, held, onSend, fieldRef, attachments, draft = ''
   };
 }
 
-// Files pasted into the box join the question; the pasted text, if any, goes in the box as usual.
+// Whether the clipboard holds cells of a spreadsheet, as text and as an HTML table. An image copied from a page comes
+// with HTML too, without a table.
+function holdsCells(clipboard: DataTransfer): boolean {
+  return clipboard.types.includes('text/plain') && /<table[\s>]/i.test(clipboard.getData('text/html'));
+}
+
+// Files pasted into the box join the question; the pasted text, if any, goes in the box as usual. A spreadsheet
+// copies a picture of the cells beside their text, which stays out: the model would read the same table twice.
 function pasteHandler(attachments: Attachments | undefined) {
   return (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const files = [...event.clipboardData.files];
-    if (!attachments || files.length === 0) {
+    if (!attachments || files.length === 0 || holdsCells(event.clipboardData)) {
       return;
     }
     attachments.add(files);
@@ -141,19 +146,21 @@ function pasteHandler(attachments: Attachments | undefined) {
 }
 
 export function Composer(props: ComposerProps) {
-  const { busy, placeholder, onStop, fieldRef, attachments, reads, account = '', dictation } = props;
+  const { busy, placeholder, onStop, fieldRef, attachments, reads, account = '', dictation, draft } = props;
   const { moduleMessages } = useModuleCopy();
   const question = useQuestionText(props);
   const voice = useDictation(dictation ?? null, question.insert);
   const voiceOn = useVoiceAvailable(dictation, props.voice);
   const tracking = useActionAttribute('send');
   const dictating = voice.status !== 'idle';
-  // Back from the dictation bar, the box takes the height of its text. The bar hands the focus it held to the box.
+  const { shown } = useContext(ModuleLayer);
+  // A draft, and the text back from the dictation bar, take the height of their text, as a typed question does. A
+  // module that is closed has no height to measure, so the box takes it once the module opens.
   useEffect(() => {
-    if (!dictating && fieldRef.current?.value) {
+    if (shown && !dictating && fieldRef.current?.value) {
       fitHeight(fieldRef.current);
     }
-  }, [dictating, fieldRef]);
+  }, [shown, dictating, draft, fieldRef]);
   const note = attachments?.note ?? voice.error;
   return (
     <form className="aic-composer" onSubmit={question.onSubmit}>

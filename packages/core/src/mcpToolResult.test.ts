@@ -28,6 +28,77 @@ test('structured content that no text block holds comes after the text', () => {
   assert.deepEqual(read, { content: ['One book matches.'], structuredContent: { title: 'Piranesi', copies: 3 } });
 });
 
+// What the official Python SDK sends for a typed tool that returns no object: a list has one text block per item.
+function typed(result: unknown, ...texts: string[]) {
+  return { content: texts.map((text) => ({ type: 'text' as const, text })), structuredContent: { result } };
+}
+
+test('a value the Python SDK sends as text and again as {"result": value} is read once', () => {
+  assert.equal(toolResultText(typed('Open from 9', 'Open from 9')), '{"content":["Open from 9"]}');
+  assert.equal(toolResultText(typed(42, '42')), '{"content":["42"]}');
+  assert.equal(toolResultText(typed(['Piranesi', 'Circe'], 'Piranesi', 'Circe')), '{"content":["Piranesi","Circe"]}');
+  const row = { title: 'Piranesi', copies: 3 };
+  const text = JSON.stringify(row, null, 2);
+  assert.deepEqual(JSON.parse(toolResultText(typed([row, row], text, text))), { content: [row, row] });
+});
+
+test('a value sent twice whose one text is JSON reads as that text, with every digit of a long id', () => {
+  const text = '{"id": 1234567890123456789}';
+  assert.equal(toolResultText(typed(text, text)), text);
+  // FastMCP sends a whole list as one text.
+  assert.equal(toolResultText(typed([42, 17], '[42,17]')), '[42,17]');
+});
+
+test('an address in a value the Python SDK sends twice stays a link the answer may give', () => {
+  const url = 'https://books.example/piranesi';
+  const row = JSON.stringify({ url });
+  for (const result of [typed(url, url), typed(row, row), typed([{ url }, { url }], row, row)]) {
+    assert.ok(linkAllowed(url, { toolResults: [toolResultText(result)] }), JSON.stringify(result));
+  }
+});
+
+test('blocks a typed Python tool sends again as structured content are read once, with no base64 in the text', () => {
+  const text = { type: 'text' as const, text: 'Piranesi' };
+  const image = { type: 'image' as const, data: BYTES, mimeType: 'image/png' };
+  // Version 1 of the official Python SDK writes the fields a block leaves out as null.
+  const copy = (block: object) => ({ ...block, annotations: null, _meta: null });
+  const list = { content: [text, image], structuredContent: { result: [copy(text), copy(image)] } };
+  const one = { content: [image], structuredContent: copy(image) };
+  const drawn = { type: 'image', url: `data:image/png;base64,${BYTES}` };
+  assert.deepEqual(toolResultContent(list, true), [text, drawn]);
+  assert.deepEqual(toolResultContent(one, true), [drawn]);
+  assert.equal(toolResultText(list), toolResultText({ content: list.content }));
+  assert.equal(toolResultText(one), toolResultText({ content: one.content }));
+  // A copy that says more than its block stays.
+  const more = { content: [text], structuredContent: { ...copy(text), copies: 3 } };
+  assert.deepEqual(JSON.parse(toolResultText(more)).structuredContent, more.structuredContent);
+});
+
+test('a link in a text block a typed Python tool sends twice stays a link the answer may give', () => {
+  const url = 'https://books.example/emma';
+  const copy = (text: string) => ({ type: 'text', text, annotations: null, _meta: null });
+  for (const texts of [[url], ['Emma', url], [JSON.stringify({ url }), JSON.stringify({ url: `${url}/2` })]]) {
+    const content = texts.map((text) => ({ type: 'text' as const, text }));
+    const result = { content, structuredContent: { result: texts.map(copy) } };
+    assert.ok(linkAllowed(url, { toolResults: [toolResultText(result)] }), JSON.stringify(texts));
+  }
+});
+
+test('an image from a tool typed ImageContent | None is read once', () => {
+  const image = { type: 'image' as const, data: BYTES, mimeType: 'image/png' };
+  const result = { content: [image], structuredContent: { result: { ...image, annotations: null, _meta: null } } };
+  assert.equal(toolResultContent(result, true).length, 1);
+  assert.ok(!toolResultText(result).includes(BYTES));
+});
+
+test('structured content that holds more than the text blocks is kept beside them', () => {
+  const content = [{ type: 'text' as const, text: 'Open' }];
+  for (const structuredContent of [{ result: ['Open', null] }, { result: [['Open']] }, { result: 'Open', until: 18 }]) {
+    const read = JSON.parse(toolResultText({ content, structuredContent }));
+    assert.deepEqual(read, { content: ['Open'], structuredContent });
+  }
+});
+
 test('an embedded text resource gives its text with its address and type', () => {
   const read = JSON.parse(toolResultText({ content: [{
     type: 'resource',

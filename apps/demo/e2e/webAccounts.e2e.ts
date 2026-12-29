@@ -100,11 +100,11 @@ async function playGateway(context: BrowserContext, played: Played, outcome: 'ap
 async function signIn(page: Page, account: string, offered: string[]) {
   await page.getByRole('button', { name: 'Connect your AI' }).click();
   const dialog = page.getByRole('dialog', { name: 'Connect your AI' });
-  await expect(dialog.getByText('Use your ChatGPT, Claude or Gemini plan here')).toBeVisible();
-  await expect(dialog.getByText('Or use an account here')).toBeVisible();
-  await expect(dialog.getByRole('button', { name: /^Sign in with/ })).toHaveText(offered.map((name) => `Sign in with ${name}`));
+  // The AIs that sign in on the page carry no tag.
+  const direct = dialog.locator('.aic-choice:not(:has(.aic-choice-tag))');
+  await expect(direct).toHaveText(offered.map((name) => new RegExp(`^Continue with ${name}`)));
   const popup = page.waitForEvent('popup');
-  await dialog.getByRole('button', { name: `Sign in with ${account}` }).click();
+  await dialog.getByRole('button', { name: `Continue with ${account}` }).click();
   return { dialog, popup: await popup };
 }
 
@@ -171,14 +171,52 @@ test('a TensorPass sign in the visitor declines says so in the connect window', 
   const { dialog, popup } = await signIn(page, 'TensorPass', ['TensorPass', 'OpenRouter']);
   await popup.waitForEvent('close');
   await expect(dialog.getByRole('alert')).toHaveText('You cancelled the sign in to TensorPass.');
-  await expect(dialog.getByRole('button', { name: 'Sign in with OpenRouter' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Continue with OpenRouter' })).toBeVisible();
 });
 
-test('a module offers the same sign ins under its install step, in the page\'s language', async ({ page }) => {
+// OpenRouter's Deny as #1956 recorded it on 28 December 2026: the window comes back to the callback address with no
+// parameter at all, since OpenRouter returns no state and no error for a refusal. No real Deny was pressed here.
+test('an OpenRouter sign in the visitor denies closes its window and says so in the connect window', async ({
+  page, context,
+}) => {
+  await context.route('https://openrouter.ai/auth**', async (route) => {
+    const back = new URL(new URL(route.request().url()).searchParams.get('callback_url')!);
+    back.search = '';
+    await route.fulfill({ contentType: 'text/html', body: signInPage(back.toString()) });
+  });
+  await page.goto('/');
+  const { dialog, popup } = await signIn(page, 'OpenRouter', ['OpenRouter']);
+  await expect.poll(() => popup.isClosed(), { message: 'the sign in window closes' }).toBe(true);
+  await expect(dialog.getByRole('alert')).toHaveText('You cancelled the sign in to OpenRouter.');
+  await expect(dialog.getByRole('button', { name: 'Continue with OpenRouter' })).toBeVisible();
+});
+
+// The visitor clicks the page behind OpenRouter's sign in window, which stays on its page meanwhile (#1875).
+test('Show the window brings back the sign in window the visitor lost behind the page, with no new window', async ({
+  page, context,
+}) => {
+  await context.route('https://openrouter.ai/auth**', (route) => route.fulfill({
+    contentType: 'text/html', body: '<!doctype html><title>OpenRouter</title><p>Sign in to OpenRouter</p>',
+  }));
+  await page.goto('/');
+  const { dialog, popup } = await signIn(page, 'OpenRouter', ['OpenRouter']);
+  await page.bringToFront();
+  const step = dialog.locator('.aic-web-step');
+  await expect(step.getByRole('button')).toHaveText(['Show the window', 'Cancel']);
+  const opened: Page[] = [];
+  page.on('popup', (next) => opened.push(next));
+  await step.getByRole('button', { name: 'Show the window' }).click();
+  await expect(step).toContainText('Continue in the OpenRouter window');
+  expect(popup.isClosed()).toBe(false);
+  expect(opened).toEqual([]);
+  await step.getByRole('button', { name: 'Cancel' }).click();
+  await expect.poll(() => popup.isClosed()).toBe(true);
+});
+
+test('a module offers the same accounts, in the page\'s language', async ({ page }) => {
   await page.goto(`/?module=inline&lang=fr&siteKey=${SITE_KEY}`);
-  const offer = page.locator('.aic-web');
-  await expect(offer.getByText('Ou utilisez un compte ici')).toBeVisible();
-  await expect(offer.getByRole('button')).toHaveText(['Se connecter avec TensorPass', 'Se connecter avec OpenRouter']);
+  await expect(page.getByRole('button', { name: 'Continuer avec TensorPass' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Continuer avec OpenRouter' })).toBeVisible();
 });
 
 test('a popup a provider page cut from its opener still hands the sign in back and closes', async ({

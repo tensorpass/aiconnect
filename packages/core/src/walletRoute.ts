@@ -23,7 +23,9 @@ export type WalletRoute =
   // the wallet. On an iPad presenting as a Mac, `appBrowserUrl` also opens the page in the app's browser, since
   // Firefox there sends Safari's user agent and cannot run the extension.
   | { kind: 'iphoneSafari'; appUrl: string; appBrowserUrl?: string }
-  // Any other iPhone browser opens the page again in Safari when iOS has the scheme, or in the app's browser.
+  // Any other iPhone browser opens the page again in Safari when iOS has the scheme, or in the app's browser. The
+  // web view of an app, such as Instagram's in-app browser, gets the app's link alone, since the Safari link does
+  // nothing there.
   | { kind: 'iphoneBrowser'; safariUrl: string | null; appUrl: string };
 
 const APP_LINK = 'https://tensorpass.app/open';
@@ -76,6 +78,9 @@ function androidRoute(android: AndroidBrowser): WalletRoute {
 interface IosBrowser {
   safari: boolean;
   version: number;
+  // Whether the page runs in a web view inside an iPhone or iPad app, such as one built with webview_flutter or
+  // react-native-webview, or the in-app browser of Instagram or Facebook.
+  webView: boolean;
 }
 
 /**
@@ -84,7 +89,10 @@ interface IosBrowser {
  * point. On any other device the function returns null. A Mac's user agent carries a frozen `Mac OS X 10_15_7`
  * and no iPadOS version, so the function gives such an iPad the version 0. `brave` is Brave's own
  * `navigator.brave`. When it is true, the function reports a browser other than Safari, since Brave's masked
- * user agent, a debug override, is Safari's exact one.
+ * user agent, a debug override, is Safari's exact one. `webView` is true for a user agent with neither the
+ * `Version/` of Safari nor a name of `OTHER_IOS_BROWSER`, as the system's web view sends by default. An app that sends
+ * Safari's user agent reads as a browser, and so does a Home Screen web app, which sends Safari's. A browser missing
+ * from that list that sends no `Version/` reads as a web view.
  */
 export function iosBrowserOf(userAgent: string, touchPoints = 0, brave = false): IosBrowser | null {
   const ipadAsMac = MAC.test(userAgent) && touchPoints > 1;
@@ -92,8 +100,10 @@ export function iosBrowserOf(userAgent: string, touchPoints = 0, brave = false):
     return null;
   }
   const version = ipadAsMac ? 0 : Number(IOS_VERSION.exec(userAgent)?.[1] ?? 0);
-  const safari = !brave && /\bVersion\/[\d.]+.*\bSafari\//.test(userAgent) && !OTHER_IOS_BROWSER.test(userAgent);
-  return { safari, version };
+  const otherBrowser = brave || OTHER_IOS_BROWSER.test(userAgent);
+  const safari = !otherBrowser && /\bVersion\/[\d.]+.*\bSafari\//.test(userAgent);
+  const webView = !otherBrowser && !/\bVersion\//.test(userAgent);
+  return { safari, version, webView };
 }
 
 /**
@@ -135,7 +145,9 @@ export function walletRouteOf(signals: BrowserSignals, pageUrl: string): WalletR
       ...(MAC.test(signals.userAgent) ? { appBrowserUrl: walletAppLink(pageUrl) } : {}),
     };
   }
-  const safariUrl = ios.version >= SAFARI_SCHEME_SINCE ? safariLink(pageUrl) : null;
+  // Inside Instagram's in-app browser on an iPhone 15 Pro with iOS 27.2.1, on 25 December 2026, both `x-safari-https://`
+  // links did nothing and the TensorPass link opened the app on the page (#802).
+  const safariUrl = ios.version >= SAFARI_SCHEME_SINCE && !ios.webView ? safariLink(pageUrl) : null;
   return { kind: 'iphoneBrowser', safariUrl, appUrl: walletAppLink(pageUrl) };
 }
 

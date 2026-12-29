@@ -6,18 +6,20 @@
 // the default caps, and `credit` alone draws the credit with its link to TensorPass. The module's
 // heading is `heading`, since `title` would show as the browser's tooltip over the whole element. `approval` takes the
 // mode of tool approval, `ask`, `auto` or `trust`; a policy with rules, whose `when` is a function, goes through the
-// element's `approval` property (ModuleElement.tsx).
+// element's `approval` property (ModuleElement.tsx). `visitor` holds the site's ID of the visitor signed in to its
+// accounts, and `visitor=""` says that nobody is.
 
 import type { ApprovalMode, ApprovalSetting, GuardPolicy, ToolSource } from '@tensorpass/aiconnect';
 import type { AttachmentPolicy } from '@tensorpass/aiconnect/attachments';
 import { builtInModuleMessages } from '@tensorpass/aiconnect-react';
+import { isOn } from './booleanAttribute.ts';
 import { spokenLanguage } from './languageTag.ts';
 import type { ReactNode } from 'react';
 import type { AiModuleProps, Locale, ModuleCredit } from '@tensorpass/aiconnect-react';
 
 export const SHARED_ATTRIBUTES = [
   'system', 'mcp', 'tool-images', 'heading', 'intro', 'placeholder', 'suggestions', 'tool-labels', 'locale', 'guards',
-  'attachments', 'credit', 'approval',
+  'attachments', 'credit', 'approval', 'visitor',
 ];
 
 function jsonAttribute<T>(element: HTMLElement, name: string, valid: (value: unknown) => value is T): T | undefined {
@@ -105,20 +107,20 @@ const isAttachmentPolicy = (value: unknown): value is AttachmentPolicy => {
   });
 };
 
-function attachmentsOf(element: HTMLElement): AttachmentPolicy | undefined {
-  return element.getAttribute('attachments')?.trim() === ''
-    ? {}
-    : jsonAttribute(element, 'attachments', isAttachmentPolicy);
-}
-
 // The credit in JSON: `{ "href": "..." }`, the site's own address for its link.
 const isCreditLink = (value: unknown): value is { href: string } => (
   typeof value === 'object' && value !== null && !Array.isArray(value)
   && Object.entries(value).every(([name, field]) => name === 'href' && typeof field === 'string')
 );
 
-function creditOf(element: HTMLElement): ModuleCredit | undefined {
-  return element.getAttribute('credit')?.trim() === '' ? true : jsonAttribute(element, 'credit', isCreditLink);
+// An attribute that turns something on, alone or with its settings in JSON. Astro, React 18 and Svelte write a boolean
+// as text, so `true` is the attribute alone and `false` is no attribute.
+function switchAttribute<T>(element: HTMLElement, name: string, alone: T, valid: (value: unknown) => value is T) {
+  if (!isOn(element, name)) {
+    return undefined;
+  }
+  const value = element.getAttribute(name)?.trim();
+  return value === '' || value === 'true' ? alone : jsonAttribute(element, name, valid);
 }
 
 // `tool-images` is on unless it reads `false`. Any other value is reported in the console and leaves it on.
@@ -177,21 +179,24 @@ export function moduleProps(element: HTMLElement): Omit<AiModuleProps, 'tools'> 
     suggestions: jsonAttribute(element, 'suggestions', isStringList),
     toolLabels: jsonAttribute(element, 'tool-labels', isStringMap),
     guards: jsonAttribute(element, 'guards', isGuardPolicy),
-    attachments: attachmentsOf(element),
-    credit: creditOf(element),
+    attachments: switchAttribute(element, 'attachments', {}, isAttachmentPolicy),
+    credit: switchAttribute<ModuleCredit>(element, 'credit', true, isCreditLink),
     approval: approvalOf(element),
+    visitor: element.getAttribute('visitor')?.trim(),
   };
 }
 
-// What an element holds besides its attributes: the `tools` and `approval` properties, and the page's footer.
+// What an element holds besides its attributes: the `tools`, `approval` and `renderToolResults` properties, and the
+// page's footer.
 export interface ElementExtras {
   tools?: ToolSource;
   approval?: ApprovalSetting;
+  renderToolResults?: AiModuleProps['renderToolResults'];
   footer?: ReactNode;
 }
 
 // The props an element gives its module. The `approval` property, a whole policy, wins over the attribute's mode.
-export function elementProps(element: HTMLElement, { tools, approval, footer }: ElementExtras): AiModuleProps {
+export function elementProps(element: HTMLElement, { approval, ...extras }: ElementExtras): AiModuleProps {
   const attributes = moduleProps(element);
-  return { ...attributes, tools, footer, approval: approval ?? attributes.approval };
+  return { ...attributes, ...extras, approval: approval ?? attributes.approval };
 }
