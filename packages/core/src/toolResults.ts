@@ -175,16 +175,22 @@ function wholeText(text: string): string {
   return text.replace(HALF_CHARACTER, '\uFFFD');
 }
 
+// The message with its text repaired, and the message itself when there is nothing to repair, since the guard knows the
+// messages it has read by their identity (chatGuard.ts).
 function withWholeCharacters(message: ChatMessage): ChatMessage {
   if (message.role !== 'tool') {
     return message;
   }
   const { content } = message;
   if (typeof content === 'string') {
-    return { ...message, content: wholeText(content) };
+    const text = wholeText(content);
+    return text === content ? message : { ...message, content: text };
   }
-  return { ...message, content: content.map((part) =>
-    part.type === 'text' ? { ...part, text: wholeText(part.text) } : part) };
+  const parts = content.map((part) => {
+    const text = part.type === 'text' ? wholeText(part.text) : '';
+    return part.type === 'text' && text !== part.text ? { ...part, text } : part;
+  });
+  return parts.every((part, index) => part === content[index]) ? message : { ...message, content: parts };
 }
 
 /**

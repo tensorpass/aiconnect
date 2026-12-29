@@ -256,3 +256,17 @@ test('a tool result cut inside an emoji reaches the model with a replacement cha
   assert.deepEqual(sent[1]?.content, [{ type: 'text', text: '\uFFFD here' }]);
   assert.equal(sent[2]?.content, whole);
 });
+
+// The guard knows the messages it has read by their identity (chatGuard.ts), so a result with nothing to repair stays
+// the same object.
+test('a tool result with nothing to repair stays the same message', () => {
+  const messages: ChatMessage[] = [
+    { role: 'tool', toolCallId: 'a', name: 'read', content: 'Chat \u{1F4AC}' },
+    { role: 'tool', toolCallId: 'b', name: 'read', content: [{ type: 'text', text: 'here' }] },
+  ];
+
+  const sent = toolResultsForModel(messages, false);
+
+  assert.equal(sent[0], messages[0]);
+  assert.equal(sent[1], messages[1]);
+});
