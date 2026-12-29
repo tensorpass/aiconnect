@@ -4,13 +4,13 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { runNpm, spawnNpm } from './npmCommand.mjs';
+import { packedPackages, runNpm, spawnNpm } from './npmCommand.mjs';
 
 const PACKAGES = ['design', 'core', 'react', 'elements'];
 const directory = await mkdtemp(path.join(tmpdir(), 'aiconnect-install-'));
 
 try {
-  const packed = JSON.parse(runNpm([
+  const packed = packedPackages(runNpm([
     'pack', '--json', '--ignore-scripts', '--pack-destination', directory,
     ...PACKAGES.flatMap((folder) => ['--workspace', `packages/${folder}`]),
   ], { encoding: 'utf8' }));

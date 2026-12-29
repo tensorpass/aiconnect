@@ -22,3 +22,10 @@ export function runNpm(args, options = {}) {
 export function spawnNpm(args, options = {}) {
   return spawnSync(process.execPath, [npmEntryPoint(), ...args], options);
 }
+
+// Reads what npm pack --json prints: a list of the packed packages up to npm 11, and from npm 12 an object
+// that holds them under their names.
+export function packedPackages(output) {
+  const packed = JSON.parse(output);
+  return Array.isArray(packed) ? packed : Object.values(packed);
+}
