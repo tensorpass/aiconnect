@@ -369,7 +369,10 @@ final class AIConnect_Mcp {
 	 * @param array $query The query's own arguments.
 	 */
 	private static function reachable( array $query ): array {
-		return $query + array(
+		// A search leaves out the products the shop leaves out of its own search. get_post reads one by its id all the
+		// same, as its page still opens by its address.
+		$search = isset( $query['s'] ) ? AIConnect_WooCommerce::search_filter() : array();
+		return $query + $search + array(
 			'post_type'           => self::public_types(),
 			'post_status'         => 'publish',
 			'has_password'        => false,

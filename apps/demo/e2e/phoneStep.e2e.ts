@@ -2,7 +2,8 @@
 // iPhone gets the AI Wallet app, another iPhone browser opens the page in the app, Firefox for
 // Android adds the wallet from Firefox Add-ons, and a web view on Android keeps the wallet's page. Chrome on
 // Android uses the TensorPass app (androidLocalConnection.e2e.ts). A row links straight there. A question that a link
-// to the page carries in its fragment comes back as a draft the visitor sends.
+// to the page carries in its fragment comes back as a draft the visitor sends, and a draft of several lines in a
+// closed popup or panel takes the height of its text once the visitor opens the module.
 
 import { devices, expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
@@ -13,6 +14,7 @@ const CHROME_IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) Apple
 const APP_LINK = 'https://tensorpass.app/open?url=';
 const ORIGIN = 'http://localhost:4615';
 const DRAFT = 'Cancel my last order';
+const LONG_DRAFT = 'A calm book\nfor tonight\nunder 20 euros';
 
 // Phones are emulated in Chromium, whatever browser the device list names.
 const phone = (device: typeof IPHONE, userAgent = device.userAgent) => ({
@@ -49,6 +51,19 @@ test.describe('Safari on an iPhone', () => {
       await expect(box).toHaveValue(DRAFT);
       expect(page.url()).toBe(`${ORIGIN}/?module=${module}`);
       await expect(page.locator('p, li, span').filter({ hasText: DRAFT })).toHaveCount(0);
+    }
+  });
+
+  // A closed module has no height to measure, so the box fits the draft when the module opens.
+  test('a draft of three lines in a closed popup or panel fits its text once the module opens', async ({ page }) => {
+    for (const module of ['popup', 'panel']) {
+      await page.goto(`/?module=${module}#aiconnect-draft=${encodeURIComponent(LONG_DRAFT)}`);
+      const box = page.locator('textarea[name=question]');
+      await expect(box).toHaveValue(LONG_DRAFT);
+      await page.locator(module === 'popup' ? '.aic-fab' : '.aic-launcher').first().click();
+      await expect(box).toBeVisible();
+      await expect.poll(() => box.evaluate((field) => field.scrollHeight - field.clientHeight)).toBeLessThanOrEqual(1);
+      expect(await box.evaluate((field) => field.clientHeight)).toBeGreaterThan(40);
     }
   });
 });

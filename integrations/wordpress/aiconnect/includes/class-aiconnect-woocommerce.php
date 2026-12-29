@@ -76,6 +76,31 @@ final class AIConnect_WooCommerce {
 		return ' A product with choices, such as a size or a color, also gives variations: the combinations the shop offers, each with its attributes, price and stock. A combination that is not listed is not offered, unless variations_total says that the product has more than the list.';
 	}
 
+	/**
+	 * The query arguments that leave out the products a shop hides from its search, those whose catalog visibility is
+	 * "Shop only" or "Hidden". WooCommerce marks them with the term exclude-from-search and leaves them out of the
+	 * site's main query alone, and the tools run queries of their own. Nothing without WooCommerce.
+	 */
+	public static function search_filter(): array {
+		$hidden = function_exists( 'wc_get_product_visibility_term_ids' )
+			? ( wc_get_product_visibility_term_ids()['exclude-from-search'] ?? 0 )
+			: 0;
+		if ( ! $hidden ) {
+			return array();
+		}
+		return array(
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query -- The query WooCommerce runs for its search.
+			'tax_query' => array(
+				array(
+					'taxonomy' => 'product_visibility',
+					'field'    => 'term_taxonomy_id',
+					'terms'    => array( $hidden ),
+					'operator' => 'NOT IN',
+				),
+			),
+		);
+	}
+
 	private static function product( WP_Post $post ): ?WC_Product {
 		$product = 'product' === $post->post_type && function_exists( 'wc_get_product' ) ? wc_get_product( $post ) : null;
 		if ( ! $product ) {

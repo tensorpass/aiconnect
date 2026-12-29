@@ -10,6 +10,7 @@
 // the same origin and no other. Where the browser blocks the popup, the page itself goes to the sign in
 // and comes back to finish it, its pending sign in kept in the tab's sessionStorage.
 
+import { againForFirstSeconds } from '../againForFirstSeconds.ts';
 import { androidBrowserOf } from '../walletRoute.ts';
 import { visitorSignals } from '../visitorBrowser.ts';
 import type { WebAccountId } from './webAccountStore.ts';
@@ -253,7 +254,32 @@ export function isSignInReturn(address: string): boolean {
   return Boolean(pendingAnswer(address, windowMark()) ?? pendingAnswer(address, redirectedSignIn()));
 }
 
-// Takes the callback's parameters out of the address bar, leaving the page where it was.
+// Takes the callback's parameters out of the address bar, leaving the page where it was. A framework's router reads
+// the address at load and may write it back once it hydrates, after the client built in the page took the sign in,
+// as Next.js does (#1329: the client dropped them 139 ms after the load, the router wrote them back at 157 ms). So the
+// page drops again, for the first seconds, the parameters it took at the values it took them, as the landing of the
+// local connection drops its fragment again; a value the site sets meanwhile, under any name, stays.
 export function cleanAddress(): void {
+  const taken = new Map([...new URL(location.href).searchParams].filter(([name]) => CALLBACK_PARAMS.includes(name)));
   history.replaceState(history.state, '', withoutCallback(location.href).toString());
+  if (taken.size > 0) {
+    againForFirstSeconds(() => dropTaken(taken));
+  }
+}
+
+// Drops the parameters still at the values the page took, and writes the address only when it held one. A page that
+// went away reads no address, which ends the watch.
+function dropTaken(taken: Map<string, string>): boolean {
+  const href = attempt(() => location.href);
+  if (href === undefined) {
+    return false;
+  }
+  const url = new URL(href);
+  const params = [...url.searchParams];
+  const kept = params.filter(([name, value]) => taken.get(name) !== value);
+  if (kept.length < params.length) {
+    url.search = new URLSearchParams(kept).toString();
+    history.replaceState(history.state, '', url.toString());
+  }
+  return true;
 }

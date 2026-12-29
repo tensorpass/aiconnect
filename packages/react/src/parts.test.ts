@@ -151,6 +151,19 @@ test('the Arabic and Hebrew words of an address stay in a <bdi>, which reads the
     /dir="ltr"[^>]*>shop\.example\/he\/<bdi>החזרות<\/bdi><\/a>/);
 });
 
+test('inline code reads left to right in an Arabic or Hebrew answer, and the number after it keeps its order', () => {
+  const draw = (text: string) => renderToStaticMarkup(createElement(parts.PartsProvider, {
+    locale: 'ar',
+    children: createElement(parts.AnswerText, { text, streaming: false, linkAllowed: NO_LINKS }),
+  }));
+  assert.match(draw('حزمة npm هي \x60@tensorpass/aiconnect-elements\x60، وثبتها.'),
+    /<p>حزمة npm هي <code dir="ltr">@tensorpass\/aiconnect-elements<\/code>، وثبتها\.<\/p>/);
+  assert.match(draw('הוסיפו \x60--save-dev\x60 וקובץ \x60.env\x60'),
+    /<code dir="ltr">--save-dev<\/code> וקובץ <code dir="ltr">\.env<\/code>/);
+  assert.match(draw('اتصل عبر \x60WhatsApp\x60 0555 12 34 56 اليوم'),
+    /<code dir="ltr">WhatsApp<\/code> <bdo dir="ltr">0555 12 34 56<\/bdo> اليوم/);
+});
+
 test('a tool still working when the visitor stopped the answer shows as stopped, not running', () => {
   const call = { id: 'c1', name: 'search', arguments: { query: 'calm reads' } };
   const turn: ChatTurn = { question: 'Which book next?', answer: '', tools: [{ call, result: null }] };
@@ -283,7 +296,7 @@ test('a link drawn in the answer shows its bold and code, not their marks', () =
     children: createElement(parts.AnswerText, { text, streaming: false, linkAllowed: () => true }),
   }));
   assert.match(page, /<a href="https:\/\/example\.com\/p"[^>]*><strong>Piranesi<\/strong><\/a>/);
-  assert.match(page, /<a href="https:\/\/example\.com\/n"[^>]*><code>npm i<\/code><\/a>/);
+  assert.match(page, /<a href="https:\/\/example\.com\/n"[^>]*><code dir="ltr">npm i<\/code><\/a>/);
   assert.doesNotMatch(page, /\*\*|\x60/);
 });
 

@@ -13,3 +13,12 @@ export async function loadPdfJs(): Promise<typeof import('pdfjs-dist')> {
   ]);
   return pdfjs;
 }
+
+// The files pdf.js asks for by their `kind`, in base64 by their names, loaded when a PDF first needs one of them. The
+// build writes both modules (pdfData.mjs).
+export async function loadPdfData(kind: string): Promise<Record<string, string>> {
+  if (kind === 'cMapUrl') {
+    return (await import('./pdfData/characterMaps.js')).default;
+  }
+  return kind === 'wasmUrl' ? (await import('./pdfData/decoders.js')).default : {};
+}

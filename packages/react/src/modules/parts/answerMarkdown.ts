@@ -35,7 +35,8 @@ export interface ListItem {
 export type AnswerBlock =
   // A paragraph or a heading names its direction where its first letter does not give it (nameMixedDirection).
   | { kind: 'paragraph'; runs: InlineRun[]; dir?: Direction }
-  | { kind: 'heading'; runs: InlineRun[]; dir?: Direction }
+  // A heading keeps its Markdown level, 1 for `#` or a line of `=` under it, 2 for `##` or a line of `-`.
+  | { kind: 'heading'; level: number; runs: InlineRun[]; dir?: Direction }
   // A list's direction is that of the text above it, or of its own first letter (listDirection).
   | { kind: 'list'; ordered: boolean; start?: number; items: ListItem[]; dir?: 'rtl' | 'ltr' }
   | { kind: 'code'; language: string; text: string }
@@ -51,7 +52,7 @@ export type AnswerBlock =
 // The `s` flag lets a heading's words and a fence's info hold a lone `\r` or a line separator: without it `(.*)$`
 // failed on one at the end of a line and tried again from every split of the spaces or marks before it, 90 ms on a
 // line of 16,000 of them.
-const HEADING = /^\s*#{1,6}\s+(.*)$/s;
+const HEADING = /^\s*(#{1,6})\s+(.*)$/s;
 // A divider, as CommonMark reads one (a thematic break): three or more of the same mark, with spaces between
 // them or not, indented by three spaces at most. It is read before a list item, since `* * *` and `- - -`
 // start as bullets.
@@ -97,7 +98,7 @@ function addLine(state: LinesState, line: string, above: string): void {
   const last = blocks.at(-1);
   const inParagraph = last?.kind === 'paragraph' && !afterBlank;
   if (inParagraph && UNDERLINE.test(line)) {
-    blocks[blocks.length - 1] = { kind: 'heading', runs: last.runs };
+    blocks[blocks.length - 1] = { kind: 'heading', level: line.trimStart().startsWith('=') ? 1 : 2, runs: last.runs };
     return;
   }
   if (RULE.test(line)) {
@@ -111,7 +112,7 @@ function addLine(state: LinesState, line: string, above: string): void {
   }
   const heading = HEADING.exec(line);
   if (heading) {
-    blocks.push({ kind: 'heading', runs: inlineRuns(withoutClosingHashes(heading[1])) });
+    blocks.push({ kind: 'heading', level: heading[1].length, runs: inlineRuns(withoutClosingHashes(heading[2])) });
     return;
   }
   const open = addItemLine(blocks, state.open, { text: line, above, afterBlank });
@@ -321,7 +322,7 @@ function addUnderItem(state: LinesState, home: BlockHome, at: number): number {
   }
   const heading = taken === 0 ? HEADING.exec(first) : null;
   if (heading) {
-    inner.push({ kind: 'heading', runs: inlineRuns(withoutClosingHashes(heading[1])) });
+    inner.push({ kind: 'heading', level: heading[1].length, runs: inlineRuns(withoutClosingHashes(heading[2])) });
     taken = 1;
   }
   if (inner.length > count) {
