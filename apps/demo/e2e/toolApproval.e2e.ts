@@ -36,6 +36,17 @@ async function ask(page: Page, label: string, question: string) {
   await page.keyboard.press('Enter');
 }
 
+// The text boxes of the approved call's line in Chrome's accessibility tree, joined.
+async function approvedLine(page: Page) {
+  const session = await page.context().newCDPSession(page);
+  const { root } = await session.send('DOM.getDocument');
+  const { nodeId } = await session.send('DOM.querySelector', {
+    nodeId: root.nodeId, selector: '.aic-tool:has(.aic-tool-approved)',
+  });
+  const { nodes } = await session.send('Accessibility.queryAXTree', { nodeId, role: 'InlineTextBox' });
+  return nodes.map((node) => node.name?.value).join('');
+}
+
 test('Ask: a read only search runs with no card, an approved order runs once, a declined one runs nothing', async ({
   page, context,
 }) => {
@@ -65,6 +76,7 @@ test('Ask: a read only search runs with no card, an approved order runs once, a 
   await card.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.locator('.aic-answer').last()).toContainText('Your order 1 is placed.');
   await expect(page.locator('.aic-tool-approved')).toHaveText('Approved');
+  expect(await approvedLine(page)).toBe('Order a book\ntitle Piranesi\nApproved\ndone');
   expect(model.toolResult('o1')).toMatch(/"order":1,"title":"Piranesi","copies":1/);
 
   await ask(page, 'Ask a question', 'Order Gilead too');

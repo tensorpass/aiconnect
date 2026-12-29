@@ -190,7 +190,7 @@ test('a declined call and an expired one keep a line, and an approved call says 
   assert.match(drawn({ approval: { status: 'expired' } }, { live: false }), /Not answered in time/);
   const approved = drawn({ approval: { status: 'approved' }, result: 'order 42' }, { live: false });
   assert.match(approved, /class="aic-tool" data-status="done"/);
-  assert.match(approved, /<span class="aic-tool-approved">Approved<\/span>/);
+  assert.match(approved, /<span class="aic-tool-approved">Approved<br\/><\/span>/);
 });
 
 test('a tool the site hides and names nowhere shows its card under a generic name', () => {
