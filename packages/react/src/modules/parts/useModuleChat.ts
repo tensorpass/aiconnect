@@ -215,7 +215,8 @@ export function useModuleChat(options: ModuleChatOptions) {
   const toolSource = useMemo(() => tools ?? (mcp ? mcpTools(mcp) : undefined), [tools, mcp]);
   const keptAs = useConversationKey(variant, system);
   const { chat, continueTurn } = useChatKeptUnder(
-    { system, tools: toolSource, guards, toolImages, approval, visitor }, keptAs,
+    // AnswerText draws a link only where `linkAllowed` says so, and no image and no HTML of an answer.
+    { system, tools: toolSource, guards, foreignAddresses: 'text', toolImages, approval, visitor }, keptAs,
   );
   const starts = useSignInStarts();
   const { pendingQuestion, ask: askNow, forget } = usePendingQuestion(chat.send, starts);

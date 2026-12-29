@@ -26,8 +26,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { RefObject, SetStateAction } from 'react';
 import { answeringState, createApprovalMemory, createChatGuard } from '@tensorpass/aiconnect';
 import type {
-  ApprovalAnswer, ApprovalMemory, ApprovalSetting, ChatGuard, ChatMessage, ConnectionState, GuardPolicy, ToolCall,
-  ToolSource,
+  ApprovalAnswer, ApprovalMemory, ApprovalSetting, ChatGuard, ChatMessage, ConnectionState, ForeignAddresses,
+  GuardPolicy, ToolCall, ToolSource,
 } from '@tensorpass/aiconnect';
 import { UNKNOWN_READS } from '@tensorpass/aiconnect/attachments';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
@@ -98,6 +98,10 @@ export interface UseAiChatOptions {
   // The site's own values for the guards every conversation runs under, read at the conversation's first
   // question.
   guards?: GuardPolicy;
+  // What an answer does on a link or an email address from outside the conversation, on an image and on HTML. It stops
+  // unless this is `text`, which is for an interface that draws a link only where `linkAllowed` says so, and no image
+  // and no HTML.
+  foreignAddresses?: ForeignAddresses;
   // Whether the images the site's tools return reach a model that reads them; on unless `false`. The guards read
   // text only, so a site whose tools return images it does not control turns them off.
   toolImages?: boolean;
@@ -166,11 +170,11 @@ type ChatState = ReturnType<typeof useChatState>;
 function useRunContext(options: UseAiChatOptions, chat: ChatState, left: RefObject<boolean>,
   { keep, conversationId }: { keep: () => void; conversationId: () => string | undefined }) {
   const { client, locale, moduleMessages, failureMessages } = useAiConnect();
-  const { tools, guards, toolImages = true, approval } = options;
+  const { tools, guards, foreignAddresses, toolImages = true, approval } = options;
   const { transcriptRef, turnStartsRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef } = chat;
   const { setGuard, setTurns, setFailure, setBusy, latestTurnsRef } = chat;
   return useCallback(function contextOf(connection: SendContext['connection']): SendContext {
-    activeGuardRef.current ??= createChatGuard(guards);
+    activeGuardRef.current ??= createChatGuard(guards, { foreignAddresses });
     setGuard(activeGuardRef.current);
     // A call blocked in this conversation runs only in it: once the chat started again, as New chat or the end of the
     // sign in that answered does, an interface that still holds the card's `allowAnyway` runs nothing.
@@ -189,9 +193,9 @@ function useRunContext(options: UseAiChatOptions, chat: ChatState, left: RefObje
       transcript: transcriptRef, turns: latestTurnsRef, turnStarts: turnStartsRef, keep, restarts: restartsRef,
       running: runningRef, setTurns, setFailure, setBusy, copy: moduleMessages, locale,
       failures: { client, messages: failureMessages }, ...(conversation && { conversationId: conversation }) };
-  }, [client, locale, tools, guards, toolImages, approval, moduleMessages, failureMessages, left, keep, conversationId,
-    transcriptRef, latestTurnsRef, turnStartsRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef, setGuard,
-    setTurns, setFailure, setBusy]);
+  }, [client, locale, tools, guards, foreignAddresses, toolImages, approval, moduleMessages, failureMessages, left, keep,
+    conversationId, transcriptRef, latestTurnsRef, turnStartsRef, restartsRef, runningRef, activeGuardRef,
+    approvalMemoryRef, setGuard, setTurns, setFailure, setBusy]);
 }
 
 // The runs a chat starts on the connection of that moment, unless the chat left the page: a question, and the last
@@ -322,7 +326,7 @@ export function useChatKeptUnder(options: UseAiChatOptions, key: string | null) 
   const stop = useCallback(() => runningRef.current?.controller.abort(), [runningRef]);
   const left = useLeftPage(useCallback(() => runningRef.current?.controller.abort(PAGE_LEFT), [runningRef]));
   const { restored, forget, keep, conversationId } = useKeptConversation({ key, client, system, guards,
-    visitor, transcript: transcriptRef,
+    foreignAddresses: options.foreignAddresses, visitor, transcript: transcriptRef,
     turnStarts: turnStartsRef, resumes: options.tools?.resume !== undefined, activeGuard: activeGuardRef, setGuard,
     setTurns, running: { turns, busy, latestTurns: latestTurnsRef, answer: runningRef } });
   const contextOf = useRunContext(options, chat, left, { keep, conversationId });
