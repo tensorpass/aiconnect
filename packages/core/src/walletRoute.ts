@@ -23,9 +23,7 @@ export type WalletRoute =
   // the wallet. On an iPad presenting as a Mac, `appBrowserUrl` also opens the page in the app's browser, since
   // Firefox there sends Safari's user agent and cannot run the extension.
   | { kind: 'iphoneSafari'; appUrl: string; appBrowserUrl?: string }
-  // Any other iPhone browser opens the page again in Safari when iOS has the scheme, or in the app's browser. The
-  // web view of an app, such as Instagram's in-app browser, gets the app's link alone, since the Safari link does
-  // nothing there.
+  // Any other iPhone browser opens the page again in Safari when iOS has the scheme, or in the app's browser.
   | { kind: 'iphoneBrowser'; safariUrl: string | null; appUrl: string };
 
 const APP_LINK = 'https://tensorpass.app/open';
@@ -145,9 +143,7 @@ export function walletRouteOf(signals: BrowserSignals, pageUrl: string): WalletR
       ...(MAC.test(signals.userAgent) ? { appBrowserUrl: walletAppLink(pageUrl) } : {}),
     };
   }
-  // Inside Instagram's in-app browser on an iPhone 15 Pro with iOS 27.2.1, on 25 December 2026, both `x-safari-https://`
-  // links did nothing and the TensorPass link opened the app on the page (#802).
-  const safariUrl = ios.version >= SAFARI_SCHEME_SINCE && !ios.webView ? safariLink(pageUrl) : null;
+  const safariUrl = ios.version >= SAFARI_SCHEME_SINCE ? safariLink(pageUrl) : null;
   return { kind: 'iphoneBrowser', safariUrl, appUrl: walletAppLink(pageUrl) };
 }
 
