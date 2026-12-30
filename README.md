@@ -857,6 +857,14 @@ A site that bundles the npm packages, such as a React site, bundles the MCP clie
 globalThis.__zod_globalConfig = { jitless: true };
 ```
 
+The Web Components and the loader add their stylesheets as `<style>` elements, so a page that loads them allows inline styles. Both packages draw the providers' marks as `data:` images, so every page allows them:
+
+```text
+style-src 'self' 'unsafe-inline'; img-src 'self' data:
+```
+
+A React site takes its styles from `styles.css` and needs only `img-src 'self' data:`.
+
 Since 0.1.21, `@tensorpass/aiconnect/local-connection` exports those ports as `LOCAL_PORTS` and the matching sources as `LOCAL_CONNECT_SOURCES`. The module holds no browser code, so `next.config.ts`, a `.mjs` config or a server middleware imports it:
 
 ```ts
