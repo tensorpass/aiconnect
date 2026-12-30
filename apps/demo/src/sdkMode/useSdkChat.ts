@@ -1,8 +1,9 @@
 // A conversation run by one of the AI SDKs, answered through the wallet. Each question is a run of
 // the chosen SDK's own tool loop; the turns show the streamed answer and the tool calls as they
-// happen, in the shape of `useAiChat`'s turns. Stop aborts the SDK, which stops the wallet's answer.
+// happen, in the shape of `useAiChat`'s turns. Stop aborts the SDK, which stops the wallet's answer,
+// and so does the chat leaving the page.
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import type { ToolCall } from '@tensorpass/aiconnect';
 import { useAiConnect } from '@tensorpass/aiconnect-react';
@@ -54,6 +55,9 @@ export function useSdkChat(runner: SdkRunner, system: string) {
   }, [client, runner, system]);
 
   const stop = useCallback(() => abort.current?.abort(), []);
+  // A run that outlived its chat would go on answering on the visitor's account, and run the shop's tools, for turns
+  // no one sees or can stop.
+  useEffect(() => stop, [stop]);
 
   return { turns, send, stop, busy, error, connected: state.status === 'connected' };
 }
