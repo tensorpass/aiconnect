@@ -1,6 +1,8 @@
 // An Arabic or Hebrew answer whose sentences open with a Latin name, such as a book's title, reads right to left: the
 // name stands at the right, where the sentence begins, in a heading, a paragraph and a list item alike, and the
-// numbers of a list under such a heading keep to the right.
+// numbers of a list under such a heading keep to the right. The visitor's question that opens that way reads right to
+// left too.
+// Inline code in such an answer reads left to right, its `@`, `--` or dot at the end where it is written.
 
 import { expect, test } from '@playwright/test';
 import type { Locator } from '@playwright/test';
@@ -37,10 +39,37 @@ for (const [lang, { answer }] of Object.entries(ANSWERS)) {
     await page.keyboard.press('Enter');
     const shown = page.locator('.aic-answer');
     await expect(shown.locator('li')).toHaveCount(1);
-    for (const text of await shown.locator('p, bdi').all()) {
+    for (const text of await shown.locator('p, .aic-answer-heading, bdi').all()) {
       expect(await beginsAtRight(text), await text.textContent() ?? '').toBeGreaterThan(0);
     }
     await expect(shown.locator('ol')).toHaveCSS('direction', 'rtl');
+  });
+}
+
+// The visitor's question that opens with a Latin name begins at the right, in an English module and in an Arabic one.
+// Its words follow the hidden label a screen reader says first, so they are the last text of the bubble.
+for (const lang of ['en', 'ar']) {
+  test(`${lang}: an Arabic question that opens with a Latin name begins at the right`, async ({ page, context }) => {
+    await playGateway(context, { active: true, answer: 'نعم.' });
+    await signedIn(page);
+    await page.goto(`/?module=inline&lang=${lang}&siteKey=${SITE_KEY}`);
+    await page.locator('.aic-field-input').fill('AI Wallet ما هو وكيف أثبته؟');
+    await page.keyboard.press('Enter');
+    const question = page.locator('.aic-question');
+    await expect(question).toHaveAttribute('dir', 'rtl');
+    await expect(page.locator('.aic-answer')).toHaveText('نعم.');
+    await expect(question).toBeVisible();
+    // The words are measured again until the bubble is laid out: an earlier reading found both letters at one place.
+    await expect.poll(() => question.evaluate((element) => {
+      const node = element.lastChild!;
+      const at = (index: number) => {
+        const range = document.createRange();
+        range.setStart(node, index);
+        range.setEnd(node, index + 1);
+        return range.getBoundingClientRect().left;
+      };
+      return at(0) - at(node.textContent!.length - 1);
+    })).toBeGreaterThan(0);
   });
 }
 
@@ -70,4 +99,19 @@ test('lines of one paragraph in two languages each begin at their own side', asy
   });
   expect(hello).toBeGreaterThan(0);
   expect(arabic).toBeLessThan(0);
+});
+
+// The first character of each inline code stands at its left, as it is written.
+test('ar: inline code keeps its @, its -- and its dot at the left', async ({ page, context }) => {
+  const answer = 'حزمة npm هي `@tensorpass/aiconnect-elements`، ثبتها مع `--save-dev` واكتب المفتاح في `.env`.';
+  await playGateway(context, { active: true, answer });
+  await signedIn(page);
+  await page.goto(`/?module=inline&lang=ar&siteKey=${SITE_KEY}`);
+  await page.locator('.aic-field-input').fill('?');
+  await page.keyboard.press('Enter');
+  const code = page.locator('.aic-answer code');
+  await expect(code).toHaveText(['@tensorpass/aiconnect-elements', '--save-dev', '.env']);
+  for (const text of await code.all()) {
+    expect(await beginsAtRight(text), await text.textContent() ?? '').toBeLessThan(0);
+  }
 });

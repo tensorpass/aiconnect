@@ -174,6 +174,50 @@ test('a TensorPass sign in the visitor declines says so in the connect window', 
   await expect(dialog.getByRole('button', { name: 'Continue with OpenRouter' })).toBeVisible();
 });
 
+// OpenRouter's Deny as #1956 recorded it on 28 December 2026: the window comes back to the callback address with no
+// parameter at all, since OpenRouter returns no state and no error for a refusal. No real Deny was pressed here.
+test('an OpenRouter sign in the visitor denies closes its window and says so in the connect window', async ({
+  page, context,
+}) => {
+  await context.route('https://openrouter.ai/auth**', async (route) => {
+    const back = new URL(new URL(route.request().url()).searchParams.get('callback_url')!);
+    back.search = '';
+    await route.fulfill({ contentType: 'text/html', body: signInPage(back.toString()) });
+  });
+  await page.goto('/');
+  const { dialog, popup } = await signIn(page, 'OpenRouter', ['OpenRouter']);
+  await expect.poll(() => popup.isClosed(), { message: 'the sign in window closes' }).toBe(true);
+  await expect(dialog.getByRole('alert')).toHaveText('You cancelled the sign in to OpenRouter.');
+  await expect(dialog.getByRole('button', { name: 'Continue with OpenRouter' })).toBeVisible();
+});
+
+// The visitor clicks the page behind OpenRouter's sign in window, which stays on its page meanwhile (#1875).
+test('the waiting step starts the sign in again in a new window for a visitor who lost the first one', async ({
+  page, context,
+}) => {
+  const played: Played = { signIns: [], chats: [] };
+  await context.route('https://openrouter.ai/auth**', (route) => {
+    played.signIns.push(new URL(route.request().url()));
+    return route.fulfill({
+      contentType: 'text/html', body: '<!doctype html><title>OpenRouter</title><p>Sign in to OpenRouter</p>',
+    });
+  });
+  await page.goto('/');
+  const { dialog, popup } = await signIn(page, 'OpenRouter', ['OpenRouter']);
+  await expect.poll(() => played.signIns.length).toBe(1);
+  await page.bringToFront();
+  const step = dialog.locator('.aic-web-step');
+  await expect(step.getByRole('button')).toHaveText(['Continue with OpenRouter', 'Cancel']);
+  await step.getByRole('button', { name: 'Continue with OpenRouter' }).click();
+  await expect.poll(() => played.signIns.length).toBe(2);
+  await expect(step).toContainText('Continue in the OpenRouter window');
+  // The new sign in carries a state of its own, and the window of the first one is closed or now shows the second.
+  expect(played.signIns[1].searchParams.get('state')).not.toBe(played.signIns[0].searchParams.get('state'));
+  await step.getByRole('button', { name: 'Cancel' }).click();
+  await expect.poll(() => context.pages().filter((open) => open !== page && !open.isClosed()).length).toBe(0);
+  expect(popup.isClosed()).toBe(true);
+});
+
 test('a module offers the same accounts, in the page\'s language', async ({ page }) => {
   await page.goto(`/?module=inline&lang=fr&siteKey=${SITE_KEY}`);
   await expect(page.getByRole('button', { name: 'Continuer avec TensorPass' })).toBeVisible();

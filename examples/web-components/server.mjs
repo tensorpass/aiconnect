@@ -13,7 +13,9 @@ import { BOOK_TOOLS, SEARCH_BOOKS, searchBooks } from './catalog.mjs';
 import { prepareMcp } from './cors.mjs';
 import { serveDiscovery } from './discovery.mjs';
 
-const PORT = 7107;
+// Cloud Run, Heroku, Railway and similar hosts pass the port they route to in PORT. Without it the server listens on
+// 7107, the port the README and StackBlitz use, and Node refuses a port above 65535 with a RangeError.
+const PORT = Number(process.env.PORT) || 7107;
 // The sites that may call this server from another origin, separated by commas, or *. Empty while the page and the
 // server share one origin.
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN ?? '';

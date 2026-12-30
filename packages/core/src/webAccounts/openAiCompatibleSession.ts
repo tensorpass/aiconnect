@@ -1,10 +1,10 @@
 // The chat session of a web account: the site's page calls the account's chat completions endpoint
 // itself, with the visitor's credential, and streams the answer to the conversation loop in the same
 // events the wallet sends. The account names who answers before the first text or the result, a refused
-// call becomes a `WalletRequestError` with the provider's status, its own message for the site's developer
-// and the code the site words for the visitor (failures.ts), and a call refused with 401 renews the
-// credential once where the account can, then signs the visitor out of the credential it refused. A provider that
-// sends no byte for 5 minutes ends the call (providerSilence.ts).
+// call becomes a `WalletRequestError` with the provider's status, its own message for the site's developer,
+// the code the site words for the visitor (failures.ts) and the wait its `Retry-After` names, and a call refused
+// with 401 renews the credential once where the account can, then signs the visitor out of the credential it
+// refused. A provider that sends no byte for 5 minutes ends the call (providerSilence.ts).
 
 import { refusalCodeOf } from '../failures.ts';
 import { untilStopped } from '../untilStopped.ts';
@@ -79,8 +79,23 @@ function providerCodeOf(detail: ProviderError | undefined, status: number): stri
   return detail && isTooLong(detail, status) ? TOO_LONG : undefined;
 }
 
-// The message OpenRouter and the plan gateway both put in `error.message`, or the start of the body, and
-// the code of `providerCodeOf`, by which the chat tells a plan without a subscription from other refusals.
+// The longest wait of a refusal's `Retry-After` that the error keeps. The OpenAI SDK and the Vercel AI SDK follow a
+// wait of up to 60 seconds and their own backoff after a longer one, while the Anthropic SDK follows any wait and
+// would hold the page for it.
+const LONGEST_RETRY_AFTER_S = 60;
+
+// The whole seconds a refusal's `Retry-After` asks the page to wait, written as seconds or as an HTTP date, as
+// OpenRouter sends it on a 429 when waiting helps. None when the header is missing or unreadable, or when its wait is
+// over or longer than 60 seconds.
+function retryAfterOf(response: Response): number | undefined {
+  const header = response.headers.get('retry-after')?.trim() ?? '';
+  const seconds = /^\d+(\.\d+)?$/.test(header) ? Number(header) : (Date.parse(header) - Date.now()) / 1000;
+  return seconds > 0 && seconds <= LONGEST_RETRY_AFTER_S ? Math.ceil(seconds) : undefined;
+}
+
+// The message OpenRouter and the plan gateway both put in `error.message`, or the start of the body, the
+// code of `providerCodeOf`, by which the chat tells a plan without a subscription from other refusals, and the wait of
+// `retryAfterOf`.
 async function refusalOf(config: WebSessionConfig, response: Response): Promise<WalletRequestError> {
   const status = response.status;
   // The whole body is parsed: a JSON refusal cut first stops parsing, and its message and code are lost.
@@ -96,9 +111,11 @@ async function refusalOf(config: WebSessionConfig, response: Response): Promise<
   } catch {
     // The body is not JSON; its start stands as the message.
   }
-  return new WalletRequestError(
+  const refusal = new WalletRequestError(
     `${config.providerName}: ${message || `HTTP ${status}`}`, status, undefined, refusalCodeOf(status, code),
   );
+  const retryAfter = retryAfterOf(response);
+  return retryAfter === undefined ? refusal : Object.assign(refusal, { retryAfter });
 }
 
 // The status of a provider the page could not reach.
@@ -200,10 +217,18 @@ async function answered(call: ChatCall): Promise<Response> {
   return response;
 }
 
-// A provider that fails after the stream opened sends an event with `error` in place of a chunk. Once text
-// arrived, the answer was cut in the middle.
+// The failure an event tells: an `error` at its top, an `error` in its choice, or the finish reason `error` alone, as
+// OpenRouter ends the answer of a provider that failed (https://openrouter.ai/docs/api/reference/overview).
+function failureOf(event: Record<string, unknown>): ProviderError | undefined {
+  const choice = (event as Chunk).choices?.[0];
+  const told = event.error ?? choice?.error;
+  return (told as ProviderError | undefined) ?? (choice?.finish_reason === 'error' ? {} : undefined);
+}
+
+// A provider that fails after the stream opened sends an event that tells the failure. Once text arrived, the answer
+// was cut in the middle.
 function throwStreamError(config: WebSessionConfig, event: Record<string, unknown>, started: boolean): void {
-  const failure = event.error as ProviderError | undefined;
+  const failure = failureOf(event);
   if (failure) {
     const message = typeof failure.message === 'string' ? failure.message : 'the answer stopped';
     const status = typeof failure.code === 'number' ? failure.code : UNREACHABLE_STATUS;
@@ -253,12 +278,13 @@ async function streamedAnswer(
   try {
     let next = await events.next();
     for (; !next.done; next = await events.next()) {
-      throwStreamError(config, next.value, started);
       const text = answer.add(next.value as Chunk);
       if (text) {
         start();
         request.onText?.(text);
       }
+      // After the text, since the event that tells the failure may carry the last words of the answer.
+      throwStreamError(config, next.value, started);
     }
     if (!next.value && !answer.hasFinishReason()) {
       throw brokenStream(config, new Error(NO_FINISH_SIGNAL), started);

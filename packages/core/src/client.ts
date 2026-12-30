@@ -193,6 +193,8 @@ export class AiConnect {
   private walletMissing = false;
   // The state the wallet made, once it answered: `sourceState` reads it with the web accounts' state.
   private walletState: ConnectionState | null = null;
+  // The connect requests the wallet has not answered yet.
+  private openConnects = 0;
   // The question `carryQuestion` keeps, and the listeners of `onCarriedQuestion` until the client reads the
   // question a hand over carried.
   private carried = '';
@@ -295,11 +297,18 @@ export class AiConnect {
     // Connecting the wallet picks it: once the site is connected, the wallet answers.
     this.web.choose(false);
     this.setWalletState({ status: 'connecting' });
+    this.openConnects += 1;
     try {
       const params = provider ? { ...this.linkParams, provider } : this.linkParams;
       this.apply(wallet, (await wallet.request('connect', params)) as WalletLink);
     } catch (error) {
-      this.setWalletState(connectError(error));
+      // The visitor can ask again while a request is open, so a refusal counts only when no other request is open
+      // and none has connected the site.
+      if (this.openConnects === 1 && this.walletState?.status !== 'connected') {
+        this.setWalletState(connectError(error));
+      }
+    } finally {
+      this.openConnects -= 1;
     }
   }
 
@@ -380,7 +389,15 @@ export class AiConnect {
 
   private adopt(wallet: WalletProvider): WalletProvider {
     this.foundWallet = wallet;
-    wallet.onLink((link) => this.apply(wallet, link));
+    wallet.onLink((link) => {
+      // A wallet the visitor is still setting up says the site is not connected yet, while the connect it is
+      // about to answer is still open. That notice must not take the connect window back to the disconnected
+      // step: the connect's own answer, a decline or a closed wallet window ends the wait.
+      if (!link.connected && this.walletState?.status === 'connecting') {
+        return;
+      }
+      this.apply(wallet, link);
+    });
     return wallet;
   }
 

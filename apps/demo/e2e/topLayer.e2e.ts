@@ -108,7 +108,14 @@ test('the panel, the popup and the page play their opening animation as they ent
     await page.goto(`/?module=${module}`);
     await page.locator(layer).evaluate((node) => {
       const started: string[] = [];
-      node.addEventListener('animationstart', (event) => started.push((event as AnimationEvent).animationName));
+
+      node.addEventListener('animationstart', (event) => {
+        // Descendants have their own animations, which bubble to the layer.
+        if (event.target === node) {
+          started.push((event as AnimationEvent).animationName);
+        }
+      });
+
       Object.assign(window, { started });
     });
     await page.locator(opener).click();

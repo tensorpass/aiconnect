@@ -58,6 +58,8 @@ export interface RunApprovalOptions {
   callShown: () => void;
   // Keeps a blocked call's block in the conversation with the classifier's reason, so Allow anyway continues it.
   keepBlock: (call: ToolCall, reason: string) => void;
+  // Keeps a call handed to a second person in the conversation with the person it waits for, whatever ends the run.
+  keepRequest: (call: ToolCall, approver: string) => void;
 }
 
 // The title a card shows for the tool. A title that is empty or holds only spaces names no action, so the card names
@@ -119,7 +121,7 @@ function settledFrom(approval: ToolApproval | undefined): Partial<ToolApproval> 
 
 // The approval of one question's run. The answer of a card resolves once, and a card the run no longer waits for, as
 // after Stop, takes no answer.
-export function runApproval({ setting, memory, guard, updateTurn, allowAnyway, callShown, keepBlock }:
+export function runApproval({ setting, memory, guard, updateTurn, allowAnyway, callShown, keepBlock, keepRequest }:
   RunApprovalOptions): ConversationApproval {
   return {
     policy: approvalPolicyOf(setting),
@@ -136,6 +138,9 @@ export function runApproval({ setting, memory, guard, updateTurn, allowAnyway, c
       // The gate gives the reason of every block, which the model reads in the block.
       if (status === 'blocked' && reason !== undefined) {
         keepBlock(call, reason);
+      }
+      if (status === 'cosigning' && ticket) {
+        keepRequest(call, ticket.approver);
       }
       updateTurn((turn) => withActivity(turn, call, (activity) => ({
         ...activity,

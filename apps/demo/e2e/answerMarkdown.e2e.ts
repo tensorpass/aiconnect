@@ -1,8 +1,9 @@
-// The answer's light Markdown in a live browser: a heading without its closing hashes, a numbered recipe whose
-// explanation lines stay inside their step, a `<br>` that breaks a cell's line, bold words that hold italic ones,
-// escapes shown without their backslash, autolinks shown without their brackets, and the steps written under a step
-// drawn inside it. While the answer streams, bold words whose italic ones have not closed show no italics, and an item
-// moves under the item above it once its indentation arrives.
+// The answer's light Markdown in a live browser: a heading without its closing hashes, which keeps its look under a
+// site's own styles for h1 to h6, a numbered recipe whose explanation lines stay inside their step, a `<br>` that
+// breaks a cell's line, bold words that hold italic ones, escapes shown without their backslash, autolinks shown
+// without their brackets, and the steps written under a step drawn inside it. While the answer streams, bold words
+// whose italic ones have not closed show no italics, and an item moves under the item above it once its indentation
+// arrives.
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -107,6 +108,43 @@ test('headings, recipe steps, cell breaks, nested emphasis, escapes and autolink
   await expect(links.locator('a').first()).toHaveAttribute('href', 'http://localhost:4615/books/piranesi');
 });
 
+// In the React modules the answer is part of the page, so a site's own rules for h1 to h6 reach its headings.
+const SITE_HEADINGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
+const SITE_HEADING_STYLES = [
+  `${SITE_HEADINGS.join(', ')} { margin: 30px 0; padding: 12px; border-bottom: 3px solid red; background: yellow;`,
+  '  box-shadow: 0 0 4px red; font: italic 300 32px/2 serif; color: red; text-transform: uppercase;',
+  '  letter-spacing: 0.12em; text-align: center; text-decoration: underline; }',
+  `${SITE_HEADINGS.map((tag) => `${tag}::before`).join(', ')} { content: "# "; }`,
+  `${SITE_HEADINGS.map((tag) => `${tag}::after`).join(', ')} { content: " §"; }`,
+].join('\n');
+
+test('a site\'s own styles for h1 to h6 leave the answer\'s headings as the answer draws them', async ({ page }) => {
+  await stubWallet(page, '# Shipping\n\n## Returns\n\n### Refunds\n\nOrders ship in 3 days.');
+  await page.goto('/?module=inline');
+  await page.addStyleTag({ content: SITE_HEADING_STYLES });
+  await ask(page, 'How do you ship?');
+
+  const text = page.locator('.aic-answer');
+  await expect(text.getByRole('heading', { level: 3, name: 'Shipping' })).toBeVisible();
+  await expect(text.getByRole('heading', { level: 3, name: 'Returns' })).toBeVisible();
+  await expect(text.getByRole('heading', { level: 4, name: 'Refunds' })).toBeVisible();
+  const look = (element: Element) => {
+    const style = getComputedStyle(element);
+    return {
+      font: [style.fontStyle, style.fontSize, style.lineHeight, style.fontFamily].join(' '),
+      text: [style.textTransform, style.letterSpacing, style.textAlign, style.textDecorationLine].join(' '),
+      box: [style.paddingTop, style.marginBottom, style.borderBottomWidth, style.backgroundColor, style.boxShadow]
+        .join(' '),
+      marks: [getComputedStyle(element, '::before').content, getComputedStyle(element, '::after').content].join(' '),
+    };
+  };
+  const paragraph = await text.locator('p').evaluate(look);
+  for (const heading of await text.locator('.aic-answer-heading').all()) {
+    expect(await heading.evaluate(look)).toEqual({ ...paragraph, marks: 'none none' });
+    await expect(heading).toHaveCSS('font-weight', '800');
+  }
+});
+
 test('Arabic questions, headings and paragraphs align right, while Latin text stays left', async ({ page }) => {
   await stubWallet(page, [
     '# العنوان الأول', '**عنوان بخط عريض**', 'هذه فقرة بالعربية.', '- نقطة', '1. خطوة', 'English.', 'En français.',
@@ -116,7 +154,7 @@ test('Arabic questions, headings and paragraphs align right, while Latin text st
   await page.addStyleTag({ content: 'li { text-align: left; }' });
   await ask(page, 'ما هي الخطوات اللازمة لإعداد هذه الوصفة في المنزل؟\nشكرا');
 
-  const blocks = page.locator('.aic-question, .aic-answer p, .aic-answer li');
+  const blocks = page.locator('.aic-question, .aic-answer p, .aic-answer-heading, .aic-answer li');
   await expect(blocks.last()).toHaveText('En français.');
   // Measure the last line's words, not the direction inherited from the module: unicode-bidi can draw them the
   // other way. The question's box fits its longest line, so only its short last line shows a side.

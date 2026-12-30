@@ -1,11 +1,12 @@
-// A PDF for a model that does not read PDFs: pdf.js reads it in the page, its text goes as a text file
-// under the PDF's name, and each page without text, such as a scan, goes as an image when the model reads
-// images, as does a scan with a line of text over it. pdf.js loads only when such a PDF is sent (pdfModule.ts).
+// A PDF for a model that does not read PDFs: pdf.js reads it in the page, its text and the values saved in its form
+// fields go as a text file under the PDF's name, and each page without text, such as a scan, goes as an image when the
+// model reads images, as does a scan with a line of text over it. pdf.js loads only when such a PDF is sent
+// (pdfModule.ts).
 
 import { encodeBase64Text } from '../chatContent.ts';
 import type { ContentPart, ImagePart } from '../types.ts';
 import { blobDataUrl, encodedImage, IMAGE_LONG_SIDE } from './imagePrep.ts';
-import { loadPdfJs } from './pdfModule.ts';
+import { loadPdfData, loadPdfJs } from './pdfModule.ts';
 
 // The pages read from one PDF, and the scanned pages sent as images.
 const MAX_PAGES = 200;
@@ -24,9 +25,34 @@ type PdfLoading = ReturnType<typeof import('pdfjs-dist').getDocument>;
 type PdfDocument = Awaited<PdfLoading['promise']>;
 type PdfPage = Awaited<ReturnType<PdfDocument['getPage']>>;
 
-async function loadPdf(bytes: ArrayBuffer): Promise<PdfLoading> {
-  const pdfjs = await loadPdfJs();
-  return pdfjs.getDocument({ data: new Uint8Array(bytes) });
+// Gives pdf.js the decoders of fax, JBIG2 and JPEG 2000 images and the character maps of fonts a PDF does not hold.
+// Without them it draws such a scan, or such a Chinese or Japanese page, as a white page. A font it finds no file for
+// is drawn with one of the system's. A decoder that cannot run, as where a Content-Security-Policy refuses
+// WebAssembly, is noted in `missingDecoders`.
+const pdfData = (missingDecoders: Set<string>) => class {
+  async fetch({ kind, filename }: { kind: string; filename: string }): Promise<Uint8Array> {
+    try {
+      const data = (await loadPdfData(kind))[filename];
+      if (!data) {
+        throw new Error(`No ${filename} for pdf.js.`);
+      }
+      const bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
+      if (kind === 'wasmUrl') {
+        await WebAssembly.compile(bytes);
+      }
+      return bytes;
+    } catch (error) {
+      if (kind === 'wasmUrl') {
+        missingDecoders.add(filename);
+      }
+      throw error;
+    }
+  }
+};
+
+async function loadPdf(file: Blob, missingDecoders: Set<string>): Promise<PdfLoading> {
+  const [pdfjs, bytes] = await Promise.all([loadPdfJs(), file.arrayBuffer()]);
+  return pdfjs.getDocument({ data: new Uint8Array(bytes), BinaryDataFactory: pdfData(missingDecoders) });
 }
 
 async function pageText(page: PdfPage): Promise<string> {
@@ -35,6 +61,43 @@ async function pageText(page: PdfPage): Promise<string> {
     .map((item) => ('str' in item ? `${item.str}${item.hasEOL ? '\n' : ''}` : ''))
     .join('')
     .trim();
+}
+
+// The part of a form field's widget, as pdf.js reads it, that holds the value saved in the form.
+interface FieldWidget {
+  fieldType?: string;
+  fieldName?: string;
+  alternativeText?: string;
+  fieldValue?: unknown;
+  hidden?: boolean;
+  checkBox?: boolean;
+  radioButton?: boolean;
+  exportValue?: unknown;
+  buttonValue?: unknown;
+}
+
+// The value saved in a field: the text of a text field, the chosen options of a list joined by commas, and the export
+// value of a checked box or of the chosen radio button. None for an empty field, a box or a radio button left
+// unchosen, a push button and a signature.
+function filledValue(field: FieldWidget): string | undefined {
+  if (field.fieldType === 'Tx' || field.fieldType === 'Ch') {
+    const values = [field.fieldValue].flat().flatMap((value) => (typeof value === 'string' ? [value.trim()] : []));
+    return values.filter(Boolean).join(', ') || undefined;
+  }
+  const chosen = field.checkBox ? field.exportValue : field.buttonValue;
+  const isChosen = (field.checkBox || field.radioButton) && typeof chosen === 'string' && field.fieldValue === chosen;
+  return isChosen ? chosen : undefined;
+}
+
+// The values saved in the page's form fields, which pdf.js keeps out of the page's text: one line per filled field,
+// under the field's description or else its name. A value is never placed beside a caption of the page, which may
+// belong to another field.
+async function formFields(page: PdfPage): Promise<string> {
+  const fields: FieldWidget[] = await page.getAnnotations();
+  return fields.flatMap((field) => {
+    const value = field.hidden ? undefined : filledValue(field);
+    return value === undefined ? [] : [`${field.alternativeText || field.fieldName}: ${value}`];
+  }).join('\n');
 }
 
 // Whether images cover half of the page or more. An image fills the unit square of the space it is painted in, so the
@@ -46,7 +109,7 @@ async function isMostlyImage(page: PdfPage): Promise<boolean> {
   const saved: number[] = [];
   let scale = 1;
   let covered = 0;
-  fnArray.forEach((operation, index) => {
+  for (const [index, operation] of fnArray.entries()) {
     const args = argsArray[index];
     if (operation === OPS.save) {
       saved.push(scale);
@@ -60,7 +123,7 @@ async function isMostlyImage(page: PdfPage): Promise<boolean> {
     } else if (IMAGE_OPERATIONS.some((name) => operation === OPS[name])) {
       covered += scale;
     }
-  });
+  }
   const [left, bottom, right, top] = page.view;
   return covered >= ((right - left) * (top - bottom)) / 2;
 }
@@ -107,7 +170,8 @@ async function scanImages(pdf: PdfDocument, numbers: number[], scansLength: numb
 
 export interface ReadPdf {
   parts: ContentPart[];
-  // Pages the model will not see: scans for a model without images, and pages past the limits.
+  // Pages the model will not see: scans for a model without images, scans that could not be decoded, and pages past the
+  // limits.
   unread: number;
 }
 
@@ -115,20 +179,27 @@ export interface ReadPdf {
 export async function readPdf(
   file: Blob, name: string, readsImages: boolean, scansLength: number,
 ): Promise<ReadPdf> {
-  const loading = await loadPdf(await file.arrayBuffer());
-  const pdf = await loading.promise;
+  const missingDecoders = new Set<string>();
+  const loading = await loadPdf(file, missingDecoders);
   const texts: string[] = [];
   const scans: number[] = [];
   const stampedScans: number[] = [];
-  const images: ImagePart[] = [];
-  let unread = Math.max(0, pdf.numPages - MAX_PAGES);
+  const images: ContentPart[] = [];
+  let unread: number;
   try {
+    // Inside the `try`, since pdf.js asks a PDF left open, such as one with a password, for the decoders of later PDFs,
+    // whose `missingDecoders` would stay empty.
+    const pdf = await loading.promise;
+    unread = Math.max(0, pdf.numPages - MAX_PAGES);
     for (let number = 1; number <= Math.min(pdf.numPages, MAX_PAGES); number += 1) {
       const page = await pdf.getPage(number);
       const text = await pageText(page);
+      const fields = await formFields(page);
+      // The values of a form go with the page's text. Whether the page is a scan is read from its own text alone, so
+      // a scanned form that was filled in still goes as its image as well.
       const hasText = text.length >= SCAN_TEXT_LENGTH;
-      if (hasText) {
-        texts.push(`[Page ${number}]\n${text}`);
+      if (hasText || fields) {
+        texts.push(`[Page ${number}]\n${[text, fields].filter(Boolean).join('\n')}`);
       }
       if (!hasText) {
         scans.push(number);
@@ -139,8 +210,13 @@ export async function readPdf(
     }
     // A page without text reaches the model by its image alone, so it takes its place before a page whose text goes.
     const drawn = readsImages ? [...scans, ...stampedScans].slice(0, MAX_SCANNED_PAGES).sort((a, b) => a - b) : [];
-    images.push(...await scanImages(pdf, drawn, scansLength));
-    unread += scans.length + stampedScans.length - drawn.length;
+    const sent = await scanImages(pdf, drawn, scansLength);
+    // pdf.js draws an image it has no decoder for as white, or leaves it out with no trace when it is a mask, such as
+    // the text of a colour scan. Once it missed a decoder in this PDF, as where a Content-Security-Policy refuses
+    // WebAssembly, any scan of it may have gone white, so none is sent and each counts as unread.
+    const isDecoded = missingDecoders.size === 0;
+    images.push(...(isDecoded ? sent : []));
+    unread += scans.length + stampedScans.length - (isDecoded ? drawn.length : 0);
   } finally {
     await loading.destroy();
   }

@@ -1,5 +1,5 @@
-// The sign in of a visitor inside an Android app's WebView, which keeps no popup beside the page: the page itself
-// goes to the provider and finishes the sign in on its return.
+// The sign in of a visitor inside an app's web view, which keeps no popup beside the page: the page itself goes to
+// the provider and finishes the sign in on its return.
 
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
@@ -57,6 +57,37 @@ test('an Android web view that opens windows in the page itself signs in through
     assert.equal(returned.web.takeCallback(), 'redirect');
     await until(returned.changes, 'connected');
     assert.deepEqual(store.read(), { account: 'openrouter', key: 'sk-or-1' });
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', navigator!);
+  }
+});
+
+// webview_flutter and react-native-webview by default answer a new window on an iPhone by loading its address in the
+// page's own WKWebView, so `window.open` itself takes the page away.
+test('a web view of an iPhone or iPad app opens no window to sign in, where a browser keeps its popup', async () => {
+  const webKit = (device: string) => `Mozilla/5.0 (${device}) AppleWebKit/605.1.15 (KHTML, like Gecko)`;
+  const iphone = webKit('iPhone; CPU iPhone OS 18_7 like Mac OS X');
+  const ipad = webKit('Macintosh; Intel Mac OS X 10_15_7');
+  const cases = [
+    { userAgent: `${iphone} Mobile/15E148`, popups: 0 },
+    { userAgent: `${iphone} Mobile/24A437 Instagram 459.0.0.32.64 (iPhone13,3; iOS 27_0) Safari/604.1`, popups: 0 },
+    { userAgent: ipad, maxTouchPoints: 5, popups: 0 },
+    { userAgent: ipad, maxTouchPoints: 0, popups: 1 },
+    { userAgent: `${iphone} Version/26.0 Mobile/15E148 Safari/604.1`, popups: 1 },
+    { userAgent: `${iphone} CriOS/150.0.7871.51 Mobile/15E148 Safari/604.1`, popups: 1 },
+    { userAgent: `${iphone} Mobile/15E148`, brave: {}, popups: 1 },
+  ];
+  const navigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  try {
+    for (const { popups, ...signals } of cases) {
+      const browser = installBrowser({ href: `${ORIGIN}/books` });
+      Object.defineProperty(globalThis, 'navigator', { value: signals, configurable: true });
+      const { web } = source();
+      await web.signIn('openrouter');
+      web.cancel();
+      assert.equal(browser.popups.length, popups, signals.userAgent);
+      assert.equal(browser.assigned.length, 1 - popups, signals.userAgent);
+    }
   } finally {
     Object.defineProperty(globalThis, 'navigator', navigator!);
   }

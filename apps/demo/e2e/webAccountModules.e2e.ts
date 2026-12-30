@@ -40,6 +40,32 @@ test('an account without a plan gets the plans, and the question is answered onc
   await expect(offer).toHaveCount(0);
 });
 
+// Going Back from checkout in the same web view can restore the page without a focus event.
+test('a page restored from checkout without focus reads the plan and answers the question once', async ({
+  page, context,
+}) => {
+  const plan = { active: false };
+  await playGateway(context, plan);
+  await signedIn(page);
+  await page.goto(`/?module=inline&siteKey=${SITE_KEY}`);
+  await ask(page, 'A calm book');
+  const offer = page.locator('.aic-plan-offer');
+  await expect(offer.locator('.aic-plan-price')).toHaveCount(3);
+
+  let sent = 0;
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().endsWith('/v1/chat/completions')) {
+      sent += 1;
+    }
+  });
+  plan.active = true;
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await expect(page.locator('.aic-answer')).toHaveText('Try Piranesi.');
+  await expect(offer).toHaveCount(0);
+  await expect(page.locator('.aic-question')).toHaveCount(1);
+  expect(sent).toBe(1);
+});
+
 test('the search bar offers the plans to an account without one, and answers once the plan is active', async ({
   page, context,
 }) => {
@@ -155,6 +181,30 @@ test('an answer\'s code block shows its language, scrolls inside the module on a
   await expect(blocks.nth(1).getByRole('status')).toHaveText('Copied');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(mount);
   await expect(copyMount).toBeVisible({ timeout: 4000 });
+});
+
+test('the code blocks of numbered steps stay in their steps and scroll inside them on a phone', async ({
+  page, context,
+}) => {
+  const install = 'npm install @tensorpass/aiconnect @tensorpass/aiconnect-react';
+  const mount = 'export const Help = () => <AiChatPanel siteKey="tpk_live_0123456789" suggestions={["Shipping"]} />;';
+  const fence = (language: string, code: string) => `   \x60\x60\x60${language}\n   ${code}\n   \x60\x60\x60`;
+  const answer = `1. Install both packages:\n\n${fence('bash', install)}\n`
+    + `2. Mount the chat:\n\n${fence('tsx', mount)}\n\n   Then reload the page.\n3. Ask a question.`;
+  await page.setViewportSize({ width: 320, height: 720 });
+  await playGateway(context, { active: true, answer });
+  await signedIn(page);
+  await page.goto(`/?module=inline&siteKey=${SITE_KEY}`);
+  await ask(page, 'How do I install it?');
+  const steps = page.locator('.aic-answer ol > li');
+  await expect(steps).toHaveCount(3);
+  await expect(page.locator('.aic-answer ol')).toHaveCount(1);
+  await expect(steps.nth(0).locator('.aic-code pre code')).toHaveText(install);
+  await expect(steps.nth(1).locator('.aic-code pre code')).toHaveText(mount);
+  await expect(steps.nth(1).locator('p')).toHaveText('Then reload the page.');
+  const pre = steps.nth(1).locator('.aic-code pre');
+  expect(await pre.evaluate((box) => box.scrollWidth > box.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
 // OpenRouter refuses every chat with the 402 it gives an account with no credit left.

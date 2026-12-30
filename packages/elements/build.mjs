@@ -7,12 +7,16 @@
 import { build } from 'esbuild';
 import { rmSync } from 'node:fs';
 import {
-  callbackBundle, elementsBundle, LOADER_LIMIT_BYTES, loaderBundle, mcpBundle, pdfBundle, workletBundle,
+  callbackBundle, elementsBundle, LOADER_LIMIT_BYTES, loaderBundle, mcpBundle, pdfBundle, pdfCharacterMapsBundle,
+  pdfDecodersBundle, workletBundle,
 } from './bundles.ts';
 
 rmSync('dist', { recursive: true, force: true });
 
-for (const options of [elementsBundle, loaderBundle, callbackBundle, mcpBundle, pdfBundle, workletBundle]) {
+for (const options of [
+  elementsBundle, loaderBundle, callbackBundle, mcpBundle, pdfBundle, pdfDecodersBundle, pdfCharacterMapsBundle,
+  workletBundle,
+]) {
   const result = await build(options);
   const bytes = result.metafile.outputs[options.outfile].bytes;
   console.log(`AI Connect ${options.outfile} built (${(bytes / 1024).toFixed(1)} KB)`);

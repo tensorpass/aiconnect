@@ -23,6 +23,7 @@ import { pageClient } from './pageClient.ts';
 import { pageResults } from './pageResults.tsx';
 import type { RenderPageResults } from './pageResults.tsx';
 import { addPageTokens } from './pageTokens.ts';
+import { keepTypedKeys } from './typedKeys.ts';
 
 // The props every element gives its module: its attributes, its properties and its footer.
 export type SharedProps = AiModuleProps;
@@ -48,6 +49,7 @@ export abstract class ModuleElement extends HTMLElement {
     this.#mount = document.createElement('div');
     this.#mount.className = MOUNT_CLASS;
     shadow.append(style, this.#mount);
+    keepTypedKeys(shadow);
   }
 
   // The site's tools as an object with `listTools` and `callTool`, for a page without an MCP server.

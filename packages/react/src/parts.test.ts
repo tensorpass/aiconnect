@@ -130,13 +130,38 @@ test('a phone number and a price written with spaces keep their order in an Arab
     locale: 'ar',
     children: createElement(parts.AnswerText, { text, streaming: false, linkAllowed: NO_LINKS }),
   }));
-  const isolated = (text: string) => [...draw(text).matchAll(/<bdi>(.*?)<\/bdi>/g)].map((match) => match[1]);
+  const isolated = (text: string) => [...draw(text).matchAll(/<bdo dir="ltr">(.*?)<\/bdo>/g)].map((match) => match[1]);
   assert.deepEqual(isolated('اتصل بنا على 0555 12 34 56، السعر 12 900 دج.'), ['0555 12 34 56', '12 900']);
-  assert.match(draw('السعر 12 900 دج.'), /<p>السعر <bdi>12 900<\/bdi> دج\.<\/p>/);
-  assert.match(draw('الهاتف: **اتصل على +213555123456**'), /<strong>اتصل على <bdi>\+213555123456<\/bdi><\/strong>/);
+  assert.match(draw('السعر 12 900 دج.'), /<p>السعر <bdo dir="ltr">12 900<\/bdo> دج\.<\/p>/);
+  assert.match(draw('الهاتف: **اتصل على +213555123456**'), /<strong>اتصل على <bdo dir="ltr">\+213555123456<\/bdo><\/strong>/);
+  assert.match(draw('رقم هاتفك هو ٠١٠ ١٢٣٤ ٥٦٧٨، لكنه'), /<p>رقم هاتفك هو <bdo dir="ltr">٠١٠ ١٢٣٤ ٥٦٧٨<\/bdo>، لكنه<\/p>/);
   assert.deepEqual(isolated('| الاسم | الهاتف |\n|---|---|\n| سعاد | 0555 12 34 56 |'), ['0555 12 34 56']);
   assert.deepEqual(isolated('**WhatsApp** : *0555 12 34 56*، **الهاتف** : *0666 12 34 56*'), ['0666 12 34 56']);
   assert.match(draw('يصل الطلب خلال 5 أيام.'), /<p>يصل الطلب خلال 5 أيام\.<\/p>/);
+});
+
+test('the Arabic and Hebrew words of an address stay in a <bdi>, which reads them right to left', () => {
+  const draw = (text: string) => renderToStaticMarkup(createElement(parts.PartsProvider, {
+    locale: 'ar',
+    children: createElement(parts.AnswerText, { text, streaming: false, linkAllowed: () => true }),
+  }));
+  assert.match(draw('العروض في http://shop.example/عروض/2024/12 حتى نهاية الشهر.'),
+    /dir="ltr"[^>]*>shop\.example\/<bdi>عروض<\/bdi>\/2024\/12<\/a>/);
+  assert.match(draw('ההחזרות בכתובת http://shop.example/he/החזרות'),
+    /dir="ltr"[^>]*>shop\.example\/he\/<bdi>החזרות<\/bdi><\/a>/);
+});
+
+test('inline code reads left to right in an Arabic or Hebrew answer, and the number after it keeps its order', () => {
+  const draw = (text: string) => renderToStaticMarkup(createElement(parts.PartsProvider, {
+    locale: 'ar',
+    children: createElement(parts.AnswerText, { text, streaming: false, linkAllowed: NO_LINKS }),
+  }));
+  assert.match(draw('حزمة npm هي \x60@tensorpass/aiconnect-elements\x60، وثبتها.'),
+    /<p>حزمة npm هي <code dir="ltr">@tensorpass\/aiconnect-elements<\/code>، وثبتها\.<\/p>/);
+  assert.match(draw('הוסיפו \x60--save-dev\x60 וקובץ \x60.env\x60'),
+    /<code dir="ltr">--save-dev<\/code> וקובץ <code dir="ltr">\.env<\/code>/);
+  assert.match(draw('اتصل عبر \x60WhatsApp\x60 0555 12 34 56 اليوم'),
+    /<code dir="ltr">WhatsApp<\/code> <bdo dir="ltr">0555 12 34 56<\/bdo> اليوم/);
 });
 
 test('a tool still working when the visitor stopped the answer shows as stopped, not running', () => {
@@ -168,16 +193,16 @@ test('a long tool argument is cut by characters, so an emoji at the cut stays wh
   }));
   // `query ` and 52 letters put the emoji across the cut in UTF-16 units.
   const cut = draw(`${'a'.repeat(52)}🎉🎉🎉 gifts`);
-  const args = /<span class="aic-tool-args">([^<]*)<\/span>/.exec(cut)?.[1] ?? '';
+  const args = /<span class="aic-tool-args">([^<]*)<br\/>/.exec(cut)?.[1] ?? '';
   assert.equal(args, `query ${'a'.repeat(52)}🎉…`, cut);
   assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])/.test(args), args);
   // `query ` and 54 emoji make 60 characters, which fit, and one emoji more is cut to 59 and the ellipsis.
-  assert.ok(draw('🎉'.repeat(54)).includes(`>query ${'🎉'.repeat(54)}</span>`));
+  assert.ok(draw('🎉'.repeat(54)).includes(`>query ${'🎉'.repeat(54)}<br/>`));
   for (const count of [55, 60, 5000]) {
-    assert.ok(draw('🎉'.repeat(count)).includes(`>query ${'🎉'.repeat(53)}…</span>`), `${count} emoji`);
+    assert.ok(draw('🎉'.repeat(count)).includes(`>query ${'🎉'.repeat(53)}…<br/>`), `${count} emoji`);
   }
   const short = draw('calm reads 📚');
-  assert.ok(short.includes('<span class="aic-tool-args">query calm reads 📚</span>'), short);
+  assert.ok(short.includes('<span class="aic-tool-args">query calm reads 📚<br/></span>'), short);
 });
 
 test('a call whose outcome is unknown shows as stopped, and only a call that failed says so', () => {
@@ -207,7 +232,7 @@ test('finished calls of an ended answer fold into one line, and a failed, approv
       locale, children: createElement(parts.ToolActivityList, { tools: shown, live }),
     }),
   );
-  const namesOf = (html: string) => [...html.matchAll(/<code[^>]*>([^<]*)<\/code>/g)].map((match) => match[1]);
+  const namesOf = (html: string) => [...html.matchAll(/<code[^>]*>([^<]*)<br\/><\/code>/g)].map((match) => match[1]);
 
   assert.ok(!draw(true).includes('<details>'), 'no call folds while the answer comes');
   assert.deepEqual(namesOf(draw(true)), tools.map((activity) => activity.call.name));
@@ -271,7 +296,7 @@ test('a link drawn in the answer shows its bold and code, not their marks', () =
     children: createElement(parts.AnswerText, { text, streaming: false, linkAllowed: () => true }),
   }));
   assert.match(page, /<a href="https:\/\/example\.com\/p"[^>]*><strong>Piranesi<\/strong><\/a>/);
-  assert.match(page, /<a href="https:\/\/example\.com\/n"[^>]*><code>npm i<\/code><\/a>/);
+  assert.match(page, /<a href="https:\/\/example\.com\/n"[^>]*><code dir="ltr">npm i<\/code><\/a>/);
   assert.doesNotMatch(page, /\*\*|\x60/);
 });
 
@@ -349,4 +374,20 @@ test('the links of a table cell and of a quotation go through the conversation g
   assert.match(page, /<a href="https:\/\/cafe\.example\/menu"[^>]*>menu<\/a> x<\/span>/);
   assert.match(page, /<blockquote dir="ltr"><p>y<\/p><\/blockquote>/);
   assert.doesNotMatch(page, /attacker\.example/);
+});
+
+test('a turn a failure ended once its tools ran shows the failure\'s words under its tools, once it ended', () => {
+  const turn: ChatTurn = {
+    question: 'Order Piranesi', answer: '', tools: [{ call: { id: 'o1', name: 'place_order', arguments: {} },
+      result: '{"order":1}' }],
+  };
+  const words = 'The provider of this answer is down. Try again in a moment.';
+  const draw = (live: boolean) => renderToStaticMarkup(createElement(parts.PartsProvider, {
+    locale: 'en', children: createElement(parts.TurnBody, {
+      turn, live, stopped: false, view: {}, linkAllowed: NO_LINKS, attachments: [], failure: words,
+    }),
+  }));
+  const ended = draw(false);
+  assert.match(ended, /data-status="done".*<p class="aic-stopped aic-turn-failure">The provider of this answer is down/);
+  assert.ok(!draw(true).includes('aic-turn-failure'), 'a turn that runs again shows no failure');
 });

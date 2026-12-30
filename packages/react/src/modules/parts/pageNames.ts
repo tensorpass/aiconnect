@@ -25,8 +25,11 @@ const LINK = /\[([^\]\n]{1,200})\]\(\s*<?((?:https?:\/)?\/[^\s)>]+)/g;
 // What marks a path as an address of an API: the method written before it, or how it starts.
 const METHOD = /\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+$/;
 const API = /^\/(?:api|v\d+)(?:\/|$)/i;
-// A price or a number just before the slash, whose unit follows it: `1 200 €/month`, `90 km /h`.
+// A price or a number just before the slash, whose unit follows it: `1 200 €/month`, `$20 /mo`.
 const AMOUNT = /[\p{N}\p{Sc}%]\s*$/u;
+// A slash glued to a letter, a digit, a closing bracket or quote, a currency sign or `%` writes two words as one or a
+// unit, as in `**ChatGPT**/Claude`, `**20 €**/month` and `(US)/EU`, whatever bold or code holds the words before it.
+const GLUED = /(?:[\p{L}\p{N}/.:_~)\]}”’\p{Sc}%-]|[\p{L}\p{N}]["'])$/u;
 // A file: under a folder at the root of a disk, or with the extension of a source or a data file.
 const DISK_FOLDER = /^\/(?:bin|dev|etc|home|opt|private|proc|root|src|tmp|usr|users|var)(?:\/|$)/i;
 const FILE_NAME = /\.(?!html?$|php$|pdf$|aspx?$)[a-z]\w{0,4}$/i;
@@ -43,7 +46,7 @@ function withoutEnd(path: string): string {
 
 // Whether the path that follows `before` in a text is one of a page.
 const isPage = (path: string, before = ''): boolean => (
-  path !== '' && ![API, DISK_FOLDER, FILE_NAME].some((other) => other.test(path))
+  path !== '' && !GLUED.test(before) && ![API, DISK_FOLDER, FILE_NAME].some((other) => other.test(path))
     && !METHOD.test(before.slice(-12)) && !AMOUNT.test(before.slice(-4))
 );
 
@@ -133,12 +136,13 @@ function pageLink(path: string, names: PageNames, said: string): InlineRun {
   return { kind: 'link', runs: [{ kind: 'text', text: wordsFor(path, names, said) }], href: path };
 }
 
-function namedText(text: string, names: PageNames, said: string): InlineRun[] {
+function namedText(text: string, names: PageNames, said: string, preceding = ''): InlineRun[] {
   const runs: InlineRun[] = [];
   let cursor = 0;
   for (const { 0: written, index } of text.matchAll(PATH)) {
     const path = withoutEnd(written);
-    if (isPage(path, text.slice(0, index))) {
+    const before = preceding.slice(-16) + text.slice(0, index);
+    if (isPage(path, before)) {
       if (index > cursor) {
         runs.push({ kind: 'text', text: text.slice(cursor, index) });
       }
@@ -163,22 +167,29 @@ function namedLink(run: Extract<InlineRun, { kind: 'link' }>, names: PageNames, 
 }
 
 // A code span that holds one path and nothing else.
-function namedCode(run: Extract<InlineRun, { kind: 'code' }>, names: PageNames, said: string): InlineRun[] {
+function namedCode(
+  run: Extract<InlineRun, { kind: 'code' }>, names: PageNames, said: string, preceding = '',
+): InlineRun[] {
   const path = withoutEnd(run.text.trim());
-  return PATH_ALONE.test(path) && isPage(path) ? [pageLink(path, names, said)] : [run];
+  return PATH_ALONE.test(path) && isPage(path, preceding) ? [pageLink(path, names, said)] : [run];
 }
 
-function namedRuns(runs: InlineRun[], names: PageNames, said: string): InlineRun[] {
+// namedRuns gives each run the plain text of the runs before it in the block, so a slash after bold words or code
+// stays text (`**20 €**/month`), and so does a path after a method in bold or code (`**POST** /orders`).
+function namedRuns(runs: InlineRun[], names: PageNames, said: string, preceding = ''): InlineRun[] {
+  let before = preceding;
   return runs.flatMap((run): InlineRun[] => {
+    const current = before;
+    before += runsText([run]);
     switch (run.kind) {
       case 'text':
-        return run.isolated ? [run] : namedText(run.text, names, said);
+        return run.isolated ? [run] : namedText(run.text, names, said, current);
       case 'code':
-        return namedCode(run, names, said);
+        return namedCode(run, names, said, current);
       case 'link':
         return [namedLink(run, names, said)];
       default:
-        return [{ ...run, runs: namedRuns(run.runs, names, said) }];
+        return [{ ...run, runs: namedRuns(run.runs, names, said, current) }];
     }
   });
 }
@@ -209,5 +220,7 @@ export function namePages(block: AnswerBlock, names: PageNames): AnswerBlock {
 export function withoutPartialPath(text: string): string {
   const written = PARTIAL_PATH.exec(text)?.[0];
   const before = written ? text.slice(0, -written.length) : text;
-  return written && (written === '/' ? !AMOUNT.test(before.slice(-4)) : isPage(written, before)) ? before : text;
+  const plain = before.replace(/[*_~]+$/g, '');
+  return written && (written === '/' ? !GLUED.test(plain) && !AMOUNT.test(plain.slice(-4)) : isPage(written, plain))
+    ? before : text;
 }

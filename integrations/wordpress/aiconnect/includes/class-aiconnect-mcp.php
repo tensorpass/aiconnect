@@ -25,11 +25,18 @@ final class AIConnect_Mcp {
 	// within the tool calls the SDK allows for one answer.
 	const MAX_CONTENT   = 8000;
 	const EXCERPT_WORDS = 40;
+	// The links of a post that get_post gives, the first ones of its text. The chat's answer may link only to an
+	// address a tool gave as a field of its own, and a post's text keeps the words of a link without its address.
+	const MAX_LINKS = 20;
 	// The words of a query a search for any of them reads, the shortest word it keeps, and the characters of a long
 	// text's passage around them.
 	const MAX_WORDS      = 8;
 	const MIN_WORD       = 3;
 	const PASSAGE_LENGTH = 400;
+	// The posts a search for any of the words reads for each word. WordPress lists first the posts whose title holds
+	// the word, then the newest, so an older post that holds most of the words in its text alone comes after the
+	// first 10 for each word on many shops. 300 for each of MAX_WORDS words is 2,400 ids at most for one search.
+	const WORD_POSTS = 300;
 	// How far before a word the passage looks for the start of its sentence, and how far around it the passage
 	// counts the other words of the query.
 	const PASSAGE_LEAD = 200;
@@ -41,6 +48,21 @@ final class AIConnect_Mcp {
 	// A Japanese word of two Hiragana is such a word too, as です, "is", so Hiragana alone does not count.
 	const MIN_DENSE_WORD = 2;
 	const DENSE_SCRIPTS  = '/[\p{Han}\p{Katakana}\p{Hangul}]/u';
+	// The post types in which page builders keep the templates, headers, footers and pop-ups their editors save:
+	// Elementor's, Elementor Header & Footer Builder's, Happy Addons', ElementsKit's and Popup Maker's. Each is public
+	// so the editor can preview it, and none is a page of the site, so last summer's pop-up offer stays out of the
+	// answers. Every other public type stays, the entries of an FAQ plugin, a forum or a course among them, also when
+	// that plugin leaves them out of the site's own search.
+	const BUILDER_TEMPLATES = array(
+		'elementor_library',
+		'elementor-hf',
+		'ha_library',
+		'elementskit_template',
+		'elementskit_content',
+		'elementskit_widget',
+		'popup',
+		'popup_theme',
+	);
 
 	public static function register_routes(): void {
 		register_rest_route(
@@ -131,7 +153,7 @@ final class AIConnect_Mcp {
 			array(
 				'name'        => 'get_post',
 				'description' => sprintf(
-					'Read one post or page of this site in full, by the id search_posts returned. A text longer than %s characters comes in parts: the result then gives the length of the whole text and, until the last part, next_start, the start to give to read on.',
+					'Read one post or page of this site in full, by the id search_posts returned. The first part also gives links, the text and address of each link the text holds, such as a booking or a contact address. A text longer than %s characters comes in parts: the result then gives the length of the whole text and, until the last part, next_start, the start to give to read on.',
 					number_format( self::MAX_CONTENT )
 				) . AIConnect_WooCommerce::variations_note(),
 				'inputSchema' => array(
@@ -276,7 +298,7 @@ final class AIConnect_Mcp {
 			self::reachable(
 				array(
 					's'              => $word,
-					'posts_per_page' => self::MAX_RESULTS,
+					'posts_per_page' => self::WORD_POSTS,
 					'fields'         => 'ids',
 				)
 			)
@@ -322,9 +344,9 @@ final class AIConnect_Mcp {
 
 	/**
 	 * Reads the posts a query finds among those any visitor can reach: published, without a password, of a public
-	 * post type. Each post is read inside the loop, so the filters of the query, of the content and of the
-	 * excerpt run as on the post's own page, and a membership or paywall plugin hides from the tools what it
-	 * hides from a visitor who is not signed in.
+	 * post type that holds no page builder's templates. Each post is read inside the loop, so the filters of the
+	 * query, of the content and of the excerpt run as on the post's own page, and a membership or paywall plugin
+	 * hides from the tools what it hides from a visitor who is not signed in.
 	 *
 	 * @param array    $query The query's own arguments.
 	 * @param callable $read  Turns the loop's current post into the tool's entry.
@@ -342,12 +364,15 @@ final class AIConnect_Mcp {
 
 	/**
 	 * A query's own arguments, kept to the posts any visitor can reach: published, without a password, of a public
-	 * post type.
+	 * post type that holds no page builder's templates.
 	 *
 	 * @param array $query The query's own arguments.
 	 */
 	private static function reachable( array $query ): array {
-		return $query + array(
+		// A search leaves out the products the shop leaves out of its own search. get_post reads one by its id all the
+		// same, as its page still opens by its address.
+		$search = isset( $query['s'] ) ? AIConnect_WooCommerce::search_filter() : array();
+		return $query + $search + array(
 			'post_type'           => self::public_types(),
 			'post_status'         => 'publish',
 			'has_password'        => false,
@@ -357,7 +382,8 @@ final class AIConnect_Mcp {
 	}
 
 	private static function public_types(): array {
-		return array_values( array_diff( get_post_types( array( 'public' => true ) ), array( 'attachment' ) ) );
+		$public = get_post_types( array( 'public' => true ) );
+		return array_values( array_diff( $public, array( 'attachment' ), self::BUILDER_TEMPLATES ) );
 	}
 
 	private static function summary( WP_Post $post ): array {
@@ -382,12 +408,19 @@ final class AIConnect_Mcp {
 	 * @param int     $start Where the part begins, in characters.
 	 */
 	private static function full_entry( WP_Post $post, int $start ): array {
-		$content = self::plain_text( self::shown_content( $post ) );
+		$html    = self::shown_content( $post );
+		$content = self::plain_text( $html );
 		$length  = mb_strlen( $content );
 		$entry   = self::summary( $post );
-		// A shopper's choices come once, with the first part of the text.
+		// An excerpt the author wrote comes whole, once, with the first part of the text. WooCommerce keeps a product's
+		// short description there and shows it beside the price, and content does not hold it. It stops at the length
+		// of one part, as content does, so a pasted manual keeps the result within what one step can read.
+		if ( 0 === $start && has_excerpt( $post ) ) {
+			$entry['excerpt'] = mb_substr( self::plain_text( self::shown_excerpt( $post ) ), 0, self::MAX_CONTENT );
+		}
+		// A shopper's choices and the text's links come once, with the first part of the text.
 		if ( 0 === $start ) {
-			$entry += AIConnect_WooCommerce::variation_fields( $post );
+			$entry += AIConnect_WooCommerce::variation_fields( $post ) + array_filter( array( 'links' => self::links( $html, $post ) ) );
 		}
 		if ( $start > 0 || $length > self::MAX_CONTENT ) {
 			$entry['length'] = $length;
@@ -404,6 +437,45 @@ final class AIConnect_Mcp {
 			);
 		}
 		return $entry + array( 'content' => mb_substr( $content, $start, self::MAX_CONTENT ) );
+	}
+
+	/**
+	 * The links of a post's shown content, each address once with the words of its first link, at most MAX_LINKS. An
+	 * address is made absolute against the post's own, and only http, https and mailto addresses are kept, the ones
+	 * the chat's answer may give; a link to a part of the same page, starting with #, stays out. The tag processor
+	 * steps over comments, so a link the author commented out stays out too.
+	 *
+	 * @param string  $html The post's content as its page shows it.
+	 * @param WP_Post $post The loop's current post.
+	 */
+	private static function links( string $html, WP_Post $post ): array {
+		$base  = (string) get_permalink( $post );
+		$links = array();
+		$open  = null;
+		$tags  = new WP_HTML_Tag_Processor( $html );
+		while ( $tags->next_token() ) {
+			if ( 'A' === $tags->get_tag() && ! $tags->is_tag_closer() ) {
+				$href = $tags->get_attribute( 'href' );
+				$url  = is_string( $href ) && ! str_starts_with( $href, '#' ) ? WP_Http::make_absolute_url( $href, $base ) : '';
+				$open = 1 === preg_match( '#^(?:https?|mailto):#i', $url ) ? array( $url, '' ) : null;
+			} elseif ( 'A' === $tags->get_tag() && null !== $open ) {
+				$links[ $open[0] ] ??= trim( (string) preg_replace( '/\s+/u', ' ', $open[1] ) );
+				$open                = null;
+				if ( count( $links ) === self::MAX_LINKS ) {
+					break;
+				}
+			} elseif ( null !== $open && '#text' === $tags->get_token_type() ) {
+				$open[1] .= $tags->get_modifiable_text();
+			}
+		}
+		return array_map(
+			fn( string $url, string $text ) => array(
+				'text' => $text,
+				'url'  => $url,
+			),
+			array_keys( $links ),
+			$links
+		);
 	}
 
 	/**

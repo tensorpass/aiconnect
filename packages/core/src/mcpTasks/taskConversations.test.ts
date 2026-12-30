@@ -6,6 +6,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { McpToolSource } from '../mcpToolSource.ts';
+import { INTERRUPTED } from '../toolError.ts';
+import { hasMcpTask } from './taskRecord.ts';
 import { listening, modernTaskServer } from './taskServers.testing.ts';
 
 type Context = { after: (fn: () => void) => void };
@@ -90,4 +92,69 @@ test('forgetting a conversation drops the tasks the tab kept for it and keeps th
   assert.equal(tab.size, 2);
   forgetConversationTasks('first-visitor-chat');
   assert.deepEqual([...tab.keys()].map((key) => key.split(':')[2]), ['returns-desk-chat']);
+});
+
+test('the tab says without a source whether it holds a task, for the call of one conversation on one server',
+  async (t) => {
+    openTab(t);
+    const { url } = await leftTask(t, 'first-visitor-chat');
+    const call = { callId: 'call_0', conversationId: 'first-visitor-chat' };
+    assert.equal(hasMcpTask(url, call), true);
+    assert.equal(hasMcpTask(new URL(url), call), true);
+    assert.equal(hasMcpTask(url, { ...call, callId: 'call_1' }), false);
+    assert.equal(hasMcpTask(url, { ...call, conversationId: 'next-visitor-chat' }), false);
+    assert.equal(hasMcpTask('https://other.example/mcp', call), false);
+    Object.assign(globalThis, { location: { href: new URL('/books/7', url).href } });
+    t.after(() => Reflect.deleteProperty(globalThis, 'location'));
+    assert.equal(hasMcpTask('/mcp', call), true, 'a relative address reads as the source reads it');
+  });
+
+test('a source given a relative address records its task where the tab is asked for it', async (t) => {
+  openTab(t);
+  const server = modernTaskServer();
+  const url = await listening(server.http, t);
+  Object.assign(globalThis, { location: { href: new URL('/books/7', url).href } });
+  t.after(() => Reflect.deleteProperty(globalThis, 'location'));
+  const call = { callId: 'call_0', conversationId: 'first-visitor-chat' };
+  const source = new McpToolSource('/mcp', 'reports', { announce: false });
+  await source.listTools();
+  void source.callTool('report', {}, { ...call, signal: pageLeftAtEnd(t) }).catch(() => {});
+  await server.created;
+  const deadline = Date.now() + 5_000;
+  while (!hasMcpTask('/mcp', call) && Date.now() < deadline) {
+    await settle();
+  }
+  assert.equal(hasMcpTask('/mcp', call), true);
+  assert.equal(hasMcpTask(url, call), true);
+});
+
+test('a held call whose server the page cannot reach reads as interrupted, since its task had started', async (t) => {
+  openTab(t);
+  const { url } = await leftTask(t, 'first-visitor-chat');
+  const options = { conversationId: 'first-visitor-chat' };
+  const answering = (fetch: typeof globalThis.fetch) => new McpToolSource(url, 'reports', { announce: false, fetch });
+  const restarting = answering(async () => new Response('Service Unavailable', { status: 503 }));
+  assert.equal(await restarting.resume('report', 'call_0', options), INTERRUPTED, 'a server that restarts');
+  const offline = () => answering(async () => {
+    throw new TypeError('fetch failed');
+  });
+  assert.equal(await offline().resume('report', 'call_0', options), INTERRUPTED, 'a network that is down');
+  const stopped = { ...options, signal: AbortSignal.abort() };
+  await assert.rejects(async () => offline().resume('report', 'call_0', stopped), 'a call the visitor stopped');
+});
+
+test('a page with no storage, a blocked one or an address that is none holds no task and throws nothing', (t) => {
+  const call = { callId: 'call_0', conversationId: 'first-visitor-chat' };
+  assert.equal(hasMcpTask('https://shop.example/mcp', call), false, 'a server render');
+  const refused = () => {
+    throw new DOMException('The operation is insecure.', 'SecurityError');
+  };
+  Object.assign(globalThis, { window: { sessionStorage: { getItem: refused } } });
+  t.after(() => Reflect.deleteProperty(globalThis, 'window'));
+  assert.equal(hasMcpTask('https://shop.example/mcp', call), false, 'a browser that blocks the storage');
+  Object.assign(globalThis, {
+    window: { sessionStorage: { getItem: () => 'task-1' } }, location: { href: 'about:srcdoc' },
+  });
+  t.after(() => Reflect.deleteProperty(globalThis, 'location'));
+  assert.equal(hasMcpTask('/mcp', call), false, 'an address with nothing to resolve against');
 });

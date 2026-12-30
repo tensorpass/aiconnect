@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { answerBlocks } from './answerMarkdown.ts';
 import { readAnswer } from './answerReading.ts';
 import type { AnswerReading } from './answerReading.ts';
-import { firstStrongDirection } from './textDirection.ts';
+import { firstStrongDirection, questionDirection } from './textDirection.ts';
 
 // The direction of the first list of the answer, as the module draws it at each length of the streaming text.
 function listDirections(answer: string): ('rtl' | 'ltr' | undefined)[] {
@@ -131,4 +131,16 @@ test('a streaming answer names the same directions as the whole answer', () => {
     reading = readAnswer(answer.slice(0, end), true, reading);
     assert.deepEqual(reading.blocks, answerBlocks(answer.slice(0, end), true));
   }
+});
+
+test('a Persian, Arabic or Hebrew question that opens with a Latin name reads right to left', () => {
+  assert.equal(questionDirection('AI Connect چیه و چطور روی سایتم نصبش کنم؟'), 'rtl');
+  assert.equal(questionDirection('AI Wallet ما هو وكيف أثبته؟'), 'rtl');
+  assert.equal(questionDirection('AI Wallet זה מה ואיך מתקינים אותו?'), 'rtl');
+});
+
+test('an English question that quotes a Persian word stays left to right, and any other keeps its first letter', () => {
+  assert.equal(questionDirection('How do I add it to my site?'), 'auto');
+  assert.equal(questionDirection('قیمت پلن TensorPass چنده؟'), 'auto');
+  assert.equal(questionDirection('What does سلام mean?'), 'ltr');
 });

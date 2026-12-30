@@ -28,6 +28,7 @@ import { DefaultJsonSchemaValidator } from '@modelcontextprotocol/client/_shims'
 import { APPROVAL_TOKEN_META } from './approvalTokenMeta.ts';
 import { IDEMPOTENCY_KEY_META } from './idempotencyKeyMeta.ts';
 import { mcpServerConnected } from './mcpAnnouncement.ts';
+import { mcpServerAddress } from './mcpServerAddress.ts';
 import { legacyResult, runsAsTask, startTask } from './mcpTasks/legacyTasks.ts';
 import { awaitTask, callOnChannel } from './mcpTasks/modernTasks.ts';
 import { OutputCheck } from './mcpTasks/outputCheck.ts';
@@ -186,10 +187,7 @@ export class McpToolSource implements ToolSource {
   private listedFor = 0;
 
   constructor(url: string | URL, clientName = 'aiconnect', options: McpToolSourceOptions = {}) {
-    // A server render has no page address. A relative `url` is kept as given there and fails at the first request,
-    // so a component that makes its source as it renders does not fail the render.
-    const page = globalThis.location?.href;
-    this.url = page || URL.canParse(url) ? new URL(url, page) : url;
+    this.url = mcpServerAddress(url);
     this.clientName = clientName;
     this.fetch = options.fetch;
     this.announces = options.announce !== false;
@@ -372,10 +370,20 @@ export class McpToolSource implements ToolSource {
     return outcome;
   }
 
-  // Waits for the task `taskId` of the call at `call` of the tool `name`, and gives its result as a call would.
+  // Waits for the task `taskId` of the call at `call` of the tool `name`, and gives its result as a call would. The
+  // task started before this wait, so a server the page cannot connect to leaves its outcome unknown: the call reads as
+  // interrupted, where a `callTool` whose handshake failed is an error, since its tool never ran.
   private async resumeHeld(name: string, call: CallAddress, taskId: string,
     { signal, images = false }: ToolResumeOptions): Promise<string | ToolResultPart[]> {
-    const connection = await this.connected();
+    const connection = await this.connected().catch((error: unknown) => {
+      if (signal?.aborted) {
+        throw error;
+      }
+      return null;
+    });
+    if (!connection) {
+      return INTERRUPTED;
+    }
     const { client } = connection;
     const task = resumedTask(taskId);
     const outcome = await this.tracked(call, signal, async () => {
@@ -390,11 +398,11 @@ export class McpToolSource implements ToolSource {
 
   // Gives null at once, before any request, when the source recorded no task for the call `callId` of the conversation
   // `options.conversationId`, as for a call that ran as an ordinary call, a call of another conversation or a call of
-  // no conversation, which the source records nothing for; the loop then gives the call the interrupted result with
-  // no card. Otherwise it waits for that task, recorded on this page or an earlier one, with no `tools/call`, and gives
-  // its result checked against the output schema of the tool `name`. A task the server no longer knows, and a server
-  // that no longer runs tools as tasks, give the interrupted result. Aborting `signal` with the visitor's Stop cancels
-  // the task, and any other reason stops the wait.
+  // no conversation, which the source records nothing for; the loop then gives the call the interrupted result with no
+  // card. Otherwise it waits for that task, recorded on this page or an earlier one, with no `tools/call`, and gives
+  // its result checked against the output schema of the tool `name`. A task the server no longer knows, a server that
+  // no longer runs tools as tasks, and one the page cannot connect to give the interrupted result. Aborting `signal`
+  // with the visitor's Stop cancels the task, and any other reason stops the wait.
   resume(name: string, callId: string, options: ToolResumeOptions = {}): Promise<string | ToolResultPart[]> | null {
     const { conversationId } = options;
     if (conversationId === undefined) {

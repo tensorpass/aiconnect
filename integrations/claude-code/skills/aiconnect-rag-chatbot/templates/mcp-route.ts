@@ -24,6 +24,10 @@ const MAX_BODY_BYTES = 16_384;
 // The length of one part of a page's text, in characters. A longer page comes in parts the model asks for
 // in turn. A passage needs no cap here: the index holds none longer than its own PASSAGE_CHARS.
 const PAGE_CHARS = 6000;
+// The longest path of a page, which is the longest address a sitemap may hold. The index keeps a path as the
+// sitemap encodes it, six characters for one Arabic letter and nine for a Chinese one, so a title of 40 Arabic
+// letters is a path of 240 characters.
+const MAX_PATH_CHARS = 2048;
 const READ_ONLY = { readOnlyHint: true, openWorldHint: false };
 const rateLimit = createRateLimit({ limit: 60, windowMs: 60_000 });
 // The index, read once when the route loads. Rebuild it with scripts/build-index.mjs.
@@ -59,7 +63,7 @@ function createServer(): McpServer {
       + `A text longer than ${PAGE_CHARS} characters comes in parts: the result then gives the length of the whole `
       + 'text and, until the last part, next_start, the start to give to read on.',
     inputSchema: {
-      path: z.string().min(1).max(200).describe('The page path, starting with /'),
+      path: z.string().min(1).max(MAX_PATH_CHARS).describe('The page path, starting with /'),
       start: z.number().int().min(0).default(0)
         .describe('Where to start reading, in characters: the next_start of the previous part. Defaults to 0.'),
     },

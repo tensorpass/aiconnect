@@ -20,11 +20,13 @@ import { freeEnded, FreeInvitation, FreeLeft } from './FreeAnswers.tsx';
 import { offersPlan, PlanOffer } from './PlanOffer.tsx';
 import { useActionAttribute } from './moduleAnalytics.ts';
 import { ArrowIcon } from './icons.tsx';
-import { TurnBody } from './TurnBody.tsx';
+import { questionDirection } from './textDirection.ts';
+import { ModuleTurnBody } from './TurnBody.tsx';
 import type { TurnView } from './TurnBody.tsx';
 import { useFollowAnswer } from './useFollowAnswer.ts';
 import { endedFree, usedUp } from './useModuleChat.ts';
 import type { ModuleChat } from './useModuleChat.ts';
+import { useRegionBusy } from './useRegionBusy.ts';
 
 interface QuestionProps {
   text: string;
@@ -40,7 +42,7 @@ function Question({ text, attachments, unread }: QuestionProps) {
     <>
       {attachments?.length ? <QuestionAttachments attachments={attachments} /> : null}
       {text ? (
-        <p className="aic-question" dir="auto">
+        <p className="aic-question" dir={questionDirection(text)}>
           <span className="aic-visually-hidden">{moduleMessages.question}: </span>{text}
         </p>
       ) : null}
@@ -164,33 +166,39 @@ export interface ConversationProps extends TurnView {
 export function Conversation({ chat, intro, suggestions, ...view }: ConversationProps) {
   const { state } = useAiConnect();
   const offersPlans = offersPlan(chat.refusal, state);
-  // The last free answer ends the free answers as it starts, so the invitation waits for its end.
-  const invites = chat.turns.length > 0 && !chat.busy && !chat.pendingQuestion && freeEnded(state);
+  const regionBusy = useRegionBusy(chat);
+  // The last free answer ends the free answers as it starts, so the invitation waits for its end, and for the log
+  // to stop being busy, so a screen reader says it.
+  const invites = chat.turns.length > 0 && !regionBusy && !chat.pendingQuestion && freeEnded(state);
   const logRef = useRef<HTMLDivElement>(null);
   const onScroll = useFollowAnswer(logRef, chat);
   useScrollsMark(logRef);
   const attachments = useMemo(() => attachmentsSoFar(chat.turns), [chat.turns]);
   const empty = chat.turns.length === 0 && !chat.pendingQuestion;
+  const answered = chat.turns.some((turn) => Boolean(turn.answer));
+  const last = chat.turns.length - 1;
   return (
-    <div ref={logRef} className="aic-log" role="log" aria-busy={chat.busy} onScroll={onScroll}>
+    <div ref={logRef} className="aic-log" role="log" aria-busy={regionBusy} onScroll={onScroll}>
       {empty ? <EmptyConversation intro={intro} suggestions={suggestions} onPick={chat.ask} /> : null}
       <ol className="aic-turns">
         {chat.turns.map((turn, index) => (
           <li key={index} className="aic-turn">
             <Question text={turn.question} attachments={turn.attachments} unread={turn.unread} />
-            <TurnBody turn={turn} view={view} stopped={Boolean(turn.stopped)} linkAllowed={chat.linkAllowed}
-              live={chat.busy && index === chat.turns.length - 1} attachments={attachments[index]} names={chat.names} />
+            <ModuleTurnBody turn={turn} view={view} stopped={Boolean(turn.stopped)} linkAllowed={chat.linkAllowed}
+              live={chat.busy && index === last} regionBusy={regionBusy && index === last}
+              attachments={attachments[index]} names={chat.names} failure={chat.failureOf(index)} />
           </li>
         ))}
         {chat.pendingQuestion ? (
           <li className="aic-turn">
             <Question text={chat.pendingQuestion.text} attachments={chat.pendingQuestion.attachments} />
-            <ConnectStep pending />
+            <ConnectStep pending answered={answered} />
           </li>
         ) : null}
       </ol>
-      {chat.turns.length > 0 && !chat.busy && !chat.pendingQuestion ? <FreeLeft /> : null}
-      {invites ? <FreeInvitation /> : null}
+      {/* The count left waits for the region, so a screen reader says it. */}
+      {chat.turns.length > 0 && !regionBusy && !chat.pendingQuestion ? <FreeLeft /> : null}
+      {invites ? <FreeInvitation answered={answered} /> : null}
       {offersPlans ? <PlanOffer onActive={chat.retry} weekUsed={chat.refusal === 'free_week_used'} /> : null}
       {chat.error && !offersPlans && !(invites && endedFree(chat.refusal)) ? (
         <AnswerError error={chat.error} spent={usedUp(chat.refusal)} onRetry={chat.retry} />

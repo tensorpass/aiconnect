@@ -121,13 +121,30 @@ server.registerTool('book_tickets', {
 Then name in the page's `approval` rules the tools the site always confirms with the visitor, whatever the mode: `{ tool: 'book_tickets', effect: 'ask' }`, `{ tool: 'refund_*', effect: 'ask' }`, or `{ tool: 'book_tickets', when: (args) => Number(args.seats) > 4, effect: 'ask' }` for a condition on the arguments. A rule with `effect: 'deny'` keeps a tool from running from the chat at all. A rule with `effect: 'verify'` asks the visitor's second factor first, and `effect: 'cosign'` hands the call to a second person the site names; the tool's handler then reads the one time approval token in the call's `_meta` and checks it before it writes:
 
 ```ts
-import { APPROVAL_TOKEN_META, verifyApprovalToken } from '@tensorpass/aiconnect/approval-token';
+import { randomUUID } from 'node:crypto';
+import { APPROVAL_TOKEN_META, IDEMPOTENCY_KEY_META, verifyApprovalToken } from '@tensorpass/aiconnect/approval-token';
 
 server.registerTool('issue_refund', { description: 'Refund an order', inputSchema }, async (args, extra) => {
-  const token = extra._meta?.[APPROVAL_TOKEN_META];
-  await verifyApprovalToken(String(token ?? ''), { toolName: 'issue_refund', arguments: args, visitorId: session.id },
-    { key: APPROVAL_KEY, store });
-  return refund(args);
+  const key = String(extra._meta?.[IDEMPOTENCY_KEY_META] ?? randomUUID());
+  const token = String(extra._meta?.[APPROVAL_TOKEN_META] ?? '');
+  await db.transaction(async (query) => {
+    // `idempotency_key` is a unique column: a copy of the call waits here for the first one, then adds nothing.
+    const { rowCount } = await query(
+      'INSERT INTO refunds (idempotency_key, visitor_id, order_id) VALUES ($1, $2, $3) ON CONFLICT (idempotency_key) DO NOTHING',
+      [key, session.id, args.order],
+    );
+    // The first copy spends the token, then refunds with the key, so the payment provider refunds once. A refused
+    // token or a failed refund throws, and the transaction takes the row back.
+    if (rowCount === 1) {
+      await verifyApprovalToken(token, { toolName: 'issue_refund', arguments: args, visitorId: session.id },
+        { key: APPROVAL_KEY, store });
+      await refund(args, { idempotencyKey: key });
+    }
+  });
+  const { rows } = await db.query(
+    'SELECT order_id FROM refunds WHERE idempotency_key = $1 AND visitor_id = $2', [key, session.id],
+  );
+  return { content: [{ type: 'text', text: `Order ${rows[0].order_id} is refunded` }] };
 });
 ```
 
@@ -181,7 +198,7 @@ Name the tools in the order to use them, ask the model to call the values tool o
    node <skill>/scripts/mcp-check.mjs --url http://localhost:3000/api/mcp --calls calls.json
    ```
 
-   `calls.json` lists realistic calls with what each should give: `[{ "tool": "search_events", "args": { "city": "Lyon" }, "expect": "results" }, { "tool": "search_events", "args": { "city": "Nowhere" }, "expect": "empty" }, { "tool": "get_event", "args": { "slug": "missing" }, "expect": "error" }]`. Every design finding and every unexpected answer fails the check.
+   `calls.json` lists realistic calls with what each should give: `[{ "tool": "search_events", "args": { "city": "Lyon" }, "expect": "results" }, { "tool": "search_events", "args": { "city": "Nowhere" }, "expect": "empty" }, { "tool": "get_event", "args": { "slug": "missing" }, "expect": "error" }]`. Every design finding and every unexpected answer fails the check. A call that names no `expect` and gets an error reads NOT TESTED and fails it too, since the tool refused its arguments and never ran. A call reads as empty when the tool answers `[]`, `{}` or nothing, and when a typed Python tool answers an empty list or dict as `{"result": []}` or `{"result": {}}`, which the official Python SDK sends.
 2. On the site, with AI Wallet connected, ask questions that use each filter. Read the tool calls in the chat's turns: the model should send only the filters you asked for.
 3. Ask for something the catalogue does not hold and check the model relaxes a filter and searches again.
 4. Check that `discoverMcpServer` from `@tensorpass/aiconnect` reads both the page's `<link rel="mcp">` Server Card and the origin's `/.well-known/ai-catalog.json` and returns your `/api/mcp` endpoint for each:

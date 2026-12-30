@@ -8,6 +8,7 @@
 import type { ComponentType } from 'react';
 import { AiChatInline, AiChatPage, AiChatPanel, AiChatPopup } from '@tensorpass/aiconnect-react';
 import type { AiChatPanelProps } from '@tensorpass/aiconnect-react';
+import { isOn } from './booleanAttribute.ts';
 import { SHARED_ATTRIBUTES } from './moduleAttributes.ts';
 import { ModuleElement } from './ModuleElement.tsx';
 import type { SharedProps } from './ModuleElement.tsx';
@@ -21,12 +22,21 @@ const OVERLAYS: Record<string, ComponentType<AiChatPanelProps>> = {
 export class ChatElement extends ModuleElement {
   static observedAttributes = [...SHARED_ATTRIBUTES, 'variant', 'open', 'hide-launcher', 'launcher-label'];
 
+  // `open="false"` reads as closed (booleanAttribute.ts). Opening writes the attribute alone, since one that reads
+  // `false` would keep the chat closed.
   get open(): boolean {
-    return this.hasAttribute('open');
+    return isOn(this, 'open');
   }
 
   set open(value: boolean) {
-    this.toggleAttribute('open', value);
+    if (value === this.open) {
+      return;
+    }
+    if (value) {
+      this.setAttribute('open', '');
+    } else {
+      this.removeAttribute('open');
+    }
   }
 
   show(): void {
@@ -57,7 +67,7 @@ export class ChatElement extends ModuleElement {
     const launcherLabel = this.getAttribute('launcher-label') ?? undefined;
     return (
       <Overlay {...props} open={this.open} onOpenChange={this.#openChange}
-        hideLauncher={this.hasAttribute('hide-launcher')} launcherLabel={launcherLabel} />
+        hideLauncher={isOn(this, 'hide-launcher')} launcherLabel={launcherLabel} />
     );
   }
 }

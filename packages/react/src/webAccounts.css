@@ -63,6 +63,13 @@
   border-color: var(--aic-ink);
 }
 
+/* The waiting step's main button, which starts the sign in again, above Cancel. */
+.aic-web-button[data-primary] {
+  border-color: var(--aic-accent);
+  background: var(--aic-accent);
+  color: var(--aic-accent-ink);
+}
+
 .aic-web-button:focus-visible {
   outline: 2px solid var(--aic-focus);
   outline-offset: 3px;

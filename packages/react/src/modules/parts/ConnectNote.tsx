@@ -3,6 +3,7 @@
 // picks their AI in comes before it (ConnectStep.tsx).
 
 import { useAiConnect } from '../../AiConnectProvider.tsx';
+import { askWalletAgain } from '../../connect/askWallet.ts';
 import { ConnectRing } from '../../ConnectRing.tsx';
 import { refusalStep, walletWords } from '../../messages.ts';
 import { namedWalletHost } from '../../walletStep.ts';
@@ -23,8 +24,9 @@ function useWalletNote(pending: boolean): Step | null {
     // A site the visitor approved connects in a moment, so the check shows only for a waiting question.
     case 'checking':
       return pending ? { title: words.checking, text: '' } : null;
+    // The wallet's own window may sit behind the page, so the step keeps the button that asks the wallet again.
     case 'connecting':
-      return { title: words.waitingTitle, text: words.waitingText, live: true };
+      return { title: words.waitingTitle, text: words.waitingText, again: words.connectButton, live: true };
     case 'error': {
       const failure = { account: '', host: client.walletHost, messages: failureMessages };
       const refusal = refusalStep(state, messages, failure);
@@ -50,7 +52,7 @@ export function ConnectNote({ pending, compact = false }: { pending: boolean; co
         {step.text ? <p className="aic-note-text">{step.text}</p> : null}
       </div>
       {step.again ? (
-        <button type="button" className="aic-button" onClick={() => client.connect()} {...tracking}>
+        <button type="button" className="aic-button" onClick={() => askWalletAgain(client)} {...tracking}>
           {step.again}
         </button>
       ) : null}

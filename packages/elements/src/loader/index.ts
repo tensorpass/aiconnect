@@ -7,6 +7,7 @@
 // puts the Web Components script's address on its elements, in `data-elements-src`.
 
 import { isSignInReturn } from '@tensorpass/aiconnect';
+import { isOn } from '../booleanAttribute.ts';
 import { MOUNT_CLASS } from '../mount.ts';
 import { addPageTokens } from '../pageTokens.ts';
 import { loadElements } from './elementsScript.ts';
@@ -53,9 +54,9 @@ function loadNearScreen(element: HTMLElement, src: string): void {
 // often from its own button, and the element opens on its first drawing. A load that fails leaves the
 // stand-in, whose next press tries again.
 function prepareOverlay(element: HTMLElement, src: string, variant: string): void {
-  const standIn: StandIn | null = element.hasAttribute('hide-launcher') ? null : drawStandIn(element, variant);
+  const standIn: StandIn | null = isOn(element, 'hide-launcher') ? null : drawStandIn(element, variant);
   const observer = new MutationObserver(() => {
-    if (element.hasAttribute('open')) {
+    if (isOn(element, 'open')) {
       fetchChat().catch(report);
     }
   });
@@ -65,7 +66,7 @@ function prepareOverlay(element: HTMLElement, src: string, variant: string): voi
     standIn?.remove();
   });
   const fetchChat = () => loadElements(src).then(() => drawn);
-  if (element.hasAttribute('open')) {
+  if (isOn(element, 'open')) {
     fetchChat().catch(report);
     return;
   }

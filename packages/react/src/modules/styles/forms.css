@@ -4,7 +4,8 @@
    right in left to right languages and on the left in right to left ones, and take the whole screen
    on a phone. A form that covers the screen sits on the visual viewport, the part of the page the
    keyboard leaves visible, through --aic-viewport-top and --aic-viewport-height (pageLock.ts), and
-   fills the window where the browser has no visual viewport. */
+   fills the window where the browser has no visual viewport. Below it, it paints the part of the
+   window the keyboard hides in its own colour. */
 
 @keyframes aic-slide-in {
   from { opacity: 0; transform: translateX(var(--aic-m-slide)); }
@@ -41,6 +42,16 @@
   overflow: visible;
   background: transparent;
   color: inherit;
+  /* With the keyboard open, the window reaches below the visual viewport a covering form sits on, and Safari on an
+     iPhone shows the page through its bars there. --aic-hidden is the height of that part: 0 with the keyboard
+     closed or without a visual viewport. The panel and the popup on a phone and the full page paint it below their
+     box with a border image, which moves nothing in their layout. --aic-hidden-paint is the height they paint. In a
+     border image width, 100% is the box and the part below it, so the clamp gives the whole hidden part to a form
+     that reaches the bottom of the visual viewport, and 0 to a form a site's rule ends higher up, as #697 allows,
+     where the page stays visible below it. */
+  --aic-hidden: max(0px, 100dvh - var(--aic-viewport-top, 0px) - var(--aic-viewport-height, 100dvh));
+  --aic-hidden-paint: clamp(0px, (100% - var(--aic-hidden) - var(--aic-viewport-height, 100dvh) + 1px) * 10000,
+    var(--aic-hidden));
 }
 
 /* The panel, the popup and the full page take the focus as a whole to hold the keyboard. They are
@@ -151,6 +162,8 @@
   display: flex;
   justify-content: center;
   background: var(--aic-ground);
+  border-image: linear-gradient(var(--aic-ground), var(--aic-ground)) 0 0 1 / 0 0 var(--aic-hidden-paint)
+    / 0 0 var(--aic-hidden);
   animation: aic-fade-up 260ms var(--aic-m-ease);
 }
 
@@ -264,6 +277,8 @@
     height: var(--aic-viewport-height, 100%);
     border: 0;
     border-radius: 0;
+    border-image: linear-gradient(var(--aic-surface), var(--aic-surface)) 0 0 1 / 0 0 var(--aic-hidden-paint)
+      / 0 0 var(--aic-hidden);
   }
 
   .aic-popup:not([hidden]) ~ .aic-fab {
