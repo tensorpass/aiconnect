@@ -110,3 +110,12 @@ test('while an answer streams, a path waits until it is whole', () => {
   assert.equal(withoutPartialPath('Available in (US)/E'), 'Available in (US)/E');
   assert.equal(withoutPartialPath('See 2 FAQ /proj'), 'See 2 FAQ ');
 });
+
+test('an HTML closing tag stays as written, also while the answer streams', () => {
+  for (const text of ['<p>Piranesi</p>', 'Close it with </ul>', 'End with </script>.']) {
+    assert.equal(shown(text), text);
+  }
+  assert.equal(withoutPartialPath('<p>Piranesi</'), '<p>Piranesi</');
+  assert.equal(withoutPartialPath('<p>Piranesi</p'), '<p>Piranesi</p');
+  assert.deepEqual([...pageTitles('Wrap each title in <p> and </p>.', []).keys()], []);
+});
