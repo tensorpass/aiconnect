@@ -64,6 +64,10 @@ export const loaderBundle = {
   ...common,
   entryPoints: ['src/loader/index.ts'],
   outfile: 'dist/aiconnect-loader.js',
+  // A letter of its Hebrew, Arabic and Chinese labels takes 2 or 3 bytes in UTF-8, and 6 when escaped. The byte order
+  // mark makes a browser read it as UTF-8 on any page, as with the Web Components script.
+  charset: 'utf8',
+  banner: { js: '\uFEFF' },
 } satisfies BuildOptions;
 
 export const callbackBundle = {

@@ -4,7 +4,8 @@
 // visitor reaches for a chat: pointing at its button, focusing it, pressing it, or the site opening
 // the chat. A chat or a search bar in the page's flow loads it as it nears the screen, and a page that is
 // the return of a web sign in loads it at once, since the sign in waits for the client to finish. The page
-// puts the Web Components script's address on its elements, in `data-elements-src`.
+// puts the Web Components script's address on its elements, in `data-elements-src`. Until that script comes, the
+// loader follows the page, since an element can come, move or leave after the page has loaded.
 
 import { isSignInReturn } from '@tensorpass/aiconnect';
 import { isOn } from '../booleanAttribute.ts';
@@ -14,11 +15,22 @@ import { loadElements } from './elementsScript.ts';
 import { drawStandIn } from './standIn.ts';
 import type { StandIn } from './standIn.ts';
 
-const NAMES = ['aiconnect-chat', 'aiconnect-search'];
+const CHAT = 'aiconnect-chat';
+const NAMES = [CHAT, 'aiconnect-search'];
 const OVERLAYS = new Set(['panel', 'popup', 'page']);
 const NEAR_SCREEN = '400px';
 
 const report = (error: Error) => console.error(error.message);
+
+// A chat that opens over the page, until its own button has taken the place of its stand-in.
+interface Overlay {
+  standIn: StandIn | null;
+  giveWay(): Promise<void>;
+}
+
+// The elements of the page the loader has prepared, null for one in the page's flow. An element that left the page is
+// taken out, so a long visit keeps none of the pages it went through.
+const prepared = new Map<HTMLElement, Overlay | null>();
 
 // Settles once the element, now defined, has drawn its module, so its own button replaces the
 // stand-in with no gap between the two.
@@ -60,12 +72,12 @@ function prepareOverlay(element: HTMLElement, src: string, variant: string): voi
       fetchChat().catch(report);
     }
   });
-  const drawn = customElements.whenDefined(element.localName).then(() => whenDrawn(element));
-  void drawn.then(() => {
+  const giveWay = () => customElements.whenDefined(CHAT).then(() => whenDrawn(element)).then(() => {
     observer.disconnect();
     standIn?.remove();
   });
-  const fetchChat = () => loadElements(src).then(() => drawn);
+  const fetchChat = () => loadElements(src).then(giveWay);
+  prepared.set(element, { standIn, giveWay });
   if (isOn(element, 'open')) {
     fetchChat().catch(report);
     return;
@@ -92,28 +104,55 @@ function prepare(element: HTMLElement): void {
     console.error(`<${element.localName}> needs data-elements-src.`);
     return;
   }
+  if (isSignInReturn(location.href)) {
+    loadElements(src).catch(report);
+  }
   const variant = element.getAttribute('variant') ?? 'inline';
-  if (element.localName === 'aiconnect-chat' && OVERLAYS.has(variant)) {
+  if (element.localName === CHAT && OVERLAYS.has(variant)) {
     prepareOverlay(element, src, variant);
   } else {
     loadNearScreen(element, src);
   }
 }
 
-function start(): void {
+// Runs at the start and at each change of the page. An app in Vue, React or Svelte draws its chat after the page has
+// loaded, and Astro's router, Turbo and htmx put the next page in this one's place without loading it. A chat such a
+// router keeps comes to the next page without its stand-in, and one an app takes away leaves its stand-in behind. So a
+// chat and its stand-in that are no longer side by side are forgotten, and what stays on the page is prepared again.
+function preparePage(): void {
   if (NAMES.every((name) => customElements.get(name))) {
+    changes.disconnect();
     return;
   }
-  const elements = document.querySelectorAll<HTMLElement>(NAMES.join(','));
-  if (elements.length === 0) {
+  prepared.forEach((overlay, element) => {
+    const standIn = overlay?.standIn;
+    if (!element.isConnected || (standIn && standIn.host.nextSibling !== element)) {
+      standIn?.remove();
+      prepared.delete(element);
+    }
+  });
+  document.querySelectorAll<HTMLElement>(NAMES.join(',')).forEach((element) => {
+    if (!prepared.has(element)) {
+      prepared.set(element, null);
+      addPageTokens();
+      prepare(element);
+    }
+  });
+}
+
+const changes = new MutationObserver(preparePage);
+
+// Turbo and htmx run a script of the page's body again on each page. The first run follows them all.
+const scope = window as { aiconnectLoader?: boolean };
+
+function start(): void {
+  if (scope.aiconnectLoader) {
     return;
   }
-  addPageTokens();
-  elements.forEach(prepare);
-  const src = elements[0].dataset.elementsSrc;
-  if (src && isSignInReturn(location.href)) {
-    loadElements(src).catch(report);
-  }
+  scope.aiconnectLoader = true;
+  preparePage();
+  changes.observe(document, { childList: true, subtree: true });
+  void customElements.whenDefined(CHAT).then(() => prepared.forEach((overlay) => overlay?.giveWay()));
 }
 
 if (document.readyState === 'loading') {

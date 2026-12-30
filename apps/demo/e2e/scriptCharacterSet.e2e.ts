@@ -1,5 +1,5 @@
-// The built Web Components script on a page that declares no character set, served by a host that names none for the
-// script either. The browser then reads both as windows-1252, unless the script says it is UTF-8.
+// The built Web Components script and the loader on a page that declares no character set, served by a host that names
+// none for the script either. The browser then reads both as windows-1252, unless the script says it is UTF-8.
 
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
@@ -21,4 +21,18 @@ test('the script draws its chat on a page that declares no character set', async
   await page.goto('/no-character-set');
   expect(await page.evaluate(() => document.characterSet)).toBe('windows-1252');
   await expect(page.locator('aiconnect-chat').getByRole('textbox')).toBeVisible();
+});
+
+test('the loader names its button in Hebrew on a page that declares no character set', async ({ page }) => {
+  await page.route('/no-character-set', (route) => route.fulfill({
+    contentType: 'text/html',
+    body: `<!doctype html><script src="/built/aiconnect-loader.js" defer></script>
+      <aiconnect-chat variant="popup" locale="he" data-elements-src="/built/aiconnect-elements.js"></aiconnect-chat>`,
+  }));
+  await page.route('/built/aiconnect-loader.js', (route) => route.fulfill({
+    path: SCRIPT.replace('elements.js', 'loader.js'), contentType: 'text/javascript',
+  }));
+  await page.goto('/no-character-set');
+  expect(await page.evaluate(() => document.characterSet)).toBe('windows-1252');
+  await expect(page.getByRole('button', { name: 'פתיחת השיחה' })).toBeVisible();
 });

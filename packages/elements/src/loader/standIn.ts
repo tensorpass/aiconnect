@@ -12,6 +12,8 @@ import launcherStyles from '@tensorpass/aiconnect-react/launchers.css';
 const HOST_STYLE = ':host{display:inline-block}:host([data-variant=popup]){display:contents}';
 
 export interface StandIn {
+  // Holds the button, just before the element.
+  host: HTMLElement;
   button: HTMLButtonElement;
   // Shows that the chat is on its way: the popup's ripples, or a busy launcher.
   busy(on: boolean): void;
@@ -68,8 +70,14 @@ export function drawStandIn(element: HTMLElement, variant: string): StandIn {
   const button = buttonFor(element, variant);
   const shadow = host.attachShadow({ mode: 'open' });
   shadow.append(style, button);
+  // Turbo shows a copy of the page on Back, where the host of the first visit is left without its button.
+  const before = element.previousSibling;
+  if (before?.isEqualNode(host)) {
+    before.remove();
+  }
   element.before(host);
   return {
+    host,
     button,
     busy(on) {
       if (variant === 'popup') {
