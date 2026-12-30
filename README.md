@@ -1008,3 +1008,11 @@ Report a vulnerability in private to security@tensorpass.app. [SECURITY.md](SECU
 The SDK is open source under the Apache License, Version 2.0 ([LICENSE](LICENSE), with [NOTICE](NOTICE)). The licence covers the whole repository: `packages/`, where each of the four `@tensorpass` packages is published with its own copy of the two files, `apps/demo` and `integrations/wordpress`.
 
 The names TensorPass, AI Connect and AI Wallet and the TensorPass mark are trademarks of TensorPass. As section 6 of the licence says, it grants no right to use them beyond naming the origin of the software.
+
+
+## File attachments across page navigation
+File attachments are kept in the conversation when navigating between pages. Their names and sizes remain visible in the attachment list.
+
+Depending on the attachment's availability and the selected AI account's capabilities, a file may not be readable again after navigating to another page. A note beside the attachment explains when the selected account cannot read it.
+
+If the file is no longer available for the AI to read, attach it again before asking the AI to analyze its contents.
