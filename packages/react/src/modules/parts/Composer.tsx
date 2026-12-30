@@ -111,6 +111,12 @@ function useQuestionText({ busy, held, onSend, fieldRef, attachments, draft = ''
     },
     onSubmit: (event: FormEvent) => {
       event.preventDefault();
+      // A click on Send takes the focus from the box, and Send leaves once the answer starts. The box takes the focus
+      // back, so what the visitor types next goes there. On a touch screen it stays unfocused, since focusing it there
+      // opens the keyboard.
+      if (!touch) {
+        fieldRef.current?.focus();
+      }
       submit();
     },
     onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => {

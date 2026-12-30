@@ -68,9 +68,12 @@ const lastAnswer = (chat: Locator) => chat.locator('.aic-answer').last();
 // leaked gives the requests that sent something the first visitor told the chat with the next visitor's key.
 const leaked = (chats: Chat[]) => chats.filter(({ key, messages }) => key === 'key-B' && messages.includes('4411'));
 
+// ask lets go of the question box, which keeps the focus after Send: Chrome may drop a page that page.goto leaves with
+// the focus there from its back/forward cache.
 async function ask(chat: Locator, question: string) {
   await field(chat).fill(question);
   await chat.getByRole('button', { name: 'Send' }).click();
+  await field(chat).blur();
 }
 
 // signIn signs in with OpenRouter from the sign in offer of the module `chat`, through the popup window.
