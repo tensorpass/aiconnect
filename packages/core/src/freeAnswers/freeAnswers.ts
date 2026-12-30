@@ -178,7 +178,8 @@ export class FreeAnswers {
     }
     let response = await this.withPass(input, init);
     if (response.status === 401) {
-      await response.body?.cancel().catch(() => undefined);
+      // A shared refusal is a clone. Its cancellation can wait for the original body, which nobody reads.
+      void response.body?.cancel().catch(() => undefined);
       this.pass = null;
       response = await this.withPass(input, init);
     }
