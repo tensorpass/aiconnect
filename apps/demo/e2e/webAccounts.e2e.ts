@@ -192,25 +192,30 @@ test('an OpenRouter sign in the visitor denies closes its window and says so in 
 });
 
 // The visitor clicks the page behind OpenRouter's sign in window, which stays on its page meanwhile (#1875).
-test('Show the window brings back the sign in window the visitor lost behind the page, with no new window', async ({
+test('the waiting step starts the sign in again in a new window for a visitor who lost the first one', async ({
   page, context,
 }) => {
-  await context.route('https://openrouter.ai/auth**', (route) => route.fulfill({
-    contentType: 'text/html', body: '<!doctype html><title>OpenRouter</title><p>Sign in to OpenRouter</p>',
-  }));
+  const played: Played = { signIns: [], chats: [] };
+  await context.route('https://openrouter.ai/auth**', (route) => {
+    played.signIns.push(new URL(route.request().url()));
+    return route.fulfill({
+      contentType: 'text/html', body: '<!doctype html><title>OpenRouter</title><p>Sign in to OpenRouter</p>',
+    });
+  });
   await page.goto('/');
   const { dialog, popup } = await signIn(page, 'OpenRouter', ['OpenRouter']);
+  await expect.poll(() => played.signIns.length).toBe(1);
   await page.bringToFront();
   const step = dialog.locator('.aic-web-step');
-  await expect(step.getByRole('button')).toHaveText(['Show the window', 'Cancel']);
-  const opened: Page[] = [];
-  page.on('popup', (next) => opened.push(next));
-  await step.getByRole('button', { name: 'Show the window' }).click();
+  await expect(step.getByRole('button')).toHaveText(['Continue with OpenRouter', 'Cancel']);
+  await step.getByRole('button', { name: 'Continue with OpenRouter' }).click();
+  await expect.poll(() => played.signIns.length).toBe(2);
   await expect(step).toContainText('Continue in the OpenRouter window');
-  expect(popup.isClosed()).toBe(false);
-  expect(opened).toEqual([]);
+  // The new sign in carries a state of its own, and the window of the first one is closed or now shows the second.
+  expect(played.signIns[1].searchParams.get('state')).not.toBe(played.signIns[0].searchParams.get('state'));
   await step.getByRole('button', { name: 'Cancel' }).click();
-  await expect.poll(() => popup.isClosed()).toBe(true);
+  await expect.poll(() => context.pages().filter((open) => open !== page && !open.isClosed()).length).toBe(0);
+  expect(popup.isClosed()).toBe(true);
 });
 
 test('a module offers the same accounts, in the page\'s language', async ({ page }) => {

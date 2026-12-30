@@ -1,6 +1,6 @@
 // The web accounts once the visitor picked one (connect/ConnectChoices.tsx): the step while the sign in window is open,
-// with Show the window and Cancel, and, once signed in, the account that answers, where its sign in lives, and Sign
-// out. The note of a key a sign out left working shows under the choices.
+// with the account's button again and Cancel, and, once signed in, the account that answers, where its sign in lives,
+// and Sign out. The note of a key a sign out left working shows under the choices.
 
 import { WEB_ACCOUNT_NAMES } from '@tensorpass/aiconnect';
 import type { ActiveWebKey, WebAccountId } from '@tensorpass/aiconnect';
@@ -38,22 +38,19 @@ export function ActiveKeyNote({ activeKey }: { activeKey: ActiveWebKey }) {
   );
 }
 
-// The sign in window may sit behind the page once the visitor clicked the page (#1875). Show the window brings it to
-// the front, or, when the page no longer reaches it, starts the sign in again in a new window from the same click.
+// The sign in window may sit behind the page once the visitor clicked the page (#1875). The step keeps the account's
+// button of the choices, which starts the sign in again from the click in a new window in front of the page, as the
+// wallet's waiting step keeps its connect button (#1409), and Cancel under it.
 export function WebSigningIn({ account, placement }: { account: WebAccountId; placement: Placement }) {
   const { client, webMessages } = useAiConnect();
-  const showWindow = () => {
-    if (!client.showSignInWindow()) {
-      void client.signIn(account);
-    }
-  };
+  const name = WEB_ACCOUNT_NAMES[account];
   return (
     <div className="aic-web-step" data-placement={placement} role="status">
       <ConnectRing live />
-      <p className="aic-web-title">{withAccount(webMessages.signingInTitle, WEB_ACCOUNT_NAMES[account])}</p>
+      <p className="aic-web-title">{withAccount(webMessages.signingInTitle, name)}</p>
       <p className="aic-web-text">{webMessages.signingInText}</p>
-      <button type="button" className="aic-web-button" data-primary onClick={showWindow}>
-        {webMessages.showWindow}
+      <button type="button" className="aic-web-button" data-primary onClick={() => void client.signIn(account)}>
+        {withAccount(webMessages.connect.continueWith, name)}
       </button>
       <button type="button" className="aic-web-button" onClick={() => client.cancelSignIn()}>
         {webMessages.cancel}

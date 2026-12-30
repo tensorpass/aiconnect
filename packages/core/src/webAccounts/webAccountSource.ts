@@ -253,18 +253,6 @@ export class WebAccountSource {
     });
   }
 
-  // Brings the window of the sign in in progress to the front, from the visitor's click, and answers whether the page
-  // still reaches it: a sign in that left in the tab itself has none, and a window the visitor closed, or that a
-  // provider page cut from its opener, reads as closed.
-  showWindow(): boolean {
-    const popup = this.attempt?.popup;
-    if (!popup || popup.closed) {
-      return false;
-    }
-    popup.focus();
-    return true;
-  }
-
   // Ends the sign in in progress, closing its popup and stopping its code exchange; an answer it gets later
   // is ignored.
   cancel(): void {

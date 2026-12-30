@@ -16,9 +16,6 @@ export interface WebAccountMessages {
   signInWith?: string;
   signingInTitle: string;
   signingInText: string;
-  // The step's main button, which brings the sign in window back in front of the page. Optional, so a site that words
-  // the step for an earlier version goes on typechecking; a word left out takes the built in one.
-  showWindow?: string;
   cancel: string;
   answers: Record<WebAccountId, string>;
   // Under the account that answers: where the sign in lives, and who can read it.
@@ -38,7 +35,7 @@ export interface WebAccountMessages {
 }
 
 // Every word of a language, once the site's words are laid over the built in ones.
-export type WebAccountWords = WebAccountMessages & { connect: ConnectChoiceMessages; showWindow: string };
+export type WebAccountWords = WebAccountMessages & { connect: ConnectChoiceMessages };
 
 // `{count}` stands for the free answers left. `used`, `busy` and `refused` say why the free answers ended, before the
 // invitation to sign in.
@@ -70,7 +67,6 @@ const en: WebAccountWords = {
   connect: builtInConnectMessages.en,
   signingInTitle: 'Continue in the {account} window',
   signingInText: 'Sign in there. This page continues on its own.',
-  showWindow: 'Show the window',
   cancel: 'Cancel',
   answers: { tensorpass: 'Your TensorPass plan answers', openrouter: 'Your OpenRouter account answers' },
   storedText: 'This site keeps your sign in in this browser, and the site\'s scripts can read it. The AI Wallet '
@@ -112,7 +108,6 @@ const fr: WebAccountWords = {
   connect: builtInConnectMessages.fr,
   signingInTitle: 'Continuez dans la fenêtre {account}',
   signingInText: 'Connectez-vous dans cette fenêtre. Cette page continue toute seule.',
-  showWindow: 'Afficher la fenêtre',
   cancel: 'Annuler',
   answers: { tensorpass: 'Votre abonnement TensorPass répond', openrouter: 'Votre compte OpenRouter répond' },
   storedText: 'Ce site garde votre connexion dans ce navigateur, et ses scripts peuvent la lire. L\'extension AI '
@@ -156,7 +151,6 @@ const he: WebAccountWords = {
   connect: builtInConnectMessages.he,
   signingInTitle: 'המשיכו בחלון של {account}',
   signingInText: 'התחברו בחלון הזה. הדף ימשיך מעצמו.',
-  showWindow: 'הצגת החלון',
   cancel: 'ביטול',
   answers: { tensorpass: 'המנוי שלכם ב TensorPass עונה', openrouter: 'החשבון שלכם ב OpenRouter עונה' },
   storedText: 'האתר שומר את ההתחברות שלכם בדפדפן הזה, והסקריפטים של האתר יכולים לקרוא אותה. התוסף AI Wallet '
@@ -198,7 +192,6 @@ const ar: WebAccountWords = {
   connect: builtInConnectMessages.ar,
   signingInTitle: 'تابع في نافذة {account}',
   signingInText: 'سجّل الدخول في تلك النافذة. ستتابع هذه الصفحة من تلقاء نفسها.',
-  showWindow: 'إظهار النافذة',
   cancel: 'إلغاء',
   answers: { tensorpass: 'اشتراكك في TensorPass يجيب', openrouter: 'حسابك في OpenRouter يجيب' },
   storedText: 'يحتفظ هذا الموقع بتسجيل دخولك في هذا المتصفح، ويمكن لنصوص الموقع البرمجية قراءته. تحتفظ إضافة '
@@ -240,7 +233,6 @@ const zh: WebAccountWords = {
   connect: builtInConnectMessages.zh,
   signingInTitle: '在 {account} 窗口中继续',
   signingInText: '请在那个窗口中登录。此页面会自动继续。',
-  showWindow: '显示窗口',
   cancel: '取消',
   answers: { tensorpass: '你的 TensorPass 订阅正在回答', openrouter: '你的 OpenRouter 账户正在回答' },
   storedText: '这个网站把你的登录保存在此浏览器中，网站的脚本可以读取它。AI Wallet 扩展把它的账户保存在网站无法触及的地方。',

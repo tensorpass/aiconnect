@@ -63,7 +63,7 @@
   border-color: var(--aic-ink);
 }
 
-/* The step's main button, Show the window, above Cancel. */
+/* The waiting step's main button, which starts the sign in again, above Cancel. */
 .aic-web-button[data-primary] {
   border-color: var(--aic-accent);
   background: var(--aic-accent);
