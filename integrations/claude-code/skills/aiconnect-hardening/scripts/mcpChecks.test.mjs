@@ -40,3 +40,9 @@ test('a plain text keeps the hostile values, and a nullable date needs no limit'
   assert.ok(received.every((args) => Object.keys(args).join() === 'query'));
   assert.deepEqual(failed, ['read_page with oversized is refused']);
 });
+
+test('an argument of two types stays untested, whichever type comes first', async (t) => {
+  for (const type of [['string', 'number'], ['number', 'string'], ['integer', 'string', 'null']]) {
+    assert.deepEqual(await checkTool(t, { page: { type } }), { failed: [], received: [] });
+  }
+});

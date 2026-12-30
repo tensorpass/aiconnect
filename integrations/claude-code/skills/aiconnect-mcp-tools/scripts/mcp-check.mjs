@@ -21,10 +21,11 @@ const MAX_RESULT_BYTES = 20_000;
 // limit, so it stays as it is.
 function withoutNull(schema) {
   const forms = (schema.anyOf ?? [schema]).filter((form) => form.type !== 'null');
-  if (typeof schema.type === 'string' || forms.length !== 1) {
+  const types = [forms[0]?.type].flat().filter((type) => type !== 'null');
+  if (typeof schema.type === 'string' || forms.length !== 1 || types.length !== 1) {
     return schema;
   }
-  const form = { ...forms[0], ...schema, type: [forms[0].type].flat().find((type) => type !== 'null') };
+  const form = { ...forms[0], ...schema, type: types[0] };
   return form.enum || form.const !== undefined || (form.format && form.format !== 'uri') ? schema : form;
 }
 
