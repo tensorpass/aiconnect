@@ -97,9 +97,11 @@ const ELIDED = '…';
 const lengthOf = (text: string): number => [...text].length;
 const LINE_BREAK_RUN: InlineRun = { kind: 'text', text: '\n' };
 
-// Whether `href` stays on the page's own site, read as the conversation's guards read it.
+// A site may give its pages as full addresses (WordPress does). They keep the conversation in this tab
+// just as the paths the guard recognises do.
 export function onSite(href: string): boolean {
-  return leadsToSitePage(href, globalThis.location?.origin);
+  const origin = globalThis.location?.origin;
+  return origin && SCHEME.test(href) ? parsedAddress(href)?.origin === origin : leadsToSitePage(href, origin);
 }
 
 // Links open only to the web, to mail, or to a page of the site itself.
@@ -215,19 +217,17 @@ const AUTOLINK = /<((?:https?|mailto):[^\s<>]+)>/iy;
 // words hold it, and a line of any length is read once. Any other tag stays text.
 const LINE_BREAK = /<br\s*\/?>/iy;
 
-// Whether `address` parses as a URL. `URL.canParse` does this in one call, but Safari gained it only in 17.0
-// and Chromium in 120, and a visitor on an older browser still has to read the answer, so the constructor is
-// asked instead and its refusal read as no, as the core's address reader asks it for `URL.parse`.
-function parses(address: string): boolean {
+// Older browsers have the URL constructor but no URL.parse.
+function parsedAddress(address: string): URL | null {
   try {
-    return Boolean(new URL(address));
+    return new URL(address);
   } catch {
-    return false;
+    return null;
   }
 }
 
 function autolinkRun(address: string): InlineRun | null {
-  if (!parses(address)) {
+  if (!parsedAddress(address)) {
     return null;
   }
   if (SCHEME.test(address)) {
@@ -239,7 +239,7 @@ function autolinkRun(address: string): InlineRun | null {
 
 function addressRun(address: string): InlineRun {
   const href = SCHEME.test(address) ? address : `https://${address}`;
-  return parses(href)
+  return parsedAddress(href)
     ? { kind: 'link', runs: addressLabel(href), href, address: true }
     : { kind: 'text', text: address };
 }

@@ -32,6 +32,17 @@ function draw(text: string, blocked = false, streaming = false): string {
   }));
 }
 
+test('only a link to another origin opens a new tab, even when the site gives a full address', (t) => {
+  Object.assign(globalThis, { location: { origin: 'https://shop.test' } });
+  t.after(() => Reflect.deleteProperty(globalThis, 'location'));
+  for (const href of ['/books', 'https://shop.test/books', 'https://SHOP.test:443/#shelf']) {
+    assert.ok(draw(`[Books](${href})`).includes(`<a href="${href}">Books</a>`), href);
+  }
+  for (const href of ['https://shop.test.example/books', 'http://shop.test/books', 'https://shop.test:8443/']) {
+    assert.match(draw(`[Books](${href})`), /target="_blank" rel="noreferrer"/);
+  }
+});
+
 test('emphasised words that hold Arabic letters are marked, the other scripts are not', () => {
   assert.match(draw('كتاب *قبل النوم* هادئ'), /<em data-arabic="true">قبل النوم<\/em>/);
   assert.match(draw('Read *رواية Piranesi* tonight'), /<em data-arabic="true">رواية Piranesi<\/em>/);
