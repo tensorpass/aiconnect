@@ -41,6 +41,22 @@ test('a path the site gave reads as its page\'s title, linked', () => {
   assert.equal(shown('Start on /sell/ now'), 'Start on [Sell with us](/sell) now');
 });
 
+test('a title names the page of its own address, wherever a category or an image stands among the fields', () => {
+  const named = (fields: Record<string, unknown>) => (
+    [...pageTitles('', [JSON.stringify([fields])])].filter(([, title]) => title !== null)
+  );
+  const book = { name: 'The Hobbit', url: '/books/12' };
+  assert.deepEqual(named({ ...book, category_url: '/genres/fantasy' }), [['/books/12', 'The Hobbit']]);
+  assert.deepEqual(named({ category_url: '/genres/fantasy', ...book }), [['/books/12', 'The Hobbit']]);
+  assert.deepEqual(named({ image: '/covers/12.jpg', ...book }), [['/books/12', 'The Hobbit']]);
+  // With no field known as its own address, the only page of the object is the one its title names.
+  assert.deepEqual(named({ name: 'The Hobbit', image: '/covers/12.jpg', book_url: '/books/12' }),
+    [['/books/12', 'The Hobbit']]);
+  // Two pages with nothing to tell them apart, or an item whose own page is on another site, name no page.
+  assert.deepEqual(named({ name: 'The Hobbit', genre_page: '/genres/fantasy', book_page: '/books/12' }), []);
+  assert.deepEqual(named({ name: 'The Hobbit', url: 'https://other.test/12', genre_page: '/genres/fantasy' }), []);
+});
+
 test('a page known by its path alone, or already named in the sentence, gets general words', () => {
   assert.equal(shown('Rentals: /rentals'), 'Rentals: [this page](/rentals)');
   assert.equal(shown('Our New projects are here: /projects/new'),
