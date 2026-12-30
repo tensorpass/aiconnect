@@ -5,7 +5,7 @@
 // imports nothing else of the SDK, so the page stays small.
 
 import {
-  openedBySite, pendingAnswer, redirectedSignIn, refusalIn, returnToOpener, samePage, windowMark, withAnswer,
+  openedBySite, pendingAnswer, redirectedSignIn, refusalIn, returnAnswer, returnToOpener, windowMark, withAnswer,
 } from './signInWindow.ts';
 
 // The line a popup shows when the browser keeps it open, in the languages of the connect window.
@@ -54,8 +54,7 @@ export function finishSignIn(): SignInReturn {
     return 'window';
   }
   const pending = redirectedSignIn();
-  const returned = pendingAnswer(location.href, pending)
-    ?? (pending && samePage(location.href, pending.redirectUri) ? refusalIn(location.href, pending) : null);
+  const returned = returnAnswer(location.href, pending);
   if (!pending || !returned) {
     return 'none';
   }

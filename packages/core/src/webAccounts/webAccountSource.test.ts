@@ -301,6 +301,54 @@ test('OpenRouter\'s bare return to the callback page in the tab that left for it
   assert.equal(store.read(), null);
 });
 
+// A site with no `signInCallback` gets the window back on the page the sign in started from, where the site's own
+// client runs and `finishSignIn` does not. OpenRouter's bare return drops the page's query, as #1956 recorded it.
+test('OpenRouter\'s bare return to the page itself, on a site with no return page, is a refusal in its popup',
+  async () => {
+    const browser = installBrowser({ href: `${ORIGIN}/books?page=2` });
+    const siteWindow = Object.assign(window.opener, { location: { origin: ORIGIN } });
+    const popupPage = () => source(new WebAccountStore(mapStorage())).web.takeCallback();
+    location.href = `${ORIGIN}/books`;
+    // A mark an earlier release wrote names no return address, so the page reads nothing for it.
+    markWindow({ state: 'earlier', account: 'openrouter' });
+    assert.equal(popupPage(), null);
+    location.href = `${ORIGIN}/books?page=2`;
+    const opener = source();
+    await opener.web.signIn('openrouter');
+    // Another page of the site in the window, and the page in a tab the visitor opened, read nothing.
+    location.href = `${ORIGIN}/cart`;
+    assert.equal(popupPage(), null);
+    location.href = `${ORIGIN}/books`;
+    Object.assign(window, { opener: null });
+    assert.equal(isSignInReturn(location.href), false);
+    assert.equal(popupPage(), null);
+    Object.assign(window, { opener: siteWindow });
+    assert.equal(isSignInReturn(location.href), true);
+    assert.equal(popupPage(), 'window');
+    assert.equal(browser.closedSelf, 1);
+    const back = await until(opener.changes, 'noWallet');
+    assert.equal(back.status === 'noWallet' && back.signInFailure?.reason, 'declined');
+    assert.equal(windowMark(), null);
+  });
+
+test('OpenRouter\'s bare return to the page itself in the tab that left for it is a refusal', async () => {
+  const browser = installBrowser({ href: `${ORIGIN}/books?page=2`, popups: false });
+  const store = new WebAccountStore(mapStorage());
+  await source(store).web.signIn('openrouter');
+  assert.equal(new URL(browser.assigned[0]).searchParams.get('callback_url'), `${ORIGIN}/books?page=2`);
+  // Another page of the site, as a Back to it, takes nothing.
+  location.href = `${ORIGIN}/cart`;
+  assert.equal(isSignInReturn(location.href), false);
+  assert.equal(source(store).web.takeCallback(), null);
+  location.href = `${ORIGIN}/books`;
+  assert.equal(isSignInReturn(location.href), true);
+  const returned = source(store);
+  assert.equal(returned.web.takeCallback(), 'redirect');
+  const state = await until(returned.changes, 'noWallet');
+  assert.equal(state.status === 'noWallet' && state.signInFailure?.reason, 'declined');
+  assert.equal(isSignInReturn(location.href), false);
+});
+
 // A fetch whose first code exchange waits until the test answers it, keeping the signal it was given.
 function slowFirstExchange() {
   const first: { answer?: (response: Response) => void; signal?: AbortSignal | null } = {};

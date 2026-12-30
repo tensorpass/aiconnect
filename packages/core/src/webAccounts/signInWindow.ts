@@ -121,6 +121,8 @@ export function openSignInWindow(): Window | null {
 export interface WindowMark {
   state: string;
   account: WebAccountId;
+  // The sign in's return address, which a mark of an earlier release does not carry.
+  redirectUri?: string;
   expiresAt: number;
 }
 
@@ -176,6 +178,20 @@ export function samePage(address: string, target: string): boolean {
   return page.origin === other.origin && page.pathname === other.pathname;
 }
 
+// The answer a page of the site holds for the sign in `pending`: the provider's answer in the address, or OpenRouter's
+// bare refusal (`refusalIn`) once the page is at the sign in's return address. A site with no `signInCallback` gets the
+// sign in back on its own page, where `finishSignIn` does not run, so the site's client reads the refusal there too.
+// A popup's page reads it only in the window the site opened (`opened`), and another page of the site, or a window
+// mark of an earlier release, which names no return address, reads nothing.
+export function returnAnswer(
+  address: string,
+  pending: { state: string; account: WebAccountId; redirectUri?: string } | null,
+  opened = true,
+): SignInResult | null {
+  return pendingAnswer(address, pending) ?? (pending?.redirectUri && samePage(address, pending.redirectUri) && opened
+    ? refusalIn(address, pending) : null);
+}
+
 function isResult(data: unknown): data is SignInResult & { type: string } {
   const message = data as Record<string, unknown> | null;
   return message?.type === MESSAGE_TYPE && typeof message.state === 'string';
@@ -201,9 +217,10 @@ function freshEntry<T extends { state: string }>(storage: () => Storage, key: st
   return null;
 }
 
-export function markWindow(mark: { state: string; account: WebAccountId } | null, now: number = Date.now()): void {
+export function markWindow(mark: Omit<WindowMark, 'expiresAt'> | null, now: number = Date.now()): void {
   if (mark) {
-    keepEntry(() => localStorage, WINDOW_MARK, { state: mark.state, account: mark.account }, now);
+    keepEntry(() => localStorage, WINDOW_MARK, { state: mark.state, account: mark.account,
+      redirectUri: mark.redirectUri }, now);
   } else {
     attempt(() => localStorage.removeItem(WINDOW_MARK));
   }
@@ -278,7 +295,7 @@ export function forgetRedirected(): void {
 // Whether the page is the return of a sign in this origin started, in a popup or in the tab: the loader
 // then loads the client at once, since the sign in waits for it.
 export function isSignInReturn(address: string): boolean {
-  return Boolean(pendingAnswer(address, windowMark()) ?? pendingAnswer(address, redirectedSignIn()));
+  return Boolean(returnAnswer(address, windowMark(), openedBySite()) ?? returnAnswer(address, redirectedSignIn()));
 }
 
 // Takes the callback's parameters out of the address bar, leaving the page where it was. A framework's router reads
