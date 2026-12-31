@@ -74,6 +74,24 @@ test('without a devId or model, neither is invented', async () => {
   assert.equal('devId' in (calls[0]?.params as object), false);
 });
 
+// The Vercel AI SDK's anthropic() asks for 128000 by itself with a current Claude model, when the site sets no limit.
+test('a chat asks the wallet for 64000 output tokens at most, and keeps a lower limit', async () => {
+  const { wallet, calls } = fakeWallet();
+  const session = walletSession(wallet, { connected: true, providerName: 'Test Provider' }, undefined);
+  const asked = [
+    { maxTokens: 128_000, temperature: 0.4 }, { maxTokens: 64_000 }, { maxTokens: 300 }, { stop: ['END'] },
+  ];
+
+  for (const options of asked) {
+    await session.chat({ messages: [], options });
+  }
+
+  assert.deepEqual(calls.map((call) => (call.params as { options: unknown }).options), [
+    { maxTokens: 64_000, temperature: 0.4 }, { maxTokens: 64_000 }, { maxTokens: 300 }, { stop: ['END'] },
+  ]);
+  assert.deepEqual(asked[0], { maxTokens: 128_000, temperature: 0.4 });
+});
+
 test('dictation needs both a wallet that dictates and an account that transcribes', () => {
   const { wallet } = fakeWallet();
   const dictate = () => ({ sendFrame: () => {}, finish: () => Promise.resolve('') });
