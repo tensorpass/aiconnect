@@ -9,6 +9,8 @@ import type { ModuleChat } from './useModuleChat.ts';
 
 // How close to the bottom, in pixels, the visitor counts as following the answer.
 const FOLLOW_DISTANCE = 56;
+// The bottom itself, in pixels, since a browser rounds the heights and keeps a fraction of the scroll.
+const AT_BOTTOM = 2;
 // How much of what comes under an ended answer shows, in pixels.
 const PEEK = 96;
 
@@ -31,6 +33,8 @@ export function useFollowAnswer(logRef: RefObject<HTMLDivElement | null>, chat: 
   // Whether the next draw goes to the end of the conversation, as after a question or on a conversation taken back.
   const toEnd = useRef(true);
   const wasBusy = useRef(false);
+  // Where the last scroll left the log, which tells a scroll up from a scroll down.
+  const lastTop = useRef(0);
   const { busy } = chat;
   const asked = chat.turns.length + (chat.pendingQuestion ? 1 : 0);
   useEffect(() => {
@@ -51,10 +55,19 @@ export function useFollowAnswer(logRef: RefObject<HTMLDivElement | null>, chat: 
     }
     toEnd.current = false;
   });
+  // While the words come, any scroll up stops the following: a slow one covers less than FOLLOW_DISTANCE before the
+  // next words. No words come while a card waits, so a visitor who moved a little to read it follows on from there.
+  const writing = busy && !chat.turns.at(-1)?.tools.some(({ decide }) => decide);
   return () => {
     const log = logRef.current;
     if (log) {
-      following.current = log.scrollHeight - log.scrollTop - log.clientHeight < FOLLOW_DISTANCE;
+      const below = log.scrollHeight - log.scrollTop - log.clientHeight;
+      if (log.scrollTop < lastTop.current) {
+        following.current = below < (writing ? AT_BOTTOM : FOLLOW_DISTANCE);
+      } else if (below < FOLLOW_DISTANCE) {
+        following.current = true;
+      }
+      lastTop.current = log.scrollTop;
     }
   };
 }
