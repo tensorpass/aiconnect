@@ -149,7 +149,7 @@ export function Composer(props: ComposerProps) {
   const { busy, placeholder, onStop, fieldRef, attachments, reads, account = '', dictation, draft } = props;
   const { moduleMessages } = useModuleCopy();
   const question = useQuestionText(props);
-  const voice = useDictation(dictation ?? null, question.insert);
+  const voice = useDictation(dictation ?? null, question.insert, busy || Boolean(props.held));
   const voiceOn = useVoiceAvailable(dictation, props.voice);
   const tracking = useActionAttribute('send');
   const dictating = voice.status !== 'idle';

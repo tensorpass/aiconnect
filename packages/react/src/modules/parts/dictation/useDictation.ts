@@ -125,11 +125,19 @@ function openRecording(recording: Recording, options: OpenOptions): Promise<bool
   });
 }
 
-// The recording that runs and how it ends: released, or failed with the words that say why. Leaving the page
-// releases the microphone.
-function useRecordingEnd(recordingRef: RefObject<Recording | null>, reset: () => void) {
+// The recording that runs and how it ends: released, or failed with the words that say why. The words leave with the
+// next question the visitor sends (`sent`), as the note of a refused file does. Leaving the page releases the
+// microphone.
+function useRecordingEnd(recordingRef: RefObject<Recording | null>, reset: () => void, sent: boolean) {
   const { moduleMessages } = useModuleCopy();
   const [error, setError] = useState<string | null>(null);
+  const [wasSent, setWasSent] = useState(sent);
+  if (sent !== wasSent) {
+    setWasSent(sent);
+    if (sent) {
+      setError(null);
+    }
+  }
   const end = useCallback(() => {
     releaseRecording(recordingRef.current);
     recordingRef.current = null;
@@ -161,11 +169,11 @@ function useEndWhenHidden(recordingRef: RefObject<Recording | null>, end: () => 
   }, [shown, end, recordingRef]);
 }
 
-export function useDictation(dictation: Dictation | null, onFinal: (text: string) => void) {
+export function useDictation(dictation: Dictation | null, onFinal: (text: string) => void, sent: boolean) {
   const { locale } = useModuleCopy();
   const { view, written, write, level, status, reset } = useDictationView();
   const recording = useRef<Recording | null>(null);
-  const { error, setError, end, fail } = useRecordingEnd(recording, reset);
+  const { error, setError, end, fail } = useRecordingEnd(recording, reset, sent);
   const autoStop = useRef<() => void>(() => undefined);
   const onFrame = useCallback((pcm: Int16Array, value: number) => {
     const current = recording.current;

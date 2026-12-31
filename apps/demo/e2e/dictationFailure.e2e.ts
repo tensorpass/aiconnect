@@ -1,9 +1,11 @@
 // A dictation that cannot start, in the question box of the chat and in the search bar: the dictation bar leaves, and
 // the module says why in an alert, so a visitor who blocked the microphone learns how to allow it. The next dictation
-// takes the message away. The browser's microphone request is played, so each failure is the one a browser reports.
+// takes the message away, and so does the next question the visitor sends. The browser's microphone request is played,
+// so each failure is the one a browser reports.
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { playGateway, signedIn, SITE_KEY } from './playedGateway.ts';
 
 const FAILURES = [
   {
@@ -44,3 +46,51 @@ for (const module of ['inline', 'search']) {
     });
   }
 }
+
+for (const module of ['inline', 'search']) {
+  test(`the ${module} drops the dictation's message once the visitor sends a question`, async ({ page, context }) => {
+    await playMicrophone(page, FAILURES[0].name);
+    await playGateway(context, { active: true, answer: 'Try Piranesi.' });
+    await signedIn(page);
+    await page.goto(`/?module=${module}&attachments&siteKey=${SITE_KEY}`);
+    await page.getByRole('button', { name: 'Dictate' }).click();
+    const message = page.locator('.aic-composer-note');
+    await expect(message).toHaveText(FAILURES[0].words);
+
+    await page.locator(module === 'search' ? '.aic-search-input' : '.aic-field-input').fill('A short novel?');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.aic-answer')).toHaveText('Try Piranesi.');
+    await expect(message).toHaveCount(0);
+  });
+
+  test(`the ${module} drops the message while the question waits for the connection`, async ({ page }) => {
+    await playMicrophone(page, FAILURES[0].name);
+    await page.goto(`/?module=${module}&attachments`);
+    await page.getByRole('button', { name: 'Dictate' }).click();
+    const message = page.locator('.aic-composer-note');
+    await expect(message).toHaveText(FAILURES[0].words);
+
+    await page.locator(module === 'search' ? '.aic-search-input' : '.aic-field-input').fill('A short novel?');
+    await page.keyboard.press('Enter');
+    await expect(message).toHaveCount(0);
+  });
+}
+
+test('the search drops the message once a question replaces one that waits for the connection', async ({ page }) => {
+  await playMicrophone(page, FAILURES[0].name);
+  await page.goto('/?module=search&attachments');
+  const field = page.locator('.aic-search-input');
+  await field.fill('A short novel?');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Dictate' }).click();
+  const message = page.locator('.aic-composer-note');
+  await expect(message).toHaveText(FAILURES[0].words);
+
+  await field.fill('');
+  await page.keyboard.press('Enter');
+  await expect(message).toBeVisible();
+
+  await field.fill('A long novel?');
+  await page.keyboard.press('Enter');
+  await expect(message).toHaveCount(0);
+});

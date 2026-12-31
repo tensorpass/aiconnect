@@ -116,11 +116,18 @@ function SearchBar({ bar, input, chat, started, placeholder, analytics, voice }:
   const sendTracking = analytics ? { 'data-analytics': `${analytics}-send` } : {};
   const dictation = useDictation(chat.dictation, (words) => {
     bar.setText((current) => [current.trimEnd(), words].filter(Boolean).join(' '));
-  });
+  }, chat.busy || Boolean(chat.pendingQuestion));
   const voiceOn = useVoiceAvailable(chat.dictation, voice);
   const clear = () => {
     bar.clear();
     input.current?.focus();
+  };
+  // A question may replace one that still waits for the connection, which `sent` does not tell apart.
+  const onSubmit = (event: FormEvent) => {
+    bar.onSubmit(event);
+    if (bar.text.trim()) {
+      dictation.dismissError();
+    }
   };
   if (dictation.status !== 'idle') {
     return (
@@ -131,7 +138,7 @@ function SearchBar({ bar, input, chat, started, placeholder, analytics, voice }:
   }
   return (
     <>
-      <form className="aic-search-bar" role="search" onSubmit={bar.onSubmit}>
+      <form className="aic-search-bar" role="search" onSubmit={onSubmit}>
         <label htmlFor={inputId} className="aic-visually-hidden">{moduleMessages.searchLabel}</label>
         <SearchIcon />
         <input ref={input} id={inputId} className="aic-search-input" type="search" enterKeyHint="search"
