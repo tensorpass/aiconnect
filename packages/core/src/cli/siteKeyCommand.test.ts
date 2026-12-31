@@ -134,3 +134,25 @@ test('the key goes where the project reads it: Vite, WordPress or a script tag',
   assert.match(placementOf('script', 'tpk_x').join('\n'), /data-site-key="tpk_x"/);
   assert.match(placementOf('wordpress', 'tpk_x').join('\n'), /Settings, AI Connect/);
 });
+
+test('an Astro project gets the PUBLIC_ variable, the only prefix Astro gives the page, even with Vite listed', (t) => {
+  const astro = project({ dependencies: { astro: '7.5.7' } });
+  const withVite = project({ dependencies: { astro: '7.5.7' }, devDependencies: { vite: '8.3.6' } });
+  t.after(() => [astro, withVite].forEach((directory) => rmSync(directory, { recursive: true })));
+  assert.deepEqual([detectStack(astro), detectStack(withVite)], ['astro', 'astro']);
+  const lines = placementOf('astro', 'tpk_x');
+  assert.ok(lines.includes('  PUBLIC_TENSORPASS_SITE_KEY=tpk_x'));
+  assert.ok(lines.includes('  new AiConnect({ siteKey: import.meta.env.PUBLIC_TENSORPASS_SITE_KEY })'));
+});
+
+test('a Nuxt project declares the key in nuxt.config.ts, without which Nuxt drops the variable', (t) => {
+  const nuxt = project({ dependencies: { nuxt: '4.7.1' } });
+  const withVite = project({ dependencies: { nuxt: '4.7.1' }, devDependencies: { vite: '8.3.6' } });
+  t.after(() => [nuxt, withVite].forEach((directory) => rmSync(directory, { recursive: true })));
+  assert.deepEqual([detectStack(nuxt), detectStack(withVite)], ['nuxt', 'nuxt']);
+  const lines = placementOf('nuxt', 'tpk_x');
+  assert.ok(lines.includes('  runtimeConfig: { public: { tensorpassSiteKey: \'\' } }'));
+  assert.ok(lines.some((line) => line.includes('.env ')), 'Nuxt reads .env and not .env.local');
+  assert.ok(lines.includes('  NUXT_PUBLIC_TENSORPASS_SITE_KEY=tpk_x'));
+  assert.ok(lines.includes('  new AiConnect({ siteKey: useRuntimeConfig().public.tensorpassSiteKey })'));
+});

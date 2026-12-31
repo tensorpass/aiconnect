@@ -53,6 +53,8 @@ Read the project's `package.json`. If it depends on `openai`, `@anthropic-ai/sdk
      | Stack | Env file line | Client |
      | --- | --- | --- |
      | Next.js | `NEXT_PUBLIC_TENSORPASS_SITE_KEY=tpk_...` in `.env.local` | `new AiConnect({ siteKey: process.env.NEXT_PUBLIC_TENSORPASS_SITE_KEY })` |
+     | Astro | `PUBLIC_TENSORPASS_SITE_KEY=tpk_...` in `.env.local` | `new AiConnect({ siteKey: import.meta.env.PUBLIC_TENSORPASS_SITE_KEY })` |
+     | Nuxt | `NUXT_PUBLIC_TENSORPASS_SITE_KEY=tpk_...` in `.env`, with `runtimeConfig: { public: { tensorpassSiteKey: '' } }` in `nuxt.config.ts` | `new AiConnect({ siteKey: useRuntimeConfig().public.tensorpassSiteKey })` |
      | Vite (React, Vue, Svelte) | `VITE_TENSORPASS_SITE_KEY=tpk_...` in `.env.local` | `new AiConnect({ siteKey: import.meta.env.VITE_TENSORPASS_SITE_KEY })` |
      | Web Components | none | `site-key="tpk_..."` on each element, or `data-site-key="tpk_..."` on the elements script |
      | WordPress, Shopify | none | the plugin's or the app embed's Site key setting |

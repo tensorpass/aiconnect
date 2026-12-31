@@ -76,6 +76,8 @@ The key works on `https://<domain>` and on `http://localhost` and `http://127.0.
 | Stack | Env file line | Client |
 | --- | --- | --- |
 | Next.js | `NEXT_PUBLIC_TENSORPASS_SITE_KEY=tpk_...` | `new AiConnect({ siteKey: process.env.NEXT_PUBLIC_TENSORPASS_SITE_KEY })` |
+| Astro | `PUBLIC_TENSORPASS_SITE_KEY=tpk_...` | `new AiConnect({ siteKey: import.meta.env.PUBLIC_TENSORPASS_SITE_KEY })` |
+| Nuxt | `NUXT_PUBLIC_TENSORPASS_SITE_KEY=tpk_...` in `.env`, with `runtimeConfig: { public: { tensorpassSiteKey: '' } }` in `nuxt.config.ts` | `new AiConnect({ siteKey: useRuntimeConfig().public.tensorpassSiteKey })` |
 | Vite (React, Vue, Svelte) | `VITE_TENSORPASS_SITE_KEY=tpk_...` | `new AiConnect({ siteKey: import.meta.env.VITE_TENSORPASS_SITE_KEY })` |
 | Web Components | none | `data-site-key="tpk_..."` on the script tag, or `site-key` on the element |
 | WordPress, Shopify | none | the Site key setting of the plugin or of the app embed |
