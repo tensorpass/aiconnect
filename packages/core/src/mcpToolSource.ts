@@ -28,6 +28,7 @@ import { DefaultJsonSchemaValidator } from '@modelcontextprotocol/client/_shims'
 import { APPROVAL_TOKEN_META } from './approvalTokenMeta.ts';
 import { IDEMPOTENCY_KEY_META } from './idempotencyKeyMeta.ts';
 import { mcpServerConnected } from './mcpAnnouncement.ts';
+import { shortRefusal } from './mcpRefusal.ts';
 import { mcpServerAddress } from './mcpServerAddress.ts';
 import { legacyResult, runsAsTask, startTask } from './mcpTasks/legacyTasks.ts';
 import { awaitTask, callOnChannel } from './mcpTasks/modernTasks.ts';
@@ -323,11 +324,13 @@ export class McpToolSource implements ToolSource {
   }
 
   // Runs `work` for the call at `call`, whose task stays in the record until its outcome is known: a chat that leaves
-  // the page stops waiting and leaves the task there for the next page.
+  // the page stops waiting and leaves the task there for the next page. A refusal reaches the model in short.
   private async tracked(call: CallAddress | null, signal: AbortSignal | undefined,
     work: () => Promise<CallOutcome>): Promise<CallOutcome> {
     try {
       return await work();
+    } catch (error) {
+      throw shortRefusal(error);
     } finally {
       const left = signal?.aborted === true && !stoppedByVisitor(signal);
       if (call && !left) {
