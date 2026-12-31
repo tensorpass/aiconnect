@@ -570,8 +570,10 @@ function oldRuns(text: string, pattern = OLD_INLINE, run = oldRun): InlineRun[] 
   return cursor < text.length ? [...runs, { kind: 'text', text: text.slice(cursor) }] : runs;
 }
 
-// Pieces that open, close and break marks, drawn with a fixed seed so a failure names the same line each run.
-const PIECES = ['[', ']', '(', ')', '](', '![', '<', '>', ' ', '"', '\'', '*', '**', '\x60', 'a', '/p', '((', ']]',
+// Non-asterisk pieces (kept at 24 entries for the seed's sequence) that open, close and break links, images, code
+// spans, autolinks, addresses and escapes. CommonMark's asterisk delimiter runs have their own tests in
+// answerAsterisks.test.ts.
+const PIECES = ['[', ']', '(', ')', '](', '![', '<', '>', ' ', '"', '\'', 'b', 'bb', '\x60', 'a', '/p', '((', ']]',
   'https://e.example/', 'www.e.example', '.', ',', '\\', '\n'];
 
 function randomLines(count: number, seed: number): string[] {

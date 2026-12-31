@@ -9,6 +9,9 @@
 // item (joinLine). The blocks these runs make up are read in answerMarkdown.ts.
 
 import { leadsToSitePage } from '@tensorpass/aiconnect';
+import {
+  ASTERISK, createTokenStream, finishRuns, pushAsteriskRun, pushPlain, pushRun, resolveEmphasis,
+} from './answerAsterisks.ts';
 
 // A text run marked `isolated` is drawn apart from the text around it. A path segment of an address in another script
 // (`true`) takes the direction of its first letter. A number that numberOrder.ts marks (`ltr`) is drawn left to right
@@ -61,32 +64,23 @@ const ANGLED_HREF = String.raw`<(?=(?<angled>${LINK_DESTINATION})>)\k<angled>>`;
 const BARE_HREF = String.raw`(?!<)(?=(?<bare>${LINK_DESTINATION}))\k<bare>`;
 const IMAGE_SOURCE = String.raw`(?:<${LINK_DESTINATION}>|(?!<)${LINK_DESTINATION})`;
 const linkTail = (destination: string) => String.raw`\]\(\s*${destination}${LINK_TITLE}\s*\)`;
-// The marks of a line, each read where it starts: an escape, bold, code, an image, a link, a bare address and
-// italic, in that order where two may start at one position, as one alternation of them would read the line.
-//
-// Bold words may hold italic ones and italic words bold ones, as in `**I'd pick *Piranesi* tonight**`, so each
-// reads past whole pairs of the other's marks, and past an asterisk with a space on both sides, as in `2 * 3`. An
-// italic's closing asterisk follows no space, as in CommonMark, and is not the first of bold words' marks. A run
-// of text holds no asterisk, so a line that closes none of its marks is still read once from each. A run of text
-// holds a backslash escape whole, so an escaped asterisk neither opens nor closes bold or italic words.
-const PLAIN = String.raw`(?:\\.|[^*\\\n])`;
-const SPACED_ASTERISK = String.raw`(?<=\s)\*(?=\s)`;
-const EM_PAIR = String.raw`\*(?:\\.|[^*\s\\])${PLAIN}*(?<!\s)\*`;
-const STRONG_PAIR = String.raw`\*\*${PLAIN}+\*\*`;
-const STRONG_WORDS = String.raw`(?!\*\*)${PLAIN}*(?:(?:${EM_PAIR}|${SPACED_ASTERISK})${PLAIN}*)*`;
-const EM_WORDS = String.raw`(?=\\.|[^*\s\\]|${STRONG_PAIR})${PLAIN}*`
-  + String.raw`(?:(?:${STRONG_PAIR}|${SPACED_ASTERISK})${PLAIN}*)*(?<!\s)`;
-const STRONG = new RegExp(String.raw`\*\*(${STRONG_WORDS})\*\*`, 'y');
+// The marks of a line, each read where it starts: an escape, an image, a link, a code span, `<br>` or an autolink,
+// a bare address, and runs of asterisks. Code spans, links, images, escapes, autolinks and bare addresses are read as
+// the line is tokenized, and the asterisk delimiter runs left between them are paired in one pass by CommonMark's rule
+// (§6.2, emphasis and strong emphasis): a run opens emphasis when it is left-flanking and closes emphasis when it is
+// right-flanking, so star ratings and footnotes (`3*, 4*`, `10 EUR*, 15 EUR*`), masked cards (`**** 4242`), spaced
+// power operators (`2 ** 10`) and `**Note: **` keep their asterisks as text.
 const IMAGE_TAIL = new RegExp(linkTail(IMAGE_SOURCE), 'y');
 const LINK_TAIL = new RegExp(linkTail(`(?:${ANGLED_HREF}|${BARE_HREF})`), 'y');
 const ADDRESS = new RegExp(String.raw`\b((?:https?:\/\/|www\.)${BARE_ADDRESS})`, 'iy');
-const EM = new RegExp(String.raw`\*(${EM_WORDS})\*(?!\*${PLAIN}+\*\*)`, 'y');
 const LABEL_END = /[\]\n]/g;
 const BACKTICK = 0x60;
+const LINE_FEED = 0x0a;
 // The characters a mark starts on, by their code: the reading looks each character of a line up here, which a
-// set of one character strings made slower, most of all for the letters outside ASCII.
+// set of one character strings made slower, most of all for the letters outside ASCII. `\n` is included so no
+// emphasis run crosses a line break.
 const MARK_STARTS = new Uint8Array(128);
-for (const mark of '\\*\x60![hHwW<') {
+for (const mark of '\\*\x60![hHwW<\n') {
   MARK_STARTS[mark.charCodeAt(0)] = 1;
 }
 const WEB_OR_MAIL = /^(https?:\/\/|mailto:)/i;
@@ -255,7 +249,6 @@ interface LineReading {
   linkTails: Map<number, RegExpExecArray | null>;
   imageTails: Map<number, RegExpExecArray | null>;
   code?: CodeSearch;
-  boldReading?: string;
 }
 
 // What the code spans of a line learnt of its backtick runs, so each stretch of the line is searched once. A span
@@ -407,91 +400,6 @@ function codeText(code: string): string {
   return code.startsWith(' ') && code.endsWith(' ') && /[^ ]/.test(code) ? code.slice(1, -1) : code;
 }
 
-// The line as bold and italic words are read: each asterisk and backslash inside a closed code span becomes a
-// letter, since a code span is read before them, as in CommonMark. An asterisk in `*.ts` or `SELECT *` then
-// neither closes the bold words around the span nor opens italic ones. The spans are the ones `codeAt` reads:
-// a run of backticks that no backslash escapes, closed by the next run of the same length on the line. Each
-// length's runs are searched once, from where the last search of that length stopped, so a line is read once.
-function boldReading(reading: LineReading): string {
-  if (reading.boldReading !== undefined) {
-    return reading.boldReading;
-  }
-  const { text } = reading;
-  if (!text.includes('\x60')) {
-    reading.boldReading = text;
-    return text;
-  }
-  const runs = new Map<number, number[]>();
-  for (let at = 0; at < text.length;) {
-    const end = runEnd(text, at);
-    if (end > at) {
-      const starts = runs.get(end - at) ?? [];
-      starts.push(at);
-      runs.set(end - at, starts);
-      at = end;
-    } else {
-      at += 1;
-    }
-  }
-  const searched = new Map<number, number>();
-  const chars = text.split('');
-  let lineEnd = -1;
-  for (let at = 0; at < text.length;) {
-    if (text[at] === '\\') {
-      at += 2;
-      continue;
-    }
-    const end = runEnd(text, at);
-    if (end === at) {
-      at += 1;
-      continue;
-    }
-    const starts = runs.get(end - at) ?? [];
-    let next = searched.get(end - at) ?? 0;
-    while (next < starts.length && starts[next] < end) {
-      next += 1;
-    }
-    searched.set(end - at, next);
-    const close = starts[next];
-    if (lineEnd < end) {
-      const lineBreak = text.indexOf('\n', end);
-      lineEnd = lineBreak === -1 ? text.length : lineBreak;
-    }
-    if (close === undefined || close > lineEnd) {
-      at = end;
-      continue;
-    }
-    for (let inside = end; inside < close; inside += 1) {
-      if (chars[inside] === '*' || chars[inside] === '\\') {
-        chars[inside] = 'x';
-      }
-    }
-    at = close + end - at;
-  }
-  reading.boldReading = chars.join('');
-  return reading.boldReading;
-}
-
-// Bold, code or italic from the `*` or backtick at `at`. Bold and italic words are read with the line's
-// `inLink`, so bold words inside a link's words hold no link either. Where they end is read on `boldReading`,
-// and their words are taken from the line itself.
-function delimitedAt(reading: LineReading, at: number): Mark | null {
-  const { text, inLink } = reading;
-  if (text[at] === '\x60') {
-    return codeAt(reading, at);
-  }
-  const words = boldReading(reading);
-  const strong = matchAt(STRONG, words, at);
-  if (strong) {
-    const end = at + strong[0].length;
-    return { end, run: { kind: 'strong', runs: readRuns(text.slice(at + 2, end - 2), inLink) } };
-  }
-  const em = matchAt(EM, words, at);
-  return em
-    ? { end: at + em[0].length, run: { kind: 'em', runs: readRuns(text.slice(at + 1, at + 1 + em[1].length), inLink) } }
-    : null;
-}
-
 // A line break or an autolink from the `<` at `at`. A link's words hold a line break and no autolink.
 function angledAt({ text, inLink }: LineReading, at: number): Mark | null {
   if (matchAt(LINE_BREAK, text, at)) {
@@ -513,8 +421,8 @@ function markAt(reading: LineReading, at: number): Mark | null {
   if (text[at] === '[') {
     return inLink ? null : linkAt(reading, at);
   }
-  if (text[at] === '*' || text[at] === '\x60') {
-    return delimitedAt(reading, at);
+  if (text[at] === '\x60') {
+    return codeAt(reading, at);
   }
   if (text[at] === '<') {
     return angledAt(reading, at);
@@ -528,24 +436,46 @@ function markAt(reading: LineReading, at: number): Mark | null {
 
 function readRuns(text: string, inLink: boolean): InlineRun[] {
   const reading: LineReading = { text, inLink, labelEnd: -1, linkTails: new Map(), imageTails: new Map() };
-  const runs: InlineRun[] = [];
+  const stream = createTokenStream();
   let cursor = 0;
   for (let at = 0; at < text.length; at += 1) {
-    const mark = startsMark(text, at) ? markAt(reading, at) : null;
+    if (!startsMark(text, at)) {
+      continue;
+    }
+    const code = text.charCodeAt(at);
+    if (code === ASTERISK || code === LINE_FEED) {
+      if (at > cursor) {
+        pushPlain(stream, text.slice(cursor, at));
+      }
+      if (code === LINE_FEED) {
+        resolveEmphasis(stream);
+        pushPlain(stream, '\n');
+        cursor = at + 1;
+      } else {
+        cursor = pushAsteriskRun(stream, text, at);
+        at = cursor - 1;
+      }
+      continue;
+    }
+    const mark = markAt(reading, at);
     if (!mark) {
       continue;
     }
     if (at > cursor) {
-      runs.push({ kind: 'text', text: text.slice(cursor, at) });
+      pushPlain(stream, text.slice(cursor, at));
     }
-    runs.push(mark.run);
+    const breakInside = text.indexOf('\n', at);
+    if (breakInside !== -1 && breakInside < mark.end) {
+      resolveEmphasis(stream);
+    }
+    pushRun(stream, mark.run);
     cursor = mark.end;
     at = mark.end - 1;
   }
   if (cursor < text.length) {
-    runs.push({ kind: 'text', text: text.slice(cursor) });
+    pushPlain(stream, text.slice(cursor));
   }
-  return runs;
+  return finishRuns(stream);
 }
 
 // The runs of one line of the answer.
