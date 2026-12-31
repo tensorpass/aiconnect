@@ -30,7 +30,7 @@ import type { AnswerContext, RequestFields, WireProtocol, WireRequest } from './
 interface WireBlock {
   type: string;
   text?: string;
-  source?: { type: string; media_type?: string; data?: string; url?: string };
+  source?: { type: string; media_type?: string; data?: string; url?: string; content?: string | WireBlock[] };
   title?: string;
   id?: string;
   name?: string;
@@ -170,9 +170,33 @@ function searchResultPart(block: WireBlock): ContentPart {
   return { type: 'text', text: JSON.stringify({ type: 'search_result', title, source, content: passages.join('\n') }) };
 }
 
-// A block of a user turn or of a tool result, where Anthropic takes a search result as well.
-function userPartOf(block: WireBlock): ContentPart {
-  return block.type === 'search_result' ? searchResultPart(block) : partOf(block);
+// A document given as content blocks: the passages of a text an app split itself, or an image, as LangChain's
+// ChatAnthropic sends an image attached as a file. The title and each block stay parts in their order, since a file of
+// the chat format holds no image and a tool result holds no file. Anthropic refuses a document without content.
+function contentDocumentParts(block: WireBlock): ContentPart[] {
+  const parts = blocksOf(block.source?.content, 'source.content').map((inner): ContentPart => {
+    if (inner.type === 'image') {
+      return partOf(inner);
+    }
+    if (inner.type !== 'text') {
+      throw unsupported(`${inner.type} content inside a document`);
+    }
+    return { type: 'text', text: optionalText(inner.text, 'source.content.text') ?? '' };
+  });
+  if (!parts.length) {
+    throw unsupported('a document without content');
+  }
+  const title = optionalText(block.title, 'document.title');
+  return title ? [{ type: 'text', text: title }, ...parts] : parts;
+}
+
+// The parts of a block of a user turn or of a tool result, where Anthropic takes a search result and a document given
+// as content blocks as well.
+function userPartsOf(block: WireBlock): ContentPart[] {
+  if (block.type === 'document' && block.source?.type === 'content') {
+    return contentDocumentParts(block);
+  }
+  return [block.type === 'search_result' ? searchResultPart(block) : partOf(block)];
 }
 
 // A failed tool's result, with the tool error's prefix before its text and its images after.
@@ -187,12 +211,12 @@ function failedResult(result: string | ToolResultPart[]): string | ToolResultPar
 function readUser(blocks: WireBlock[], names: Map<string, string>): ChatMessage[] {
   const results = blocks.filter((block) => block.type === 'tool_result').map((block): ChatMessage => {
     const toolCallId = block.tool_use_id ?? '';
-    const result = toolResultContent(blocksOf(block.content).map(userPartOf));
+    const result = toolResultContent(blocksOf(block.content).flatMap(userPartsOf));
     // A result the SDK marks as an error reads as the conversation loop writes a failed tool's.
     const content = block.is_error ? failedResult(result) : result;
     return { role: 'tool', toolCallId, name: toolNameOf(names, toolCallId), content };
   });
-  const parts = blocks.filter((block) => block.type !== 'tool_result').map(userPartOf);
+  const parts = blocks.filter((block) => block.type !== 'tool_result').flatMap(userPartsOf);
   return parts.length ? [...results, { role: 'user', content: userContent(parts) }] : results;
 }
 

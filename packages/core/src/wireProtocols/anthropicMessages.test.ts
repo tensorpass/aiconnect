@@ -264,3 +264,48 @@ test('a search result whose content holds anything but text blocks is refused wi
     status: 400, message: 'AI Wallet does not take image content inside a search result',
   });
 });
+
+const contentDocument = (content: unknown, title?: string) => (
+  { type: 'document', title, source: { type: 'content', content }, citations: { enabled: true } }
+);
+
+test('a document given as content blocks keeps its title, its passages and its images in their order', () => {
+  const passage = { type: 'text', text: 'Items can be returned within 30 days.' };
+  const question = { type: 'text', text: 'How long do I have?' };
+  const image = { type: 'image', url: 'data:image/png;base64,iVBO' };
+  const asked = (document: unknown) => (
+    read({ messages: [{ role: 'user', content: [document, question] }] }).request.messages[0].content
+  );
+  assert.deepEqual(asked(contentDocument([passage, IMAGE, passage], 'Returns')),
+    [{ type: 'text', text: 'Returns' }, passage, image, passage, question]);
+  assert.deepEqual(asked(contentDocument(passage.text)), [passage, question]);
+  // LangChain's ChatAnthropic sends an image attached as a file this way.
+  assert.deepEqual(asked(contentDocument([IMAGE])), [image, question]);
+});
+
+test('a document given as content blocks inside a tool result reaches the model, a passage to a line', () => {
+  const passages = [{ type: 'text', text: 'Within 30 days.' }, { type: 'text', text: 'Sale items: 14.' }];
+  const { request } = read({ messages: [
+    { role: 'assistant', content: [{ type: 'tool_use', id: 'c1', name: 'search_docs', input: {} }] },
+    { role: 'user', content: [
+      { type: 'tool_result', tool_use_id: 'c1', content: [contentDocument(passages, 'Returns')] },
+    ] },
+  ] });
+  assert.deepEqual(request.messages.at(-1), {
+    role: 'tool', toolCallId: 'c1', name: 'search_docs', content: 'Returns\nWithin 30 days.\nSale items: 14.',
+  });
+});
+
+test('a document whose content blocks Anthropic would refuse gets a 400 that says why', () => {
+  const refused: [unknown, string][] = [
+    [[{ type: 'document', source: {} }], 'AI Wallet does not take document content inside a document'],
+    [[{ type: 'text', text: 7 }], 'The field source.content.text of the request is not a text'],
+    [7, 'The field source.content of the request is not a list of objects'],
+    [[], 'AI Wallet does not take a document without content'],
+    [undefined, 'AI Wallet does not take a document without content'],
+  ];
+  for (const [content, message] of refused) {
+    const messages = [{ role: 'user', content: [contentDocument(content)] }];
+    assert.throws(() => read({ messages }), { status: 400, message }, message);
+  }
+});
