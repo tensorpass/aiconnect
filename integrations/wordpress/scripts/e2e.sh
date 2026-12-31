@@ -105,6 +105,9 @@ product --name='Trail Runner Laces' --regular_price=5 --manage_stock=true --stoc
 # e2e/hidden-prices.php hides the price of these two, as a plugin that hides prices does.
 product --name='Trail Runner Gloves' --regular_price=40 --sale_price=30 --manage_stock=true --stock_quantity=5
 product --name='Trail Runner Poles' --regular_price=60
+# The same file discounts the first of these on its page, and a sign-up fee on the page of the second.
+product --name='Trail Runner Box' --regular_price=50
+product --name='Trail Runner Club' --regular_price=25
 # Two gift cards the shop shows in its search results only and hides everywhere, which WooCommerce's search leaves out.
 product --name='Gift card search' --regular_price=20 --catalog_visibility=search
 product --name='Gift card staff' --regular_price=20 --catalog_visibility=hidden

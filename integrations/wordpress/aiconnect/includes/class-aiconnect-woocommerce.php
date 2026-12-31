@@ -161,6 +161,10 @@ final class AIConnect_WooCommerce {
 	 * @param string     $html    The price as the page shows it.
 	 */
 	private static function price( WC_Product $product, string $html ): array {
+		$sale = self::shown_sale( $html );
+		if ( $sale ) {
+			return $sale + array( 'currency' => get_woocommerce_currency() );
+		}
 		list( $prices, $regular ) = self::shown_prices( $product );
 		if ( ! $prices ) {
 			return array();
@@ -181,6 +185,45 @@ final class AIConnect_WooCommerce {
 			$fields['sale_price']    = $shown;
 		}
 		return $fields + array( 'currency' => get_woocommerce_currency() );
+	}
+
+	/**
+	 * The price fields of a page that shows one sale as WooCommerce writes it, the regular price in <del> and the price
+	 * in <ins>. A discount plugin writes its discount this way and leaves the product's own price as it was.
+	 *
+	 * @param string $html The price as the page shows it.
+	 */
+	private static function shown_sale( string $html ): array {
+		// A discount on a sale strikes that sale through as a whole, with a <del> inside the <del>.
+		$struck = '~<del\b[^>]*>((?:(?!</?del\b).|(?R))*)</del>~is';
+		$now    = preg_replace( $struck, '', $html, -1, $count );
+		if ( 1 !== $count || 1 !== preg_match_all( '~<ins\b.*?</ins>~is', $now, $ins ) ) {
+			return array();
+		}
+		// An amount before the <ins> is the price, and the sale is of something else, such as a sign-up fee.
+		if ( str_contains( (string) stristr( $now, '<ins', true ), '<bdi>' ) ) {
+			return array();
+		}
+		preg_match( $struck, $html, $del );
+		$price   = self::first_price( $ins[0][0] );
+		$regular = self::first_price( preg_replace( $struck, '', $del[1] ) ?? '' );
+		return '' === $price || '' === $regular ? array() : array(
+			'price'         => $price,
+			'regular_price' => $regular,
+			'sale_price'    => $price,
+		);
+	}
+
+	/**
+	 * The first amount wc_price() wrote in a markup, or the first range of two. Words and amounts after it stay out.
+	 *
+	 * @param string $html The markup.
+	 */
+	private static function first_price( string $html ): string {
+		preg_match_all( '~<bdi>(.*?)</bdi>~s', $html, $amounts );
+		list( $low, $high ) = array_map( array( self::class, 'text' ), $amounts[1] ) + array( '', '' );
+		$range              = '' !== $high && preg_match( '/' . preg_quote( $low, '/' ) . '\s*[–-]\s*' . preg_quote( $high, '/' ) . '/u', self::text( $html ) );
+		return $range ? sprintf( '%s to %s', $low, $high ) : $low;
 	}
 
 	/**

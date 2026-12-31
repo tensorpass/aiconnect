@@ -65,6 +65,12 @@ test('a product gives the price and stock its page shows, and none its page hide
     // Their pages show "Log in to see prices" and no price at all, so neither gives a price, a sale or a currency.
     'Trail Runner Gloves': { ...IN_STOCK, stock_quantity: 5 },
     'Trail Runner Poles': IN_STOCK,
+    // A plugin discounts this one on its page alone, where $50.00 is struck through.
+    'Trail Runner Box': {
+      price: '$40.00', regular_price: '$50.00', sale_price: '$40.00', ...USD, ...IN_STOCK,
+    },
+    // Its page strikes through a sign-up fee, not the price.
+    'Trail Runner Club': { price: '$25.00', ...USD, ...IN_STOCK },
   });
 
   const shoes = (await callTool(request, 'search_posts', { query: 'Trail Runner Shoes' }) as Entry[])[0];
