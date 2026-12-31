@@ -51,7 +51,23 @@ test('a page the site never named becomes a link too, in a sentence, in code and
   assert.equal(shown('To add a home, open /homes/new.'), 'To add a home, open [this page](/homes/new).');
   assert.equal(shown('Open `/homes/new` first'), 'Open [this page](/homes/new) first');
   assert.equal(shown('Open [/homes/new](/homes/new)'), 'Open [this page](/homes/new)');
-  assert.equal(shown('The price is 20 €. Pay on /pay'), 'The price is 20 €. Pay on [this page](/pay)');
+  assert.equal(shown('The price is 20 €. Pay on /pay/card'), 'The price is 20 €. Pay on [this page](/pay/card)');
+  assert.equal(shown('Write on /contact.html'), 'Write on [this page](/contact.html)');
+  assert.equal(shown('Open [/pay](/pay)'), 'Open [this page](/pay)');
+});
+
+test('a path of one word the site never named stays as written, since it may be a command', () => {
+  assert.equal(shown('Type /remind and press Enter.'), 'Type /remind and press Enter.');
+  assert.equal(shown('Use Slack\'s built-in `/remind` command'), 'Use Slack\'s built-in /remind command');
+  assert.equal(shown('Send **/start** to the bot'), 'Send /start to the bot');
+  const [paragraph] = answerBlocks('Use `/remind` now').map((block) => namePages(block, names));
+  assert.deepEqual(paragraph.kind === 'paragraph' && paragraph.runs[1], { kind: 'code', text: '/remind' });
+  // The site gave these two, one with its title and one by its path alone.
+  assert.equal(shown('Start on /sell, then `/rentals`'), 'Start on [Sell with us](/sell), then [this page](/rentals)');
+  // An address that writes a letter as escapes is the page the site gave with that letter.
+  const cafe = { ...names, titles: pageTitles('The menu is on /café.', []) };
+  const [menu] = answerBlocks('See /caf%C3%A9 now').map((block) => namePages(block, cafe));
+  assert.equal(menu.kind === 'paragraph' && written(menu.runs), 'See [this page](/caf%C3%A9) now');
 });
 
 test('a whole address of the site reads as its page, and one of another site stays as it is', () => {

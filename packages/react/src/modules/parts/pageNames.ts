@@ -3,7 +3,8 @@
 // in a tool's result, or the words of a Markdown link to it in the site's instructions. A page with no known title, or
 // whose title the sentence holds already, gets the words of `openPage` ("this page"), which read inside a sentence:
 // "Open this page". What only looks like a page's path stays as written: a price's unit such as `20 €/month`, an
-// address of an API such as `POST /v1/orders`, and a file such as `/etc/hosts` or `/src/app.ts`.
+// address of an API such as `POST /v1/orders`, a file such as `/etc/hosts` or `/src/app.ts`, and a path of one word
+// that neither the site's instructions nor its tools gave, which may be a command such as Slack's `/remind`.
 
 import type { InlineRun } from './answerInline.ts';
 import type { AnswerBlock, ListItem } from './answerMarkdown.ts';
@@ -33,6 +34,9 @@ const GLUED = /(?:[\p{L}\p{N}/.:_~)\]}”’\p{Sc}%-]|[\p{L}\p{N}]["'])$/u;
 // A file: under a folder at the root of a disk, or with the extension of a source or a data file.
 const DISK_FOLDER = /^\/(?:bin|dev|etc|home|opt|private|proc|root|src|tmp|usr|users|var)(?:\/|$)/i;
 const FILE_NAME = /\.(?!html?$|php$|pdf$|aspx?$)[a-z]\w{0,4}$/i;
+// A path of one word, written as a command of a chat app or of a command line tool is: `/remind`. A page's extension,
+// as in `/contact.html`, makes it a page's.
+const ONE_WORD = /^\/[^/.]+$/;
 const PARTIAL_PATH = /(?<![\p{L}\p{N}/.:_~-])\/[\p{L}\p{N}\-._~%/]*$/u;
 
 // The path without the dots and slashes it ends on, which belong to the sentence.
@@ -132,6 +136,12 @@ function wordsFor(path: string, names: PageNames, said: string): string {
   return title && !said.includes(title.toLowerCase()) ? title : names.openPage;
 }
 
+// Whether an answer's path alone is one of a page. A path of one word is only when the site gave it: a link in place of
+// a command would take the command out of the sentence.
+const namesPage = (path: string, names: PageNames, before: string): boolean => (
+  isPage(path, before) && (!ONE_WORD.test(path) || names.titles.has(sitePath(path) ?? path))
+);
+
 function pageLink(path: string, names: PageNames, said: string): InlineRun {
   return { kind: 'link', runs: [{ kind: 'text', text: wordsFor(path, names, said) }], href: path };
 }
@@ -142,7 +152,7 @@ function namedText(text: string, names: PageNames, said: string, preceding = '')
   for (const { 0: written, index } of text.matchAll(PATH)) {
     const path = withoutEnd(written);
     const before = preceding.slice(-16) + text.slice(0, index);
-    if (isPage(path, before)) {
+    if (namesPage(path, names, before)) {
       if (index > cursor) {
         runs.push({ kind: 'text', text: text.slice(cursor, index) });
       }
@@ -171,7 +181,7 @@ function namedCode(
   run: Extract<InlineRun, { kind: 'code' }>, names: PageNames, said: string, preceding = '',
 ): InlineRun[] {
   const path = withoutEnd(run.text.trim());
-  return PATH_ALONE.test(path) && isPage(path, preceding) ? [pageLink(path, names, said)] : [run];
+  return PATH_ALONE.test(path) && namesPage(path, names, preceding) ? [pageLink(path, names, said)] : [run];
 }
 
 // namedRuns gives each run the plain text of the runs before it in the block, so a slash after bold words or code
