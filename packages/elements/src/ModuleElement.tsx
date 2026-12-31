@@ -94,9 +94,16 @@ export abstract class ModuleElement extends HTMLElement {
       }
     }
     addPageTokens();
-    this.#root ??= createRoot(this.#mount);
     this.#children.observe(this, { childList: true });
-    this.render();
+    // A page that writes its HTML again connects the new element before the browser disconnects the old one. Inside a
+    // click React would draw the new chat at once, while the old one still holds the conversation, and the new one
+    // would start empty and keep nothing. So the element draws once the page's code has returned.
+    queueMicrotask(() => {
+      if (this.isConnected) {
+        this.#root ??= createRoot(this.#mount);
+        this.render();
+      }
+    });
   }
 
   disconnectedCallback(): void {
