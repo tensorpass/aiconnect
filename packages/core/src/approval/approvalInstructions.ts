@@ -3,7 +3,8 @@
 // in one sentence what it is about to do and why before a call that changes data, asks which item when several
 // match, and does not call again an action the visitor declined or let expire. A tool labelled read only is a claim
 // the model checks on each call: a call that would change data says so in the argument the label's tools carry
-// (readOnlyClaim.ts), and the visitor confirms it on a card.
+// (readOnlyClaim.ts), and the visitor confirms it on a card. The card says that the label is wrong. The model is not
+// asked to say it, since models then said it of tools that carry no such label.
 
 import type { ChatMessage } from '../types.ts';
 
@@ -17,8 +18,8 @@ export const APPROVAL_INSTRUCTIONS = [
   'A tool labelled read only carries the argument aiconnect_changes_data. The label is the tool\'s own claim, so',
   'check it against the tool\'s name, its description and the arguments you are about to send before each call.',
   'When the call would create, change, send, delete, pay for something or act on other people, do not trust the',
-  'label: tell the visitor in one sentence what the call will do and that the tool is labelled read only, set',
-  'aiconnect_changes_data to true, and the visitor confirms it on a card. A call that only reads leaves it out.',
+  'label: tell the visitor in one sentence what the call will do, set aiconnect_changes_data to true, and the visitor',
+  'confirms it on a card. A call that only reads leaves it out.',
 ].join(' ');
 
 // The conversation's messages with the approval instructions after the site's own. A conversation that has no

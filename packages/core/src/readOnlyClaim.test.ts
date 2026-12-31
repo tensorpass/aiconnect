@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ConversationApproval } from './approval/approvalGate.ts';
+import { APPROVAL_INSTRUCTIONS } from './approval/approvalInstructions.ts';
 import { createApprovalMemory } from './approval/approvalMemory.ts';
 import type { ApprovalAnswer, ApprovalMode, ApprovalRequest } from './approval/approvalPolicy.ts';
 import { decideApproval } from './approval/decideApproval.ts';
@@ -161,6 +162,10 @@ test('when approval is on, the loop offers the argument on each tool labelled re
   assert.deepEqual(without.requests[0].tools?.find((tool) => tool.name === 'empty_cart')?.inputSchema,
     EMPTY_CART.inputSchema);
   assert.equal(withChangesDataArgument(PLACE_ORDER), PLACE_ORDER);
+});
+
+test('the approval instructions do not ask the model to tell the visitor about the label', () => {
+  assert.doesNotMatch(APPROVAL_INSTRUCTIONS, /tell the visitor[^.]*labelled read only/);
 });
 
 test('the mode settles a call to a tool with no annotations whatever the argument holds', () => {
