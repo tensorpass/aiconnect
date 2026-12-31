@@ -1,11 +1,15 @@
 import { useState } from 'react';
 import { ConnectButton, useAiChat, useAiConnect } from '@tensorpass/aiconnect-react';
 import { ChatView } from './ChatView.tsx';
-import { demoTools } from './demoTools.ts';
+import { customerOperationsTools } from './customerOperationsTools.ts';
 import { SegmentedControl } from './SegmentedControl.tsx';
 import { SdkMode } from './sdkMode/SdkMode.tsx';
 
-const SYSTEM = 'You recommend books from this site\'s catalog. Always search the catalog before recommending.';
+const SYSTEM = ['You are a Customer Operations Assistant.',
+  'Help users search customer records, log complaints and track complaints.',
+  'Use the available tools to verify information.',
+  'Never invent customer details.',
+].join(' ');
 
 // The two ways a site talks to the visitor's AI: our chat hook, or the AI SDK it already uses.
 const MODES = [
@@ -27,7 +31,7 @@ function Connection() {
 }
 
 function HookChat() {
-  const chat = useAiChat({ system: SYSTEM, tools: demoTools });
+  const chat = useAiChat({ system: SYSTEM, tools: customerOperationsTools });
   return <ChatView {...chat} />;
 }
 
@@ -35,7 +39,7 @@ function Chats() {
   const { state } = useAiConnect();
   const [mode, setMode] = useState(MODES[0].id);
   if (state.status !== 'connected') {
-    return <p>Connect your AI to ask for a book that fits your mood.</p>;
+    return <p>Connect your AI to manage customer enquiries and complaints.</p>;
   }
   return (
     <>
@@ -48,7 +52,7 @@ function Chats() {
 export function App() {
   return (
     <main>
-      <h1>Bookshop demo</h1>
+      <h1>AI Customer Operations Assistant</h1>
       <Connection />
       <Chats />
     </main>
