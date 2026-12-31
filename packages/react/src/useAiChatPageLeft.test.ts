@@ -1,7 +1,9 @@
 // An answer the browser itself cancels as the page goes, as Safari does before `pagehide` runs (chatRun.ts): the
 // question stays in the conversation the next page takes back, with the words written so far and as stopped, where a
 // failure left the turn out of it and the visitor's question with it. A failure the module can name is not one of
-// those: its turn stays out wherever the page goes next, as on a page that stays.
+// those: its turn stays out wherever the page goes next, as on a page that stays. A chat removed from a page that
+// stays, as when the page writes its own HTML again, keeps the answer it streams the same way, and an answer that
+// failed before the chat was removed stays a failure.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -83,6 +85,16 @@ const providerDownSession = (): ProviderSession => ({
   chat: async (request: ChatRequest): Promise<ChatResponse> => {
     request.onText?.(WORDS);
     throw new WalletRequestError('Claude answered 500', 500);
+  },
+});
+
+// A session whose answer streams its first words and then stays open, as a slow answer does.
+const slowSession = (): ProviderSession => ({
+  providerId: 'aiwallet',
+  model: 'm',
+  chat: async (request: ChatRequest): Promise<ChatResponse> => {
+    request.onText?.(WORDS);
+    return new Promise<ChatResponse>(() => undefined);
   },
 });
 
@@ -203,5 +215,36 @@ test('a failure the module names stays a failure as the page goes, and its turn 
   // The page goes after it, and the failure stays one: the question is not kept as a stop, as it was not before the
   // page-leave case existed.
   tab.pagehide();
+  assert.equal(tab.stored.get(SHOP), undefined);
+});
+
+test('a chat removed from the page as its answer streams keeps the question and the words so far as stopped',
+  async (t) => {
+    const tab = openTab(t);
+    connect(slowSession());
+    const chat = useRenderedChat({ system: BOOKS });
+    await settle();
+    void chat.send(QUESTION);
+    await settle();
+    // A page that writes its own HTML again removes the chat with no `pagehide`, so only what the removal keeps counts.
+    useRenderedChat({ system: BOOKS });
+    tab.stored.clear();
+    runCleanups();
+    const kept: { turns: ChatTurn[] } = JSON.parse(tab.stored.get(SHOP) ?? '{"turns":[]}');
+    assert.deepEqual(kept.turns.map(({ question, stopped, answer }) => ({ question, stopped, answer })),
+      [{ question: QUESTION, stopped: true, answer: WORDS }]);
+  });
+
+test('an answer that failed before the chat is removed stays a failure, and its turn is not kept', async (t) => {
+  const tab = openTab(t);
+  connect(interruptedSession());
+  const chat = useRenderedChat({ system: BOOKS });
+  await settle();
+  await chat.send(QUESTION);
+  const failed = useRenderedChat({ system: BOOKS });
+  assert.equal(failed.refusal, 'answer_interrupted');
+  // The page then writes its own HTML again, with no `pagehide`. No answer runs as the chat leaves, so the failure
+  // the visitor read stays one, where a page that goes would keep its question as stopped.
+  runCleanups();
   assert.equal(tab.stored.get(SHOP), undefined);
 });
