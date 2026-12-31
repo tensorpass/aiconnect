@@ -9,7 +9,9 @@
 
 import { expect, test } from '@playwright/test';
 import type { BrowserContext, Locator, Page } from '@playwright/test';
-import { asVisitorBrowser, CORS, playFreeAnswers, SITE_KEY } from './playedGateway.ts';
+import {
+  asVisitorBrowser, BILLING_PAGE, CORS, playFreeAnswers, playGateway, signedIn, SITE_KEY,
+} from './playedGateway.ts';
 
 test.use({ channel: 'chromium', launchOptions: { ignoreDefaultArgs: ['--disable-back-forward-cache'] } });
 
@@ -158,6 +160,34 @@ test('the Web Components chat given back by Back keeps the question asked on the
   await ask(inline, 'A third one?', 'You asked 3 questions.');
   await page.reload();
   await expect(questions).toHaveText(asked('A calm book for tonight', 'And one more?', 'A third one?'));
+});
+
+// The checkout is a page of another site, which keeps nothing under the chat's key, so the page goes on as it was.
+test('a page Back gives back from checkout reads the plan and answers the question that waited once', async ({
+  page, context,
+}) => {
+  const plan = { active: false };
+  await playGateway(context, plan);
+  await signedIn(page);
+  await noteGivenBack(page);
+  await page.goto(`/?module=inline&siteKey=${SITE_KEY}`);
+  await page.getByRole('textbox', { name: 'Ask a question' }).fill('A calm book');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.locator('.aic-plan-offer .aic-plan-price')).toHaveCount(3);
+  let sent = 0;
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().endsWith('/v1/chat/completions')) {
+      sent += 1;
+    }
+  });
+
+  await page.goto(BILLING_PAGE);
+  plan.active = true;
+  await goBack(page);
+  await expect(page.locator('.aic-answer')).toHaveText('Try Piranesi.');
+  await expect(page.locator('.aic-plan-offer')).toHaveCount(0);
+  await expect(page.locator('.aic-question')).toHaveCount(1);
+  expect(sent).toBe(1);
 });
 
 // playOpenRouter plays OpenRouter's sign in, key exchange, model catalog and chat, as signOutLeftovers.e2e.ts does,

@@ -20,6 +20,11 @@ const options: UseAiChatOptions = { system: BOOKS };
 // SHOP and INLINE are the keys `useAiChat` and the inline module keep the conversation of `BOOKS` under.
 const SHOP = conversationKey({ variant: 'hook', system: BOOKS });
 const INLINE = conversationKey({ variant: 'inline', system: BOOKS });
+// BOOK_TOOLS is the site's tool, which finds books.
+const BOOK_TOOLS: ToolSource = {
+  listTools: async () => [{ name: 'search_books', description: 'Find books', inputSchema: { type: 'object' } }],
+  callTool: async () => '["Piranesi"]',
+};
 
 interface Tab {
   stored: Map<string, string>;
@@ -307,8 +312,9 @@ test('a page Back gives back while a question waited for a sign in takes back wh
     assert.equal(kept.account, 'openrouter');
   });
 
-test('a free answer that waited for the visitor\'s AI is not continued once Back gives its page back', async (t) => {
-  const tab = openTab(t);
+// pageOfEndingFreeAnswers opens a page whose free answers end as their tool ran, so the turn waits for the visitor's
+// AI. It returns the AI Wallet that answers the page once it connects, and `tell`.
+function pageOfEndingFreeAnswers() {
   const search = { id: 's1', name: 'search_books', arguments: { mood: 'calm' } };
   const free: ProviderSession = {
     providerId: 'tensorpass',
@@ -322,33 +328,57 @@ test('a free answer that waited for the visitor\'s AI is not continued once Back
       throw Object.assign(new Error('The free answers ended.'), { code: 'free_used' });
     },
   };
-  const tools: ToolSource = {
-    listTools: async () => [{ name: 'search_books', description: 'Find books', inputSchema: { type: 'object' } }],
-    callTool: async () => '["Piranesi"]',
-  };
-  const wallet = countingSession();
   const tell = openPage({ status: 'noWallet', free: { left: 1, session: free } }, free);
-  useRenderedModule(tools);
+  return { wallet: countingSession(), tell };
+}
+
+test('a free answer that waited for the visitor\'s AI is not continued once Back gives its page back', async (t) => {
+  const tab = openTab(t);
+  const { wallet, tell } = pageOfEndingFreeAnswers();
+  useRenderedModule(BOOK_TOOLS);
   await settle();
-  useRenderedModule(tools).ask('A calm book for tonight');
+  useRenderedModule(BOOK_TOOLS).ask('A calm book for tonight');
   await settle();
   await settle();
-  const waiting = useRenderedModule(tools);
-  assert.equal(waiting.refusal, 'free_used');
-  useRenderedModule(tools);
+  assert.equal(useRenderedModule(BOOK_TOOLS).refusal, 'free_used');
+  useRenderedModule(BOOK_TOOLS);
   tab.leave();
   // AI Wallet connects the site on the next page, which goes on with the conversation, and the visitor asks there.
   askedElsewhere(tab.stored, 'And one more?', { key: INLINE, fields: { account: null, free: undefined } });
 
   tab.giveBack();
   // React renders the chat that started again before the wallet's answer reaches the page.
-  useRenderedModule(tools);
+  useRenderedModule(BOOK_TOOLS);
   tell({ status: 'connected', providerName: 'Claude', model: 'm', session: wallet.session });
   await settle();
   assert.equal(wallet.requests.length, 0, 'the turn that waited is not continued');
-  const back = useRenderedModule(tools);
+  const back = useRenderedModule(BOOK_TOOLS);
   await settle();
   assert.deepEqual(questions(back.turns), ['A calm book for tonight', 'And one more?']);
   tab.leave();
   assert.deepEqual(questions(keptIn(tab.stored, INLINE).turns), ['A calm book for tonight', 'And one more?']);
 });
+
+test('a page Back gives back with the conversation the tab kept as it went goes on with the turn that waited',
+  async (t) => {
+    const tab = openTab(t);
+    const { wallet, tell } = pageOfEndingFreeAnswers();
+    useRenderedModule(BOOK_TOOLS);
+    await settle();
+    useRenderedModule(BOOK_TOOLS).ask('A calm book for tonight');
+    await settle();
+    await settle();
+    assert.equal(useRenderedModule(BOOK_TOOLS).refusal, 'free_used');
+    useRenderedModule(BOOK_TOOLS);
+    // The visitor goes to a page of another site, where the tab keeps nothing under the chat's key, and comes Back.
+    tab.leave();
+    tab.giveBack();
+    useRenderedModule(BOOK_TOOLS);
+    tell({ status: 'connected', providerName: 'Claude', model: 'm', session: wallet.session });
+    await settle();
+    await settle();
+    assert.equal(wallet.requests.length, 1, 'the turn that waited goes on with AI Wallet');
+    const back = useRenderedModule(BOOK_TOOLS);
+    assert.deepEqual(back.turns.map(({ question, answer: text }) => [question, text]),
+      [['A calm book for tonight', 'You asked 1 questions.']]);
+  });
