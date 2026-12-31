@@ -23,8 +23,9 @@ const RESULT_KEY = 'aiconnect:sign-in-result';
 const MESSAGE_TYPE = 'aiconnect:sign-in';
 // The state of the sign in whose popup is open, in localStorage, which the popup shares with its opener.
 const WINDOW_MARK = 'aiconnect:sign-in-window';
-// How long a sign in waits for its answer before it expires.
-export const SIGN_IN_WAIT_MS = 10 * 60_000;
+// How long a sign in waits for its answer before it expires, ten minutes. esbuild leaves a plain number out of the
+// loader, which never reads it, where it kept `10 * 60_000`.
+export const SIGN_IN_WAIT_MS = 600_000;
 // The sign in a page left for the provider's page in place of a popup, in sessionStorage.
 const REDIRECT_KEY = 'aiconnect:sign-in';
 // The parameters a callback adds to the page's address, removed once the sign in is read. `aiconnect_state`
@@ -123,22 +124,18 @@ export interface WindowMark {
   expiresAt: number;
 }
 
-export interface AnswerOptions {
-  // Whether the sign in takes an answer that carries no `state`, which only OpenRouter sends.
-  allowStateless?: boolean;
-}
-
 // The answer of the sign in that expects `state`, when the page's address carries it. TensorPass returns
 // the state with the code or the error. OpenRouter's docs leave the state out of a refusal only, yet its
 // code came back alone on 16 November 2026, as the demo's end to end test plays it. Such an answer is taken
 // only while an OpenRouter sign in marked less than SIGN_IN_WAIT_MS ago waits, since only its verifier
-// trades a code.
-export function answerIn(address: string, state: string, options: AnswerOptions = {}): SignInResult | null {
+// trades a code: `stateless` says whether the sign in takes an answer that carries no `state`, which only
+// OpenRouter sends.
+export function answerIn(address: string, state: string, stateless = false): SignInResult | null {
   const params = new URL(address).searchParams;
   const code = params.get('code');
   const error = params.get('error');
   const returned = params.get('state');
-  const matched = returned === state || (!returned && Boolean(options.allowStateless));
+  const matched = returned === state || (!returned && stateless);
   if (matched && (code || error)) {
     return { state, ...(code ? { code } : {}), ...(error ? { error } : {}) };
   }
@@ -149,7 +146,7 @@ export function pendingAnswer(
   address: string,
   pending: { state: string; account: WebAccountId } | null,
 ): SignInResult | null {
-  return pending ? answerIn(address, pending.state, { allowStateless: pending.account === 'openrouter' }) : null;
+  return pending ? answerIn(address, pending.state, pending.account === 'openrouter') : null;
 }
 
 // OpenRouter sends a refusal back to the callback address bare: its PKCE guide says the state is "Not returned when

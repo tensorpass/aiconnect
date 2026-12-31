@@ -4,7 +4,7 @@
 // Web Components script: the MCP client, which it loads the first time a visitor asks a site that names an MCP
 // server, pdf.js, which it loads the first time a PDF is read for a model that does not read PDFs, the image decoders
 // and the character maps such a PDF may need, and the dictation's audio worklet. Stylesheets come in as minified
-// text, for the elements' shadow roots and the page's tokens.
+// text, for the elements' shadow roots and the page's tokens, each block a stylesheet repeats written once.
 
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -14,13 +14,47 @@ import type { BuildOptions, Plugin } from 'esbuild';
 // Shopify's limit for the script of an app embed, which the loader stays under.
 export const LOADER_LIMIT_BYTES = 10_000;
 
+// cssModule writes a minified stylesheet as the source of a module whose default export is that text, and writes each
+// declaration block that the text repeats once. tokens.css sets its dark values for `data-aic-theme="dark"` and again
+// for `auto` under a dark system theme, and the loader carried those 375 bytes twice.
+export function cssModule(css: string): string {
+  const pieces = css.split(/(\{[^{}]*\})/).filter(Boolean);
+  const repeated = pieces.filter((piece, index) => piece.length > 32 && piece.startsWith('{')
+    && pieces.indexOf(piece) !== index);
+  const names = new Map([...new Set(repeated)].map((block, index) => [block, `block${index}`]));
+  const terms: string[] = [];
+  let text = '';
+  for (const piece of pieces) {
+    const name = names.get(piece);
+    if (name && text) {
+      terms.push(JSON.stringify(text));
+      text = '';
+    }
+    if (name) {
+      terms.push(name);
+    } else {
+      text += piece;
+    }
+  }
+  if (text || terms.length === 0) {
+    terms.push(JSON.stringify(text));
+  }
+  const blocks = [...names].map(([block, name]) => `const ${name} = ${JSON.stringify(block)};\n`);
+  return `${blocks.join('')}export default ${terms.join(' + ')};\n`;
+}
+
+// stylesheetModule gives the stylesheet at `path` as the source of a module whose default export is its minified text.
+// esbuild keeps the space after the colon of a custom property. Chromium, Firefox and WebKit drop that space as they
+// read the property (checked on 31 December 2026), so the module leaves it out.
+export async function stylesheetModule(path: string): Promise<string> {
+  const { code } = await transform(await readFile(path, 'utf8'), { loader: 'css', minify: true });
+  return cssModule(code.trim().replace(/([{;]--[\w-]+): /g, '$1:'));
+}
+
 const minifiedCss: Plugin = {
   name: 'minified-css',
   setup(build) {
-    build.onLoad({ filter: /\.css$/ }, async (args) => {
-      const { code } = await transform(await readFile(args.path, 'utf8'), { loader: 'css', minify: true });
-      return { contents: code.trim(), loader: 'text' };
-    });
+    build.onLoad({ filter: /\.css$/ }, async (args) => ({ contents: await stylesheetModule(args.path), loader: 'js' }));
   },
 };
 
@@ -60,10 +94,14 @@ export const elementsBundle = {
   sourcemap: true,
 } satisfies BuildOptions;
 
+// The loader writes the buttons' words in Hebrew, Arabic and Chinese as UTF-8, two or three bytes a letter where an
+// escape takes six. Its byte order mark makes the browser read it as UTF-8 on a page that declares no character set.
 export const loaderBundle = {
   ...common,
   entryPoints: ['src/loader/index.ts'],
   outfile: 'dist/aiconnect-loader.js',
+  charset: 'utf8',
+  banner: { js: '\uFEFF' },
 } satisfies BuildOptions;
 
 export const callbackBundle = {
