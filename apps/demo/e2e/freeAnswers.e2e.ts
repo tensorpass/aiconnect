@@ -142,6 +142,23 @@ test.describe('a visitor whose free answers ended', () => {
     await expect(page.locator('.aic-invite')).toContainText('Keep the conversation going');
     await shot(page, 'reloaded');
   });
+
+  const LONG = 'A calm book for tonight.\n\n'.repeat(30);
+  for (const [name, answers] of [
+    ['a last free answer taller than the chat', [LONG]],
+    ['a short last free answer after a tall one', [LONG, 'Yes, it is.']],
+  ] as const) {
+    test(`the top of the invitation shows under ${name}`, async ({ page, context }) => {
+      const waiting = [...answers];
+      await playFreeAnswers(context, { left: answers.length, script: () => waiting.shift() ?? '' });
+      await asVisitorBrowser(page);
+      await page.goto(`/?module=inline&siteKey=${SITE_KEY}`);
+      for (const index of answers.keys()) {
+        await ask(page, `Question ${index + 1}`);
+      }
+      await expect(page.locator('.aic-invite')).toBeInViewport();
+    });
+  }
 });
 
 test.describe('a visitor whose last free answer still streams', () => {

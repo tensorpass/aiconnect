@@ -171,7 +171,8 @@ export function Conversation({ chat, intro, suggestions, ...view }: Conversation
   // to stop being busy, so a screen reader says it.
   const invites = chat.turns.length > 0 && !regionBusy && !chat.pendingQuestion && freeEnded(state);
   const logRef = useRef<HTMLDivElement>(null);
-  const onScroll = useFollowAnswer(logRef, chat);
+  // What comes under the answer is drawn once the log stops being busy, so the scroll that shows it waits for that too.
+  const onScroll = useFollowAnswer(logRef, { ...chat, busy: regionBusy });
   useScrollsMark(logRef);
   const attachments = useMemo(() => attachmentsSoFar(chat.turns), [chat.turns]);
   const empty = chat.turns.length === 0 && !chat.pendingQuestion;
