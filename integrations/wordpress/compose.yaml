@@ -1,8 +1,8 @@
 # WordPress with the AI Connect plugin, for its end to end test (scripts/e2e.sh) at http://localhost:5046.
 # The plugin folder is mounted read only, so the site runs the working copy, with e2e/members-only.php as a must
 # use plugin that hides the posts tagged members from visitors who are not signed in, e2e/hidden-prices.php as one
-# that hides the price of two WooCommerce products, and e2e/page-templates.php as one that registers Elementor's
-# templates and an FAQ plugin's entries.
+# that hides the price of two WooCommerce products, e2e/page-templates.php as one that registers Elementor's
+# templates and an FAQ plugin's entries, and e2e/german-visit.php as one that answers a marked request in German.
 name: aiconnect-wordpress
 
 services:
@@ -38,6 +38,7 @@ services:
       - ./e2e/members-only.php:/var/www/html/wp-content/mu-plugins/members-only.php:ro
       - ./e2e/hidden-prices.php:/var/www/html/wp-content/mu-plugins/hidden-prices.php:ro
       - ./e2e/page-templates.php:/var/www/html/wp-content/mu-plugins/page-templates.php:ro
+      - ./e2e/german-visit.php:/var/www/html/wp-content/mu-plugins/german-visit.php:ro
     # Ready once the image has copied WordPress into the volume and written wp-config.php.
     healthcheck:
       test: ['CMD-SHELL', 'test -f /var/www/html/wp-config.php']
@@ -61,6 +62,7 @@ services:
       - ./e2e/members-only.php:/var/www/html/wp-content/mu-plugins/members-only.php:ro
       - ./e2e/hidden-prices.php:/var/www/html/wp-content/mu-plugins/hidden-prices.php:ro
       - ./e2e/page-templates.php:/var/www/html/wp-content/mu-plugins/page-templates.php:ro
+      - ./e2e/german-visit.php:/var/www/html/wp-content/mu-plugins/german-visit.php:ro
 
 volumes:
   db:

@@ -43,9 +43,9 @@ const SEARCH_STREAM = [
 
 const ANSWER_STREAM = [chunk({ content: ANSWER }), chunk({}, 'stop'), 'data: [DONE]\n\n'].join('');
 
-async function mcpClient(): Promise<Client> {
+async function mcpClient(headers: Record<string, string> = {}): Promise<Client> {
   const client = new Client({ name: 'plugin-e2e', version: '0.1.0' });
-  await client.connect(new StreamableHTTPClientTransport(new URL(MCP_URL)));
+  await client.connect(new StreamableHTTPClientTransport(new URL(MCP_URL), { requestInit: { headers } }));
   return client;
 }
 
@@ -355,6 +355,32 @@ test('get_post gives the links of a page with their words, http, https and mailt
     { text: 'write to us', url: 'mailto:hello@club.example' },
     { text: 'our prices', url: `${SITE}/prices/` },
   ]);
+  await client.close();
+});
+
+// The passage was taken from the first place each word appears, so a page that uses each word alone before the sentence
+// that holds them together gave its first lines, and a model told a visitor a payout time the page does not give.
+test('a long page\'s passage is where the words of the search stand together, after each stood alone', async () => {
+  const client = await mcpClient();
+  const passageFor = async (query: string) => JSON.parse(toolText(
+    await client.callTool({ name: 'search_posts', arguments: { query } }),
+  )).find((post: { title: string }) => post.title === 'Kitchen hire').passage;
+  const answer = 'The deposit for the oven is returned two days after you hand back the key. The minimum age is 18.';
+  expect(await passageFor('oven deposit returned')).toBe(answer);
+  // The "age" of "package", beside the first "key", is no word of its own.
+  expect(await passageFor('age key')).toBe(answer);
+  await client.close();
+});
+
+// Read from its start alone, a word that also stands alone on the page did not count inside a longer one, so a German
+// page gave its first line in place of the sentence on "Eintrittskarten" or "Jahresabo".
+test('a long German page\'s passage counts a word inside the word it is joined to', async () => {
+  const client = await mcpClient({ 'X-E2E-German': '1' });
+  const passageFor = async (query: string) => JSON.parse(toolText(
+    await client.callTool({ name: 'search_posts', arguments: { query } }),
+  )).find((post: { title: string }) => post.title === 'Museum').passage;
+  expect(await passageFor('Karten Rückgabe')).toMatch(/^Für Eintrittskarten gilt: Rückgabe ist bis 48 Stunden/);
+  expect(await passageFor('Abo kündigen')).toBe('Das Jahresabo können Sie bis Mai kündigen.');
   await client.close();
 });
 

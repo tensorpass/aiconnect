@@ -54,6 +54,18 @@ questions="$(for n in $(seq 1 200); do
 done)"
 wp post create --post_type=page --post_status=publish --post_title='Class questions' \
   --post_content="$questions<!-- wp:paragraph --><p>Can I get a refund? Cancel up to 48 hours before a class for a full refund.</p><!-- /wp:paragraph -->"
+# A long page where each word of a query also stands alone before the sentence that holds them together.
+hours="$(for n in $(seq 1 200); do
+  printf '<!-- wp:paragraph --><p>Day %d: the mill opens at nine and closes at noon.</p><!-- /wp:paragraph -->' "$n"
+done)"
+wp post create --post_type=page --post_status=publish --post_title='Kitchen hire' \
+  --post_content="<!-- wp:paragraph --><p>The oven is hot by eight. The package by the door holds the key.</p><!-- /wp:paragraph -->$hours<!-- wp:paragraph --><p>A deposit holds your place.</p><!-- /wp:paragraph -->$hours<!-- wp:paragraph --><p>Tins are returned on Fridays.</p><!-- /wp:paragraph -->$hours<!-- wp:paragraph --><p>The deposit for the oven is returned two days after you hand back the key. The minimum age is 18.</p><!-- /wp:paragraph -->"
+# A long German page whose answer holds a word of the query as the second half of a compound.
+opening="$(for n in $(seq 1 200); do
+  printf '<!-- wp:paragraph --><p>Tag %d: das Museum ist ab neun Uhr offen.</p><!-- /wp:paragraph -->' "$n"
+done)"
+wp post create --post_type=page --post_status=publish --post_title='Museum' \
+  --post_content="<!-- wp:paragraph --><p>Karten und ein Abo gibt es an der Kasse.</p><!-- /wp:paragraph -->$opening<!-- wp:paragraph --><p>Für Eintrittskarten gilt: Rückgabe ist bis 48 Stunden vorher möglich.</p><!-- /wp:paragraph -->$opening<!-- wp:paragraph --><p>Das Jahresabo können Sie bis Mai kündigen.</p><!-- /wp:paragraph -->"
 # A page in Burmese, whose vowels are combining marks, that holds two of the three words of a query.
 wp post create --post_type=page --post_status=publish --post_title='အတန်း မေးခွန်းများ' \
   --post_content='<!-- wp:paragraph --><p>အတန်း မစမီ ၄၈ နာရီအလို ပယ်ဖျက်ပါက ငွေအပြည့် ပြန်အမ်းပါမည်။</p><!-- /wp:paragraph -->'

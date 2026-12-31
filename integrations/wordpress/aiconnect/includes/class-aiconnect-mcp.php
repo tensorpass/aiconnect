@@ -40,6 +40,11 @@ final class AIConnect_Mcp {
 	// How far before a word the passage looks for the start of its sentence, and how far around it the passage
 	// counts the other words of the query.
 	const PASSAGE_LEAD = 200;
+	// A word in Latin letters shorter than this turns up inside others by chance, as "age" in "usage".
+	const WHOLE_START = 5;
+	// The languages whose sites read such a word from its start alone. Others join words or write prefixes on them, as
+	// the "Abo" of the German "Jahresabo" and the "beli" of the Indonesian "pembelian".
+	const WORDS_APART = array( 'en', 'es', 'fr', 'it', 'pt' );
 	// The start of a block element's tag or of a line break, which separates words once markup is stripped. A
 	// space goes before it and wp_strip_all_tags() removes the tag whole, a quoted `>` in its attributes included.
 	const BLOCK_TAGS = '/<(?=\/?(?:address|article|aside|blockquote|br|caption|dd|details|div|dl|dt|figcaption|figure|footer|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|summary|table|tbody|td|tfoot|th|thead|tr|ul)\b)/i';
@@ -509,16 +514,22 @@ final class AIConnect_Mcp {
 	 * @param array  $words   The query's words.
 	 */
 	private static function passage_start( string $content, array $words ): ?int {
-		$best = null;
-		$most = 0;
-		foreach ( $words as $word ) {
-			$at = mb_stripos( $content, $word );
-			if ( false === $at ) {
-				continue;
+		$best   = null;
+		$most   = 0;
+		$places = self::word_places( $content, $words );
+		$near   = array();
+		$first  = 0;
+		$next   = 0;
+		// Both ends of the window around a place only move forward, so a long text is read once.
+		foreach ( $places as list( $at ) ) {
+			for ( ; isset( $places[ $next ] ) && $places[ $next ][0] < $at + self::PASSAGE_LEAD; $next++ ) {
+				$near[ $places[ $next ][1] ] = ( $near[ $places[ $next ][1] ] ?? 0 ) + 1;
 			}
-			$around = mb_substr( $content, max( 0, $at - self::PASSAGE_LEAD ), 2 * self::PASSAGE_LEAD );
-			$count  = count( array_filter( $words, fn( string $other ) => false !== mb_stripos( $around, $other ) ) );
-			if ( $count > $most || ( $count === $most && $at < $best ) ) {
+			for ( ; $places[ $first ][0] <= $at - self::PASSAGE_LEAD; $first++ ) {
+				--$near[ $places[ $first ][1] ];
+			}
+			$count = count( array_filter( $near ) );
+			if ( $count > $most ) {
 				$best = $at;
 				$most = $count;
 			}
@@ -534,6 +545,41 @@ final class AIConnect_Mcp {
 		}
 		$last = end( $found[0] );
 		return $lead + mb_strlen( substr( $before, 0, $last[1] ) ) + 2;
+	}
+
+	/**
+	 * Every place a word of the query appears in a text, in the text's order, each with its word. A word is read inside
+	 * others too, as "Karten" in "Eintrittskarten". On a site in one of the languages of WORDS_APART, a word in Latin
+	 * letters shorter than WHOLE_START is read from its start, and anywhere when it starts nowhere.
+	 *
+	 * @param string $content The post's text.
+	 * @param array  $words   The query's words.
+	 */
+	private static function word_places( string $content, array $words ): array {
+		$found = array();
+		foreach ( $words as $word ) {
+			$pattern = preg_quote( $word, '/' );
+			$short   = mb_strlen( $word ) < self::WHOLE_START && 1 === preg_match( '/^\p{Latin}/u', $word )
+				&& in_array( substr( get_locale(), 0, 2 ), self::WORDS_APART, true );
+			$starts  = $short ? "/(?<![\p{L}\p{M}\p{N}])$pattern/iu" : "/$pattern/iu";
+			if ( ! preg_match_all( $starts, $content, $matches, PREG_OFFSET_CAPTURE ) ) {
+				preg_match_all( "/$pattern/iu", $content, $matches, PREG_OFFSET_CAPTURE );
+			}
+			foreach ( $matches[0] as list( , $byte ) ) {
+				$found[] = array( $byte, $word );
+			}
+		}
+		sort( $found );
+		// The offsets count bytes, and the passage is cut in characters.
+		$places = array();
+		$last   = 0;
+		$at     = 0;
+		foreach ( $found as list( $byte, $word ) ) {
+			$at      += mb_strlen( substr( $content, $last, $byte - $last ) );
+			$last     = $byte;
+			$places[] = array( $at, $word );
+		}
+		return $places;
 	}
 
 	/**
