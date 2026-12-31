@@ -38,7 +38,7 @@ export function ConnectStep({ pending, compact = false, answered = false }: {
       return <ChoicesCard pending={pending} />;
     case 'noWallet':
       if (freeEnded(state)) {
-        return <FreeInvitation answered={answered} />;
+        return pending ? <FreeInvitation answered={answered} /> : <ChoicesCard pending={false} />;
       }
       if (answersFree(state)) {
         return pending ? null : <FreeIntro />;
