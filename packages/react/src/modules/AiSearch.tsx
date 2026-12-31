@@ -10,6 +10,7 @@ import { useAiConnect } from '../AiConnectProvider.tsx';
 import { useConversationEnd } from '../useAiChat.ts';
 import { fieldDirection } from './fieldDirection.ts';
 import { isImeKey } from './inputMethod.ts';
+import { pointsByTouch } from './mediaQuery.ts';
 import { ModuleField } from './useFocusHandoff.ts';
 import { AccountBadge } from './parts/AccountBadge.tsx';
 import { AccountMenu } from './parts/AccountMenu.tsx';
@@ -122,6 +123,13 @@ function SearchBar({ bar, input, chat, started, placeholder, analytics, voice }:
     bar.clear();
     input.current?.focus();
   };
+  // As in the question box (Composer.tsx), the field takes the focus back from Send.
+  const onSubmit = (event: FormEvent) => {
+    if (!pointsByTouch()) {
+      input.current?.focus();
+    }
+    bar.onSubmit(event);
+  };
   if (dictation.status !== 'idle') {
     return (
       <form className="aic-search-bar" role="search" data-dictating onSubmit={(event) => event.preventDefault()}>
@@ -131,7 +139,7 @@ function SearchBar({ bar, input, chat, started, placeholder, analytics, voice }:
   }
   return (
     <>
-      <form className="aic-search-bar" role="search" onSubmit={bar.onSubmit}>
+      <form className="aic-search-bar" role="search" onSubmit={onSubmit}>
         <label htmlFor={inputId} className="aic-visually-hidden">{moduleMessages.searchLabel}</label>
         <SearchIcon />
         <input ref={input} id={inputId} className="aic-search-input" type="search" enterKeyHint="search"

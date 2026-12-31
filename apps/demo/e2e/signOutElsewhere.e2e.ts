@@ -176,6 +176,8 @@ test('the inline page Back gives after a sign out and another sign in starts aga
     window.addEventListener('pageshow', ({ persisted }) => Object.assign(window, { givenBack: persisted }));
   });
   await firstVisitor(page);
+  // page.goto leaves with the focus still in the question box, and Chrome may drop such a page from its cache.
+  await page.locator('.aic-field-input').blur();
   await page.goto('/?module=popup');
   const popup = await openPopup(page);
   await signOut(page, popup);

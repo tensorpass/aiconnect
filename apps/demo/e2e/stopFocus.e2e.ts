@@ -1,3 +1,4 @@
+// A click on Send leaves the focus in the module's field, in the chat and in the search bar.
 // Stop leaves once the answer ends, and the focus it held goes to the module's field instead of the page's body:
 // when the visitor stops the answer from the keyboard, in the chat, the popup, the search bar and the Web
 // Components' shadow root, and when the answer ends on its own while Stop held the focus. On an iPhone, a touch
@@ -19,6 +20,18 @@ async function askThenTabToStop(page: Page, field: Locator, question: string) {
   await page.keyboard.press('Tab');
   await expect(stop).toBeFocused();
 }
+
+test('a click on Send leaves the focus in the question box and in the search bar', async ({ page, context }) => {
+  await playGateway(context, { active: true });
+  await signedIn(page);
+  for (const [module, input] of [['inline', '.aic-field-input'], ['search', '.aic-search-input']]) {
+    await page.goto(`/?module=${module}&siteKey=${SITE_KEY}`);
+    await page.locator(input).fill('A calm book');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(page.locator('.aic-answer')).toHaveText('Try Piranesi.');
+    await expect(page.locator(input)).toBeFocused();
+  }
+});
 
 test('Stop from the keyboard hands the focus to the question box, in the chat and in the popup', async ({
   page, context,
@@ -92,14 +105,17 @@ test.describe('on an iPhone', () => {
     isMobile: IPHONE.isMobile, hasTouch: IPHONE.hasTouch,
   });
 
-  test('a tap on Stop leaves the question box unfocused', async ({ page, context }) => {
+  test('a tap on Send or on Stop leaves the question box unfocused', async ({ page, context }) => {
     await playGateway(context, { active: true, hold: true });
     await signedIn(page);
     await page.goto(`/?module=inline&siteKey=${SITE_KEY}`);
     const field = page.locator('.aic-field-input');
     await field.fill('A calm book');
     await page.getByRole('button', { name: 'Send' }).tap();
-    await page.getByRole('button', { name: 'Stop' }).tap();
+    const stop = page.getByRole('button', { name: 'Stop' });
+    await expect(stop).toBeVisible();
+    await expect(field).not.toBeFocused();
+    await stop.tap();
     await expect(page.locator('.aic-turn').last()).toContainText('Answer stopped');
     await expect(field).not.toBeFocused();
   });
