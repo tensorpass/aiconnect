@@ -79,6 +79,22 @@ test('with the wallet on the page, a row opens the wallet on the AI picked', asy
   expect(asked.at(-1)).toEqual(['connect', { provider: 'claude' }]);
 });
 
+test('the AI picked before the extension was added leads the rows once the page reloads with the wallet', async ({
+  page, context,
+}) => {
+  await context.route(/chromewebstore|tensorpass\.app\/wallet/, (route) => route.fulfill({ body: 'The extension' }));
+  await page.goto('/?module=inline');
+  await row(page, 'claude').click();
+  await walletNotConnected(page);
+  await page.getByRole('button', { name: 'Reload the page' }).click();
+  const primary = page.locator('.aic-choice[data-primary]');
+  await expect(primary).toHaveText('Continue with Claude');
+  await expect(page.locator('.aic-choice').first()).toHaveText('Continue with Claude');
+  await expect(row(page, 'aiwallet')).toBeVisible();
+  await page.reload();
+  await expect(primary).toContainText('Continue with AI Wallet');
+});
+
 test('a wallet that does not open on an account shows its own row alone, and connects with none named', async ({
   page,
 }) => {

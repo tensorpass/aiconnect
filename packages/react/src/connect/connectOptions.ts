@@ -56,6 +56,13 @@ export function walletOptions(accounts: readonly WebAccountId[], opensOnAccount:
   return { first: [WALLET_OPTION, ...first], more };
 }
 
+/** The rows with the AI picked before the wallet was added in front, or as they are when no row holds it. */
+export function pickedFirst(rows: ConnectRows, picked: string | null): ConnectRows {
+  const row = [...rows.first, ...rows.more].find(({ id }) => id === picked);
+  const others = (options: ConnectOption[]) => options.filter((option) => option !== row);
+  return row ? { first: [row, ...others(rows.first)], more: others(rows.more) } : rows;
+}
+
 /** The rows shown at once, TensorPass first where the site has a key, and the ones More providers opens. */
 export function connectOptions(accounts: readonly WebAccountId[]): ConnectRows {
   const own = accounts.map(accountOption);

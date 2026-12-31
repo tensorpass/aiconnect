@@ -9,13 +9,14 @@ import { useAiConnect } from '../AiConnectProvider.tsx';
 import { useActionAttribute } from '../modules/parts/moduleAnalytics.ts';
 import { ActiveKeyNote } from '../WebAccountStep.tsx';
 import { withAccount } from '../webAccountMessages.ts';
-import { connectOptions, WALLET_OPTION, walletOptions } from './connectOptions.ts';
+import { connectOptions, pickedFirst, WALLET_OPTION, walletOptions } from './connectOptions.ts';
 import type { ConnectChoiceMessages } from './connectMessages.ts';
 import type { ConnectOption } from './connectOptions.ts';
 import { linkTarget, useLocalAccess, walletStep } from '../walletStep.ts';
 import type { WalletLink } from '../walletStep.ts';
 import { AfterPick } from './AfterPick.tsx';
 import { askWallet } from './askWallet.ts';
+import { keepPick, pickBeforeReload } from './keptPick.ts';
 import { OptionMark } from './OptionMark.tsx';
 
 // What a row says, and the line under it: the wallet's row names the app where the wallet runs in it.
@@ -105,13 +106,17 @@ export function ConnectChoices({ children, leads = false }: ConnectChoicesProps)
   const { step, link } = useWalletStep();
   const missing = state.status === 'noWallet';
   const { first, more } = missing ? connectOptions(client.webAccounts)
-    : walletOptions(client.webAccounts, client.walletOpensOnAccount);
+    : pickedFirst(walletOptions(client.webAccounts, client.walletOpensOnAccount), pickBeforeReload());
+  // With the wallet, the first row stands out: the AI picked before the wallet was added, or the wallet's own.
+  const lead = missing ? (option: ConnectOption) => leads && option.account === 'tensorpass'
+    : (option: ConnectOption) => option === first[0];
   const pick = (option: ConnectOption) => {
     if (!missing) {
       void askWallet(client, option === WALLET_OPTION ? undefined : option.id);
     } else if (option.account) {
       void client.signIn(option.account);
     } else {
+      keepPick(option.id);
       setFollowed(true);
       if (step.handOver) {
         void client.handOverToApp();
@@ -126,7 +131,7 @@ export function ConnectChoices({ children, leads = false }: ConnectChoicesProps)
           const tagged = missing && !option.account;
           return (
             <Choice key={option.id} option={option} tagged={tagged} link={tagged ? link : undefined}
-              primary={option === WALLET_OPTION || (leads && option.account === 'tensorpass')} onPick={pick} />
+              primary={lead(option)} onPick={pick} />
           );
         })}
       </ul>
