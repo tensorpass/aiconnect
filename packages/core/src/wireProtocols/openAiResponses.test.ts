@@ -151,6 +151,130 @@ test('a tool loop keeps the text the model wrote before its tool call', async ()
   ]);
 });
 
+// @ai-sdk/openai 2 (Vercel AI SDK 5) keeps each function_call's Responses item id (`fc_...`) and sends an
+// item_reference to it on the next request instead of sending the function_call item whole, as @ai-sdk/openai 4 does.
+function recordCallItemIds(raw: string, itemIds: Map<string, string>): void {
+  for (const line of raw.split('\n')) {
+    const json = line.startsWith('data: ') ? line.slice(6) : line;
+    if (!json.startsWith('{')) {
+      continue;
+    }
+    const parsed = JSON.parse(json) as { item?: { type?: string; id?: string; call_id?: string }; output?: unknown[] };
+    const items = parsed.output ?? (parsed.item ? [parsed.item] : []);
+    for (const entry of items as { type?: string; id?: string; call_id?: string }[]) {
+      if (entry.type === 'function_call' && entry.call_id && entry.id) {
+        itemIds.set(entry.call_id, entry.id);
+      }
+    }
+  }
+}
+
+function referenceCallsWallet(...replies: Reply[]) {
+  const requests: ChatRequest[] = [];
+  const inputs: { type?: string; id?: string }[][] = [];
+  const itemIds = new Map<string, string>();
+  const session: ProviderSession = {
+    providerId: 'aiwallet',
+    model: '',
+    chat: async (request) => {
+      requests.push(request);
+      const reply = replies.shift()!;
+      request.onStart?.({ providerName: 'Claude', model: 'claude-sonnet-5-5' });
+      reply.texts.forEach((text) => request.onText?.(text));
+      return reply.response ?? hang(request.signal);
+    },
+  };
+  const connected: ConnectedState = { status: 'connected', providerName: 'Claude', session, ...TAKES_TOOL_IMAGES };
+  const walletFetch = createWalletFetch(async () => connected);
+  const fetch: typeof walletFetch = async (input, init) => {
+    const parsed = JSON.parse(String(init?.body)) as { input: { type?: string; id?: string; call_id?: string }[] };
+    parsed.input = parsed.input.map((item) => (
+      item.type === 'function_call' && item.call_id && itemIds.has(item.call_id)
+        ? { type: 'item_reference', id: itemIds.get(item.call_id)! }
+        : item
+    ));
+    inputs.push(parsed.input);
+    const response = await walletFetch(input, { ...init, body: JSON.stringify(parsed) });
+    recordCallItemIds(await response.clone().text(), itemIds);
+    return response;
+  };
+  return { requests, inputs, openai: createOpenAI({ apiKey: 'aiwallet', fetch }) };
+}
+
+test('a tool loop on AI SDK 5 names each function_call by item_reference, in body and in stream', async () => {
+  const lyonCall: ToolCall = { id: 'call_2', name: 'weather', arguments: { city: 'Lyon' } };
+  const nonStream = referenceCallsWallet({
+    texts: [],
+    response: {
+      message: { role: 'assistant', content: '', toolCalls: [weatherCall] },
+      finishReason: 'toolCalls', model: 'claude-sonnet-5-5', usage: USAGE,
+    },
+  }, textReply('Sunny in Paris'));
+  const first = await generateText({
+    model: nonStream.openai(MODEL), prompt: 'Weather?', tools: { weather }, stopWhen: stepCountIs(3), maxRetries: 0,
+  });
+  assert.equal(first.text, 'Sunny in Paris');
+  assert.equal(referenced(nonStream.inputs[1]), 1);
+  assert.deepEqual(nonStream.requests[1].messages, [
+    { role: 'user', content: 'Weather?' },
+    { role: 'assistant', content: '', toolCalls: [weatherCall] },
+    { role: 'tool', toolCallId: 'call_1', name: 'weather', content: '22 degrees in Paris' },
+  ]);
+
+  const streamed = referenceCallsWallet(
+    textReply('Checking both.', [weatherCall, lyonCall]),
+    textReply('Sunny in Paris and Lyon'),
+  );
+  const second = streamText({
+    model: streamed.openai(MODEL), prompt: 'Both?', tools: { weather }, stopWhen: stepCountIs(3), maxRetries: 0,
+  });
+  assert.equal(await second.text, 'Sunny in Paris and Lyon');
+  assert.equal(referenced(streamed.inputs[1]), 3);
+  assert.deepEqual(streamed.requests[1].messages, [
+    { role: 'user', content: 'Both?' },
+    { role: 'assistant', content: 'Checking both.', toolCalls: [weatherCall, lyonCall] },
+    { role: 'tool', toolCallId: 'call_1', name: 'weather', content: '22 degrees in Paris' },
+    { role: 'tool', toolCallId: 'call_2', name: 'weather', content: '22 degrees in Lyon' },
+  ]);
+});
+
+test('two chats on one fetch that both number their first call call_0 keep distinct function_call item ids', () => {
+  const responses = createOpenAiResponses();
+  const url = new URL('https://api.openai.com/v1/responses');
+  const paris: ToolCall = { id: 'call_0', name: 'weather', arguments: { city: 'Paris' } };
+  const order: ToolCall = { id: 'call_0', name: 'orders', arguments: { id: 7 } };
+  const wire = { request: { messages: [] }, stream: false };
+  const answer = (id: string, call: ToolCall) => responses.body(
+    { message: { role: 'assistant', content: '', toolCalls: [call] }, finishReason: 'toolCalls', model: 'm' },
+    { id, created: 1, wire },
+  ) as { output: { id: string }[] };
+  responses.body({ message: { role: 'assistant', content: 'Kept' }, finishReason: 'stop', model: 'm' },
+    { id: 'txt_1', created: 1, wire });
+  const firstId = answer('ans_1', paris).output[0].id;
+  const secondId = answer('ans_2', order).output[0].id;
+  for (let index = 0; index < 260; index += 1) {
+    answer(`fill_${index}`, order);
+  }
+  assert.notEqual(firstId, secondId);
+  const kept = responses.read({ input: [{ type: 'item_reference', id: 'msg_txt_1' }] }, url);
+  assert.equal(kept.request.messages[0].content, 'Kept');
+  // Re-answer ans_1 after 260 call evictions, then check that ans_1 and ans_2 still do not collide on call_0.
+  const keptFirstId = answer('ans_1', paris).output[0].id;
+  answer('ans_2', order);
+  const { request } = responses.read({
+    input: [
+      { role: 'user', content: 'Weather?' },
+      { type: 'item_reference', id: keptFirstId },
+      { type: 'function_call_output', call_id: 'call_0', output: '22 degrees' },
+    ],
+  }, url);
+  assert.deepEqual(request.messages, [
+    { role: 'user', content: 'Weather?' },
+    { role: 'assistant', content: '', toolCalls: [paris] },
+    { role: 'tool', toolCallId: 'call_0', name: 'weather', content: '22 degrees' },
+  ]);
+});
+
 test('a chat restored after a reload is refused unless the site sets store: false', async () => {
   const messages = await firstExchange(scriptedWallet(textReply('Hello there')));
   // A new page: a new AiConnect, whose fetch never saw the first answer.

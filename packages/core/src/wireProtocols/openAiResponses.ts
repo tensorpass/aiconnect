@@ -2,11 +2,12 @@
 // the OpenAI SDK's `responses` API. The wallet keeps no conversation, so a request carries its
 // whole input. Streamed answers go as typed events: the message item and its text deltas, one item
 // per tool call, then `response.completed` with the usage.
-// The Vercel AI SDK, whose `store` option is on unless the site turns it off, names the text of an
-// earlier answer by an `item_reference` to its message id instead of sending it again. Each fetch
-// keeps in memory the text of the messages it answered, the last 256 it wrote or read, and reads a
-// reference as the assistant message it names. Nothing is written to storage, so a chat restored
-// after a reload names messages the fetch never saw: the site sets `store: false` for those.
+// The Vercel AI SDK, whose `store` option is on unless the site turns it off, names an earlier
+// answer by an `item_reference` to its item id instead of sending it again: the message text, and
+// in version 5 of the SDK each function call too. Each fetch keeps in memory the items it answered,
+// the last 256 it wrote or read, and reads each reference as the message or the tool call it names.
+// Nothing is written to storage, so a chat restored after a reload names items the fetch never saw:
+// the site sets `store: false` for those.
 // HONOURED lists the top level fields the reader takes into the request, `include` with a check of its value. IGNORED
 // lists the fields it leaves out: those that change neither the shape nor the content of the answer, and `reasoning`
 // and `truncation`, which tune how the model reasons and how much of a long input it reads, with settings the
@@ -107,31 +108,48 @@ const UPDATE_FIELDS: RequestFields = {
   honoured: new Set(['type', 'text']), ignored: new Set(['id', 'reasoning']),
 };
 
-const ANSWERED_MESSAGES = 256;
+const ANSWERED_ITEMS = 256;
 
-// The text of the messages one fetch answered, by message id. Writing or reading a message moves it last, so the
-// messages of a chat still going stay while those of older chats leave. The AI SDK sends a call to one of the
-// site's tools as its whole item, so only messages are kept.
-class AnsweredMessages {
+type AnsweredItem = string | ToolCall;
+
+function keepIn<T>(items: Map<string, T>, id: string, value: T): void {
+  items.delete(id);
+  items.set(id, value);
+  if (items.size > ANSWERED_ITEMS) {
+    items.delete(items.keys().next().value!);
+  }
+}
+
+// The items one fetch answered, message texts and tool calls, each in its own 256-item map so tool calls never evict
+// the 256 message texts on SDKs that send calls whole. Writing or reading an item moves it last, and each
+// function_call item gets an id from its answer (`fc_${context.id}_${index}`) rather than from `call.id`, since
+// providers number calls from `call_0` in every chat.
+class AnsweredItems {
   private readonly texts = new Map<string, string>();
+  private readonly calls = new Map<string, ToolCall>();
 
-  write(id: string, text: string): void {
-    this.texts.delete(id);
-    this.texts.set(id, text);
-    if (this.texts.size > ANSWERED_MESSAGES) {
-      this.texts.delete(this.texts.keys().next().value!);
-    }
+  writeText(id: string, text: string): void {
+    keepIn(this.texts, id, text);
   }
 
-  read(id: string): string {
+  writeCall(id: string, call: ToolCall): void {
+    keepIn(this.calls, id, call);
+  }
+
+  read(id: string): AnsweredItem {
     const text = this.texts.get(id);
-    if (text === undefined) {
-      throw unsupported(`an item_reference to ${id}, a message this page did not answer since it loaded. A chat `
-        + 'the site restores names messages of an earlier page: set store: false in the OpenAI provider options '
-        + '(providerOptions: { openai: { store: false } }) so the AI SDK sends each earlier answer whole');
+    if (text !== undefined) {
+      keepIn(this.texts, id, text);
+      return text;
     }
-    this.write(id, text);
-    return text;
+    const call = this.calls.get(id);
+    if (call !== undefined) {
+      keepIn(this.calls, id, call);
+      return call;
+    }
+    throw unsupported(`an item_reference to ${id}, a message this page did not answer since it loaded. A chat `
+      + 'the site restores names messages of an earlier page: set store: false in the OpenAI provider options '
+      + '(providerOptions: { openai: { store: false } }) so the AI SDK sends each earlier answer whole');
   }
 }
 
@@ -140,7 +158,7 @@ class AnsweredMessages {
 interface Reading {
   messages: ChatMessage[];
   names: Map<string, string>;
-  answered: AnsweredMessages;
+  answered: AnsweredItems;
   format: TextSettings['format'];
 }
 
@@ -176,11 +194,7 @@ function callIdOf(item: InputItem): string {
 }
 
 // A function call joins the assistant turn just before it, as the provider produced them together.
-function readFunctionCall({ messages, names }: Reading, item: InputItem): void {
-  if (!item.name) {
-    throw unsupported('a function_call item without a name');
-  }
-  const call: ToolCall = { id: callIdOf(item), name: item.name, arguments: requestToolArguments(item.arguments) };
+function appendToolCall({ messages, names }: Reading, call: ToolCall): void {
   names.set(call.id, call.name);
   const last = messages.at(-1);
   if (last?.role === 'assistant') {
@@ -188,6 +202,13 @@ function readFunctionCall({ messages, names }: Reading, item: InputItem): void {
   } else {
     messages.push({ role: 'assistant', content: '', toolCalls: [call] });
   }
+}
+
+function readFunctionCall(reading: Reading, item: InputItem): void {
+  if (!item.name) {
+    throw unsupported('a function_call item without a name');
+  }
+  appendToolCall(reading, { id: callIdOf(item), name: item.name, arguments: requestToolArguments(item.arguments) });
 }
 
 function readMessage(item: InputItem): ChatMessage {
@@ -205,12 +226,17 @@ function readMessage(item: InputItem): ChatMessage {
   }
 }
 
-// An assistant message this fetch answered, named by its id.
-function readReference({ messages, answered }: Reading, item: InputItem): void {
+// An assistant message or a function call this fetch answered, named by its item id.
+function readReference(reading: Reading, item: InputItem): void {
   if (!item.id) {
     throw unsupported('an item_reference without an id');
   }
-  messages.push({ role: 'assistant', content: answered.read(item.id) });
+  const entry = reading.answered.read(item.id);
+  if (typeof entry === 'string') {
+    reading.messages.push({ role: 'assistant', content: entry });
+  } else {
+    appendToolCall(reading, entry);
+  }
 }
 
 // Each setting of an update holds until a later update replaces it, so the last text format read is the one the answer
@@ -239,7 +265,7 @@ function readItem(reading: Reading, item: InputItem): void {
   }
 }
 
-function readInput(body: ResponsesBody, answered: AnsweredMessages): Reading {
+function readInput(body: ResponsesBody, answered: AnsweredItems): Reading {
   const reading: Reading = { messages: [], names: new Map(), answered, format: body.text?.format };
   if (body.instructions) {
     reading.messages.push({ role: 'system', content: body.instructions });
@@ -340,7 +366,7 @@ function refuseUntakenFields(raw: Record<string, unknown>): void {
   refuseUnlistedFields(raw, FIELDS);
 }
 
-function read(raw: Record<string, unknown>, answered: AnsweredMessages): WireRequest {
+function read(raw: Record<string, unknown>, answered: AnsweredItems): WireRequest {
   refuseUntakenFields(raw);
   const body = raw as ResponsesBody;
   const { tools, toolChoice } = readToolUse(body);
@@ -369,11 +395,19 @@ function messageItem(id: string, text: string) {
   };
 }
 
-function functionCallItem(call: ToolCall) {
+function functionCallItem(id: string, call: ToolCall) {
   return {
-    id: `fc_${call.id}`, type: 'function_call', status: 'completed',
+    id, type: 'function_call', status: 'completed',
     call_id: call.id, name: call.name, arguments: JSON.stringify(call.arguments),
   };
+}
+
+function recordCalls(context: AnswerContext, calls: ToolCall[] = [], answered: AnsweredItems) {
+  return calls.map((call, index) => {
+    const id = `fc_${context.id}_${index}`;
+    answered.writeCall(id, call);
+    return functionCallItem(id, call);
+  });
 }
 
 // OpenAI's usage always counts the tokens written to its cache and those spent reasoning. The wallet reports neither,
@@ -421,11 +455,6 @@ function responseObject(context: AnswerContext, model: string, response?: ChatRe
   };
 }
 
-function outputItems(context: AnswerContext, { message }: ChatResponse) {
-  const text = message.content ? [messageItem(`msg_${context.id}`, message.content)] : [];
-  return [...text, ...(message.toolCalls ?? []).map(functionCallItem)];
-}
-
 // The sequence number of each answer's next event. A failure's error event, which walletFetch writes once the stream
 // failed, takes it too: OpenAI numbers that event as well, and the Vercel AI SDK refuses one without a number.
 const nextSequence = new WeakMap<AnswerContext, number>();
@@ -446,9 +475,11 @@ function writeMessageEnd(send: ReturnType<typeof eventSender>, id: string, text:
   send('response.output_item.done', { output_index: 0, item: messageItem(id, text) });
 }
 
-function writeFunctionCall(send: ReturnType<typeof eventSender>, call: ToolCall, index: number): void {
-  const item = functionCallItem(call);
-  send('response.output_item.added', { output_index: index, item: { ...item, status: 'in_progress', arguments: '' } });
+function writeFunctionCall(
+  send: ReturnType<typeof eventSender>, item: ReturnType<typeof functionCallItem>, index: number,
+): void {
+  const added = { ...item, status: 'in_progress', arguments: '' };
+  send('response.output_item.added', { output_index: index, item: added });
   send('response.function_call_arguments.delta', { item_id: item.id, output_index: index, delta: item.arguments });
   send('response.function_call_arguments.done', { item_id: item.id, output_index: index, arguments: item.arguments });
   send('response.output_item.done', { output_index: index, item });
@@ -457,7 +488,7 @@ function writeFunctionCall(send: ReturnType<typeof eventSender>, call: ToolCall,
 // The message is kept at each delta, as the SDK holds its id from the first one: a question asked after the
 // visitor stopped the answer names the text streamed until then.
 async function stream(
-  answer: WalletAnswer, write: EventWriter, context: AnswerContext, answered: AnsweredMessages,
+  answer: WalletAnswer, write: EventWriter, context: AnswerContext, answered: AnsweredItems,
 ): Promise<void> {
   const send = eventSender(write, context);
   const id = `msg_${context.id}`;
@@ -471,25 +502,30 @@ async function stream(
       send('response.content_part.added', { item_id: id, output_index: 0, content_index: 0, part });
     }
     streamed = (streamed ?? '') + delta;
-    answered.write(id, streamed);
+    answered.writeText(id, streamed);
     send('response.output_text.delta', { item_id: id, output_index: 0, content_index: 0, delta, logprobs: [] });
   }
   const response = await answer.result;
   if (streamed !== undefined) {
-    answered.write(id, response.message.content);
+    answered.writeText(id, response.message.content);
     writeMessageEnd(send, id, response.message.content);
   }
   const offset = streamed === undefined ? 0 : 1;
-  (response.message.toolCalls ?? []).forEach((call, index) => writeFunctionCall(send, call, index + offset));
-  const final = responseObject(context, response.model, response, outputItems(context, response));
+  const calls = recordCalls(context, response.message.toolCalls, answered);
+  calls.forEach((item, index) => writeFunctionCall(send, item, index + offset));
+  const text = response.message.content ? [messageItem(id, response.message.content)] : [];
+  const final = responseObject(context, response.model, response, [...text, ...calls]);
   send(final.status === 'completed' ? 'response.completed' : 'response.incomplete', { response: final });
 }
 
-function body(response: ChatResponse, context: AnswerContext, answered: AnsweredMessages) {
+function body(response: ChatResponse, context: AnswerContext, answered: AnsweredItems) {
+  const id = `msg_${context.id}`;
   if (response.message.content) {
-    answered.write(`msg_${context.id}`, response.message.content);
+    answered.writeText(id, response.message.content);
   }
-  return responseObject(context, response.model, response, outputItems(context, response));
+  const text = response.message.content ? [messageItem(id, response.message.content)] : [];
+  const calls = recordCalls(context, response.message.toolCalls, answered);
+  return responseObject(context, response.model, response, [...text, ...calls]);
 }
 
 function errorBody(error: WalletRequestError) {
@@ -506,9 +542,9 @@ function streamError(error: WalletRequestError, context: AnswerContext): StreamE
   };
 }
 
-/** The protocol for one fetch, which keeps the messages it answers. */
+/** The protocol for one fetch, which keeps the items it answers. */
 export function createOpenAiResponses(): WireProtocol {
-  const answered = new AnsweredMessages();
+  const answered = new AnsweredItems();
   return {
     read: (raw) => read(raw, answered),
     stream: (answer, write, context) => stream(answer, write, context, answered),
