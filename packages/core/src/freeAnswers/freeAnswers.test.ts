@@ -37,8 +37,8 @@ function challengeOf(number: number, maxNumber = 5000) {
 interface Played {
   left: number;
   calls: { path: string; headers: Headers; body: unknown }[];
-  // Refuses each pass the gateway gave once, as after a restart of the gateway.
-  passEnded?: boolean;
+  // The steps the gateway refuses with a 401, in order.
+  refusals?: string[];
 }
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) => new Response(
@@ -57,6 +57,10 @@ function gateway(played: Played) {
     const path = new URL(input).pathname;
     const body = init.body ? JSON.parse(String(init.body)) : null;
     played.calls.push({ path, headers: new Headers(init.headers), body });
+    if (played.refusals?.length && path === `/_plan/free/${played.refusals[0]}`) {
+      played.refusals.shift();
+      return json(401, { error: { code: 'plan_free_pass_required' } });
+    }
     if (path === '/_plan/free/challenge') {
       return played.left > 0 ? json(200, { ...challengeOf(NUMBER), left: played.left }) : used();
     }
@@ -65,10 +69,6 @@ function gateway(played: Played) {
       return body.solution.number === NUMBER
         ? json(200, { pass: `tpf_${passes}`, expiresAt: Date.now() + 900_000, left: played.left })
         : json(401, { error: { code: 'plan_free_pass_required' } });
-    }
-    if (played.passEnded) {
-      played.passEnded = false;
-      return json(401, { error: { code: 'plan_free_pass_required' } });
     }
     if (played.left <= 0) {
       return used();
@@ -156,11 +156,62 @@ test('a pass the gateway no longer takes is replaced once', async () => {
   const { free } = freeAnswers(played);
   const { session } = free.state()!;
   await session!.chat(question);
-  played.passEnded = true;
+  played.refusals = ['chat'];
   await session!.chat(question);
   const chats = played.calls.filter((call) => call.path === '/_plan/free/chat');
   assert.deepEqual(chats.map((call) => call.headers.get('authorization')),
     ['Bearer tpf_1', 'Bearer tpf_1', 'Bearer tpf_2']);
+});
+
+const stepsOf = (played: Played) => played.calls.map(({ path }) => path.split('/').at(-1));
+
+for (const step of ['challenge', 'pass']) {
+  test(`two questions retry a shared 401 from the ${step} with one new proof`, { timeout: 5000 }, async () => {
+    const played: Played = { left: 3, calls: [], refusals: [step] };
+    const session = freeAnswers(played).free.state()!.session!;
+
+    const answers = await Promise.all([session.chat(question), session.chat(question)]);
+
+    assert.deepEqual(answers.map((answer) => answer.message.content), ['Try Piranesi.', 'Try Piranesi.']);
+    const first = step === 'challenge' ? ['challenge'] : ['challenge', 'pass'];
+    assert.deepEqual(stepsOf(played), [...first, 'challenge', 'pass', 'chat', 'chat']);
+  });
+}
+
+for (const step of ['challenge', 'pass', 'chat']) {
+  test(`a second 401 from the ${step} ends free answers without a third attempt`, { timeout: 5000 }, async () => {
+    const played: Played = { left: 3, calls: [], refusals: [step, step] };
+    const { free } = freeAnswers(played);
+
+    await assert.rejects(free.state()!.session!.chat(question), { code: 'free_refused', status: 401 });
+
+    const steps = ['challenge', 'pass', 'chat'];
+    const attempt = steps.slice(0, steps.indexOf(step) + 1);
+    assert.deepEqual(stepsOf(played), [...attempt, ...attempt]);
+    assert.deepEqual(free.state(), { left: 0, ended: 'free_refused' });
+  });
+}
+
+test('stopping one question during the retry leaves the new pass for the other', { timeout: 5000 }, async () => {
+  const played: Played = { left: 3, calls: [], refusals: ['challenge'] };
+  const reach = gateway(played);
+  const stopped = new AbortController();
+  const free = new FreeAnswers({ gateway: GATEWAY, siteKey: SITE_KEY, storage: mapStorage(), onChange: () => {},
+    fetch: (input, init) => {
+      if (input.endsWith('/pass')) {
+        stopped.abort();
+      }
+      return reach(input, init);
+    } });
+  const session = free.state()!.session!;
+
+  const [, answer] = await Promise.all([
+    assert.rejects(session.chat({ ...question, signal: stopped.signal }), { name: 'AbortError' }),
+    session.chat(question),
+  ]);
+
+  assert.equal(answer.message.content, 'Try Piranesi.');
+  assert.deepEqual(stepsOf(played), ['challenge', 'challenge', 'pass', 'chat']);
 });
 
 test('the gateway codes of the free answers read as the free failures', () => {
