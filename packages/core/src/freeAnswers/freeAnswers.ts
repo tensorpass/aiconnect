@@ -182,6 +182,10 @@ export class FreeAnswers {
       this.pass = null;
       response = await this.withPass(input, init);
     }
+    if (!response.ok && await codeOf(response) === 'plan_site_key_unknown') {
+      this.end('free_refused', null);
+      return this.endedRefusal();
+    }
     await this.follow(response);
     return response;
   }

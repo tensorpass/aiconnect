@@ -51,3 +51,7 @@ test('an invalid key is told from other bad requests by its code, and a model no
   assert.equal(refusalCodeOf(404, 'model_not_found'), 'model_unavailable');
   assert.equal(refusalCodeOf(404, 'NOT_FOUND'), 'model_unavailable');
 });
+
+test('a signed in account\'s refused site key keeps reading as an unavailable model, not ended free answers', () => {
+  assert.equal(refusalCodeOf(404, 'plan_site_key_unknown'), 'model_unavailable');
+});
