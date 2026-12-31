@@ -15,7 +15,8 @@
 // with an unknown outcome (interruptedCalls.ts), unless the tool source can resume it, as `McpToolSource` does for a
 // task its server keeps: the next page asks the source for its result and continues the turn. A chat that leaves the
 // page, as on a route change, leaves such a task to run. The conversation is kept for the rest of the tab's visit,
-// after each answer and each of those writes, so the next page of the site takes it back (savedConversation.ts). The
+// after each answer and each of those writes, so the next page of the site takes it back (savedConversation.ts), and so
+// does a page the browser's back/forward cache gives back, in place of the turns it showed as the visitor left it. The
 // kinds of call the visitor approved and the classifier's blocks are kept until `reset` or the next page. A chat a web
 // account's sign in answered starts again once that sign in ends on this page or in another tab, and once another sign
 // in replaces it (`useSignInEnd`). It drops its turns and stops its running answer. A second sign in that the visitor
@@ -256,16 +257,15 @@ function useResumedCalls(restored: boolean, chat: ChatState,
   }, [restored, client, contextOf, left, holds, transcriptRef, runningRef]);
 }
 
-// What takes turns back: `reset` starts the conversation again, and the answer it ran and the one that answer stopped
-// keep nothing. `dropFailedTurn` takes back the last turn when it failed before the model asked for any tool and shows
-// no text of its answer, so asking it again does not repeat it; such a turn holds no message of the transcript. A
-// turn whose model asked for tools keeps their calls and results in the conversation.
-function useTakeBacks(chat: ChatState, system: string, forget: () => void) {
+// `restart` empties the chat on the page, and leaves the conversation the tab keeps as it is: the answer it ran and the
+// one that answer stopped keep nothing, and the running answer stops with `reason`. A page the back/forward cache gives
+// back calls it before it takes back what the tab keeps (useKeptConversation.ts).
+function useRestart(chat: ChatState, system: string) {
   const { transcriptRef, turnStartsRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef } = chat;
-  const { setGuard, setTurns, setFailure, latestTurnsRef } = chat;
-  const reset = useCallback(() => {
+  const { setGuard, setTurns, setFailure } = chat;
+  return useCallback((reason?: unknown) => {
     restartsRef.current += 1;
-    runningRef.current?.controller.abort();
+    runningRef.current?.controller.abort(reason);
     transcriptRef.current = [{ role: 'system', content: system }];
     turnStartsRef.current = [];
     activeGuardRef.current = null;
@@ -273,9 +273,20 @@ function useTakeBacks(chat: ChatState, system: string, forget: () => void) {
     setGuard(null);
     setTurns([]);
     setFailure(null);
+  }, [system, restartsRef, runningRef, transcriptRef, turnStartsRef, activeGuardRef, approvalMemoryRef, setGuard,
+    setTurns, setFailure]);
+}
+
+// `reset` starts the conversation again and forgets the one the tab kept. `dropFailedTurn` takes back the last turn
+// when it failed before the model asked for any tool and shows no text of its answer, so asking it again does not
+// repeat it; such a turn holds no message of the transcript. A turn whose model asked for tools keeps their calls and
+// results in the conversation.
+function useTakeBacks(chat: ChatState, restart: () => void, forget: () => void) {
+  const { turnStartsRef, setTurns, setFailure, latestTurnsRef } = chat;
+  const reset = useCallback(() => {
+    restart();
     forget();
-  }, [system, forget, restartsRef, runningRef, transcriptRef, turnStartsRef, activeGuardRef, approvalMemoryRef,
-    setGuard, setTurns, setFailure]);
+  }, [restart, forget]);
   const dropFailedTurn = useCallback(() => {
     const last = latestTurnsRef.current.at(-1);
     if (last?.failed && !last.answer) {
@@ -341,16 +352,17 @@ export function useChatKeptUnder(options: UseAiChatOptions, key: string | null, 
   const { turns, busy, latestTurnsRef, cancelledFailureRef } = chat;
   const stop = useCallback(() => runningRef.current?.controller.abort(), [runningRef]);
   const left = useLeftPage(useCallback(() => runningRef.current?.controller.abort(PAGE_LEFT), [runningRef]));
+  const restart = useRestart(chat, system);
   const { restored, forget, keep, conversationId } = useKeptConversation({ key, client, system, guards,
     foreignAddresses: options.foreignAddresses, visitor, transcript: transcriptRef,
     turnStarts: turnStartsRef, resumes: options.tools?.resume !== undefined, activeGuard: activeGuardRef, setGuard,
-    setTurns,
+    setTurns, restart,
     running: { turns, busy, latestTurns: latestTurnsRef, answer: runningRef, cancelledFailure: cancelledFailureRef } });
   const contextOf = useRunContext(options, chat, left, { keep, conversationId });
   const { send, continueLast } = useRuns(contextOf, left);
   useResumedCalls(restored, chat, contextOf, { left, holds });
   useCosignWatch(turns, setTurns, options.approval);
-  const { reset, dropFailedTurn } = useTakeBacks(chat, system, forget);
+  const { reset, dropFailedTurn } = useTakeBacks(chat, restart, forget);
   // The turns, the running answer, the approvals and the conversation the tab kept belong to the sign in that answered
   // them and to the visitor signed in to the site.
   useConversationEnd(visitor, reset);

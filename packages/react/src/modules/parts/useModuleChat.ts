@@ -155,8 +155,9 @@ interface FreeEndChat {
 // signs in. Refused once its tools ran, as when the gateway counted the step that asked for them, its turn keeps
 // their results, the invitation shows under it, and it continues once the wallet or an account answers the page,
 // as Try again would continue it. A free answer never continues it, so a refusal cannot repeat. A new question, a
-// new conversation or a sign in the module did not see start drops that wait. The hook returns the function that
-// drops it.
+// new conversation or a sign in the module did not see start drops that wait, and so does a page the back/forward
+// cache gives back, whose chat takes back the tab's conversation in place of the turn that waited
+// (useKeptConversation.ts). The hook returns the function that drops it.
 function useFreeEnd({ refusal, turns, dropFailedTurn }: FreeEndChat,
   ask: (question: string, attachments?: AskedQuestion['attachments']) => void, continueTurn: () => Promise<void>,
   starts: SignInStarts) {
@@ -165,6 +166,8 @@ function useFreeEnd({ refusal, turns, dropFailedTurn }: FreeEndChat,
   useEffect(() => {
     const last = turns.at(-1);
     if (!endedFree(refusal) || !last) {
+      // The wait ends with the refusal it answers, which the chat drops as it starts again.
+      waiting.current = false;
       return;
     }
     if (last.failed && !last.answer) {

@@ -5,6 +5,12 @@
 // the page goes, or as the chat leaves it, is kept as stopped with the calls and results it saved, so the next page's
 // model reads what the tools did.
 //
+// A page the browser's back/forward cache gives back, on Back or Forward, still holds the conversation as the visitor
+// left it, while the pages they opened since in the tab kept a newer one, or forgot it with New chat. The page keeps
+// and forgets nothing from the moment it goes, and once given back it stops the answer it ran, empties the chat and
+// takes back what the tab keeps, as a page that loads does. Kept as it was, the older conversation would be written
+// over the newer one as the visitor asks there or leaves.
+//
 // A page forgets the conversation only once it was connected during this visit and then lost the connection, as when
 // the visitor signs out of a web account or disconnects the site in the wallet. A page that has not connected yet keeps
 // it, whatever it answers until then: a locked wallet answers `disconnected` until the visitor unlocks it, and an
@@ -46,6 +52,7 @@ import {
   webSignInOf, writeConversation,
 } from './savedConversation.ts';
 import type { Answerer, ChatVariant, SavedConversation } from './savedConversation.ts';
+import { PAGE_LEFT } from './chatRun.ts';
 import type { RunningAnswer } from './chatRun.ts';
 import { visitorClaim } from './siteVisitor.ts';
 import type { SiteVisitor } from './siteVisitor.ts';
@@ -71,7 +78,7 @@ function answererOf(state: ConnectionState): Answerer | null {
   };
 }
 
-// What keeping a conversation reads from the hook and writes back into it.
+// KeptChat holds what keeping a conversation reads from the hook and writes back into it.
 export interface KeptChat {
   // The key the conversation is kept under, or null for a chat that keeps none, as the search bar.
   key: string | null;
@@ -89,6 +96,9 @@ export interface KeptChat {
   activeGuard: RefObject<ChatGuard | null>;
   setGuard: Dispatch<SetStateAction<ChatGuard | null>>;
   setTurns: Dispatch<SetStateAction<ChatTurn[]>>;
+  // `restart` empties the chat on the page and stops its running answer with `reason`. It leaves the conversation the
+  // tab keeps as it is.
+  restart: (reason: unknown) => void;
   running: KeptRun;
 }
 
@@ -107,8 +117,10 @@ interface KeptRun {
 // `linked` once a wallet or an account connected it, which New chat turns to `free` on a page none connects any more.
 type Answered = 'none' | 'free' | 'linked';
 
-// What the page knows of its conversation: what answered it, whether this chat holds the conversation's key on the
-// page, and the conversation's id, null until the chat draws or takes back one.
+// KeptProgress holds what the page knows of its conversation. `answeredRef` holds what answered it. `ownsRef` says
+// whether this chat holds the conversation's key on the page, which it holds no more once the page went, until the
+// back/forward cache gives the page back. `conversationRef` holds the conversation's id, null until the chat draws or
+// takes back one.
 interface KeptProgress {
   answeredRef: RefObject<Answered>;
   ownsRef: RefObject<boolean>;
@@ -226,9 +238,13 @@ function takeBack(key: string, answering: Answerer, kept: KeptChat, conversation
   return true;
 }
 
-// Claims the key for this chat of the page, takes back what an earlier page kept the first time the page connects,
-// and forgets it when a page that was connected loses its AI (`LOST`). A wallet that is locked or failed, a page that
-// has not connected yet, and the end of the free answers keep it. A visitor the site tells later is read then.
+// useTakeBack claims the key for this chat of the page, takes back what an earlier page kept the first time the page
+// connects, and forgets it when a page that was connected loses its AI (`LOST`). A wallet that is locked or failed, a
+// page that has not connected yet, and the end of the free answers keep it. The chat reads a visitor the site tells
+// later at that moment. A page the back/forward cache gives back takes back what the tab keeps again, as the header
+// says. The client reads its state again before the chat does (webAccountSource.ts of the core), and the client's
+// listeners may run on the older conversation meanwhile. They keep and forget nothing, since the page went
+// (`useSaving`).
 function useTakeBack({ key, client, visitor }: KeptChat, latest: RefObject<KeptChat>,
   { answeredRef, ownsRef, conversationRef }: KeptProgress) {
   const [restored, setRestored] = useState(false);
@@ -249,27 +265,39 @@ function useTakeBack({ key, client, visitor }: KeptChat, latest: RefObject<KeptC
         }
       } else if (state.status === 'connected') {
         answeredRef.current = 'linked';
-      } else if (answeredRef.current === 'linked' && LOST.has(state.status)) {
+      } else if (answeredRef.current === 'linked' && LOST.has(state.status) && ownsRef.current) {
         forgetSaved(key);
       }
     };
+    const givenBack = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        latest.current.restart(PAGE_LEFT);
+        answeredRef.current = 'none';
+        conversationRef.current = null;
+        ownsRef.current = true;
+        follow(client.state);
+      }
+    };
+    const page = typeof window === 'undefined' ? null : window;
     void client.settledState().then((state) => live && follow(state));
     const unsubscribe = client.subscribe(follow);
+    page?.addEventListener('pageshow', givenBack);
     return () => {
       live = false;
       unsubscribe();
+      page?.removeEventListener('pageshow', givenBack);
       release();
     };
   }, [client, key, visitor, latest, answeredRef, ownsRef, conversationRef]);
   return restored;
 }
 
-// Keeps the conversation each time an answer ends and as the page goes, once the page took back what an earlier page
-// kept: the empty conversation a page opens with replaces nothing. Turns kept for a sign in the page lost are kept no
-// more (`signInLeft`). A visitor who signs in to the site has the conversation kept as theirs at once. Returns
-// `keep`, which a running answer calls each time it writes into the conversation, so that write is kept at once,
-// whether the page closes or the chat leaves it right after, and the ref of the sign in the conversation was kept for
-// last, undefined before the chat kept any.
+// useSaving keeps the conversation each time an answer ends and as the page goes, once the page took back what an
+// earlier page kept: the empty conversation a page opens with replaces nothing. The chat stops keeping the turns it
+// kept for a sign in the page lost (`signInLeft`). A visitor who signs in to the site has the conversation kept as
+// theirs at once. The hook returns `keep`, which a running answer calls each time it writes into the conversation, so
+// that write is kept at once, whether the page closes or the chat leaves it right after, and the ref of the sign in the
+// conversation was kept for last, undefined before the chat kept any.
 function useSaving({ key, visitor, running: { turns, busy } }: KeptChat, latest: RefObject<KeptChat>,
   { answeredRef, ownsRef, conversationRef }: KeptProgress) {
   const keptForRef = useRef<string | null | undefined>(undefined);
@@ -293,11 +321,16 @@ function useSaving({ key, visitor, running: { turns, busy } }: KeptChat, latest:
       return undefined;
     }
     // The page is going: the answer it was streaming, and the one whose request the browser cancelled as it unloaded,
-    // are kept as stopped, so the page that shows the chat next keeps the question.
-    const leave = () => keep(true);
+    // are kept as stopped, so the page that shows the chat next keeps the question. From then on the conversation
+    // belongs to the pages that follow in the tab, until the back/forward cache gives this one back (`useTakeBack`).
+    const leave = () => {
+      keep(true);
+      ownsRef.current = false;
+      keptForRef.current = undefined;
+    };
     window.addEventListener('pagehide', leave);
     return () => window.removeEventListener('pagehide', leave);
-  }, [key, keep]);
+  }, [key, keep, ownsRef]);
   return { keep, keptForRef };
 }
 
