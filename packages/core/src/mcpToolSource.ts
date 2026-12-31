@@ -38,7 +38,7 @@ import type { CallAddress } from './mcpTasks/taskRecord.ts';
 import { stoppedByVisitor, TASKS_EXTENSION } from './mcpTasks/taskShapes.ts';
 import type { CallOutcome, TaskState, ToolCallParams } from './mcpTasks/taskShapes.ts';
 import { toolResultContent, toolResultText } from './mcpToolResult.ts';
-import { answerLost } from './neverAnswered.ts';
+import { answerLost, isJsonRpcError } from './neverAnswered.ts';
 import { INTERRUPTED, toolError } from './toolError.ts';
 import type {
   ToolAnnotations, ToolCallOptions, ToolDefinition, ToolListOptions, ToolResultPart, ToolResumeOptions, ToolSource,
@@ -129,6 +129,29 @@ async function unlessSilent<T>(call: Promise<T>, signal?: AbortSignal): Promise<
     }
     throw error;
   }
+}
+
+// The longest start of a refusal's body that the model reads, as for a provider's refusal
+// (webAccounts/openAiCompatibleSession.ts).
+const REFUSAL_DETAIL_LENGTH = 300;
+
+// The error of a call the server refused with an error status, as the model reads it. The client puts the whole body
+// in the message, so a firewall's page or a rate limit's stack trace would be read by the model, paid for by the
+// visitor's AI account and kept in the conversation: the message keeps the start of the body, and the error its status.
+// A JSON-RPC error is the server's own answer, which the model reads whole.
+function shortRefusal(error: unknown): unknown {
+  if (!(error instanceof SdkHttpError)) {
+    return error;
+  }
+  const { text } = error.data;
+  if (typeof text !== 'string' || text.length <= REFUSAL_DETAIL_LENGTH || !error.message.endsWith(text)
+    || isJsonRpcError(text)) {
+    return error;
+  }
+  // A cut inside an emoji would leave half of it, which Claude and ChatGPT refuse as a whole request (#2129).
+  const start = text.slice(0, REFUSAL_DETAIL_LENGTH).replace(/\p{Surrogate}$/u, '');
+  const message = error.message.slice(0, -text.length) + start;
+  return new SdkHttpError(error.code, message, error.data, { cause: error });
 }
 
 // Whether the server answers tool calls with tasks of the 2026-07-28 revision's extension.
@@ -357,7 +380,10 @@ export class McpToolSource implements ToolSource {
     // the call's id.
     const call = callId !== undefined && conversationId !== undefined ? { callId, conversationId } : null;
     const onTask = (taskId: string) => call && this.tasks.set(call, taskId);
-    const outcome = await this.tracked(call, signal, () => this.outcome({ name, params, signal, onTask }));
+    const outcome = await this.tracked(call, signal, () => this.outcome({ name, params, signal, onTask }))
+      .catch((error: unknown) => {
+        throw shortRefusal(error);
+      });
     return readOutcome(outcome, images);
   }
 

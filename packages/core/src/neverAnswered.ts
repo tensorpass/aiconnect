@@ -16,7 +16,7 @@ export function neverAnswered(error: unknown): boolean {
 
 // Whether the body of an error status is a JSON-RPC error, which always has a message. The client's
 // isJSONRPCErrorResponse refuses the null id the MCP SDK's server gives the errors it sends with a status.
-function isJsonRpcError(body: unknown): boolean {
+export function isJsonRpcError(body: unknown): boolean {
   try {
     const answer = JSON.parse(String(body)) as { jsonrpc?: unknown; error?: { message?: unknown } | null } | null;
     return answer?.jsonrpc === '2.0' && typeof answer.error?.message === 'string';
