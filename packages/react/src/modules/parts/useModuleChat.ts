@@ -191,6 +191,47 @@ function useFreeEnd({ refusal, turns, dropFailedTurn }: FreeEndChat,
   }, []);
 }
 
+// The words of a failure kept on the turn it ended once its tools ran, with the question and the answer that turn
+// showed then.
+interface KeptFailure {
+  text: string;
+  question: string;
+  answer: string;
+}
+
+interface FailureChat {
+  error: string | null;
+  busy: boolean;
+  turns: ChatTurn[];
+}
+
+// useTurnFailures keeps the words of a failure on the turn it ended once its tools ran (#1122). The chat shows a
+// failure once, under its last turn, and the next question takes it away, so such a turn, which keeps its tools'
+// results, then read as done. The render that shows such a failure keeps its words by the turn's place, as React lets a
+// component keep what an earlier render saw, and the module gives them for that turn while the chat shows nothing of
+// its own under it, until the turn shows more of an answer, as after a sign in that continues it. A new conversation
+// forgets them. A turn that failed before any tool ran is not kept here: it adds nothing to the conversation, and Try
+// again asks it again.
+function useTurnFailures({ error, busy, turns }: FailureChat): (index: number) => string | null {
+  const [kept, setKept] = useState<ReadonlyMap<number, KeptFailure>>(() => new Map());
+  const index = turns.length - 1;
+  const last = turns.at(-1);
+  const held = kept.get(index);
+  if (!last && kept.size > 0) {
+    setKept(new Map());
+  } else if (last && error && !busy && !last.failed && last.tools.length > 0
+    && (held?.text !== error || held.question !== last.question || held.answer !== last.answer)) {
+    setKept(new Map(kept).set(index, { text: error, question: last.question, answer: last.answer }));
+  }
+  return useCallback((at: number) => {
+    const failure = kept.get(at);
+    const turn = turns[at];
+    const shownByChat = at === index && (busy || error !== null);
+    return failure && turn && !shownByChat && turn.question === failure.question && turn.answer === failure.answer
+      ? failure.text : null;
+  }, [kept, turns, index, busy, error]);
+}
+
 export function useModuleChat(options: ModuleChatOptions) {
   const { system, tools, mcp, guards, toolImages, approval, visitor, variant } = options;
   const toolSource = useMemo(() => tools ?? (mcp ? mcpTools(mcp) : undefined), [tools, mcp]);
@@ -242,7 +283,8 @@ export function useModuleChat(options: ModuleChatOptions) {
   }, [turns, ask, dropFailedTurn, continueTurn]);
 
   const names = usePageNames(system, turns);
-  return { ...chat, ask, reset, retry, pendingQuestion, draft, keptAs, names };
+  const failureOf = useTurnFailures(chat);
+  return { ...chat, ask, reset, retry, pendingQuestion, draft, keptAs, names, failureOf };
 }
 
 export type ModuleChat = ReturnType<typeof useModuleChat>;

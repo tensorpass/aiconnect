@@ -2,12 +2,13 @@
 // the browser (`walletInstallUrl`). On an iPhone the wallet comes with the AI Wallet app. Safari reaches the
 // wallet through the app's Safari extension. Every other iPhone browser hands the page over, either to Safari
 // through Apple's `x-safari-https://` scheme on iOS 17 and later or to the app's own browser through a
-// universal link on tensorpass.app that carries the page's address. On Android, Chrome and the other Chromium
-// browsers use the TensorPass app on the phone over the local connection (localConnection/), and Firefox adds
-// the wallet from Firefox Add-ons. A web view inside another app can neither hand the page over nor take an
-// extension, so a web view and any other Android browser get the wallet's page. An Android browser that asks
-// for desktop sites still gets its Android route. An iPad gets the iPhone's route even when it presents itself
-// as a Mac, which iPadOS does by default since version 13.
+// universal link on tensorpass.app that carries the page's address. A web view inside an iPhone app, such as
+// Instagram's in-app browser, gets the universal link alone, since Safari's scheme does nothing there. On
+// Android, Chrome and the other Chromium browsers use the TensorPass app on the phone over the local connection
+// (localConnection/), and Firefox adds the wallet from Firefox Add-ons. A web view inside an Android app can
+// neither hand the page over nor take an extension, so such a web view and any other Android browser get the
+// wallet's page. An Android browser that asks for desktop sites still gets its Android route. An iPad gets the iPhone's
+// route even when it presents itself as a Mac, which iPadOS does by default since version 13.
 
 import { ANDROID_PLATFORM, browserOf, walletInstallUrl, visitorSignals } from './visitorBrowser.ts';
 import type { BrowserSignals, VisitorBrowser } from './visitorBrowser.ts';
@@ -143,7 +144,11 @@ export function walletRouteOf(signals: BrowserSignals, pageUrl: string): WalletR
       ...(MAC.test(signals.userAgent) ? { appBrowserUrl: walletAppLink(pageUrl) } : {}),
     };
   }
-  const safariUrl = ios.version >= SAFARI_SCHEME_SINCE ? safariLink(pageUrl) : null;
+  // A web view inside an iPhone or iPad app cannot hand the page to Safari, as `x-safari-https://` does nothing
+  // there, but it opens the universal link: the AI Wallet app when it is installed, otherwise the page on
+  // tensorpass.app with its App Store button.
+  const handsToSafari = ios.version >= SAFARI_SCHEME_SINCE && !ios.webView;
+  const safariUrl = handsToSafari ? safariLink(pageUrl) : null;
   return { kind: 'iphoneBrowser', safariUrl, appUrl: walletAppLink(pageUrl) };
 }
 

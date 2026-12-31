@@ -175,6 +175,7 @@ export function Conversation({ chat, intro, suggestions, ...view }: Conversation
   useScrollsMark(logRef);
   const attachments = useMemo(() => attachmentsSoFar(chat.turns), [chat.turns]);
   const empty = chat.turns.length === 0 && !chat.pendingQuestion;
+  const answered = chat.turns.some((turn) => Boolean(turn.answer));
   const last = chat.turns.length - 1;
   return (
     <div ref={logRef} className="aic-log" role="log" aria-busy={regionBusy} onScroll={onScroll}>
@@ -185,19 +186,19 @@ export function Conversation({ chat, intro, suggestions, ...view }: Conversation
             <Question text={turn.question} attachments={turn.attachments} unread={turn.unread} />
             <ModuleTurnBody turn={turn} view={view} stopped={Boolean(turn.stopped)} linkAllowed={chat.linkAllowed}
               live={chat.busy && index === last} regionBusy={regionBusy && index === last}
-              attachments={attachments[index]} names={chat.names} />
+              attachments={attachments[index]} names={chat.names} failure={chat.failureOf(index)} />
           </li>
         ))}
         {chat.pendingQuestion ? (
           <li className="aic-turn">
             <Question text={chat.pendingQuestion.text} attachments={chat.pendingQuestion.attachments} />
-            <ConnectStep pending />
+            <ConnectStep pending answered={answered} />
           </li>
         ) : null}
       </ol>
       {/* The count left waits for the region, so a screen reader says it. */}
       {chat.turns.length > 0 && !regionBusy && !chat.pendingQuestion ? <FreeLeft /> : null}
-      {invites ? <FreeInvitation /> : null}
+      {invites ? <FreeInvitation answered={answered} /> : null}
       {offersPlans ? <PlanOffer onActive={chat.retry} weekUsed={chat.refusal === 'free_week_used'} /> : null}
       {chat.error && !offersPlans && !(invites && endedFree(chat.refusal)) ? (
         <AnswerError error={chat.error} spent={usedUp(chat.refusal)} onRetry={chat.retry} />

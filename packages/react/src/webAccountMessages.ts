@@ -93,8 +93,8 @@ const en: WebAccountWords = {
     failed: 'TensorPass did not send its plans. Try again.',
   },
   free: {
-    intro: 'This site answers your first few questions for free, with no sign in. Free AI models write the answers, '
-      + 'and their providers may use your question for training.',
+    intro: 'Ask here with no sign in. Free answers depend on availability. Free AI models write them, and their '
+      + 'providers may use your question for training.',
     left: '{count} free answers left on this site',
     leftOne: '1 free answer left on this site',
     title: 'Keep the conversation going',
@@ -135,8 +135,9 @@ const fr: WebAccountWords = {
     failed: 'TensorPass n\'a pas envoyé ses abonnements. Réessayez.',
   },
   free: {
-    intro: 'Ce site répond gratuitement à vos premières questions, sans connexion. Des modèles d\'IA gratuits rédigent '
-      + 'les réponses, et leurs fournisseurs peuvent utiliser votre question pour entraîner leurs modèles.',
+    intro: 'Posez votre question ici, sans connexion. Les réponses gratuites dépendent de leur disponibilité. Des '
+      + 'modèles d\'IA gratuits les rédigent, et leurs fournisseurs peuvent utiliser votre question pour entraîner '
+      + 'leurs modèles.',
     left: 'Encore {count} réponses gratuites sur ce site',
     leftOne: 'Encore 1 réponse gratuite sur ce site',
     title: 'Continuez la conversation',
@@ -176,8 +177,8 @@ const he: WebAccountWords = {
     failed: 'TensorPass לא שלח את המנויים. נסו שוב.',
   },
   free: {
-    intro: 'האתר הזה עונה בחינם על השאלות הראשונות שלכם, בלי להתחבר. מודלים חינמיים של בינה מלאכותית כותבים את '
-      + 'התשובות, והספקים שלהם עשויים להשתמש בשאלה שלכם לאימון המודלים שלהם.',
+    intro: 'אפשר לשאול כאן בלי להתחבר. תשובות החינם תלויות בזמינות. מודלים חינמיים של בינה מלאכותית כותבים אותן, '
+      + 'והספקים שלהם עשויים להשתמש בשאלה שלכם לאימון המודלים שלהם.',
     left: 'נותרו {count} תשובות חינמיות באתר הזה',
     leftOne: 'נותרה תשובה חינמית אחת באתר הזה',
     title: 'המשיכו את השיחה',
@@ -217,7 +218,7 @@ const ar: WebAccountWords = {
     failed: 'لم يرسل TensorPass اشتراكاته. أعد المحاولة.',
   },
   free: {
-    intro: 'يجيب هذا الموقع مجانًا عن أسئلتك الأولى، دون تسجيل الدخول. تكتب الإجابات نماذج ذكاء اصطناعي مجانية، وقد '
+    intro: 'اسأل هنا دون تسجيل الدخول. تعتمد الإجابات المجانية على التوفر. تكتبها نماذج ذكاء اصطناعي مجانية، وقد '
       + 'يستخدم مزوّدوها سؤالك في تدريب نماذجهم.',
     left: 'تبقّى لك {count} من الإجابات المجانية على هذا الموقع',
     leftOne: 'تبقّت لك إجابة مجانية واحدة على هذا الموقع',
@@ -256,7 +257,7 @@ const zh: WebAccountWords = {
     failed: 'TensorPass 没有发送订阅信息。请重试。',
   },
   free: {
-    intro: '本网站免费回答你的前几个问题，无需登录。回答由免费的 AI 模型撰写，其提供商可能会将你的问题用于训练模型。',
+    intro: '无需登录即可在这里提问。免费回答视可用情况而定。回答由免费的 AI 模型撰写，其提供商可能会将你的问题用于训练模型。',
     left: '本网站还剩 {count} 个免费回答',
     leftOne: '本网站还剩 1 个免费回答',
     title: '继续这段对话',
