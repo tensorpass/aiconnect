@@ -56,7 +56,7 @@ final class AIConnect_Settings {
 	}
 
 	/**
-	 * The key as saved: a key of the right form, or nothing. Another value keeps the key saved before it.
+	 * The key as saved: a key of the right form (unwrapping common pasted wrappers), or nothing. Another value keeps the key saved before it.
 	 *
 	 * @param mixed $value The value the settings form sent.
 	 */
@@ -64,6 +64,9 @@ final class AIConnect_Settings {
 		$key = trim( (string) $value );
 		if ( '' === $key || 1 === preg_match( self::FORMAT, $key ) ) {
 			return $key;
+		}
+		if ( 1 === preg_match( '/^(?:(?:tensorpass-key|(?:data-)?site[-_ ]?key|[A-Z0-9_]*TENSORPASS_SITE_KEY)\s*[=:\r\n]*\s*)?["\'`\s]*(tpk_[A-Za-z0-9_-]{24})["\'`\s;]*$/i', $key, $matches ) && 1 === preg_match( self::FORMAT, $matches[1] ) ) {
+			return $matches[1];
 		}
 		add_settings_error( self::OPTION, 'aiconnect_site_key_invalid', __( 'A TensorPass site key starts with tpk_ and has 28 characters.', 'aiconnect' ) );
 		return self::site_key();
