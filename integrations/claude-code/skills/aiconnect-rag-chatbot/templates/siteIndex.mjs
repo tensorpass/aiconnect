@@ -19,19 +19,37 @@ const STOP_WORDS = new Set([
   'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'do', 'for', 'from', 'how', 'i', 'in', 'is', 'it', 'of', 'on',
   'or', 'the', 'to', 'what', 'with', 'you', 'your', 'au', 'aux', 'ce', 'de', 'des', 'du', 'en', 'est', 'et', 'il',
   'la', 'le', 'les', 'un', 'une', 'pour', 'que', 'qui', 'sur', 'dans', 'par', 'pas', 'vous', 'nous', 'je',
+  '的', '了', '是', '在', '和', '吗', 'です', 'ます', 'する', 'した', 'から', 'まで', 'この', 'その',
   'את', 'של', 'על', 'עם', 'זה', 'מה', 'איך', 'יש', 'לא', 'גם', 'או',
 ]);
 const HEBREW_PREFIXES = /^[והבלמשכ](?=[֐-׿]{3,})/u;
+// Chinese, Japanese and Thai put no space between words, so a run of these scripts is cut by the segmenter.
+const UNSPACED = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}]+/gu;
+const WORD_SEGMENTER = new Intl.Segmenter('en', { granularity: 'word' });
+// The segmenter cuts a word it does not know, such as the brand 喜茶, into its characters, so a Chinese character
+// alone counts as a word. A single letter of another script says nothing, as the Japanese particle は.
+const ONE_CHARACTER_WORD = /^\p{Script=Han}$/u;
+
+// The words of the runs of Chinese, Japanese and Thai in a text, whose marks stay: removing them would turn the
+// Thai จัด into จด and the Japanese が into か.
+/** @param {string} normal @returns {string[]} */
+function unspacedWords(normal) {
+  return (normal.match(UNSPACED) ?? []).flatMap((run) => [...WORD_SEGMENTER.segment(run)]
+    .filter((part) => part.isWordLike).map((part) => part.segment));
+}
 
 // Words as the index stores them: lower case, accents removed, an English plural reduced to its singular,
 // and in Hebrew the word with and without its one letter prefix (ה, ו, ב, ל, מ, ש, כ).
 // The Turkish "ı" is a letter without an accent to remove, and its capital "I" becomes "i", so it is stored as "i".
+// The words of Chinese, Japanese and Thai come from the segmenter, before the accents are removed from the rest.
 /** @param {string} text @returns {string[]} */
 export function tokenize(text) {
-  const plain = String(text).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('ı', 'i');
-  const words = plain.match(/[\p{L}\p{N}]+/gu) ?? [];
+  const normal = String(text).normalize('NFKC');
+  const plain = normal.replace(UNSPACED, ' ').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+    .replaceAll('ı', 'i');
+  const words = [...(plain.match(/[\p{L}\p{N}]+/gu) ?? []), ...unspacedWords(normal)];
   return words.flatMap((word) => {
-    if (STOP_WORDS.has(word) || word.length < 2) {
+    if (STOP_WORDS.has(word) || (word.length < 2 && !ONE_CHARACTER_WORD.test(word))) {
       return [];
     }
     if (HEBREW_PREFIXES.test(word)) {
