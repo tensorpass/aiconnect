@@ -34,8 +34,11 @@ function HookChat() {
 function Chats() {
   const { state } = useAiConnect();
   const [mode, setMode] = useState(MODES[0].id);
+  // The hook chat stays on the page while no account is connected: TensorPass's free answers can answer
+  // there, and only the chat knows an answer still runs when the last free one ends. ChatView hides its
+  // form once nothing can answer. The SDK mode needs a connected account.
   if (state.status !== 'connected') {
-    return <p>Connect your AI to ask for a book that fits your mood.</p>;
+    return <HookChat />;
   }
   return (
     <>

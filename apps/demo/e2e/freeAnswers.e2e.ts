@@ -1,9 +1,10 @@
 // TensorPass's free answers on a site with its site key, the gateway played: a visitor signed in to nothing gets
 // the free answers with the count left under each, then the invitation to sign in, TensorPass first; a page opened
-// later shows the invitation at once; free answers that end in the middle of an answer show the invitation alone,
-// and the answer ends once the visitor signs in; a site without a key keeps the connection step; a page that loads
-// its chat on the visitor's click answers the question of that click; a browser a program drives gets no free answer;
-// and a TensorPass account whose week of free answers is used gets the plans.
+// later shows the invitation at once; the demo's own chat keeps its last free answer; free answers that end in
+// the middle of an answer show the invitation alone, and the answer ends once the visitor signs in; a site without
+// a key keeps the connection step; a page that loads its chat on the visitor's click answers the question of that
+// click; a browser a program drives gets no free answer; and a TensorPass account whose week of free answers is
+// used gets the plans.
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -121,6 +122,22 @@ test.describe('a visitor signed in to nothing', () => {
     await ask(page, 'A calm book');
     await expect(page.locator('.aic-invite')).toContainText('Free answers are paused on this site for today.');
     await expect(page.locator('.aic-invite')).not.toContainText('Keep the conversation going');
+  });
+
+});
+
+test.describe('the demo\'s own chat', () => {
+  test.use({ userAgent: CHROME });
+
+  test('the demo\'s own chat keeps the last free answer', async ({ page, context }) => {
+    await playFreeAnswers(context, { left: 1 });
+    await asVisitorBrowser(page);
+    await page.goto(`/?siteKey=${SITE_KEY}`);
+    await page.getByPlaceholder('A calm book for tonight').fill('A calm book');
+    await page.getByRole('button', { name: 'Ask' }).click();
+    await expect(page.locator('.answer')).toHaveText('Try Piranesi.');
+    await expect(page.getByText('Connect your AI to ask for a book that fits your mood.')).toBeVisible();
+    await expect(page.getByPlaceholder('A calm book for tonight')).toHaveCount(0);
   });
 
 });

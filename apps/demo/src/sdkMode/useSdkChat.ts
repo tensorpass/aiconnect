@@ -55,5 +55,7 @@ export function useSdkChat(runner: SdkRunner, system: string) {
 
   const stop = useCallback(() => abort.current?.abort(), []);
 
-  return { turns, send, stop, busy, error, connected: state.status === 'connected' };
+  // SDK mode runs only with a connected account, which is also what answers its questions.
+  const connected = state.status === 'connected';
+  return { turns, send, stop, busy, error, connected, answering: connected };
 }
