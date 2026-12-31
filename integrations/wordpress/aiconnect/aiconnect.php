@@ -36,6 +36,10 @@ require_once __DIR__ . '/includes/class-aiconnect-woocommerce.php';
 
 add_action( 'init', array( 'AIConnect_Script', 'register' ) );
 add_filter( 'wp_script_attributes', array( 'AIConnect_Script', 'keep_unoptimized' ) );
+add_filter( 'wp-optimize-minify-default-exclusions', array( 'AIConnect_Script', 'exclude' ) );
+add_filter( 'sgo_js_minify_exclude', array( 'AIConnect_Script', 'exclude' ) );
+add_filter( 'sgo_javascript_combine_exclude', array( 'AIConnect_Script', 'exclude' ) );
+add_filter( 'w3tc_minify_js_do_tag_minification', array( 'AIConnect_Script', 'refuse_minify' ), 10, 2 );
 add_action( 'init', array( 'AIConnect_Chat', 'register' ) );
 add_action( 'rest_api_init', array( 'AIConnect_Mcp', 'register_routes' ) );
 add_action( 'admin_init', array( 'AIConnect_Settings', 'register' ) );

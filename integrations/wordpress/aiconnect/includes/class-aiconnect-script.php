@@ -51,6 +51,28 @@ final class AIConnect_Script {
 	}
 
 	/**
+	 * Adds the script to a list of the scripts WP-Optimize or SiteGround's Speed Optimizer leaves as they are.
+	 * WP-Optimize serves its copy from a folder without the script's other parts, as LiteSpeed does. SiteGround's
+	 * minifier writes a copy with a syntax error, so no chat showed. Where the site's own code left the filter
+	 * without a list, the value goes on as it came, and WP-Optimize keeps its own list then.
+	 *
+	 * @param mixed $scripts The handles, or parts of the addresses, of the scripts left alone.
+	 */
+	public static function exclude( $scripts ) {
+		return is_array( $scripts ) ? array_merge( $scripts, array( self::HANDLE ) ) : $scripts;
+	}
+
+	/**
+	 * Keeps the script out of W3 Total Cache's minify, which stops at one of its expressions and answers 500.
+	 *
+	 * @param mixed $minify Whether W3 Total Cache minifies the script.
+	 * @param mixed $tag    The script's tag.
+	 */
+	public static function refuse_minify( $minify, $tag = '' ): bool {
+		return $minify && ! str_contains( (string) $tag, self::HANDLE );
+	}
+
+	/**
 	 * The address the OpenRouter and TensorPass sign in windows come back to, on the site's own origin.
 	 */
 	public static function sign_in_page(): string {

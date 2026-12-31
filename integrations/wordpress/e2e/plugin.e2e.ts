@@ -203,6 +203,8 @@ test('the block writes the chat with the site\'s MCP server, return page and dev
   await expect(page.locator('script[src*="aiconnect-elements.js"]')).toHaveAttribute('defer', '');
   // LiteSpeed Cache leaves a script with this attribute in the plugin's folder, beside the parts it loads.
   await expect(page.locator('script[src*="aiconnect-elements.js"]')).toHaveAttribute('data-no-optimize', '1');
+  // So do WP-Optimize, SiteGround's Speed Optimizer and W3 Total Cache, which e2e/speed-plugins.php stands in for.
+  await expect(page.locator('script[src*="aiconnect-elements.js"]')).toHaveAttribute('src', /copied-by=nobody$/);
 });
 
 test('the chat names the user signed in to the site by a hash, and says when nobody is', async ({ page }) => {
