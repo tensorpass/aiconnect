@@ -148,6 +148,19 @@ server.registerTool('issue_refund', { description: 'Refund an order', inputSchem
 });
 ```
 
+The route that signs the token reads the call through the tool's schema first. `registerTool` gives the handler the arguments as the schema made them, with a default filled in, a text trimmed or an unknown field left out, so the handler refuses a token signed for the call as the page sent it, with the reason `arguments`:
+
+```ts
+import { issueApprovalToken } from '@tensorpass/aiconnect/approval-token';
+import { z } from 'zod';
+
+// In the route `verifyAction` sends the call to, once the server checked the factor.
+const token = issueApprovalToken({
+  toolName: 'issue_refund', arguments: z.object(inputSchema).parse(call.arguments), visitorId: session.id,
+  expiresAt: Date.now() + 5 * 60_000,
+}, APPROVAL_KEY);
+```
+
 `verifyApprovalToken` throws an `ApprovalTokenError` for a missing, forged, expired or spent token, or one for other arguments or another visitor, so the write never runs without the check the rule asked for. The kinds of action the SDK advises confirming are in `CONFIRMED_ACTIONS` of `@tensorpass/aiconnect/approval`: spending money or creating a charge, a message or an email to someone other than the visitor, a deletion, a change of permissions, team, account or settings, a public post, and anything that cannot be undone. Annotations are the server's own word and the page reads them as given, so the server still checks the visitor's rights on every call.
 
 The chat keeps every completed step and tells the model when an action's outcome is unknown: it saves the model's answer that asks for tools before any of them runs and each result as it returns, and a call whose result never came reads to the model as interrupted with an unknown outcome, so the model checks before doing it again. This stops most repeats. It cannot guarantee that an action runs once, since the page can close after the server acted and before its answer arrived. A tool that spends money, or changes something that must not happen twice, therefore takes an `ask` rule, which shows a card for each call, or a `verify` rule whose handler checks the one time approval token as above. The token is bound to the tool, the hash of its arguments, the visitor and an expiry, and `verifyApprovalToken` refuses it when it is used again, so a second identical action needs a second approval. The handler may also refuse the same action from the same visitor within a short window, such as a second identical order within a minute.

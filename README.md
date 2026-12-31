@@ -595,7 +595,9 @@ A check made in the page alone could be skipped by a script of the page, so both
 ```ts
 import { issueApprovalToken, MemoryApprovalTokenStore, verifyApprovalToken } from '@tensorpass/aiconnect/approval-token';
 
-// After the site's server checked the visitor's factor, or once the manager approved:
+// After the site's server checked the visitor's factor, or once the manager approved. The endpoint below receives the
+// arguments as the tool's zod schema made them, with its defaults filled in, so the token is signed for those:
+const args = z.object(inputSchema).parse(call.arguments);
 const token = issueApprovalToken({ toolName, arguments: args, visitorId, expiresAt: Date.now() + 5 * 60_000 }, KEY);
 
 // In the tool's endpoint, before the write. A token is spent once; use a shared store when the site runs on several
