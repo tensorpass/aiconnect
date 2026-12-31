@@ -21,7 +21,7 @@ import type { HttpFetch } from './openAiCompatibleSession.ts';
 import { openRouterAccount, OPENROUTER_DEFAULT_MODEL } from './openRouterAccount.ts';
 import {
   SIGN_IN_WAIT_MS, callbackAddress, cleanAddress, pageAddress, forgetRedirected, keepForRedirect, listenForResult,
-  markWindow, openSignInWindow, pendingAnswer, redirectedSignIn, returnToOpener, windowMark,
+  markWindow, openedBySite, openSignInWindow, redirectedSignIn, returnAnswer, returnToOpener, windowMark,
 } from './signInWindow.ts';
 import type { PendingSignIn, SignInResult } from './signInWindow.ts';
 import { PLAN_GATEWAY, tensorPassAccount } from './tensorPassAccount.ts';
@@ -195,15 +195,16 @@ export class WebAccountSource {
   }
 
   // A page loaded as a sign in's callback: a popup hands the answer to its opener and closes, and a page
-  // that went to the sign in itself finishes it. Answers what the page was, or null for any other page.
+  // that went to the sign in itself finishes it. Answers what the page was, or null for any other page. Without a
+  // `signInCallback`, the callback is the site's page itself, which reads OpenRouter's bare refusal (`returnAnswer`).
   takeCallback(): 'window' | 'redirect' | null {
-    const answer = pendingAnswer(location.href, windowMark());
+    const answer = returnAnswer(location.href, windowMark(), openedBySite());
     if (answer) {
       returnToOpener(answer);
       return 'window';
     }
     const pending = redirectedSignIn();
-    const result = pendingAnswer(location.href, pending);
+    const result = returnAnswer(location.href, pending);
     if (!pending || !result) {
       return null;
     }
@@ -327,7 +328,7 @@ export class WebAccountSource {
     window.addEventListener('focus', onFocus);
     window.addEventListener('pagehide', onPageHide);
     const timer = setTimeout(() => this.expire(pending), SIGN_IN_WAIT_MS);
-    markWindow({ state: pending.state, account: pending.account });
+    markWindow({ state: pending.state, account: pending.account, redirectUri: pending.redirectUri });
     this.pending = {
       ...pending,
       stop: () => {

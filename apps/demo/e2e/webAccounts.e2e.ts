@@ -5,9 +5,12 @@
 // to the control that took the connect button's place.
 
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { expect, test } from '@playwright/test';
-import type { BrowserContext, Page, Route } from '@playwright/test';
+import type { BrowserContext, Locator, Page, Route } from '@playwright/test';
 import { CORS, GATEWAY, SITE_KEY } from './playedGateway.ts';
+
+const LOADER = createRequire(import.meta.url).resolve('@tensorpass/aiconnect-elements/aiconnect-loader.js');
 
 const ISOLATING_PAGE = 'https://accounts.isolating.test/signin';
 // A developer's Solana payout address, which the demo passes to the client as `devId` from its address.
@@ -190,6 +193,56 @@ test('an OpenRouter sign in the visitor denies closes its window and says so in 
   await expect(dialog.getByRole('alert')).toHaveText('You cancelled the sign in to OpenRouter.');
   await expect(dialog.getByRole('button', { name: 'Continue with OpenRouter' })).toBeVisible();
 });
+
+// OpenRouter's Deny as above, played for a page that sets no `sign-in-callback`: the window comes back to that page.
+async function denyOnOpenRouter(context: BrowserContext) {
+  await context.route('https://openrouter.ai/auth**', async (route) => {
+    const back = new URL(new URL(route.request().url()).searchParams.get('callback_url')!);
+    back.search = '';
+    await route.fulfill({ contentType: 'text/html', body: signInPage(back.toString()) });
+  });
+}
+
+// Signs in to OpenRouter from the module `chat`, whose page the visitor denies, and checks the window closes and the
+// module says so.
+async function deniedIn(page: Page, chat: Locator) {
+  const opened = page.waitForEvent('popup');
+  await chat.getByRole('button', { name: 'Continue with OpenRouter' }).click();
+  const popup = await opened;
+  await expect.poll(() => popup.isClosed(), { message: 'the sign in window closes' }).toBe(true);
+  await expect(chat.getByRole('alert')).toHaveText('You cancelled the sign in to OpenRouter.');
+  await expect(chat.getByRole('button', { name: 'Continue with OpenRouter' })).toBeVisible();
+}
+
+// The Web Components page sets no `sign-in-callback`, so OpenRouter sends the window back to the page itself, whose own
+// client reads the bare return.
+test('an OpenRouter sign in the visitor denies on a page with no return page closes its window', async ({
+  page, context,
+}) => {
+  await denyOnOpenRouter(context);
+  await page.goto('/elements.html');
+  await deniedIn(page, page.locator('aiconnect-chat[variant="inline"]'));
+});
+
+// A page with the loader and a panel alone, as a shop's app embed: the window comes back to a page whose loader draws
+// the panel's button and loads the Web Components script only once it reads the sign in's return.
+test('an OpenRouter sign in the visitor denies on a page with the loader and no return page closes its window',
+  async ({ page, context }) => {
+    await denyOnOpenRouter(context);
+    await context.route('/shop.html', (route) => route.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><script src="/aiconnect-loader.js" defer></script><h1>Shop</h1>
+        <aiconnect-chat variant="panel" data-elements-src="/aiconnect-elements.js"></aiconnect-chat>`,
+    }));
+    await context.route('/aiconnect-loader.js', (route) => route.fulfill({
+      path: LOADER, contentType: 'text/javascript',
+    }));
+    await page.goto('/shop.html');
+    await page.locator('.aic-launcher').first().click();
+    const chat = page.locator('aiconnect-chat');
+    await expect(chat.locator('.aic-panel')).toBeVisible();
+    await deniedIn(page, chat);
+  });
 
 // The visitor clicks the page behind OpenRouter's sign in window, which stays on its page meanwhile (#1875).
 test('the waiting step starts the sign in again in a new window for a visitor who lost the first one', async ({

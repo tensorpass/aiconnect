@@ -23,8 +23,9 @@ const RESULT_KEY = 'aiconnect:sign-in-result';
 const MESSAGE_TYPE = 'aiconnect:sign-in';
 // The state of the sign in whose popup is open, in localStorage, which the popup shares with its opener.
 const WINDOW_MARK = 'aiconnect:sign-in-window';
-// How long a sign in waits for its answer before it expires.
-export const SIGN_IN_WAIT_MS = 10 * 60_000;
+// How long a sign in waits for its answer before it expires, ten minutes. esbuild leaves a plain number out of the
+// loader, which never reads it, where it kept `10 * 60_000`.
+export const SIGN_IN_WAIT_MS = 600_000;
 // The sign in a page left for the provider's page in place of a popup, in sessionStorage.
 const REDIRECT_KEY = 'aiconnect:sign-in';
 // The parameters a callback adds to the page's address, removed once the sign in is read. `aiconnect_state`
@@ -120,25 +121,23 @@ export function openSignInWindow(): Window | null {
 export interface WindowMark {
   state: string;
   account: WebAccountId;
+  // The sign in's return address, which a mark of an earlier release does not carry.
+  redirectUri?: string;
   expiresAt: number;
-}
-
-export interface AnswerOptions {
-  // Whether the sign in takes an answer that carries no `state`, which only OpenRouter sends.
-  allowStateless?: boolean;
 }
 
 // The answer of the sign in that expects `state`, when the page's address carries it. TensorPass returns
 // the state with the code or the error. OpenRouter's docs leave the state out of a refusal only, yet its
 // code came back alone on 16 November 2026, as the demo's end to end test plays it. Such an answer is taken
 // only while an OpenRouter sign in marked less than SIGN_IN_WAIT_MS ago waits, since only its verifier
-// trades a code.
-export function answerIn(address: string, state: string, options: AnswerOptions = {}): SignInResult | null {
+// trades a code: `stateless` says whether the sign in takes an answer that carries no `state`, which only
+// OpenRouter sends.
+export function answerIn(address: string, state: string, stateless = false): SignInResult | null {
   const params = new URL(address).searchParams;
   const code = params.get('code');
   const error = params.get('error');
   const returned = params.get('state');
-  const matched = returned === state || (!returned && Boolean(options.allowStateless));
+  const matched = returned === state || (!returned && stateless);
   if (matched && (code || error)) {
     return { state, ...(code ? { code } : {}), ...(error ? { error } : {}) };
   }
@@ -149,7 +148,7 @@ export function pendingAnswer(
   address: string,
   pending: { state: string; account: WebAccountId } | null,
 ): SignInResult | null {
-  return pending ? answerIn(address, pending.state, { allowStateless: pending.account === 'openrouter' }) : null;
+  return pending ? answerIn(address, pending.state, pending.account === 'openrouter') : null;
 }
 
 // OpenRouter sends a refusal back to the callback address bare: its PKCE guide says the state is "Not returned when
@@ -179,6 +178,20 @@ export function samePage(address: string, target: string): boolean {
   return page.origin === other.origin && page.pathname === other.pathname;
 }
 
+// The answer a page of the site holds for the sign in `pending`: the provider's answer in the address, or OpenRouter's
+// bare refusal (`refusalIn`) once the page is at the sign in's return address. A site with no `signInCallback` gets the
+// sign in back on its own page, where `finishSignIn` does not run, so the site's client reads the refusal there too.
+// A popup's page reads it only in the window the site opened (`opened`), and another page of the site, or a window
+// mark of an earlier release, which names no return address, reads nothing.
+export function returnAnswer(
+  address: string,
+  pending: { state: string; account: WebAccountId; redirectUri?: string } | null,
+  opened = true,
+): SignInResult | null {
+  return pendingAnswer(address, pending) ?? (pending?.redirectUri && samePage(address, pending.redirectUri) && opened
+    ? refusalIn(address, pending) : null);
+}
+
 function isResult(data: unknown): data is SignInResult & { type: string } {
   const message = data as Record<string, unknown> | null;
   return message?.type === MESSAGE_TYPE && typeof message.state === 'string';
@@ -204,9 +217,10 @@ function freshEntry<T extends { state: string }>(storage: () => Storage, key: st
   return null;
 }
 
-export function markWindow(mark: { state: string; account: WebAccountId } | null, now: number = Date.now()): void {
+export function markWindow(mark: Omit<WindowMark, 'expiresAt'> | null, now: number = Date.now()): void {
   if (mark) {
-    keepEntry(() => localStorage, WINDOW_MARK, { state: mark.state, account: mark.account }, now);
+    keepEntry(() => localStorage, WINDOW_MARK, { state: mark.state, account: mark.account,
+      redirectUri: mark.redirectUri }, now);
   } else {
     attempt(() => localStorage.removeItem(WINDOW_MARK));
   }
@@ -281,7 +295,7 @@ export function forgetRedirected(): void {
 // Whether the page is the return of a sign in this origin started, in a popup or in the tab: the loader
 // then loads the client at once, since the sign in waits for it.
 export function isSignInReturn(address: string): boolean {
-  return Boolean(pendingAnswer(address, windowMark()) ?? pendingAnswer(address, redirectedSignIn()));
+  return Boolean(returnAnswer(address, windowMark(), openedBySite()) ?? returnAnswer(address, redirectedSignIn()));
 }
 
 // Takes the callback's parameters out of the address bar, leaving the page where it was. A framework's router reads
