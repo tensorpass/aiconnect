@@ -28,8 +28,8 @@ function written(runs: InlineRun[]): string {
   }).join('');
 }
 
-function shown(text: string): string {
-  const [block] = answerBlocks(text, false).map((item: AnswerBlock) => namePages(item, names));
+function shown(text: string, known = names): string {
+  const [block] = answerBlocks(text, false).map((item: AnswerBlock) => namePages(item, known));
   return block.kind === 'paragraph' ? written(block.runs) : JSON.stringify(block);
 }
 
@@ -59,6 +59,40 @@ test('a whole address of the site reads as its page, and one of another site sta
   assert.equal(shown('Open https://shop.test/homes/new'), 'Open [this page](https://shop.test/homes/new)');
   assert.equal(shown('Read https://other.test/homes'), 'Read [other.test/homes](https://other.test/homes)');
   assert.equal(shown('Read //other.test/homes'), 'Read //other.test/homes');
+});
+
+// The names a site's tool gives with these pages, each by its address and its title.
+const given = (pages: Record<string, string | undefined>) => ({
+  titles: pageTitles('', [JSON.stringify(Object.entries(pages).map(([url, title]) => ({ title, url })))]),
+  openPage: 'this page',
+});
+
+test('pages told apart by the query or the fragment of their address each read as their own title', () => {
+  const books = given({
+    '/product.php?id=12': 'The Hobbit', 'https://shop.test/product.php?id=15': 'Dune', '/product.php?id=18': undefined,
+  });
+  const at = 'https://shop.test/product.php?id=';
+  assert.equal(shown(`Open ${at}15`, books), `Open [Dune](${at}15)`);
+  assert.equal(shown(`Open ${at}12`, books), `Open [The Hobbit](${at}12)`);
+  assert.equal(shown('Open [/product.php?id=15](/product.php?id=15)', books), 'Open [Dune](/product.php?id=15)');
+  // An item with no title, one the site never gave, and the path the items share take the name of none of them.
+  assert.equal(shown(`Open ${at}18`, books), `Open [this page](${at}18)`);
+  assert.equal(shown(`Open ${at}21`, books), `Open [this page](${at}21)`);
+  assert.equal(shown('Open /product.php', books), 'Open [this page](/product.php)');
+  const guide = given({ '/guide#install': 'Set up', '/guide#prices': 'What it costs' });
+  assert.equal(shown('Read https://shop.test/guide#prices', guide),
+    'Read [What it costs](https://shop.test/guide#prices)');
+});
+
+test('one page keeps its title where only the site or only the answer writes a query or a fragment', () => {
+  const tracked = given({ '/books/12?utm_source=chat': 'The Hobbit' });
+  assert.equal(shown('Open /books/12', tracked), 'Open [The Hobbit](/books/12)');
+  const plain = given({ '/books/12': 'The Hobbit', '/product.php?id=15': 'Dune' });
+  for (const address of ['https://shop.test/books/12?ref=chat', 'https://shop.test/books/12#reviews']) {
+    assert.equal(shown(`Open ${address}`, plain), `Open [The Hobbit](${address})`);
+  }
+  assert.equal(shown('Open https://shop.test/product.php?id=15#reviews', plain),
+    'Open [Dune](https://shop.test/product.php?id=15#reviews)');
 });
 
 test('a price by month, a date, a file, an address of an API and a link with words stay as written', () => {

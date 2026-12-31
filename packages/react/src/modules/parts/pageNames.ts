@@ -10,7 +10,7 @@ import type { AnswerBlock, ListItem } from './answerMarkdown.ts';
 import { runsText } from './textDirection.ts';
 
 export interface PageNames {
-  // Each page the site gave by its path, with its title, or null when only its path is known.
+  // Each page the site gave by its address, with its title, or null when only its address is known.
   titles: ReadonlyMap<string, string | null>;
   openPage: string;
 }
@@ -53,18 +53,27 @@ const isPage = (path: string, before = ''): boolean => (
 // A path from the site's root, or a whole address, as opposed to words or an address read from the current page.
 const ADDRESS = /^(?:https?:\/)?\/\S+$/i;
 
-// The path of an address of the page's own site, as the names are kept, or null for any other address and for words.
-export function sitePath(href: string): string | null {
+// An address of the page's own site as the names are kept, or null for any other address and for words: its path, then
+// the query and the fragment, which tell apart the pages of one path, as `/product.php?id=12` and `?id=15`.
+function siteAddress(href: string): string | null {
   if (!ADDRESS.test(href)) {
     return null;
   }
   try {
     const site = globalThis.location?.origin ?? 'https://page.invalid';
-    const { origin, pathname } = new URL(href, site);
-    return origin === site ? withoutEnd(decodeURI(pathname)) || null : null;
+    const { origin, pathname, search, hash } = new URL(href, site);
+    const path = origin === site ? withoutEnd(decodeURI(pathname)) : '';
+    return path ? path + search + hash : null;
   } catch {
     return null;
   }
+}
+
+const pathOf = (address: string): string => address.split(/[?#]/)[0];
+
+export function sitePath(href: string): string | null {
+  const address = siteAddress(href);
+  return address && pathOf(address);
 }
 
 function titleIn(fields: Record<string, unknown>): string | null {
@@ -75,15 +84,15 @@ function titleIn(fields: Record<string, unknown>): string | null {
 
 type Titles = Map<string, string | null>;
 
-function note(titles: Titles, path: string | null, title: string | null): void {
-  if (path && (title || !titles.has(path))) {
-    titles.set(path, titles.get(path) ?? title);
+function note(titles: Titles, address: string | null, title: string | null): void {
+  if (address && (title || !titles.has(address))) {
+    titles.set(address, titles.get(address) ?? title);
   }
 }
 
 function readText(titles: Titles, text: string): void {
   for (const [, words, href] of text.matchAll(LINK)) {
-    note(titles, sitePath(href), titleIn({ title: words }));
+    note(titles, siteAddress(href), titleIn({ title: words }));
   }
   for (const { 0: path, index } of text.matchAll(PATH)) {
     if (isPage(withoutEnd(path), text.slice(0, index))) {
@@ -96,7 +105,7 @@ function readText(titles: Titles, text: string): void {
 function readValue(titles: Titles, value: unknown): void {
   if (typeof value === 'string') {
     if (ADDRESS.test(value)) {
-      note(titles, sitePath(value), null);
+      note(titles, siteAddress(value), null);
     } else {
       readText(titles, value);
     }
@@ -105,7 +114,7 @@ function readValue(titles: Titles, value: unknown): void {
   } else if (typeof value === 'object' && value !== null) {
     const fields = value as Record<string, unknown>;
     const address = Object.values(fields).find((field) => typeof field === 'string' && sitePath(field));
-    note(titles, typeof address === 'string' ? sitePath(address) : null, titleIn(fields));
+    note(titles, typeof address === 'string' ? siteAddress(address) : null, titleIn(fields));
     Object.values(fields).forEach((field) => readValue(titles, field));
   }
 }
@@ -126,14 +135,26 @@ export function pageTitles(system: string, results: readonly string[]): Readonly
   return titles;
 }
 
-// The words of a link to `path`: its title, unless the block says it already or no title is known.
-function wordsFor(path: string, names: PageNames, said: string): string {
-  const title = names.titles.get(path);
+// The title of the page at `address`: its own, or the one given without its fragment or its query. A path written alone
+// also takes the title it was given with a query, such as `?utm_source=chat`, unless its addresses have several titles.
+function titleOf(address: string, titles: PageNames['titles']): string | null {
+  const path = pathOf(address);
+  const own = [address, address.split('#')[0], path].map((known) => titles.get(known)).find(Boolean);
+  if (own || address !== path) {
+    return own ?? null;
+  }
+  const given = new Set([...titles].flatMap(([known, title]) => (title && pathOf(known) === path ? [title] : [])));
+  return given.size === 1 ? [...given][0] : null;
+}
+
+// The words of a link to `address`: its title, unless the block says it already or no title is known.
+function wordsFor(address: string, names: PageNames, said: string): string {
+  const title = titleOf(address, names.titles);
   return title && !said.includes(title.toLowerCase()) ? title : names.openPage;
 }
 
-function pageLink(path: string, names: PageNames, said: string): InlineRun {
-  return { kind: 'link', runs: [{ kind: 'text', text: wordsFor(path, names, said) }], href: path };
+function pageLink(address: string, names: PageNames, said: string): InlineRun {
+  return { kind: 'link', runs: [{ kind: 'text', text: wordsFor(address, names, said) }], href: address };
 }
 
 function namedText(text: string, names: PageNames, said: string, preceding = ''): InlineRun[] {
@@ -158,12 +179,13 @@ function namedText(text: string, names: PageNames, said: string, preceding = '')
 
 // A link whose words are its own address: a bare address, or `[/projects/new](/projects/new)`.
 function namedLink(run: Extract<InlineRun, { kind: 'link' }>, names: PageNames, said: string): InlineRun {
-  const path = sitePath(run.href);
+  const address = siteAddress(run.href);
+  const path = address && pathOf(address);
   const words = runsText(run.runs).trim();
   if (!path || !isPage(path) || !(run.address || sitePath(words) === path)) {
     return run;
   }
-  return { ...pageLink(path, names, said), href: run.href } as InlineRun;
+  return { ...pageLink(address, names, said), href: run.href } as InlineRun;
 }
 
 // A code span that holds one path and nothing else.
