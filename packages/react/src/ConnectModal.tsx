@@ -110,10 +110,10 @@ export function ConnectModal() {
     <dialog ref={dialogRef} className="aic-backdrop" dir={messages.dir} aria-labelledby="aic-title"
       onCancel={closePicker} onClose={closePicker} onClick={closeBesideCard}>
       <div ref={cardRef} className="aic-card" tabIndex={-1}>
-        <header className="aic-header">
+        <div className="aic-header">
           <h2 id="aic-title" className="aic-title">{about ? messages.help : messages.title}</h2>
           <button type="button" className="aic-icon-button" aria-label={messages.close} onClick={closePicker}>×</button>
-        </header>
+        </div>
         {about ? <AboutView /> : <WindowBody />}
         <button type="button" className="aic-link" onClick={() => setAbout(!about)}>
           {about ? messages.back : messages.help}

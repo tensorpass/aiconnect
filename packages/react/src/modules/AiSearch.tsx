@@ -62,7 +62,7 @@ function SearchResult(view: TurnView & { chat: ModuleChat }) {
         <AnswerError error={chat.error} spent={usedUp(chat.refusal)} onRetry={chat.retry} />
       ) : null}
       {state.status === 'connected' ? (
-        <footer className="aic-search-foot"><AccountBadge live={chat.busy} /><AccountMenu placement="above" /></footer>
+        <div className="aic-search-foot"><AccountBadge live={chat.busy} /><AccountMenu placement="above" /></div>
       ) : null}
     </div>
   );

@@ -45,6 +45,7 @@ function RoundButton({ label, onClick, children }: { label: string; onClick: () 
   );
 }
 
+// The bar is a div, since a site's own rule for `header`, often a dark bar fixed at the top, would reach a header here.
 function FrameHeader({ chat, title, titleId, onClose, fieldRef }: Omit<ChatFrameProps, 'module'>) {
   const { moduleMessages } = useAiConnect();
   const started = chat.turns.length > 0 || Boolean(chat.pendingQuestion);
@@ -57,7 +58,7 @@ function FrameHeader({ chat, title, titleId, onClose, fieldRef }: Omit<ChatFrame
     }
   };
   return (
-    <header className="aic-head">
+    <div className="aic-head">
       <div className="aic-head-text">
         <h2 id={titleId} className="aic-head-title">{title}</h2>
         <AccountBadge live={chat.busy} />
@@ -67,7 +68,7 @@ function FrameHeader({ chat, title, titleId, onClose, fieldRef }: Omit<ChatFrame
       ) : null}
       <AccountMenu />
       {onClose ? <RoundButton label={moduleMessages.close} onClick={onClose}><CloseIcon /></RoundButton> : null}
-    </header>
+    </div>
   );
 }
 
