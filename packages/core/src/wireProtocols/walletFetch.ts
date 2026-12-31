@@ -3,7 +3,7 @@
 // protocol, streamed or whole. Nothing reaches the network: the host the SDK targets does not
 // matter, and its API key is never read. An answer that fails before any text comes back as an
 // HTTP error with the wallet's status, so each SDK raises its own typed error, and with the wait the provider named as
-// `retry-after`, which each SDK follows before it tries again. Each fetch keeps the
+// `retry-after`, which each SDK handles according to its retry policy. Each fetch keeps the
 // Responses items it answered, which a later request may name (openAiResponses.ts). A request whose tool results hold
 // images goes on only to a connection that carries them to a model that reads them; any other gets a 400 with the
 // code `tool_images_unsupported`, since the app sent those images for the model to see.

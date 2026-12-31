@@ -1,10 +1,12 @@
 // The wait a web account's provider names in `Retry-After` when it refuses a call, as OpenRouter does on a 429 when
-// waiting helps, read through AiConnect.fetch: the refusal keeps it, the fetch answers with it, and the OpenAI and
-// Anthropic SDKs wait that long before they try again.
+// waiting helps, read through AiConnect.fetch: the refusal keeps it, the fetch answers with it, and the OpenAI,
+// Anthropic and Vercel AI SDKs decide when to try again.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import Anthropic from '@anthropic-ai/sdk';
+import { createOpenAI } from '@ai-sdk/openai';
+import { generateText } from 'ai';
 import OpenAI from 'openai';
 import { webSession } from '../webAccounts/openAiCompatibleSession.ts';
 import { WalletRequestError } from '../walletProvider.ts';
@@ -110,11 +112,30 @@ test('the Anthropic SDK waits the second the account named before it tries again
   assert.ok(calls[1] - calls[0] >= FOLLOWED_MS, `the SDK tried again after ${calls[1] - calls[0]} ms`);
 });
 
-test('a wait of an hour reaches no SDK, which would hold the page for it', async () => {
-  const { fetch } = account(limited('3600'));
-  const refused = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST', body: JSON.stringify({ model: 'x', max_tokens: 100, messages: MESSAGES }),
-  });
-  assert.equal(refused.status, 429);
-  assert.equal(refused.headers.get('retry-after'), null);
+test('the Vercel AI SDK waits 59 seconds before it tries the account again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { calls, fetch } = account(limited('59'), answered('Try Piranesi.'));
+  const openai = createOpenAI({ apiKey: 'aiwallet', fetch });
+  const answer = generateText({ model: openai.chat('x'), messages: MESSAGES, maxRetries: 1 });
+  // Let the SDK schedule its retry before advancing the clock past its own two-second backoff.
+  await new Promise(setImmediate);
+  assert.equal(calls.length, 1);
+  t.mock.timers.tick(58_999);
+  await new Promise(setImmediate);
+  assert.equal(calls.length, 1, 'the SDK retried before the 59 seconds elapsed');
+  t.mock.timers.tick(1);
+  await new Promise(setImmediate);
+  assert.equal(calls.length, 2);
+  assert.equal((await answer).text, 'Try Piranesi.');
+});
+
+test('AiConnect.fetch forwards a wait of exactly one minute and drops longer waits', async () => {
+  for (const [seconds, expected] of [['60', '60'], ['61', null], ['3600', null]] as const) {
+    const { fetch } = account(limited(seconds));
+    const refused = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST', body: JSON.stringify({ model: 'x', max_tokens: 100, messages: MESSAGES }),
+    });
+    assert.equal(refused.status, 429);
+    assert.equal(refused.headers.get('retry-after'), expected, seconds);
+  }
 });

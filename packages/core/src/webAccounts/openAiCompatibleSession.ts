@@ -79,9 +79,8 @@ function providerCodeOf(detail: ProviderError | undefined, status: number): stri
   return detail && isTooLong(detail, status) ? TOO_LONG : undefined;
 }
 
-// The longest wait of a refusal's `Retry-After` that the error keeps. The OpenAI SDK and the Vercel AI SDK follow a
-// wait of up to 60 seconds and their own backoff after a longer one, while the Anthropic SDK follows any wait and
-// would hold the page for it.
+// Keep waits through 60 seconds. The OpenAI SDK honours a full minute, while the Vercel AI SDK uses its own
+// backoff at exactly a minute. Drop longer waits because the Anthropic SDK could hold the page for hours.
 const LONGEST_RETRY_AFTER_S = 60;
 
 // The whole seconds a refusal's `Retry-After` asks the page to wait, written as seconds or as an HTTP date, as
