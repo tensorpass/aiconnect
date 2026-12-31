@@ -8,7 +8,7 @@ import { decodedSize } from '../toolResults.ts';
 import type { ContentPart, FilePart, ImagePart, ReadableParts } from '../types.ts';
 import type { AttachmentKind } from './attachmentPolicy.ts';
 import { blobDataUrl, preparedImage, UnreadableFileError } from './imagePrep.ts';
-import { readPdf } from './pdfPrep.ts';
+import { readPdf, refuseLockedPdf } from './pdfPrep.ts';
 
 export interface PreparedAttachment {
   name: string;
@@ -32,12 +32,13 @@ const PDF_HEADER_BYTES = 1024;
 
 // The PDF as a `data:` URL of the type the check gave it, since a PDF the browser left untyped would carry
 // `application/octet-stream`. A file named `.pdf` without the signature, such as a web page saved under that
-// name, is refused as unreadable.
+// name, is refused as unreadable, and so is a PDF that needs a password.
 async function pdfDataUrl(file: File, mediaType: string): Promise<string> {
   const header = new TextDecoder('latin1').decode(await file.slice(0, PDF_HEADER_BYTES).arrayBuffer());
   if (!header.includes(PDF_SIGNATURE)) {
     throw new UnreadableFileError(file.name);
   }
+  await refuseLockedPdf(file);
   return blobDataUrl(file.slice(0, file.size, mediaType));
 }
 

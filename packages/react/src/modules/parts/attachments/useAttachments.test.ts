@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
+import { UnreadableFileError } from '@tensorpass/aiconnect/attachments';
 import type { AttachmentPolicy } from '@tensorpass/aiconnect/attachments';
 import type { AttachmentItem } from './attachmentList.ts';
 import { fileSize } from './fileSize.ts';
@@ -63,15 +64,15 @@ const { useAttachments } = await import('./useAttachments.ts');
 const { builtInModuleMessages } = await import('../../../moduleMessages.ts');
 const copy = builtInModuleMessages.en;
 
-// Empties the hook's cells and gives it the English copy.
-function openComposer(): void {
+// Empties the hook's cells and gives it the copy of a language, English unless told.
+function openComposer(locale: keyof typeof builtInModuleMessages, words: object): void {
   cells.values = [];
-  cells.copy = { locale: 'en', moduleMessages: copy };
+  cells.copy = { locale, moduleMessages: { ...builtInModuleMessages[locale], ...words } };
 }
 
 // The hook of a composer under the policy, with the list and the note as the next render would show them.
-function useComposerFiles(policy: AttachmentPolicy) {
-  openComposer();
+function useComposerFiles(policy: AttachmentPolicy, locale: keyof typeof builtInModuleMessages = 'en', words = {}) {
+  openComposer(locale, words);
   const files = useAttachments(policy);
   return { files, items: () => cells.values[0] as AttachmentItem[], note: () => cells.values[2] as string | null };
 }
@@ -132,4 +133,43 @@ test('a file removed while it is read leaves no note, and a held file that fails
   await readsEnded();
   assert.deepEqual(items(), []);
   assert.equal(note(), copy.attachRefusedType);
+});
+
+// A file refused as a PDF that needs a password, whose name holds a pattern of `String.replaceAll`.
+const LOCKED = 'locked-$&.txt';
+function lockedFile(): File {
+  const cause = Object.assign(new Error('No password given'), { name: 'PasswordException' });
+  return textFile(LOCKED, 10, () => Promise.reject(Object.assign(new UnreadableFileError(LOCKED), { cause })));
+}
+
+const LOCKED_NOTES = {
+  en: 'locked-$&.txt is protected by a password. Attach a copy without a password, or choose another file.',
+  fr: 'locked-$&.txt est protégé par un mot de passe. Joignez une copie sans mot de passe, ou choisissez un autre '
+    + 'fichier.',
+  he: 'הקובץ locked-$&.txt מוגן בסיסמה. צרפו עותק ללא סיסמה, או בחרו קובץ אחר.',
+  ar: 'الملف locked-$&.txt محمي بكلمة مرور. أرفق نسخة بدون كلمة مرور، أو اختر ملفًا آخر.',
+  zh: 'locked-$&.txt 受密码保护。请添加没有密码的副本，或选择其他文件。',
+};
+for (const locale of ['en', 'fr', 'he', 'ar', 'zh'] as const) {
+  test(`a PDF that needs a password leaves the list with a note that names it and says why, in ${locale}`, async () => {
+    const { files, items, note } = useComposerFiles({}, locale);
+    files.add([lockedFile()]);
+    await readsEnded();
+    assert.deepEqual(items(), []);
+    assert.equal(note(), LOCKED_NOTES[locale]);
+  });
+}
+
+test('a site that words unreadable files itself reads its own line for a PDF that needs a password', async () => {
+  const { files, note } = useComposerFiles({}, 'en', { attachUnreadable: 'No puedo leer {name}.' });
+  files.add([lockedFile()]);
+  await readsEnded();
+  assert.equal(note(), 'No puedo leer locked-$&.txt.');
+});
+
+test('a file unreadable for another reason keeps the line that names no password', async () => {
+  const { files, note } = useComposerFiles({});
+  files.add([textFile('photo.txt', 10, () => Promise.reject(new UnreadableFileError('photo.heic')))]);
+  await readsEnded();
+  assert.equal(note(), 'Your browser could not read photo.txt. Attach it again, or choose another file.');
 });

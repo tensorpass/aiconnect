@@ -13,6 +13,7 @@ import type { ModuleMessages } from '../../../messages.ts';
 import { attachmentList, heldBytes, readyAttachments, stillReading } from './attachmentList.ts';
 import type { AttachmentAction, AttachmentItem } from './attachmentList.ts';
 import { fileSize } from './fileSize.ts';
+import { unreadableText } from './unreadableText.ts';
 
 function refusalText(refusal: AttachmentRefusal, policy: AttachmentPolicy, copy: ModuleMessages, locale: string) {
   switch (refusal) {
@@ -59,7 +60,7 @@ export function useAttachments(policy: AttachmentPolicy | undefined) {
       }
       apply({ type: 'remove', id: item.id });
       setNote(error instanceof UnreadableFileError
-        ? moduleMessages.attachUnreadable.replaceAll('{name}', file.name)
+        ? unreadableText(error, file.name, { locale, moduleMessages })
         : moduleMessages.attachRefusedType);
     }
   }, [apply, moduleMessages, locale]);

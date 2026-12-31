@@ -10,7 +10,8 @@ export const IMAGE_LONG_SIDE = 1568;
 const QUALITY = 0.86;
 
 // A file the browser could not read as what it claims to be: an image it cannot decode, such as a HEIC photo
-// in a browser without HEIC, or a file named `.pdf` that holds no PDF.
+// in a browser without HEIC, a file named `.pdf` that holds no PDF, or a PDF that needs a password, whose error of
+// pdf.js is the `cause`.
 export class UnreadableFileError extends Error {
   constructor(name: string) {
     super(`The browser could not read ${name}`);

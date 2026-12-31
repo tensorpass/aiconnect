@@ -102,8 +102,8 @@ test('cells copied in a spreadsheet reach the gateway as their text alone', asyn
 const PDF_TEXT = 'The reading club meets on Wednesday.';
 
 // One ASCII page with enough text for pdf.js to read it as text rather than a scan. Each cross-reference
-// points to the byte where its object starts, so the reader need not repair the file.
-function clubPdf() {
+// points to the byte where its object starts, so the reader need not repair the file. `encryption` goes to the trailer.
+function clubPdf(encryption = '') {
   const stream = `BT /F1 12 Tf 40 700 Td (${PDF_TEXT}) Tj ET\n`;
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
@@ -119,7 +119,7 @@ function clubPdf() {
     body += `${index + 1} 0 obj\n${object}\nendobj\n`;
   }
   const table = `xref\n0 ${entries.length}\n${entries.join('\n')}\n`;
-  const trailer = `trailer\n<< /Size ${entries.length} /Root 1 0 R >>\nstartxref\n${body.length}\n%%EOF\n`;
+  const trailer = `trailer\n<< /Size ${entries.length} /Root 1 0 R ${encryption}>>\nstartxref\n${body.length}\n%%EOF\n`;
   return Buffer.from(body + table + trailer);
 }
 
@@ -152,6 +152,19 @@ test('the chat refuses an unsupported type and sends only the question', async (
   await expect(note).toBeVisible();
   await expect(note).toHaveText('This type of file cannot be attached. Choose another file.');
   const question = 'Which books are on sale?';
+  expect(await send(question)).toBe(question);
+});
+
+test('the chat refuses a PDF that needs a password as it is attached and sends only the question', async ({ page }) => {
+  const send = await openChat(page);
+  const key = '00'.repeat(32);
+  await choose(page, 'club.pdf', 'application/pdf', clubPdf(
+    `/ID [<00> <00>] /Encrypt << /Filter /Standard /V 1 /R 2 /P -4 /O <${key}> /U <${key}> >> `,
+  ));
+  await expect(page.getByRole('alert')).toHaveText(
+    'club.pdf is protected by a password. Attach a copy without a password, or choose another file.',
+  );
+  const question = 'When does the club meet?';
   expect(await send(question)).toBe(question);
 });
 
