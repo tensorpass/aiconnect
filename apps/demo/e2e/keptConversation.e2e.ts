@@ -226,10 +226,16 @@ test.describe('on an iPhone', () => {
     await playWallet(page);
     await page.goto('/?module=popup');
     await page.locator('.aic-fab').tap();
-    await ask(page.locator('body'), 'A calm book for tonight', 'You asked 1 questions.');
+    const list = Array.from({ length: 24 }, (_, index) => `Book ${index + 1}`).join('\n');
+    await ask(page.locator('body'), `Which of these are in stock?\n${list}`, 'You asked 1 questions.');
+    await ask(page.locator('body'), 'And what does delivery cost?', 'You asked 2 questions.');
     await page.reload();
     await expect(page.locator('.aic-fab')).toHaveAttribute('aria-expanded', 'false');
+    // The conversation comes back while the popup is still closed.
+    const latest = page.locator('.aic-answer').last();
+    await expect(latest).toHaveText('You asked 2 questions.');
     await page.locator('.aic-fab').tap();
-    await expect(page.locator('.aic-question')).toHaveText([/A calm book for tonight$/]);
+    await expect(page.locator('.aic-question')).toHaveText([/Which of these are in stock/, /what does delivery cost/]);
+    await expect(latest).toBeInViewport();
   });
 });

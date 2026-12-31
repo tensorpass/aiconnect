@@ -3,8 +3,9 @@
 // then stays with the words the visitor reads, and moves only as far as the top of what came, so they see it is there.
 // An empty conversation stays at its top, where its heading is.
 
-import { useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
+import { ModuleLayer } from '../moduleLayer.ts';
 import type { ModuleChat } from './useModuleChat.ts';
 
 // How close to the bottom, in pixels, the visitor counts as following the answer.
@@ -27,6 +28,7 @@ function showEndOfAnswer(log: HTMLElement): void {
 }
 
 export function useFollowAnswer(logRef: RefObject<HTMLDivElement | null>, chat: ModuleChat): () => void {
+  const { shown } = useContext(ModuleLayer);
   const following = useRef(true);
   // Whether the next draw goes to the end of the conversation, as after a question or on a conversation taken back.
   const toEnd = useRef(true);
@@ -42,6 +44,11 @@ export function useFollowAnswer(logRef: RefObject<HTMLDivElement | null>, chat: 
     const ended = wasBusy.current && !busy;
     wasBusy.current = busy;
     if (!log || asked === 0 || !following.current) {
+      return;
+    }
+    // A closed chat has no scroll height. Show a restored conversation or an answer that ended there on open.
+    if (!shown) {
+      toEnd.current ||= ended;
       return;
     }
     if (busy || toEnd.current) {
