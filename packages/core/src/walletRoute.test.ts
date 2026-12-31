@@ -95,6 +95,22 @@ test('a web view inside an iPhone app, such as Instagram\'s in-app browser, gets
     .safariUrl, null);
 });
 
+test('the in app browsers of Bing and Snapchat, which send Safari\'s tokens, get the app\'s link alone', () => {
+  // Recorded on an iPhone with iOS 27.2.1, in Bing 34.7 and Snapchat 14.37.1. There the Safari link did nothing and
+  // the app's link opened the TensorPass app.
+  const webKit = 'AppleWebKit/605.1.15 (KHTML, like Gecko)';
+  const bing = `Mozilla/5.0 (iPhone; CPU iPhone OS 27_2_1 like Mac OS X) ${webKit} Version/27.2.1 Mobile/15E148 `
+    + 'Safari/605.1.15 BingSapphire/34.7.441214001';
+  const snapchat = `Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) ${webKit} Version/27.2 Mobile/15E148 `
+    + 'Snapchat/14.37.1.0 (like Safari/8625.2.8.10.7, panda)';
+  for (const userAgent of [bing, snapchat]) {
+    assert.deepEqual(walletRouteOf(signals(userAgent, { touchPoints: 5 }), PAGE), {
+      kind: 'iphoneBrowser', safariUrl: null, appUrl: APP_URL,
+    }, userAgent);
+    assert.equal(iosBrowserOf(userAgent, 5)?.webView, true, userAgent);
+  }
+});
+
 test('before iOS 17, which has no Safari scheme, another browser hands the page to the app only', () => {
   const route = walletRouteOf(signals(CHROME_IOS_16), PAGE);
   assert.deepEqual(route, { kind: 'iphoneBrowser', safariUrl: null, appUrl: APP_URL });

@@ -39,6 +39,9 @@ const IOS_VERSION = /\bOS (\d+)_\d+/;
 // user agent on iOS, since brave-core #33953 of February 2026, is Safari's with ` Brave` appended and no
 // version after the name, which a `Brave/` token would miss.
 const OTHER_IOS_BROWSER = /\b(CriOS|FxiOS|EdgiOS|OPiOS|OPT|GSA|DuckDuckGo|Ddg|YaBrowser|Focus)\/|\bBrave\b/;
+// The in app browsers of Bing and Snapchat send Safari's `Version/`, and `Safari/` too, which Snapchat writes as
+// `(like Safari/…)`. Only the app's own token tells them from Safari, whose extension does not run in them.
+const IOS_APP_WITH_SAFARI_AGENT = /\b(BingSapphire|Snapchat)\//;
 
 // The route sorts Android's browsers into these four kinds.
 export type AndroidBrowser = 'chromium' | 'firefox' | 'webview' | 'other';
@@ -89,9 +92,10 @@ interface IosBrowser {
  * and no iPadOS version, so the function gives such an iPad the version 0. `brave` is Brave's own
  * `navigator.brave`. When it is true, the function reports a browser other than Safari, since Brave's masked
  * user agent, a debug override, is Safari's exact one. `webView` is true for a user agent with neither the
- * `Version/` of Safari nor a name of `OTHER_IOS_BROWSER`, as the system's web view sends by default. An app that sends
- * Safari's user agent reads as a browser, and so does a Home Screen web app, which sends Safari's. A browser missing
- * from that list that sends no `Version/` reads as a web view.
+ * `Version/` of Safari nor a name of `OTHER_IOS_BROWSER`, as the system's web view sends by default, and for
+ * the apps of `IOS_APP_WITH_SAFARI_AGENT`. Any other app that sends Safari's user agent reads as a browser, and so does
+ * a Home Screen web app, which sends Safari's. A browser missing from `OTHER_IOS_BROWSER` that sends no `Version/`
+ * reads as a web view.
  */
 export function iosBrowserOf(userAgent: string, touchPoints = 0, brave = false): IosBrowser | null {
   const ipadAsMac = MAC.test(userAgent) && touchPoints > 1;
@@ -100,8 +104,8 @@ export function iosBrowserOf(userAgent: string, touchPoints = 0, brave = false):
   }
   const version = ipadAsMac ? 0 : Number(IOS_VERSION.exec(userAgent)?.[1] ?? 0);
   const otherBrowser = brave || OTHER_IOS_BROWSER.test(userAgent);
-  const safari = !otherBrowser && /\bVersion\/[\d.]+.*\bSafari\//.test(userAgent);
-  const webView = !otherBrowser && !/\bVersion\//.test(userAgent);
+  const webView = !otherBrowser && (IOS_APP_WITH_SAFARI_AGENT.test(userAgent) || !/\bVersion\//.test(userAgent));
+  const safari = !otherBrowser && !webView && /\bVersion\/[\d.]+.*\bSafari\//.test(userAgent);
   return { safari, version, webView };
 }
 
