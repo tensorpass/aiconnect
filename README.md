@@ -10,13 +10,25 @@
 
 **Add an AI chat to your website that answers on each visitor's own ChatGPT, Claude or Gemini plan. Your site pays nothing per answer and holds no provider key.**
 
-[Try it live](https://tensorpass.app) · [Open in StackBlitz](https://stackblitz.com/github/tensorpass/aiconnect/tree/main/examples/web-components?file=index.html) · [Docs](https://tensorpass.app/docs) · [AI Wallet for Chrome](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge) · [AI Wallet for Firefox](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/) · [TensorPass for iPhone and iPad](https://apps.apple.com/app/tensorpass/id6840627315)
+## Start here
 
-## Try it in one minute
+Pick the path that fits you. The first one needs no code.
 
-1. Add AI Wallet to your browser from the [Chrome Web Store](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge) (Chrome, Edge, Brave, Opera) or [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/). On an iPhone or an iPad, install the [TensorPass app](https://apps.apple.com/app/tensorpass/id6840627315) from the App Store, which adds AI Wallet to Safari. On Android, Chrome and the other Chromium browsers offer Use TensorPass, which reaches the [TensorPass app](https://play.google.com/store/apps/details?id=app.tensorpass.aiwallet) from Google Play, and Firefox for Android adds AI Wallet from Firefox Add-ons.
-2. Connect an AI account in the wallet: ChatGPT, Claude, Gemini, Grok, OpenRouter, an API key, or TensorPass's own plan.
-3. Open https://tensorpass.app and ask the chat a question. The answer runs on your account and reads the docs through the site's MCP server.
+| I want to... | Start with |
+| --- | --- |
+| Try AI Connect as a visitor (no code) | Follow Step 1, Step 2 and Step 3 below, then [Try it live](https://tensorpass.app) |
+| Get AI Wallet | [AI Wallet for Chrome](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge) · [AI Wallet for Firefox](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/) · [TensorPass for iPhone and iPad](https://apps.apple.com/app/tensorpass/id6840627315) |
+| Add AI Connect to my website | [Add it to your site](#add-it-to-your-site) |
+| Experiment with the code in my browser | [Open in StackBlitz](https://stackblitz.com/github/tensorpass/aiconnect/tree/main/examples/web-components?file=index.html) |
+| Read the guides and reference | [Docs](https://tensorpass.app/docs) |
+
+### Try it in three steps (no code)
+
+**Step 1:** Add AI Wallet to your browser from the [Chrome Web Store](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge) (Chrome, Edge, Brave, Opera) or [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/). On an iPhone or an iPad, install the [TensorPass app](https://apps.apple.com/app/tensorpass/id6840627315) from the App Store, which adds AI Wallet to Safari. On Android, Chrome and the other Chromium browsers offer Use TensorPass, which reaches the [TensorPass app](https://play.google.com/store/apps/details?id=app.tensorpass.aiwallet) from Google Play, and Firefox for Android adds AI Wallet from Firefox Add-ons.
+
+**Step 2:** Connect an AI account in the wallet: ChatGPT, Claude, Gemini, Grok, OpenRouter, an API key, or TensorPass's own plan.
+
+**Step 3:** Open https://tensorpass.app and ask the chat a question. The answer runs on your account and reads the docs through the site's MCP server.
 
 ## Add it to your site
 
