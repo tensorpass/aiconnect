@@ -8,11 +8,11 @@ import type { ProviderSession, ReadableParts } from './types.ts';
 import type { WalletRefusal } from './walletProvider.ts';
 import type { WebAccountId } from './webAccounts/webAccountStore.ts';
 
-// Why a web sign in did not go through: the visitor cancelled it on the provider's page, it failed, or it
-// was left open longer than a sign in waits.
+// Why a web sign in did not go through: the visitor cancelled it on the provider's page, it failed, it was left open
+// longer than a sign in waits, or the page is shown in a frame that opens no window for it (`framed`).
 export interface WebSignInFailure {
   account: WebAccountId;
-  reason: 'declined' | 'failed' | 'expired';
+  reason: 'declined' | 'failed' | 'expired' | 'framed';
   message: string;
 }
 

@@ -110,7 +110,8 @@ export function openSignInWindow(): Window | null {
   if (webView) {
     return null;
   }
-  const opened = window.open('', WINDOW_NAME, WINDOW_FEATURES);
+  // Firefox throws where a frame's sandbox allows no popup, and the other browsers answer null.
+  const opened = attempt(() => window.open('', WINDOW_NAME, WINDOW_FEATURES)) ?? null;
   if (opened !== window) {
     return opened;
   }

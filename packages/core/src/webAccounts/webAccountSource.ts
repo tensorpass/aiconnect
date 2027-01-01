@@ -240,6 +240,13 @@ export class WebAccountSource {
         return;
       }
       const url = account.authorizeUrl({ redirectUri: pending.redirectUri, state, challenge });
+      // The page itself leaves for the sign in only as a page of its own. Shown in a frame, as an editor's preview is,
+      // it would leave the visitor with the browser's error page, since the providers' pages open in no frame. There
+      // `window.open` answers null where the frame's page is isolated from its windows (Cross-Origin-Opener-Policy).
+      if (!popup && window.top !== window) {
+        this.fail({ account: id, reason: 'framed', message: 'The page is in a frame that opened no sign in window' });
+        return;
+      }
       if (!popup) {
         keepForRedirect(pending);
         location.assign(url);

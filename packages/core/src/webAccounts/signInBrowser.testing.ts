@@ -29,8 +29,11 @@ export interface Browser {
 const GLOBALS = ['window', 'location', 'history', 'localStorage', 'sessionStorage'];
 
 // A page of the site in a browser: one window, its address, its history and its two storages. A popup the
-// page opens shares the window here, as a page of the same origin shares the storage.
-export function installBrowser({ href, popups = true }: { href: string; popups?: boolean }): Browser {
+// page opens shares the window here, as a page of the same origin shares the storage. `framed` puts it in a frame, and
+// `throws` is Firefox in a frame whose sandbox allows no popup.
+export function installBrowser({ href, popups = true, framed = false }: {
+  href: string; popups?: boolean | 'throws'; framed?: boolean;
+}): Browser {
   const target = new EventTarget();
   const browser: Browser = {
     popups: [], assigned: [], replaced: [], closedSelf: 0,
@@ -50,6 +53,9 @@ export function installBrowser({ href, popups = true }: { href: string; popups?:
     },
     // The sign in's window has a name, so the browser hands an open one to the next `window.open`.
     open: () => {
+      if (popups === 'throws') {
+        throw new DOMException('not supported', 'InvalidAccessError');
+      }
       if (!popups) {
         return null;
       }
@@ -63,6 +69,7 @@ export function installBrowser({ href, popups = true }: { href: string; popups?:
     },
     close: () => (browser.closedSelf += 1),
   });
+  Object.assign(window, { top: framed ? new EventTarget() : window });
   Object.defineProperty(window, 'closed', { get: () => browser.closedSelf > 0, configurable: true });
   const history = {
     state: null,

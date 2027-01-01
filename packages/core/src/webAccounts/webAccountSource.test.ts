@@ -91,6 +91,18 @@ test('cancel closes the popup and ends the sign in; an answer after it is ignore
   assert.equal(opener.store.read(), null);
 });
 
+test('a page in a frame that opens no window stays where it is and says why', async () => {
+  for (const popups of [false, 'throws'] as const) {
+    const browser = installBrowser({ href: 'https://site.example/shop', popups, framed: true });
+    const { web } = source();
+    await web.signIn('openrouter');
+    assert.deepEqual(browser.assigned, []);
+    const state = web.state();
+    assert.equal(state.status === 'noWallet' && state.signInFailure?.reason, 'framed');
+    assert.equal(sessionStorage.getItem('aiconnect:sign-in'), null);
+  }
+});
+
 test('a blocked popup signs in through the page itself, which finishes the sign in on its return', async () => {
   const browser = installBrowser({ href: `${ORIGIN}/books`, popups: false });
   const store = new WebAccountStore(mapStorage());

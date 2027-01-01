@@ -6,7 +6,7 @@ A bookshop page with no build step. One script tag from jsDelivr adds `<aiconnec
 
 ## Run it
 
-On StackBlitz, the project installs and starts by itself. AI Wallet works on top level pages, so open the preview in its own tab with the arrow at the top right of the preview, then connect your AI from the chat. Inside the editor's preview, the chat shows the OpenRouter sign in.
+On StackBlitz, the project installs and starts by itself. AI Wallet and the sign in to OpenRouter work on top level pages, so open the preview in its own tab with the arrow at the top right of the preview, then connect your AI from the chat. Inside the editor's preview, the chat shows both and the sign in says to open the page in its own tab.
 
 On your computer:
 

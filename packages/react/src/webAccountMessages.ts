@@ -21,7 +21,8 @@ export interface WebAccountMessages {
   // Under the account that answers: where the sign in lives, and who can read it.
   storedText: string;
   signOut: string;
-  failures: Record<WebSignInFailure['reason'], string>;
+  // `framed` says how to sign in from a page shown inside another one.
+  failures: Record<Exclude<WebSignInFailure['reason'], 'framed'>, string> & { framed?: string };
   // After a sign out that leaves the account's key working, as OpenRouter's does: what is left to do, and
   // the link to the key's page on the account.
   activeKey: { text: string; link: string };
@@ -35,7 +36,9 @@ export interface WebAccountMessages {
 }
 
 // Every word of a language, once the site's words are laid over the built in ones.
-export type WebAccountWords = WebAccountMessages & { connect: ConnectChoiceMessages };
+export type WebAccountWords = WebAccountMessages & {
+  connect: ConnectChoiceMessages; failures: Record<WebSignInFailure['reason'], string>;
+};
 
 // `{count}` stands for the free answers left. `used`, `busy` and `refused` say why the free answers ended, before the
 // invitation to sign in.
@@ -76,6 +79,8 @@ const en: WebAccountWords = {
     declined: 'You cancelled the sign in to {account}.',
     failed: '{account} did not finish the sign in. Try again.',
     expired: 'The sign in to {account} took too long. Try again.',
+    framed: 'You cannot sign in to {account} while this page is shown inside another one. Open this page in its own '
+      + 'tab, then sign in.',
   },
   activeKey: {
     text: 'You signed out of this site. Your {account} key works until you delete it.',
@@ -117,6 +122,8 @@ const fr: WebAccountWords = {
     declined: 'Vous avez annulé la connexion à {account}.',
     failed: '{account} n\'a pas terminé la connexion. Réessayez.',
     expired: 'La connexion à {account} a pris trop de temps. Réessayez.',
+    framed: 'Vous ne pouvez pas vous connecter à {account} tant que cette page est affichée dans une autre. '
+      + 'Ouvrez-la dans son propre onglet, puis connectez-vous.',
   },
   activeKey: {
     text: 'Vous êtes déconnecté de ce site. Votre clé {account} fonctionne jusqu\'à ce que vous la supprimiez.',
@@ -160,6 +167,7 @@ const he: WebAccountWords = {
     declined: 'ביטלתם את ההתחברות ל {account}.',
     failed: '{account} לא השלים את ההתחברות. נסו שוב.',
     expired: 'ההתחברות ל {account} ארכה זמן רב מדי. נסו שוב.',
+    framed: 'אי אפשר להתחבר ל {account} כשהדף הזה מוצג בתוך דף אחר. פתחו את הדף בכרטיסייה משלו ואז התחברו.',
   },
   activeKey: {
     text: 'התנתקתם מהאתר הזה. המפתח שלכם ב {account} פועל עד שתמחקו אותו.',
@@ -201,6 +209,8 @@ const ar: WebAccountWords = {
     declined: 'لقد ألغيت تسجيل الدخول إلى {account}.',
     failed: 'لم يُكمل {account} تسجيل الدخول. أعد المحاولة.',
     expired: 'استغرق تسجيل الدخول إلى {account} وقتًا طويلًا. أعد المحاولة.',
+    framed: 'لا يمكنك تسجيل الدخول إلى {account} ما دامت هذه الصفحة معروضة داخل صفحة أخرى. افتح الصفحة في علامة '
+      + 'تبويب خاصة بها، ثم سجّل الدخول.',
   },
   activeKey: {
     text: 'لقد سجّلت الخروج من هذا الموقع. يظل مفتاحك في {account} يعمل إلى أن تحذفه.',
@@ -241,6 +251,7 @@ const zh: WebAccountWords = {
     declined: '你取消了 {account} 登录。',
     failed: '{account} 未能完成登录。请重试。',
     expired: '{account} 登录耗时过长。请重试。',
+    framed: '此页面显示在另一个页面中时，无法登录 {account}。请在单独的标签页中打开此页面，然后登录。',
   },
   activeKey: {
     text: '你已退出这个网站。你的 {account} 密钥在你删除之前仍然有效。',

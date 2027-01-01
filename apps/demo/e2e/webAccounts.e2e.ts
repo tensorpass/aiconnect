@@ -6,6 +6,8 @@
 
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { expect, test } from '@playwright/test';
 import type { BrowserContext, Locator, Page, Route } from '@playwright/test';
 import { CORS, GATEWAY, SITE_KEY } from './playedGateway.ts';
@@ -299,4 +301,27 @@ test('once a sign in connects the site, the focus goes to the control that took 
   await popup.waitForEvent('close');
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeFocused();
+});
+
+// An editor's preview, as StackBlitz shows the bookshop example: the site stands in a frame of another origin, whose
+// page isolates itself with a Cross-Origin-Opener-Policy. `window.open` then answers null and opens an empty window all
+// the same, and OpenRouter's page opens in no frame.
+test('a sign in from a page in an isolated editor\'s frame keeps the page and says to open it in its own tab', async ({
+  page, context, baseURL,
+}) => {
+  await context.route('https://openrouter.ai/**', (route) => route.fulfill({
+    contentType: 'text/html', headers: { 'x-frame-options': 'SAMEORIGIN' }, body: 'Sign in',
+  }));
+  const editor = createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/html', 'cross-origin-opener-policy': 'same-origin' });
+    response.end(`<iframe src="${baseURL}/?module=inline" width="900" height="700"></iframe>`);
+  });
+  await new Promise<void>((resolve) => { editor.listen(0, '127.0.0.1', resolve); });
+  editor.unref();
+  await page.goto(`http://127.0.0.1:${(editor.address() as AddressInfo).port}/`);
+  const preview = page.frameLocator('iframe');
+  await preview.getByRole('button', { name: 'Continue with OpenRouter' }).click();
+  await expect(preview.getByRole('alert')).toHaveText('You cannot sign in to OpenRouter while this page is shown '
+    + 'inside another one. Open this page in its own tab, then sign in.');
+  await expect(preview.getByRole('textbox', { name: 'Ask a question' })).toBeVisible();
 });
