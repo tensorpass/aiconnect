@@ -68,6 +68,9 @@ wp eval 'foreach ( range( 1, 10 ) as $n ) {
 # A page whose links are a booking button, a contact address, a telephone number, another page and a part of itself.
 wp post create --post_type=page --post_status=publish --post_title='Book a visit' \
   --post_content='<!-- wp:paragraph --><p>The first visit to the bakery is free.</p><!-- /wp:paragraph --><!-- wp:buttons --><div class="wp-block-buttons"><div class="wp-block-button"><a class="wp-block-button__link" href="https://calendly.com/club/first-visit"><strong>Book</strong> your free visit</a></div></div><!-- /wp:buttons --><!-- wp:paragraph --><p>Questions? <a href="tel:+15550100">Call us</a>, <a href="mailto:hello@club.example">write to us</a> or see <a href="/prices/">our prices</a> and <a href="#top">the top</a>.</p><!-- /wp:paragraph -->'
+# A card that links its picture, then its title, to one address, and a banner whose words are its alternative text.
+wp post create --post_type=page --post_status=publish --post_title='Weekend workshops' \
+  --post_content='<!-- wp:image --><figure class="wp-block-image"><a href="/croissants/"><img src="/croissants.jpg" alt="A tray of pastries"/></a></figure><!-- /wp:image --><!-- wp:heading --><h2 class="wp-block-heading"><a href="/croissants/">Croissant workshop</a></h2><!-- /wp:heading --><!-- wp:image --><figure class="wp-block-image"><a href="/vouchers/"><img src="/vouchers.jpg" alt="Buy a gift voucher"/></a></figure><!-- /wp:image -->'
 wp post create --post_type=page --post_status=publish --post_name=ask --post_title='Ask the club' \
   --post_content='[aiconnect_chat variant="inline" heading="Ask the club"]'
 wp post create --post_type=page --post_status=publish --post_name=ask-block --post_title='Ask with the block' \

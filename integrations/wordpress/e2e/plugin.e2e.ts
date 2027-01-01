@@ -358,6 +358,21 @@ test('get_post gives the links of a page with their words, http, https and mailt
   await client.close();
 });
 
+// A card links its picture, then its title, to one address. get_post kept the picture's link, which holds no words, so
+// a page of cards gave the model a list of addresses without a name.
+test('get_post names a link by its words, or by its picture when no link to the address has words', async () => {
+  const client = await mcpClient();
+  const [page] = JSON.parse(toolText(
+    await client.callTool({ name: 'search_posts', arguments: { query: 'weekend workshops' } }),
+  ));
+  const read = JSON.parse(toolText(await client.callTool({ name: 'get_post', arguments: { id: page.id } })));
+  expect(read.links).toEqual([
+    { text: 'Croissant workshop', url: `${SITE}/croissants/` },
+    { text: 'Buy a gift voucher', url: `${SITE}/vouchers/` },
+  ]);
+  await client.close();
+});
+
 // Burmese, Hindi, Bengali, Tamil and Thai write their vowels as combining marks, and the search cut each word at its
 // marks, so a Burmese query of three words, two of them on the page, found nothing.
 test('a search keeps the combining marks of a word, so a Burmese query finds a page with two words', async () => {
