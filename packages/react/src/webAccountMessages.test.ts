@@ -54,3 +54,18 @@ test('a set the site words in part keeps its words and takes the built in words 
     }
   }
 });
+
+test('the free answers\' intro says in each language that they depend on availability', () => {
+  const availability: Record<keyof typeof builtInWebMessages, string> = {
+    en: 'Free answers depend on availability.',
+    fr: 'Les réponses gratuites dépendent de leur disponibilité.',
+    he: 'תשובות החינם תלויות בזמינות.',
+    ar: 'تعتمد الإجابات المجانية على التوفر.',
+    zh: '免费回答视可用情况而定。',
+  };
+  assert.deepEqual(Object.keys(builtInWebMessages), Object.keys(availability));
+  for (const [locale, copy] of Object.entries(builtInWebMessages)) {
+    const words = availability[locale as keyof typeof availability];
+    assert.ok(copy.free.intro.includes(words), `${locale}: ${copy.free.intro}`);
+  }
+});
