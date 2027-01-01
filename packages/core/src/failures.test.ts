@@ -51,3 +51,9 @@ test('an invalid key is told from other bad requests by its code, and a model no
   assert.equal(refusalCodeOf(404, 'model_not_found'), 'model_unavailable');
   assert.equal(refusalCodeOf(404, 'NOT_FOUND'), 'model_unavailable');
 });
+
+test('an older wallet\'s reason that names an object property is not read as a code', () => {
+  assert.equal(failureCodeOf({ status: 429, reason: 'constructor' }), 'account_limit');
+  assert.equal(failureCodeOf({ status: 500, reason: 'toString' }), 'provider_down');
+  assert.equal(failureCodeOf({ status: 403, reason: '__proto__' }), null);
+});
