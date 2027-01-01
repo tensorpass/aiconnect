@@ -29,21 +29,17 @@ export type InlineRun =
 // opening one ends it. The address is read in pieces that each end on a letter or a pair, so the pair is
 // tried as the address's end before its opening parenthesis is.
 //
-// The marks that close a sentence or a clause, in the scripts whose own marks a model writes right after an address:
-// Ethiopic, Arabic and Urdu, Devanagari, and Chinese and Japanese. Read as part of the address, the full stop of
-// `https://shop.example/menu።` sent the visitor to a page the site does not have. Chinese and Japanese go on with no
-// space after the mark, so the first one ends the address wherever it stands; an address that holds one as an escape
-// keeps it. A Latin mark is common inside an address, Amharic's word separator, U+1361, joins words in one, and the
-// titles of the Chinese Wikipedia hold the wide colon, U+FF1A, so those end it only where nothing of the address
-// follows. Two of Amharic's separator are often typed for a full stop.
-const SCRIPT_MARKS = '\u1362\u1363\u1364\u1365\u1366\u1367'
-  + '\u060c\u061b\u061f\u06d4'
-  + '\u0964\u0965'
-  + '\u3001\u3002\uff0c\uff1b\uff01\uff1f';
-const CLOSING_MARKS = `.,;:!?\u1361\uff1a${SCRIPT_MARKS}`;
+// Punctuation outside ASCII ends it too, wherever it stands: Chinese and Japanese write their brackets, quotes and
+// marks with no space around them, and other languages set a closing quote, a dash or an apostrophe right after an
+// address. Read as part of the address, the bracket of `（https://shop.example/menu）` sent the visitor to a page the
+// site does not have. An address that holds such a mark as an escape keeps it. Amharic's word separator, U+1361,
+// joins words in an address, and the titles of the Chinese Wikipedia hold the wide colon, U+FF1A, so those two end it
+// only where nothing of the address follows. Two of Amharic's separator are often typed for a full stop.
+const NO_MARK = String.raw`(?!(?![\x00-\x7f\u1361\uff1a])\p{P})`;
 const ADDRESS_PAIR = String.raw`\([^\s()\]>"'\x60*]*\)`;
-const ADDRESS_RUN = String.raw`[^\s()\]>"'\x60*${SCRIPT_MARKS}]*`;
-const BARE_ADDRESS = String.raw`(?:${ADDRESS_RUN}(?:${ADDRESS_PAIR}|[^\s)\]>"'\x60*${CLOSING_MARKS}]))+`;
+const ADDRESS_RUN = String.raw`(?:${NO_MARK}[^\s()\]>"'\x60*])*`;
+const ADDRESS_END = String.raw`${NO_MARK}[^\s)\]>"'\x60*.,;:!?\u1361\uff1a]`;
+const BARE_ADDRESS = String.raw`(?:${ADDRESS_RUN}(?:${ADDRESS_PAIR}|${ADDRESS_END}))+`;
 // A link's destination is read as the answer guard reads it (MARKDOWN_DESTINATION in core's answerGuard.ts), so
 // the module draws no address the guard did not check: no space and no `>`, its parentheses in pairs, an
 // unpaired opening one kept and an unpaired closing one ending it. `(?=(…))\k<…>` takes the guard's whole
@@ -79,7 +75,7 @@ const EM_WORDS = String.raw`(?=\\.|[^*\s\\]|${STRONG_PAIR})${PLAIN}*`
 const STRONG = new RegExp(String.raw`\*\*(${STRONG_WORDS})\*\*`, 'y');
 const IMAGE_TAIL = new RegExp(linkTail(IMAGE_SOURCE), 'y');
 const LINK_TAIL = new RegExp(linkTail(`(?:${ANGLED_HREF}|${BARE_HREF})`), 'y');
-const ADDRESS = new RegExp(String.raw`\b((?:https?:\/\/|www\.)${BARE_ADDRESS})`, 'iy');
+const ADDRESS = new RegExp(String.raw`\b((?:https?:\/\/|www\.)${BARE_ADDRESS})`, 'iuy');
 const EM = new RegExp(String.raw`\*(${EM_WORDS})\*(?!\*${PLAIN}+\*\*)`, 'y');
 const LABEL_END = /[\]\n]/g;
 const BACKTICK = 0x60;
