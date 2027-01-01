@@ -147,6 +147,24 @@ test('an allow rule matches only when its `when` returns exactly true, so a mist
   assert.deepEqual(decide({ mode: 'ask', rules }), { verdict: 'run', reason: 'rule' });
 });
 
+test('a rule settles only the calls of the tool it names, and leaves any other tool to the mode', () => {
+  for (const tool of ['search_books', 'search_*', /^search_/]) {
+    for (const effect of ['allow', ...HOLDING] as const) {
+      const rules = [{ tool, effect }];
+      assert.deepEqual(decide({ mode: 'ask', rules }), { verdict: 'ask', reason: 'mode' },
+        `${JSON.stringify(effect)} for ${String(tool)} in ask`);
+      assert.deepEqual(decide({ mode: 'trust', rules }), { verdict: 'run', reason: 'mode' },
+        `${JSON.stringify(effect)} for ${String(tool)} in trust`);
+    }
+  }
+  const rules: ApprovalRule[] = [
+    { tool: 'search_books', effect: 'allow' },
+    { tool: 'place_order', effect: 'deny' },
+  ];
+  assert.deepEqual(decide({ mode: 'ask', rules }), { verdict: 'deny', reason: 'rule' },
+    'an allow rule for another tool does not hide the rule of this one');
+});
+
 test('a kind the visitor approved for the conversation runs, after the rules and before the mode', () => {
   assert.deepEqual(decide({ mode: 'ask' }, ORDER, ['place_order']), { verdict: 'run', reason: 'kind' });
   assert.deepEqual(decide({ mode: 'auto' }, ORDER, ['place_order']), { verdict: 'run', reason: 'kind' });
