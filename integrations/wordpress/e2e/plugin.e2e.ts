@@ -368,3 +368,15 @@ test('a search keeps the combining marks of a word, so a Burmese query finds a p
   expect(page.title).toBe('အတန်း မေးခွန်းများ');
   await client.close();
 });
+
+// PHP lowers the Turkish capital "İ" to an "i" and a combining dot, which the database matches with neither letter, so
+// a question that opens with "İstanbul" found nothing on a page about Istanbul, where "istanbul" found the page.
+test('a search reads the Turkish capital İ as i, so İstanbul finds its page and the passage about it', async () => {
+  const client = await mcpClient();
+  for (const query of ['İstanbul adresiniz nerede', 'istanbul adresiniz nerede']) {
+    const [page] = JSON.parse(toolText(await client.callTool({ name: 'search_posts', arguments: { query } })));
+    expect(page.title).toBe('Atölyelerimiz');
+    expect(page.passage).toBe('İstanbul atölyemiz Kadıköy iskelesinin karşısındadır.');
+  }
+  await client.close();
+});

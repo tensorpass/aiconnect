@@ -270,12 +270,23 @@ final class AIConnect_Mcp {
 	private static function query_words( string $query ): array {
 		// A word keeps its combining marks (\p{M}). Burmese, Hindi, Bengali, Tamil and Thai write their vowels as marks,
 		// and Arabic and Hebrew their short vowels, so a split at each mark would cut every word into pieces.
-		$words = preg_split( '/[^\p{L}\p{M}\p{N}]+/u', mb_strtolower( $query ), -1, PREG_SPLIT_NO_EMPTY );
+		$lower = mb_strtolower( self::with_plain_i( $query ) );
+		$words = preg_split( '/[^\p{L}\p{M}\p{N}]+/u', $lower, -1, PREG_SPLIT_NO_EMPTY );
 		$kept  = array_filter(
 			array_unique( false === $words ? array() : $words ),
 			fn( string $word ) => mb_strlen( $word ) >= self::shortest_word( $word )
 		);
 		return array_slice( array_values( $kept ), 0, self::MAX_WORDS );
+	}
+
+	/**
+	 * The text with each Turkish capital "İ" as "i", at the same place. mb_strtolower() and mb_stripos() read "İ" as an
+	 * "i" and a combining dot, which matches neither "İ" nor "i" in the database.
+	 *
+	 * @param string $text A query or a post's text.
+	 */
+	private static function with_plain_i( string $text ): string {
+		return str_replace( 'İ', 'i', $text );
 	}
 
 	/**
@@ -509,8 +520,9 @@ final class AIConnect_Mcp {
 	 * @param array  $words   The query's words.
 	 */
 	private static function passage_start( string $content, array $words ): ?int {
-		$best = null;
-		$most = 0;
+		$content = self::with_plain_i( $content );
+		$best    = null;
+		$most    = 0;
 		foreach ( $words as $word ) {
 			$at = mb_stripos( $content, $word );
 			if ( false === $at ) {

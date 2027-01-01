@@ -68,6 +68,12 @@ wp eval 'foreach ( range( 1, 10 ) as $n ) {
 # A page whose links are a booking button, a contact address, a telephone number, another page and a part of itself.
 wp post create --post_type=page --post_status=publish --post_title='Book a visit' \
   --post_content='<!-- wp:paragraph --><p>The first visit to the bakery is free.</p><!-- /wp:paragraph --><!-- wp:buttons --><div class="wp-block-buttons"><div class="wp-block-button"><a class="wp-block-button__link" href="https://calendly.com/club/first-visit"><strong>Book</strong> your free visit</a></div></div><!-- /wp:buttons --><!-- wp:paragraph --><p>Questions? <a href="tel:+15550100">Call us</a>, <a href="mailto:hello@club.example">write to us</a> or see <a href="/prices/">our prices</a> and <a href="#top">the top</a>.</p><!-- /wp:paragraph -->'
+# A page in Turkish, longer than one part of get_post, whose last sentence opens with the capital İ.
+lessons="$(for n in $(seq 1 200); do
+  printf '<!-- wp:paragraph --><p>Soru %d: her ders saat dokuzda başlar ve öğlen biter.</p><!-- /wp:paragraph -->' "$n"
+done)"
+wp post create --post_type=page --post_status=publish --post_title='Atölyelerimiz' \
+  --post_content="$lessons<!-- wp:paragraph --><p>İstanbul atölyemiz Kadıköy iskelesinin karşısındadır.</p><!-- /wp:paragraph -->"
 wp post create --post_type=page --post_status=publish --post_name=ask --post_title='Ask the club' \
   --post_content='[aiconnect_chat variant="inline" heading="Ask the club"]'
 wp post create --post_type=page --post_status=publish --post_name=ask-block --post_title='Ask with the block' \
