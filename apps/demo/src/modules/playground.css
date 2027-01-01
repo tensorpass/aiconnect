@@ -79,6 +79,8 @@
 
 .shop .shop-main {
   display: grid;
+  /* No wider than the screen, whatever the shelf inside asks for. Safari on a phone zooms a wider page out. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 44px;
   max-width: 1120px;
   margin: 0 auto;

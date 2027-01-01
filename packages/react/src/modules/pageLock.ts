@@ -14,6 +14,13 @@ export interface LockableStyle {
   overscrollBehavior: string;
 }
 
+// The body's inline style the lock sets and gives back. A page wider than the screen is cut at the screen's edge while
+// the module covers it: Safari on an iPhone scrolls a wider page when the keyboard opens, however held, and then takes
+// the taps as far from the finger as the page had moved.
+export interface LockableBody {
+  overflowX: string;
+}
+
 // The window whose scroll the lock holds.
 export interface ScrollingView {
   scrollX: number;
@@ -38,10 +45,12 @@ interface PageHold {
 
 type HoldingDocument = { [PAGE_HOLD]?: PageHold };
 
-// The page a lock holds: the document that keeps the shared hold, its root's inline style and its window.
+// The page a lock holds: the document that keeps the shared hold, the inline styles of its root and its body, and
+// its window.
 export interface LockablePage {
   document: object;
   style: LockableStyle;
+  body: LockableBody;
   view: ScrollingView;
 }
 
@@ -50,8 +59,9 @@ export interface LockablePage {
 // browser makes meanwhile, such as a site's scrollBy or a pan towards a focused field, is put back at
 // once, since hidden overflow leaves those possible. The release gives back the inline values the
 // site had set and the visitor's scroll position.
-function holdPage(style: LockableStyle, view: ScrollingView): () => void {
+function holdPage(style: LockableStyle, body: LockableBody, view: ScrollingView): () => void {
   const previous = { overflow: style.overflow, overscrollBehavior: style.overscrollBehavior };
+  const previousOverflowX = body.overflowX;
   const { scrollX, scrollY } = view;
   // Instant, so a site's smooth scrolling never shows the page sliding back.
   const hold = () => {
@@ -61,20 +71,22 @@ function holdPage(style: LockableStyle, view: ScrollingView): () => void {
   };
   style.overflow = 'hidden';
   style.overscrollBehavior = 'none';
+  body.overflowX = 'clip';
   view.addEventListener('scroll', hold);
   return () => {
     view.removeEventListener('scroll', hold);
     style.overflow = previous.overflow;
     style.overscrollBehavior = previous.overscrollBehavior;
+    body.overflowX = previousOverflowX;
     hold();
   };
 }
 
 // One module's lock on the page. The first lock of the document holds the page, the others count themselves
 // in, and the last release, in whatever order the modules close, gives the page back as the first lock found it.
-export function lockPageScroll({ document, style, view }: LockablePage): () => void {
+export function lockPageScroll({ document, style, body, view }: LockablePage): () => void {
   const owner = document as HoldingDocument;
-  const held = owner[PAGE_HOLD] ?? { holders: 0, release: holdPage(style, view) };
+  const held = owner[PAGE_HOLD] ?? { holders: 0, release: holdPage(style, body, view) };
   owner[PAGE_HOLD] = held;
   held.holders += 1;
   return () => {
@@ -91,7 +103,9 @@ export function useScrollLock(enabled: boolean) {
     if (!enabled) {
       return undefined;
     }
-    return lockPageScroll({ document, style: document.documentElement.style, view: window });
+    return lockPageScroll({
+      document, style: document.documentElement.style, body: document.body.style, view: window,
+    });
   }, [enabled]);
 }
 
@@ -100,10 +114,46 @@ export function useScrollLock(enabled: boolean) {
 export const VIEWPORT_TOP = '--aic-viewport-top';
 export const VIEWPORT_HEIGHT = '--aic-viewport-height';
 
+// The mark forms.css reads to give the question box the room the keyboard leaves on a phone held sideways, 50 to
+// 110 pixels, less than the header and the box take together.
+export const TYPING_SHORT = 'data-typing-short';
+
+// Under this height, in pixels, the header, the question box and a line of the conversation no longer fit. A phone
+// held sideways shows more than this while its keyboard is closed, and an upright one while it is open.
+const SHORT_HEIGHT = 200;
+
+// Whether the visitor writes on a screen the keyboard left too short. A pinch shrinks the visual viewport as well,
+// so the height counts as it would without the zoom.
+export function typingShort(typing: boolean, { height, scale }: Pick<VisualViewport, 'height' | 'scale'>): boolean {
+  return typing && height * scale < SHORT_HEIGHT;
+}
+
+// The least the visual viewport grows by, in pixels, when a keyboard closes. The bar of suggestions over the keyboard
+// and the browser's own bars are shorter.
+const KEYBOARD_GROWTH = 100;
+
+// Whether the visual viewport grew from one height to the next as it does when the keyboard closes.
+export function keyboardClosed(before: number, after: number): boolean {
+  return after - before >= KEYBOARD_GROWTH;
+}
+
+// Moves the page behind by one pixel, which the hold of the page puts back at its scroll event. Once the keyboard
+// closed, Safari on an iPhone can keep taking the taps where the keyboard had moved the page, so the question box and
+// Send miss them until the page scrolls (https://bugs.webkit.org/show_bug.cgi?id=254861). The held page never scrolls
+// by the visitor's hand.
+export function nudgePage(view: Pick<ScrollingView, 'scrollX' | 'scrollY' | 'scrollTo'>): void {
+  const { scrollX, scrollY } = view;
+  view.scrollTo({ left: scrollX, top: scrollY > 0 ? scrollY - 1 : 1, behavior: 'instant' });
+}
+
 type LayerStyle = Pick<CSSStyleDeclaration, 'setProperty' | 'removeProperty'>;
 
-export function fitToViewport(style: LayerStyle, viewport: Pick<VisualViewport, 'offsetTop' | 'height'>): void {
-  style.setProperty(VIEWPORT_TOP, `${viewport.offsetTop}px`);
+// `pageHeight` is the height of the layout viewport. A visual viewport as tall as that has nowhere to move, so the
+// layer sits at the top whatever offset it reports: Safari on iOS 26 can keep the keyboard's offset after the keyboard
+// closed, until the visitor scrolls (https://bugs.webkit.org/show_bug.cgi?id=297779).
+export function fitToViewport(style: LayerStyle, viewport: Pick<VisualViewport, 'offsetTop' | 'height'>,
+  pageHeight: number): void {
+  style.setProperty(VIEWPORT_TOP, `${viewport.height >= pageHeight ? 0 : viewport.offsetTop}px`);
   style.setProperty(VIEWPORT_HEIGHT, `${viewport.height}px`);
 }
 
@@ -113,7 +163,9 @@ export function releaseViewport(style: LayerStyle): void {
 }
 
 // Keeps the layer on the visual viewport while it covers the screen. The keyboard shrinks the visual
-// viewport and the browser may scroll it, so both events place the layer again.
+// viewport and the browser may scroll it, so both events place the layer again. The header comes back with
+// the event of the keyboard closing and not with the box losing the focus, so a tap on Send finds the button
+// where the visitor saw it.
 export function useViewportFit(layerRef: RefObject<HTMLElement | null>, enabled: boolean) {
   useEffect(() => {
     const layer = layerRef.current;
@@ -121,14 +173,30 @@ export function useViewportFit(layerRef: RefObject<HTMLElement | null>, enabled:
     if (!enabled || !layer || !viewport) {
       return undefined;
     }
-    const fit = () => fitToViewport(layer.style, viewport);
+    // The height without a pinch's zoom, so that zooming out never reads as the keyboard closing.
+    const heightNow = () => viewport.height * viewport.scale;
+    let height = heightNow();
+    let frame = 0;
+    const fit = () => {
+      const before = height;
+      height = heightNow();
+      if (keyboardClosed(before, height)) {
+        // In the next frame, once the browser has given the page its full height back.
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => nudgePage(window));
+      }
+      fitToViewport(layer.style, viewport, document.documentElement.clientHeight);
+      layer.toggleAttribute(TYPING_SHORT, typingShort(layer.querySelector('textarea:focus') !== null, viewport));
+    };
     fit();
     viewport.addEventListener('resize', fit);
     viewport.addEventListener('scroll', fit);
     return () => {
+      cancelAnimationFrame(frame);
       viewport.removeEventListener('resize', fit);
       viewport.removeEventListener('scroll', fit);
       releaseViewport(layer.style);
+      layer.removeAttribute(TYPING_SHORT);
     };
   }, [layerRef, enabled]);
 }

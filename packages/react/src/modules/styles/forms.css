@@ -268,8 +268,8 @@
   font-size: 17px;
 }
 
-/* The breakpoint is COVERS_SCREEN of mediaQuery.ts, under which the page behind is held. */
-@media (max-width: 640px) {
+/* The breakpoint is COVERS_SCREEN of mediaQuery.ts, on which the page behind is held. */
+@media (max-width: 640px), (max-width: 960px) and (max-height: 480px) and (pointer: coarse) {
   .aic-panel,
   .aic-popup {
     inset: var(--aic-viewport-top, 0px) 0 auto;
@@ -308,4 +308,42 @@
   .aic-popup .aic-module-foot {
     padding: 0 12px max(10px, env(safe-area-inset-bottom));
   }
+}
+
+/* The visitor writes on a phone held sideways, whose keyboard leaves 50 to 110 pixels (TYPING_SHORT of pageLock.ts).
+   The header and the foot leave until the keyboard closes. The question box gives up its own paddings to stay whole in
+   50 pixels, scrolls the lines that do not fit, and the conversation takes what is left. */
+[data-typing-short]:is(.aic-panel, .aic-popup, .aic-page) {
+  overflow: hidden;
+}
+
+[data-typing-short]:is(.aic-panel, .aic-popup),
+[data-typing-short] .aic-page-column {
+  justify-content: flex-end;
+  padding-block: 0;
+}
+
+[data-typing-short] :is(.aic-head, .aic-module-foot) {
+  display: none;
+}
+
+[data-typing-short] .aic-log.aic-log {
+  padding-block: 0;
+}
+
+[data-typing-short] .aic-composer.aic-composer {
+  max-height: 100%;
+  padding-block: 3px;
+  overflow-y: auto;
+}
+
+[data-typing-short] .aic-composer .aic-field {
+  min-height: 0;
+  padding-block: 0;
+}
+
+/* The 8 pixels are the padding of the composer and the border of the field. */
+[data-typing-short] .aic-field .aic-field-input {
+  max-height: calc(var(--aic-viewport-height) - 8px);
+  overflow-y: auto !important;
 }

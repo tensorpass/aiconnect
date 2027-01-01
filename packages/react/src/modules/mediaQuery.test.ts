@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { COVERS_SCREEN, mediaQueryStore } from './mediaQuery.ts';
 
@@ -25,6 +26,12 @@ test('the panel covers a phone up to 640 pixels and leaves a wider screen usable
   assert.equal(mediaQueryStore(screen(360).matchMedia, COVERS_SCREEN).getSnapshot(), true);
   assert.equal(mediaQueryStore(screen(640).matchMedia, COVERS_SCREEN).getSnapshot(), true);
   assert.equal(mediaQueryStore(screen(820).matchMedia, COVERS_SCREEN).getSnapshot(), false);
+});
+
+// apps/demo/e2e/sidewaysPhone.e2e.ts checks in a browser which screens the condition covers.
+test('forms.css holds the whole screen on the same condition as COVERS_SCREEN', () => {
+  const css = readFileSync(new URL('./styles/forms.css', import.meta.url), 'utf8');
+  assert.ok(css.includes(`@media ${COVERS_SCREEN} {`));
 });
 
 test('a rotation reaches the module, which stops listening once it unsubscribes', () => {

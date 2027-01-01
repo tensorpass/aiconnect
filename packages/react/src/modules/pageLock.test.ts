@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fitToViewport, lockPageScroll, releaseViewport, VIEWPORT_HEIGHT, VIEWPORT_TOP } from './pageLock.ts';
+import {
+  fitToViewport, keyboardClosed, lockPageScroll, nudgePage, releaseViewport, typingShort, VIEWPORT_HEIGHT, VIEWPORT_TOP,
+} from './pageLock.ts';
 
 // A window that scrolls where it is told and calls its scroll listeners, as a browser does after a scroll.
 function view(scrollX: number, scrollY: number) {
@@ -28,9 +30,10 @@ function view(scrollX: number, scrollY: number) {
   return window;
 }
 
-// A page of its own for each test: the document that keeps the shared hold, the root's inline style and the window.
-function page(overflow: string, overscrollBehavior: string, window = view(0, 0)) {
-  return { document: {}, style: { overflow, overscrollBehavior }, view: window };
+// A page of its own for each test: the document that keeps the shared hold, the inline styles of the root and the
+// body, and the window.
+function page(overflow: string, overscrollBehavior: string, window = view(0, 0), overflowX = '') {
+  return { document: {}, style: { overflow, overscrollBehavior }, body: { overflowX }, view: window };
 }
 
 test('the lock holds the page and gives back the values the site had set', () => {
@@ -40,6 +43,19 @@ test('the lock holds the page and gives back the values the site had set', () =>
   release();
   assert.deepEqual(held.style, { overflow: 'clip', overscrollBehavior: 'auto' });
 });
+
+for (const overflowX of ['', 'auto']) {
+  test(`a page wider than the screen is cut at its edge while held, and gets "${overflowX}" back`, () => {
+    const held = page('', '', view(0, 0), overflowX);
+    const first = lockPageScroll(held);
+    const second = lockPageScroll(held);
+    assert.equal(held.body.overflowX, 'clip');
+    first();
+    assert.equal(held.body.overflowX, 'clip');
+    second();
+    assert.equal(held.body.overflowX, overflowX);
+  });
+}
 
 test('the release leaves an inline style the site never set empty', () => {
   const held = page('', '');
@@ -137,9 +153,43 @@ test('the layer follows the visual viewport and lets go of it on release', () =>
       return '';
     },
   };
-  fitToViewport(style, { offsetTop: 0, height: 740 });
-  fitToViewport(style, { offsetTop: 96, height: 412.5 });
+  fitToViewport(style, { offsetTop: 0, height: 740 }, 740);
+  fitToViewport(style, { offsetTop: 96, height: 412.5 }, 740);
   assert.deepEqual(Object.fromEntries(properties), { [VIEWPORT_TOP]: '96px', [VIEWPORT_HEIGHT]: '412.5px' });
+  // The keyboard closed, and the browser still reports the offset it had.
+  fitToViewport(style, { offsetTop: 96, height: 740 }, 740);
+  assert.deepEqual(Object.fromEntries(properties), { [VIEWPORT_TOP]: '0px', [VIEWPORT_HEIGHT]: '740px' });
   releaseViewport(style);
   assert.equal(properties.size, 0);
+});
+
+test('the question box takes the screen only while the visitor writes on what a sideways keyboard leaves', () => {
+  assert.equal(typingShort(true, { height: 110, scale: 1 }), true);
+  assert.equal(typingShort(false, { height: 110, scale: 1 }), false);
+  // A phone held sideways with its keyboard closed, and an upright one with it open.
+  assert.equal(typingShort(true, { height: 292, scale: 1 }), false);
+  assert.equal(typingShort(true, { height: 400, scale: 1 }), false);
+  // An upright phone the visitor zoomed in on four times.
+  assert.equal(typingShort(true, { height: 185, scale: 4 }), false);
+});
+
+test('the viewport grows by a keyboard when it closes, and by less when a bar leaves', () => {
+  assert.equal(keyboardClosed(50, 292), true);
+  assert.equal(keyboardClosed(412, 740), true);
+  assert.equal(keyboardClosed(110, 154), false);
+  assert.equal(keyboardClosed(292, 338), false);
+  assert.equal(keyboardClosed(292, 50), false);
+});
+
+test('a nudge scrolls the held page by one pixel, and the hold puts it back', () => {
+  for (const [top, nudged] of [[0, 1], [640, 639]]) {
+    const held = page('', '', view(0, top));
+    const release = lockPageScroll(held);
+    nudgePage(held.view);
+    assert.equal(held.view.scrollY, nudged);
+    // The scroll event the browser fires for it.
+    held.view.scrollBy(0);
+    assert.equal(held.view.scrollY, top);
+    release();
+  }
 });
