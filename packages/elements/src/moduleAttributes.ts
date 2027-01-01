@@ -1,13 +1,15 @@
 // Reads the attributes every element shares into the props of a module: the instructions, the MCP
-// server and whether its images reach the model, the copy, the language, the guards, the attachments and the
-// TensorPass credit. `tool-images="false"` keeps the tools' images from the model. Lists, maps, the
-// guards, the attachments and the credit's link are written as JSON in their attribute; one that does not
-// parse is reported in the console and left out. `attachments` alone, with no value, takes every kind with
-// the default caps, and `credit` alone draws the credit with its link to TensorPass. The module's
-// heading is `heading`, since `title` would show as the browser's tooltip over the whole element. `approval` takes the
-// mode of tool approval, `ask`, `auto` or `trust`; a policy with rules, whose `when` is a function, goes through the
-// element's `approval` property (ModuleElement.tsx). `visitor` holds the site's ID of the visitor signed in to its
-// accounts, and `visitor=""` says that nobody is.
+// server and whether its images reach the model, the copy, the language, the guards, the attachments
+// and the TensorPass credit. `tool-images="false"` keeps the tools' images from the model. Lists, maps,
+// the guards, the attachments and the credit's link are written as JSON in their attribute; one that
+// does not parse or has a field of the wrong shape is reported in the console and left out, and a
+// guards field the policy does not know is reported and skipped so the fields it knows stay on.
+// `attachments` alone, with no value, takes every kind with the default caps, and `credit` alone draws
+// the credit with its link to TensorPass. The module's heading is `heading`, since `title` would show as
+// the browser's tooltip over the whole element. `approval` takes the mode of tool approval, `ask`, `auto`
+// or `trust`; a policy with rules, whose `when` is a function, goes through the element's `approval`
+// property (ModuleElement.tsx). `visitor` holds the site's ID of the visitor signed in to its accounts,
+// and `visitor=""` says that nobody is.
 
 import type { ApprovalMode, ApprovalSetting, GuardPolicy, ToolSource } from '@tensorpass/aiconnect';
 import type { AttachmentPolicy } from '@tensorpass/aiconnect/attachments';
@@ -80,13 +82,59 @@ const GUARD_FIELDS: { [Field in keyof GuardPolicy]-?: (field: unknown) => boolea
   safeAnswer: isText,
 };
 
+// The words the console uses for each field's shape, named when a known field has the wrong one.
+const GUARD_FIELD_SHAPES: { [Field in keyof GuardPolicy]-?: string } = {
+  maxInputLength: 'a positive integer',
+  maxAttachmentText: 'a positive integer',
+  scope: 'a string',
+  allowedLinkHosts: 'a list of strings',
+  allowedEmails: 'a list of strings',
+  denyPatterns: 'a list of valid patterns',
+  withholdPatterns: 'a list of valid patterns',
+  questionPatterns: 'a list of valid Unicode patterns',
+  visibleTools: 'a list of strings',
+  safeAnswer: 'a string',
+};
+
 const isGuardField = (name: string): name is keyof GuardPolicy => Object.hasOwn(GUARD_FIELDS, name);
 
-// The guards in JSON: an object of the fields of `GuardPolicy`, each of the right shape.
-const isGuardPolicy = (value: unknown): value is GuardPolicy => (
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-  && Object.entries(value).every(([name, field]) => isGuardField(name) && GUARD_FIELDS[name](field))
-);
+// The guards in JSON: an object of the fields of `GuardPolicy`, each of the right shape. A field the
+// policy does not know is skipped with a line in the console, so a shared settings object does not turn
+// the site's guards off. A known field of the wrong shape still drops the whole policy.
+function guardsOf(element: HTMLElement): GuardPolicy | undefined {
+  const raw = element.getAttribute('guards');
+  if (raw === null) {
+    return undefined;
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    // Reported below with the shape the attribute takes.
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    console.error(`<${element.localName}> ignores its guards attribute, which is not valid JSON of the right shape.`);
+    return undefined;
+  }
+  const policy: Record<string, unknown> = {};
+  const skipped: string[] = [];
+  for (const [name, field] of Object.entries(value)) {
+    if (!isGuardField(name)) {
+      skipped.push(name);
+    } else if (!GUARD_FIELDS[name](field)) {
+      console.error(`<${element.localName}> ignores its guards attribute: ${JSON.stringify(name)} is not `
+        + `${GUARD_FIELD_SHAPES[name]}.`);
+      return undefined;
+    } else {
+      policy[name] = field;
+    }
+  }
+  if (skipped.length > 0) {
+    console.error(`<${element.localName}> skips unknown guards ${skipped.length === 1 ? 'field' : 'fields'}: `
+      + `${skipped.map((name) => JSON.stringify(name)).join(', ')}.`);
+  }
+  return policy as GuardPolicy;
+}
 
 const ATTACHMENT_SWITCHES = ['images', 'files', 'voice'];
 const ATTACHMENT_CAPS = ['maxBytes', 'maxFiles'];
@@ -178,7 +226,7 @@ export function moduleProps(element: HTMLElement): Omit<AiModuleProps, 'tools'> 
     placeholder: text('placeholder'),
     suggestions: jsonAttribute(element, 'suggestions', isStringList),
     toolLabels: jsonAttribute(element, 'tool-labels', isStringMap),
-    guards: jsonAttribute(element, 'guards', isGuardPolicy),
+    guards: guardsOf(element),
     attachments: switchAttribute(element, 'attachments', {}, isAttachmentPolicy),
     credit: switchAttribute<ModuleCredit>(element, 'credit', true, isCreditLink),
     approval: approvalOf(element),

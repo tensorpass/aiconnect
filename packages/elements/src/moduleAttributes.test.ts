@@ -1,7 +1,8 @@
-// The element attributes read into module props: the guards attribute keeps a policy of every GuardPolicy
-// field and drops one whose field is unknown or of the wrong shape, tool-images="false" keeps the tools' images
-// from the model, approval takes a mode, with Ask for the attribute alone and for a value it does not know, and
-// locale takes a language the modules speak, with English for any other name.
+// The element attributes read into module props: the guards attribute keeps a policy's known fields, skips
+// an unknown field with its name in the console and drops a policy with a field of the wrong shape,
+// tool-images="false" keeps the tools' images from the model, approval takes a mode, with Ask for the
+// attribute alone and for a value it does not know, and locale takes a language the modules speak, with
+// English for any other name.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -39,9 +40,29 @@ test('the guards attribute drops a policy with a field of the wrong shape and sa
   assert.equal(guardsOf({ maxInputLength: '1000' }), undefined);
   assert.equal(guardsOf({ denyPatterns: ['('] }), undefined);
   assert.equal(guardsOf({ questionPatterns: ['a\\-b'] }), undefined);
-  assert.equal(guardsOf({ scope: 'books', unknownField: true }), undefined);
-  assert.equal(guardsOf({ toString: 'books' }), undefined);
-  assert.equal(error.mock.callCount(), 7);
+  assert.equal(guardsOf({ scope: 'books', denyPatterns: ['('] }), undefined);
+  assert.equal(error.mock.callCount(), 6);
+  assert.deepEqual(error.mock.calls.map((call) => String(call.arguments[0])), [
+    '<aiconnect-chat> ignores its guards attribute: "maxAttachmentText" is not a positive integer.',
+    '<aiconnect-chat> ignores its guards attribute: "maxAttachmentText" is not a positive integer.',
+    '<aiconnect-chat> ignores its guards attribute: "maxInputLength" is not a positive integer.',
+    '<aiconnect-chat> ignores its guards attribute: "denyPatterns" is not a list of valid patterns.',
+    '<aiconnect-chat> ignores its guards attribute: "questionPatterns" is not a list of valid Unicode patterns.',
+    '<aiconnect-chat> ignores its guards attribute: "denyPatterns" is not a list of valid patterns.',
+  ]);
+});
+
+test('the guards attribute keeps its known fields when an unknown field is present, and names the field', (t) => {
+  const error = t.mock.method(console, 'error', () => undefined);
+  assert.deepEqual(
+    guardsOf({ scope: 'books', denyPatterns: ['spent_tokens'], instructions: 'Help riders find parts.' }),
+    { scope: 'books', denyPatterns: ['spent_tokens'] },
+  );
+  assert.equal(error.mock.callCount(), 1);
+  assert.match(String(error.mock.calls[0].arguments[0]), /instructions/);
+  assert.deepEqual(guardsOf({ toString: 'books' }), {});
+  assert.equal(error.mock.callCount(), 2);
+  assert.match(String(error.mock.calls[1].arguments[0]), /toString/);
 });
 
 test('tool-images="false" keeps the tools\' images from the model, and any other value leaves them on', (t) => {
