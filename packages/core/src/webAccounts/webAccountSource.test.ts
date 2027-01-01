@@ -282,6 +282,26 @@ test('a bare callback page reads no refusal outside the site\'s popup, or for a 
   opener.web.cancel();
 });
 
+// A Cross-Origin-Opener-Policy leaves the popup with no opener, as a tab the visitor opened has none (#2364).
+test('a bare return in a popup cut from its opener is a refusal, and of its own sign in only', async () => {
+  const browser = installBrowser({ href: `${ORIGIN}/books` });
+  const opener = source(undefined, undefined, CALLBACK);
+  await opener.web.signIn('openrouter');
+  Object.assign(window, { opener: null });
+  location.href = `${ORIGIN}${CALLBACK}`;
+  // The page's own tab, and a tab the visitor opened, hold no mark.
+  assert.equal(finishSignIn(), 'none');
+  Object.assign(globalThis, { sessionStorage: browser.popups[0].sessionStorage });
+  const waiting = windowMark()!;
+  markWindow({ ...waiting, state: 'later' });
+  assert.equal(finishSignIn(), 'none');
+  markWindow(waiting);
+  assert.equal(finishSignIn(), 'window');
+  assert.equal(browser.closedSelf, 1);
+  const back = await until(opener.changes, 'noWallet');
+  assert.equal(back.status === 'noWallet' && back.signInFailure?.reason, 'declined');
+});
+
 test('OpenRouter\'s bare return to the callback page in the tab that left for it is a refusal', async () => {
   const browser = installBrowser({ href: `${ORIGIN}/books?page=2`, popups: false });
   const store = new WebAccountStore(mapStorage());

@@ -18,7 +18,7 @@ export function mapStorage(): KeyValueStorage {
 }
 
 export interface Browser {
-  popups: { location: { href: string }; closed: boolean; close: () => void }[];
+  popups: { location: { href: string }; sessionStorage: KeyValueStorage; closed: boolean; close: () => void }[];
   assigned: string[];
   replaced: string[];
   closedSelf: number;
@@ -57,7 +57,8 @@ export function installBrowser({ href, popups = true }: { href: string; popups?:
       if (open) {
         return open;
       }
-      const popup = { location: { href: 'about:blank' }, closed: false, close: () => (popup.closed = true) };
+      const popup = { location: { href: 'about:blank' }, sessionStorage: mapStorage(), closed: false,
+        close: () => (popup.closed = true) };
       browser.popups.push(popup);
       return popup;
     },

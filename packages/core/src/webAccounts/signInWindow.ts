@@ -23,6 +23,8 @@ const RESULT_KEY = 'aiconnect:sign-in-result';
 const MESSAGE_TYPE = 'aiconnect:sign-in';
 // The state of the sign in whose popup is open, in localStorage, which the popup shares with its opener.
 const WINDOW_MARK = 'aiconnect:sign-in-window';
+// The state of the sign in a popup was opened for, in the popup's own sessionStorage, which no other tab reads.
+const POPUP_MARK = 'aiconnect:sign-in-popup';
 // How long a sign in waits for its answer before it expires, ten minutes. esbuild leaves a plain number out of the
 // loader, which never reads it, where it kept `10 * 60_000`.
 export const SIGN_IN_WAIT_MS = 600_000;
@@ -166,10 +168,18 @@ export function refusalIn(
   return { state: pending.state, error: 'access_denied' };
 }
 
+// Marks the popup as the one of the sign in `state`, while it is still empty and so of the page's own origin.
+export function markPopup(popup: Window, state: string): void {
+  attempt(() => popup.sessionStorage.setItem(POPUP_MARK, state));
+}
+
 // Whether this page runs in a window a page of its own origin opened, as the sign in's popup does. A tab the visitor
-// opened has no opener, and the opener of another origin cannot be read.
+// opened has no opener, and the opener of another origin cannot be read. A Cross-Origin-Opener-Policy, of the site or
+// of a page on the way, leaves the popup with no opener either, so the popup's own mark tells it from that tab (#2364).
 export function openedBySite(): boolean {
-  return attempt(() => window.opener?.location.origin === location.origin) === true;
+  const marked = attempt(() => sessionStorage.getItem(POPUP_MARK));
+  return Boolean(marked && marked === windowMark()?.state)
+    || attempt(() => window.opener?.location.origin === location.origin) === true;
 }
 
 // Whether `address` is the page at `target`, whatever its query and fragment.

@@ -21,7 +21,7 @@ import type { HttpFetch } from './openAiCompatibleSession.ts';
 import { openRouterAccount, OPENROUTER_DEFAULT_MODEL } from './openRouterAccount.ts';
 import {
   SIGN_IN_WAIT_MS, callbackAddress, cleanAddress, pageAddress, forgetRedirected, keepForRedirect, listenForResult,
-  markWindow, openedBySite, openSignInWindow, redirectedSignIn, returnAnswer, returnToOpener, windowMark,
+  markPopup, markWindow, openedBySite, openSignInWindow, redirectedSignIn, returnAnswer, returnToOpener, windowMark,
 } from './signInWindow.ts';
 import type { PendingSignIn, SignInResult } from './signInWindow.ts';
 import { PLAN_GATEWAY, tensorPassAccount } from './tensorPassAccount.ts';
@@ -246,6 +246,7 @@ export class WebAccountSource {
         return;
       }
       this.watch(pending, popup, signal);
+      markPopup(popup, state);
       popup.location.href = url;
     }).catch((error: Error) => {
       if (!signal.aborted) {

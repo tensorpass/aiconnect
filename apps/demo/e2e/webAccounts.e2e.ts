@@ -203,6 +203,20 @@ async function denyOnOpenRouter(context: BrowserContext) {
   });
 }
 
+// The site's pages with a Cross-Origin-Opener-Policy of their own, which cuts the window from the page that opened it
+// as soon as it leaves for OpenRouter.
+async function isolateSite(context: BrowserContext) {
+  await context.route((url) => url.port === '4615', async (route) => {
+    if (route.request().resourceType() !== 'document') {
+      await route.fallback();
+      return;
+    }
+    const response = await route.fetch();
+    const headers = { ...response.headers(), 'cross-origin-opener-policy': 'same-origin' };
+    await route.fulfill({ response, headers });
+  });
+}
+
 // Signs in to OpenRouter from the module `chat`, whose page the visitor denies, and checks the window closes and the
 // module says so.
 async function deniedIn(page: Page, chat: Locator) {
@@ -286,6 +300,20 @@ test('a popup a provider page cut from its opener still hands the sign in back a
   const { popup } = await signIn(page, 'OpenRouter', ['OpenRouter']);
   await popup.waitForEvent('close');
   await expect(page.getByText('Connected with OpenRouter (openrouter/auto)')).toBeVisible();
+});
+
+// The window comes back with no `window.opener`, as a tab the visitor opened has none (#2364).
+test('an OpenRouter sign in the visitor denies closes its window on a site with a Cross-Origin-Opener-Policy', async ({
+  page, context,
+}) => {
+  await denyOnOpenRouter(context);
+  await isolateSite(context);
+  await page.goto('/');
+  const { dialog, popup } = await signIn(page, 'OpenRouter', ['OpenRouter']);
+  await expect.poll(() => popup.isClosed(), { message: 'the sign in window closes' }).toBe(true);
+  await expect(dialog.getByRole('alert')).toHaveText('You cancelled the sign in to OpenRouter.');
+  await page.goto('/elements.html');
+  await deniedIn(page, page.locator('aiconnect-chat[variant="inline"]'));
 });
 
 // The connection removes the connect button that opened the window, and the demo puts its connection line in
