@@ -956,6 +956,17 @@ Desktop Chrome, Edge, Brave and Opera run the same build from the Chrome Web Sto
 
 Your page builds the conversation and receives the answers. The visitor's provider runs the model on it. Your MCP server receives the arguments of the tool calls. Other sites the visitor approved see nothing of it.
 
+Common troubleshooting for visitors and site owners
+
+Why does my site say "Waiting for the domain" after I created a site key?
+TensorPass checks your domain at most once every 10 minutes after a page loads the client with your site key. Make sure tensorpass-key=tpk_... is published at https://<domain>/.well-known/tensorpass-site.txt (with no extra spaces or HTML formatting) or in a DNS TXT record named _tensorpass.<domain>, then reload a page containing your site key and wait up to 10 minutes.
+Why does every question fail right after I add mcp="/api/mcp"?
+Setting mcp tells the chat to query your MCP server before answering. If your site does not have a live MCP server responding at that path yet (for example, on a static site or during initial setup), remove the mcp attribute until your server is live.
+Why does Safari on iPhone or Mac not connect after I installed AI Wallet?
+Safari only runs extensions on websites you explicitly allow. Click the AI Wallet icon in Safari's toolbar and select Always Allow on Every Website so pages can detect window.aiwallet.
+Why did my question disappear after I signed in on another tab?
+For privacy, a page only sends a waiting question when the sign-in started on that same page. If you signed in on a separate tab or returned from an external sign-in page, re-enter your question once connected.
+
 ### Is AI Connect open source?
 
 The SDK in this repository is open source under the Apache License, Version 2.0. AI Wallet and the TensorPass app are proprietary software of TensorPass, in their own repository.
