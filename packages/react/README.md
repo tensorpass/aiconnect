@@ -17,9 +17,19 @@ import '@tensorpass/aiconnect-react/styles.css';
 
 const client = new AiConnect({ siteKey: 'tpk_...' });
 
-<AiConnectProvider client={client}>
-  <AiChatPanel mcp="/api/mcp" system="You answer questions about this site." credit />
-</AiConnectProvider>
+export default function App() {
+  return (
+    <AiConnectProvider client={client}>
+      <AiChatPanel system="You help readers choose a book." credit />
+    </AiConnectProvider>
+  );
+}
+```
+
+The panel works without an MCP server. To recommend books from your catalog, set `mcp` to your server's address. Use `/api/mcp` only if your site serves it there, as the [Next.js bookshop](https://github.com/tensorpass/aiconnect/tree/main/examples/nextjs) does.
+
+```tsx
+<AiChatPanel mcp="/api/mcp" system="Search the catalog before recommending a book." credit />
 ```
 
 `credit` draws the line "AI can make mistakes." and the TensorPass mark with "Powered by TensorPass" under the question box, in the page's language, and leaves it out inside the TensorPass app's own browser (`client.walletHost` is `'app'`); a page in Chrome on Android that the app answers over the local connection (`'local'`) keeps it. `footer` adds your own line beside it.

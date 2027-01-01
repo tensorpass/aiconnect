@@ -181,28 +181,26 @@ createRoot(document.getElementById('root')!).render(
 );
 ```
 
-Then render a module where it belongs. In this example, the popup's answers use the tools of your MCP server:
+In `src/App.tsx`, render a popup. This example works without an MCP server.
 
 ```tsx
 // src/App.tsx
 import { AiChatPopup } from '@tensorpass/aiconnect-react';
 
-const SYSTEM = 'You recommend books from this site\'s catalog. Always search the catalog before recommending.';
-
 export function App() {
-  return (
-    <>
-      {/* YourSite stands for your site's own components. */}
-      <YourSite />
-      <AiChatPopup system={SYSTEM} mcp="/api/mcp" suggestions={['A calm book for tonight']} />
-    </>
-  );
+  return <AiChatPopup system="You help readers choose a book." suggestions={['A calm book for tonight']} />;
 }
 ```
 
 On a first visit, the visitor clicks the floating button to open the popup. On a site with [free answers](#free-answers-need-the-site-key), a visitor without a wallet or a signed in account can ask right away. When the free answers end or are unavailable, the popup offers to connect the visitor's AI.
 
-For an interface of your own, use `useAiChat`, which holds the conversation and runs the tool loop. Its `answering` flag tells you whether a wallet, a signed in account or a free answer can take the next question. The last free answer can still be streaming when `answering` turns false, so the chat keeps Stop available while `busy` is true:
+To recommend books from your site's catalog, give the popup the address of [your MCP server](#expose-your-sites-tools-over-mcp). If your site serves it at `/api/mcp`, as the [Next.js bookshop](examples/nextjs) does, use this popup in `App` instead.
+
+```tsx
+<AiChatPopup mcp="/api/mcp" system="Search the catalog before recommending a book." />
+```
+
+For an interface of your own, use `useAiChat`, which holds the conversation and runs the tool loop. The hook's `answering` flag tells you whether a wallet, a signed in account or a free answer can take the next question. The last free answer can still be streaming when `answering` turns false, so the chat keeps Stop available while `busy` is true. This example uses the same MCP server at `/api/mcp`.
 
 ```tsx
 // src/Chat.tsx
