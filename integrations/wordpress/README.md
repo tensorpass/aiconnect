@@ -17,6 +17,16 @@ A WordPress plugin that adds the AI Connect chat to a site, as the **AI Connect 
 
 `aiconnect/assets` and `dist` hold build output and are ignored by Git.
 
+## Install the plugin
+
+With `aiconnect.zip`, from the build below or from your developer:
+
+1. In WordPress, open **Plugins**, **Add New Plugin**, **Upload Plugin**, choose the zip, then click **Install Now** and **Activate**.
+2. In **Settings**, **AI Connect**, enter the TensorPass site key of the site. It gives a visitor without AI Wallet 3 free answers in 24 hours and the TensorPass sign in, and lists the site in Explore. A developer who sets the site up for a client enters their Solana or Bitcoin address in **Developer ID**.
+3. Add the **AI Connect Chat** block to a page or a template. In the classic editor or a page builder, paste the shortcode `[aiconnect_chat]`.
+
+The chat reads the published posts, pages and WooCommerce products through the plugin's MCP endpoint, with nothing to set up. On a busy site, limit the rate of requests to that endpoint at the host or the CDN.
+
 ## Check the MCP endpoint if the chat cannot read your site
 
 Inspect the `<aiconnect-chat>` element on the page and copy its `mcp` URL. With pretty permalinks it usually ends in
