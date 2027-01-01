@@ -140,8 +140,11 @@ function numberValue(value: unknown): unknown {
 // Gemini's OpenAPI style schema as JSON Schema: lower case types, `nullable` as a null type, int64 bounds and the
 // values of a number enum as numbers, and no `propertyOrdering`, which other providers refuse. A nullable enum lists
 // null among its values too, since JSON Schema checks `enum` apart from `type` and would refuse the null the type
-// allows.
-function jsonSchemaOf(schema: JsonSchema): JsonSchema {
+// allows. An answer's schema (`closeObjects`) also closes each object that names its fields with
+// `additionalProperties: false`, which Google's schema has no field to write and ChatGPT and Claude refuse an
+// answer's schema without. An object that names no fields, or one the app already gave an `additionalProperties`,
+// keeps the shape it was written with.
+function jsonSchemaOf(schema: JsonSchema, closeObjects = false): JsonSchema {
   const converted: JsonSchema = { ...schema };
   delete converted.propertyOrdering;
   delete converted.nullable;
@@ -162,15 +165,20 @@ function jsonSchemaOf(schema: JsonSchema): JsonSchema {
   }
   if (schema.properties) {
     const properties = Object.entries(schema.properties as Record<string, JsonSchema | null>);
-    converted.properties = Object.fromEntries(properties.map(([name, value]) => [name, jsonSchemaOf(value ?? {})]));
+    converted.properties = Object.fromEntries(
+      properties.map(([name, value]) => [name, jsonSchemaOf(value ?? {}, closeObjects)]),
+    );
+    if (closeObjects && converted.additionalProperties === undefined) {
+      converted.additionalProperties = false;
+    }
   }
   if (schema.items) {
     converted.items = Array.isArray(schema.items)
-      ? schema.items.map((item) => jsonSchemaOf(item as JsonSchema))
-      : jsonSchemaOf(schema.items as JsonSchema);
+      ? schema.items.map((item) => jsonSchemaOf(item as JsonSchema, closeObjects))
+      : jsonSchemaOf(schema.items as JsonSchema, closeObjects);
   }
   if (Array.isArray(schema.anyOf)) {
-    converted.anyOf = (schema.anyOf as JsonSchema[]).map(jsonSchemaOf);
+    converted.anyOf = (schema.anyOf as JsonSchema[]).map((entry) => jsonSchemaOf(entry, closeObjects));
   }
   return converted;
 }
@@ -213,8 +221,8 @@ function checkedSchema(schema: unknown, field: string): JsonSchema {
 }
 
 // The schema at `field` checked and converted, or undefined when the app left it out or sent null.
-function schemaAt(schema: unknown, field: string): JsonSchema | undefined {
-  return isAbsent(schema) ? undefined : jsonSchemaOf(checkedSchema(schema, field));
+function schemaAt(schema: unknown, field: string, closeObjects = false): JsonSchema | undefined {
+  return isAbsent(schema) ? undefined : jsonSchemaOf(checkedSchema(schema, field), closeObjects);
 }
 
 // An image, or a PDF or a text file given inline. A file Gemini fetches by its address is an image.
@@ -462,7 +470,7 @@ function read(raw: Record<string, unknown>, url: URL): WireRequest {
   const body = raw as GenerateBody;
   const generation = body.generationConfig ?? {};
   const { responseJsonSchema, responseSchema } = generation;
-  const schema = responseJsonSchema ?? schemaAt(responseSchema, 'generationConfig.responseSchema');
+  const schema = responseJsonSchema ?? schemaAt(responseSchema, 'generationConfig.responseSchema', true);
   const json = generation.responseMimeType === 'application/json';
   const { tools, toolChoice } = readToolUse(body);
   return {

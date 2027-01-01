@@ -162,6 +162,48 @@ const answerRead = (responseSchema: unknown) => geminiContents.read({
   contents: QUESTION, generationConfig: { responseMimeType: 'application/json', responseSchema },
 }, URL_GENERATE);
 
+// Google's schema has no `additionalProperties` to write, and ChatGPT and Claude refuse an answer's schema whose
+// objects are not closed with `additionalProperties: false`, so the conversion closes each object that names its
+// fields. One that names none stays as it is, and one the app closed or opened itself keeps its own word.
+test('an answer\'s schema closes every object that names its fields, nested, in a list and in an anyOf', () => {
+  const responseSchema = {
+    type: 'OBJECT',
+    properties: {
+      title: { type: 'STRING' },
+      author: { type: 'OBJECT', properties: { name: { type: 'STRING' } } },
+      editions: { type: 'ARRAY', items: { type: 'OBJECT', properties: { year: { type: 'INTEGER' } } } },
+      rating: { anyOf: [{ type: 'OBJECT', properties: { stars: { type: 'INTEGER' } } }, { type: 'STRING' }] },
+      extras: { type: 'OBJECT', additionalProperties: true, properties: { note: { type: 'STRING' } } },
+      anything: { type: 'OBJECT' },
+    },
+    required: ['title'],
+  };
+  assert.deepEqual(answerRead(responseSchema).request.options?.responseFormat, {
+    type: 'json',
+    schema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        author: { type: 'object', properties: { name: { type: 'string' } }, additionalProperties: false },
+        editions: {
+          type: 'array',
+          items: { type: 'object', properties: { year: { type: 'integer' } }, additionalProperties: false },
+        },
+        rating: {
+          anyOf: [
+            { type: 'object', properties: { stars: { type: 'integer' } }, additionalProperties: false },
+            { type: 'string' },
+          ],
+        },
+        extras: { type: 'object', additionalProperties: true, properties: { note: { type: 'string' } } },
+        anything: { type: 'object' },
+      },
+      required: ['title'],
+      additionalProperties: false,
+    },
+  });
+});
+
 for (const value of ['string', '', 7, 0, true, false, []]) {
   test(`a property whose schema is ${JSON.stringify(value)} is refused with a 400 that names it`, () => {
     assert.throws(() => toolRead(withProperty(value)), {
@@ -178,7 +220,8 @@ for (const value of ['string', '', 7, 0, true, false, []]) {
 test('a property whose schema is null is read as one with no constraint, as Google takes it', () => {
   const schema = { type: 'object', properties: { query: { type: 'string' }, a: {} } };
   assert.deepEqual(toolRead(withProperty(null)).request.tools?.[0].inputSchema, schema);
-  assert.deepEqual(answerRead(withProperty(null)).request.options?.responseFormat, { type: 'json', schema });
+  assert.deepEqual(answerRead(withProperty(null)).request.options?.responseFormat,
+    { type: 'json', schema: { ...schema, additionalProperties: false } });
 });
 
 test('a schema that is not an object is refused wherever a schema goes, at the path it holds', () => {
@@ -225,7 +268,7 @@ test('a tuple keeps its items as a list of schemas, and an entry that is not an 
   const sent = tuple({ type: 'STRING' }, { type: 'NUMBER' });
   assert.deepEqual(toolRead(sent).request.tools?.[0].inputSchema, { type: 'object', properties });
   assert.deepEqual(answerRead(sent).request.options?.responseFormat,
-    { type: 'json', schema: { type: 'object', properties } });
+    { type: 'json', schema: { type: 'object', properties, additionalProperties: false } });
   assert.throws(() => toolRead(tuple({ type: 'STRING' }, null)), {
     status: 400,
     message: 'The field tools.functionDeclarations.parameters.properties.a.items.1 of the request is not an object',
