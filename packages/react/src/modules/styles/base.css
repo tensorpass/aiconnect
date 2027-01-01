@@ -172,3 +172,26 @@
     transition: none !important;
   }
 }
+
+/* A phone thumb needs a 44px target. */
+@media (pointer: coarse), (max-width: 640px) {
+  .aic-round {
+    width: 44px;
+    height: 44px;
+  }
+  .aic-text-button {
+    min-height: 44px;
+    padding-inline: 12px;
+  }
+}
+
+
+
+
+
+
+
+
+
+
+

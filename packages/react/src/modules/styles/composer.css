@@ -124,3 +124,18 @@
   border-radius: 2.5px;
   background: currentColor;
 }
+
+/* A phone thumb needs a 44px target. */
+@media (pointer: coarse), (max-width: 640px) {
+  .aic-send {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+
+
+
+
+
+

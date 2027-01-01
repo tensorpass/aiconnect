@@ -148,3 +148,16 @@
     transition: none !important;
   }
 }
+
+/* A phone thumb needs a 44px target. */
+@media (pointer: coarse), (width < 641px) {
+  .aic-launcher {
+    height: 44px;
+  }
+}
+
+
+
+
+
+
