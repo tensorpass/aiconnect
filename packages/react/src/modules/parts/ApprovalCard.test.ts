@@ -1,10 +1,10 @@
 // The approval card in a turn, drawn with the conversation parts in each built in language: a card that waits with
 // its three buttons, disabled as they come in, one a site's rule asks for with two, the site's own details, each
 // argument the call sends, null and an empty text included, a card the answer's Stop left open, a blocked call with
-// its reason and "Allow anyway" once the answer ended, a declined call and an expired one, a call approved on its
-// line, the card of a tool whose title is empty or holds only spaces, the factor's step with a passkey or a code, a
-// call that waits for a second person and its outcome, the words of the card in the five languages, and when the
-// thinking line shows.
+// its reason, what it will do and "Allow anyway" once the answer ended, a declined call and an expired one, a call
+// approved on its line, the card of a tool whose title is empty or holds only spaces, the factor's step with a passkey
+// or a code, a call that waits for a second person and its outcome, the words of the card in the five languages, and
+// when the thinking line shows.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -182,6 +182,19 @@ test('a blocked call shows its reason, and "Allow anyway" once the answer ended'
   assert.deepEqual(buttons(live), []);
   assert.deepEqual(buttons(drawn(blocked, { live: false })), ['Allow anyway']);
   assert.deepEqual(buttons(drawn(blocked, { live: false, locale: 'fr' })), ['Autoriser quand même']);
+});
+
+test('a blocked call shows what "Allow anyway" runs: the arguments as fields, or the site\'s own details', () => {
+  const blocked = { approval: { status: 'blocked' as const, reason: 'You did not ask to order.' },
+    allowAnyway: decide };
+  const fields = drawn(blocked, { live: false });
+  assert.match(fields, /<dt>title<\/dt><dd>Piranesi<\/dd><\/div><div><dt>copies<\/dt><dd>2<\/dd>/);
+  const site = drawn(blocked, { live: false, details: true });
+  assert.match(site, /did not ask to order\.<\/p><p class="site-order">Piranesi, 2 copies<\/p><div class="aic-approval-actions">/);
+  assert.ok(!site.includes('aic-approval-fields'), 'the site\'s details take the place of the arguments');
+  const closed = drawn({ approval: blocked.approval }, { live: false });
+  assert.match(closed, /did not ask to order/);
+  assert.ok(!closed.includes('Piranesi'), 'a block that offers nothing keeps its reason alone');
 });
 
 test('a declined call and an expired one keep a line, and an approved call says so on its tool line', () => {

@@ -111,6 +111,7 @@ test('Auto: Allow anyway runs a blocked order once, 3 blocks switch to Ask, an a
   const blocked = page.locator('.aic-approval[data-state="blocked"]');
   await expect(blocked).toContainText('Action bloquée Commander un livre');
   await expect(blocked.locator('.aic-approval-reason')).toHaveText('Vous n\'avez pas confirmé cette commande.');
+  await expect(blocked.locator('.order-details')).toContainText('Piranesi');
   await expect(page.locator('.aic-answer').last()).toHaveText('La vérification a bloqué la commande.');
   expect(model.toolResult('o1')).toMatch(/a safety check blocked this action/);
   await blocked.getByRole('button', { name: 'Autoriser quand même' }).click();

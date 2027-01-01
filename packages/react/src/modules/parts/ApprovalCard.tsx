@@ -1,8 +1,9 @@
 // The card of a call that needs the visitor, for a chat with `approval`. While the call waits, the card names the
 // action, shows what it will do (the site's own `approvalDetails`, or each argument the call sends as a labelled field)
 // and offers Approve, Decline and, unless a rule of the site asks for this tool, "Always approve in this chat". A call
-// the Auto classifier blocked shows the classifier's reason and "Allow anyway", which runs it once after the answer
-// ended. A declined call, a card left past its delay and a card the answer's Stop left open keep a line that says so.
+// the Auto classifier blocked shows the classifier's reason and, while the visitor may still allow it, what the call
+// will do and "Allow anyway", which runs it once after the answer ended. A declined call, a card left past its delay
+// and a card the answer's Stop left open keep a line that says so.
 // A call a `verify` rule holds back shows the factor's step in place of Approve: a passkey's button, or a field for the
 // code. A call handed to a second person shows whom it waits for, with the visitor's withdrawal, until that person
 // decides, and then the outcome. A card's buttons take a click once they were shown for half a second, and the second
@@ -206,7 +207,10 @@ function CosignCard({ activity, label, details }: CardProps) {
   );
 }
 
-function BlockedCard({ activity, label, live }: CardProps) {
+// The card of a call the Auto classifier blocked. While the visitor may still allow the call, it shows what the call
+// will do, as a card that waits does, since "Allow anyway" runs that exact call. Once the offer is gone, the card keeps
+// the action and the reason alone.
+function BlockedCard({ activity, label, live, details }: CardProps) {
   const { moduleMessages: copy } = useModuleCopy();
   const titleId = useId();
   const { allowAnyway } = activity;
@@ -216,6 +220,7 @@ function BlockedCard({ activity, label, live }: CardProps) {
         {copy.approvalBlocked} <span className="aic-approval-action">{label}</span>
       </p>
       {activity.approval?.reason ? <p className="aic-approval-reason">{activity.approval.reason}</p> : null}
+      {allowAnyway ? details ?? <ArgumentFields args={activity.call.arguments} /> : null}
       {!live && allowAnyway ? (
         <div className="aic-approval-actions">
           <AnswerButton act={allowAnyway}>{copy.allowAnyway}</AnswerButton>

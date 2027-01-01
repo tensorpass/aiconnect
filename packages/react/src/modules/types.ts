@@ -64,8 +64,8 @@ export interface AiModuleProps {
   // the site does not know yet. The conversation, the approvals and the question not sent yet of a visitor who signs
   // out, or whom another one replaces, are forgotten. A site without accounts leaves it out.
   visitor?: SiteVisitor;
-  // What a call that waits for the visitor will do, drawn from the site's own data, such as the book and the price of
-  // an order. The card shows the call's arguments as labelled fields without it.
+  // What a call that waits for the visitor, or that Auto blocked, will do, drawn from the site's own data, such as the
+  // book and the price of an order. The card shows the call's arguments as labelled fields without it.
   approvalDetails?: ApprovalDetails;
   // Draws a turn's tool results the site's way, such as its own result cards, under the answer, once the
   // answer ended.

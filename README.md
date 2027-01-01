@@ -662,7 +662,7 @@ While a module takes the whole screen, Back on an Android phone closes it and le
 | `guards` | Your values for the guards: internal names, allowed hosts, the safe answer. |
 | `toolImages` | On unless `false`: the images your tools return reach a model that reads them. The Web Components take `tool-images="false"`. See [Images in tool results](#images-in-tool-results). |
 | `approval` | Tool approval: `'ask'`, `'auto'`, `'trust'` or a policy with rules, and with the site's `verifyAction` and `requestCosign` for `verify` and `cosign` rules. Off when left out. See [Tool approval](#tool-approval). |
-| `approvalDetails` | What a call that waits for the visitor will do, drawn from your data. Without it, the card shows each argument the call sends as a labelled field, null and an empty text included. |
+| `approvalDetails` | What a call that waits for the visitor, or that Auto blocked, will do, drawn from your data. Without it, the card shows each argument the call sends as a labelled field, null and an empty text included. |
 | `renderToolResults` | Your own cards for a turn's tool results. Its second argument holds every file the visitor added so far. On a Web Component it is a property that returns a DOM node. See [Web Components quickstart](#web-components-quickstart-for-sites-without-react). |
 | `credit` | The line "AI can make mistakes." and the TensorPass mark with "Powered by TensorPass" under the question box, in the page's language, linked to TensorPass with your host as the source. `{ href }` points the link at your own page. Inside the TensorPass app, where the visitor already is, it is left out. |
 | `footer` | Your own line under the question box, such as a privacy note, drawn before the credit. Nothing is drawn without it. |
