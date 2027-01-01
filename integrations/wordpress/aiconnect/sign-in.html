@@ -4,6 +4,10 @@
   its code, and aiconnect-callback.js hands the code to the page that opened the window, then closes it. The
   web server serves this file as it is, without WordPress, its theme or other plugins, at one address that
   carries no query string in every permalink setting.
+  The body holds one line in each language of the connect window for a window that stays open with nothing
+  done: the script did not run, because a security rule blocked it or an upload left it out, or the page was
+  opened with no sign in waiting. When the script runs, the window closes, the script writes its own line in
+  place of the body, or the tab goes back to the page the sign in started from.
 -->
 <html lang="en">
 <head>
@@ -14,5 +18,11 @@
   <title>Signing in</title>
   <script src="assets/aiconnect-callback.js" defer></script>
 </head>
-<body></body>
+<body>
+  <p>If this window stays open, the sign in did not finish. Close it and try again.</p>
+  <p lang="fr">Si cette fenêtre reste ouverte, la connexion n'est pas terminée. Fermez-la et réessayez.</p>
+  <p lang="he" dir="rtl">אם החלון הזה נשאר פתוח, ההתחברות לא הושלמה. סגרו אותו ונסו שוב.</p>
+  <p lang="ar" dir="rtl">إذا بقيت هذه النافذة مفتوحة، فلم يكتمل تسجيل الدخول. أغلقها وأعد المحاولة.</p>
+  <p lang="zh-Hans">如果此窗口一直打开，说明登录未完成。请关闭它并重试。</p>
+</body>
 </html>

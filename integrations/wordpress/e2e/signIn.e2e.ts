@@ -93,6 +93,16 @@ test.describe(`the sign in with ${PERMALINKS} permalinks`, () => {
     await page.screenshot({ path: test.info().outputPath('return-page.png') });
   });
 
+  test('a return page whose script does not load tells the visitor to close it and try again', async ({ page }) => {
+    // A security rule that blocks the script, or an upload that left it out, leaves the page with no script.
+    await page.route('**/assets/aiconnect-callback.js', (route) => route.abort('blockedbyclient'));
+    await page.goto(`${RETURN_PAGE}?code=${CODE}`);
+    await expect(page.getByText('If this window stays open, the sign in did not finish. Close it and try again.'))
+      .toBeVisible();
+    await expect(page.locator('p[lang]')).toHaveCount(4);
+    await page.screenshot({ path: test.info().outputPath('return-page-without-script.png') });
+  });
+
   test('the popup comes back to the return page, closes, and the chat trades the code', async ({ page }) => {
     const chat = await openChat(page);
     await chat.screenshot({ path: test.info().outputPath('card.png') });
