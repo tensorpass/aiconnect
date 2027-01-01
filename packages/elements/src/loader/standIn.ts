@@ -20,7 +20,7 @@ export interface StandIn {
 }
 
 function copyOf(element: HTMLElement): LauncherMessages {
-  const locale = element.getAttribute('locale') ?? 'en';
+  const locale = element.getAttribute('locale') ?? document.documentElement.lang;
   return builtInLauncherMessages[spokenLanguage(locale, builtInLauncherMessages) ?? 'en'];
 }
 

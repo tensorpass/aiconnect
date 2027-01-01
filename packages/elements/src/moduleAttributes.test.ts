@@ -1,7 +1,7 @@
 // The element attributes read into module props: the guards attribute keeps a policy of every GuardPolicy
 // field and drops one whose field is unknown or of the wrong shape, tool-images="false" keeps the tools' images
 // from the model, approval takes a mode, with Ask for the attribute alone and for a value it does not know, and
-// locale takes a language the modules speak, with English for any other name.
+// locale takes a language the modules speak, with English for any other name. Without locale, <html lang> decides.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -12,6 +12,11 @@ function fakeElement(attributes: Record<string, string>): HTMLElement {
     localName: 'aiconnect-chat',
     getAttribute: (name: string) => (name in attributes ? attributes[name] : null),
   } as unknown as HTMLElement;
+}
+
+// The page around the element, whose <html> declares this language.
+function pageIn(lang: string): void {
+  Object.assign(globalThis, { document: { documentElement: { lang } } });
 }
 
 const guardsOf = (policy: unknown) => moduleProps(fakeElement({ guards: JSON.stringify(policy) })).guards;
@@ -97,6 +102,7 @@ test('the renderToolResults property reaches the module, which draws no cards wi
 test('the locale attribute takes a language the modules speak, and English for any other name', (t) => {
   const error = t.mock.method(console, 'error', () => undefined);
   const localeFor = (value?: string) => localeOf(fakeElement(value === undefined ? {} : { locale: value }));
+  pageIn('');
   assert.equal(localeFor(), 'en');
   assert.equal(localeFor('fr'), 'fr');
   assert.equal(error.mock.callCount(), 0);
@@ -122,6 +128,19 @@ test('a regional tag enables the language it belongs to', (t) => {
     assert.equal(localeFor(tag), 'en', tag);
   }
   assert.equal(error.mock.callCount(), 4);
+});
+
+test('without locale, the module speaks the language of the page, and locale wins over it', (t) => {
+  const error = t.mock.method(console, 'error', () => undefined);
+  // The page asked the modules for nothing, so a language they do not speak is English with no console error.
+  const pages = [['ar', 'ar'], ['ar-EG', 'ar'], ['he', 'he'], ['fr-CA', 'fr'], ['de', 'en'], ['', 'en']];
+  for (const [lang, spoken] of pages) {
+    pageIn(lang);
+    assert.equal(localeOf(fakeElement({})), spoken, lang);
+  }
+  pageIn('ar');
+  assert.equal(localeOf(fakeElement({ locale: 'en' })), 'en');
+  assert.equal(error.mock.callCount(), 0);
 });
 
 test('visitor names who is signed in to the site, an empty one says nobody is, and none tells nothing', () => {

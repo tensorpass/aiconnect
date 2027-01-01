@@ -157,7 +157,8 @@ function approvalOf(element: HTMLElement): ApprovalMode | undefined {
 export function localeOf(element: HTMLElement): Locale {
   const locale = element.getAttribute('locale');
   if (locale === null) {
-    return 'en';
+    // The page already declares its language, so a site in Arabic gets the Arabic copy without a second setting.
+    return spokenLanguage(document.documentElement.lang, builtInModuleMessages) ?? 'en';
   }
   const spoken = spokenLanguage(locale, builtInModuleMessages);
   if (spoken) {
