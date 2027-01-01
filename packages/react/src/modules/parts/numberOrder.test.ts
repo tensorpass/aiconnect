@@ -88,6 +88,17 @@ test('a phone number and an amount in Arabic digits are cut out as their forms i
   assertStays(['٥', '٢٠٢٦', '٠١-١٢-٢٠٢٦ ١٠', '١٥ ١٢٨']);
 });
 
+test('Persian and Urdu digits follow the same ordering as Arabic digits', () => {
+  assert.deepEqual(numbersApart(inlineRuns('شماره ۰۵۵۵ ۱۲ ۳۴ ۵۶')), [
+    { kind: 'text', text: 'شماره ' }, { kind: 'text', text: '۰۵۵۵ ۱۲ ۳۴ ۵۶', isolated: 'ltr' },
+    { kind: 'text', text: '' },
+  ]);
+  for (const number of ['۰۵۵۵ ۱۲ ۳۴ ۵۶', '+۲۰ ۱۰ ۱۲۳۴ ۵۶۷۸', '۱۲ ۹۰۰', '۱ ۲۳۴ ۵۶۷']) {
+    assert.deepEqual(isolated(`نمبر ${number} ہے`), [number]);
+  }
+  assertStays(['۵', '۲۰۲۶', '۰۱-۱۲-۲۰۲۶ ۱۰', '۱۵ ۱۲۸']);
+});
+
 test('an amount after a Hebrew word stays in the text, since Hebrew writes 12,900', () => {
   assert.deepEqual(isolated('המחיר 12 900 ₪, טלפון 054 123 4567'), ['054 123 4567']);
   assert.deepEqual(isolated('פלייסטיישן 5 825 ג׳יגה, זמין בגדלים 100 200 300'), []);

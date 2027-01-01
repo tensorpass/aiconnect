@@ -12,13 +12,13 @@ import { firstStrongDirection } from './textDirection.ts';
 
 // What is read of a line: a letter, a line break, or a number with every number that one space, one hyphen or a sign
 // joins to it, so none is judged or cut halfway: the whole of `01-12-2026 10` or of `14:30 100` is neither a phone
-// number nor an amount. A number is written in the digits 0 to 9 or in Arabic digits, which `\d` does not match. A
+// number nor an amount. Arabic and Persian digits are not matched by `\d`. A
 // flag and signs such as U+1F195 count as letters: the browser reads them as Latin ones, and the marks of
 // RIGHT_TO_LEFT_MARK as Arabic or Hebrew ones. Each character can be read in one way only, so a long line is read once.
 const LETTER_OR_NUMBER =
-  /[\p{L}\u{1F110}-\u{1F1FF}\u05BE\u05C0\u05C3\u05C6\u05F3\u05F4\u061B\u061E\u061F\u06D4\n]|(\+?[\d\u0660-\u0669]+(?:[.,:/][\d\u0660-\u0669]+)*(?:[ \u2010\u2011-][\d\u0660-\u0669]+(?:[.,:/][\d\u0660-\u0669]+)*)*)/gu;
-// The Arabic digits, read as the digits 0 to 9 they stand for, so the forms below read a number in either.
-const ARABIC_DIGIT = /[\u0660-\u0669]/g;
+  /[\p{L}\u{1F110}-\u{1F1FF}\u05BE\u05C0\u05C3\u05C6\u05F3\u05F4\u061B\u061E\u061F\u06D4\n]|(\+?[\d\u0660-\u0669\u06F0-\u06F9]+(?:[.,:/][\d\u0660-\u0669\u06F0-\u06F9]+)*(?:[ \u2010\u2011-][\d\u0660-\u0669\u06F0-\u06F9]+(?:[.,:/][\d\u0660-\u0669\u06F0-\u06F9]+)*)*)/gu;
+// Arabic and Persian digits are read as 0 to 9 so the phone and amount patterns work for each script.
+const NON_WESTERN_DIGIT = /[\u0660-\u0669\u06F0-\u06F9]/g;
 // The marks a browser reads as right to left, such as the Arabic question mark: after `WhatsApp؟` a number is in a
 // right to left text again.
 const RIGHT_TO_LEFT_MARK = /[\u05BE\u05C0\u05C3\u05C6\u05F3\u05F4\u061B\u061E\u061F\u06D4]/;
@@ -74,7 +74,10 @@ export function numbersApart(runs: InlineRun[]): InlineRun[] {
     let end = 0;
     for (const { 0: read, 1: number, index } of text.matchAll(LETTER_OR_NUMBER)) {
       const after = index + read.length;
-      const western = (number ?? '').replace(ARABIC_DIGIT, (digit) => String(digit.charCodeAt(0) - 0x0660));
+      const western = (number ?? '').replace(NON_WESTERN_DIGIT, (digit) => {
+        const code = digit.charCodeAt(0);
+        return String(code >= 0x06F0 ? code - 0x06F0 : code - 0x0660);
+      });
       if (!number) {
         letter = read === '\n' ? '' : read;
       } else if (
