@@ -151,6 +151,23 @@ test('a refusal of the gateway ends the free answers with its code until its ret
   assert.ok(free.state()?.session);
 });
 
+test('a visitor can retry on the same page after the free answers gateway was unreachable', async () => {
+  const played: Played = { left: 1, calls: [] };
+  const reach = gateway(played);
+  let offline = true;
+  const free = new FreeAnswers({ gateway: GATEWAY, siteKey: SITE_KEY, onChange: () => undefined,
+    storage: mapStorage(), fetch: (input, init) => offline
+      ? Promise.reject(new TypeError('Failed to fetch')) : reach(input, init) });
+
+  await assert.rejects(free.state()!.session!.chat(question), { code: 'provider_unreachable' });
+  offline = false;
+  const retry = free.state();
+  assert.ok(retry?.session);
+  const answer = await retry.session.chat(question);
+  assert.equal(answer.message.content, 'Try Piranesi.');
+  assert.deepEqual(free.state(), { left: 0, ended: 'free_used' });
+});
+
 test('a pass the gateway no longer takes is replaced once', async () => {
   const played: Played = { left: 3, calls: [] };
   const { free } = freeAnswers(played);
