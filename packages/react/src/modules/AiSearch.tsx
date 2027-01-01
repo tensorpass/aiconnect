@@ -56,7 +56,7 @@ function SearchResult(view: TurnView & { chat: ModuleChat }) {
         <ModuleTurnBody turn={turn} view={view} live={chat.busy} regionBusy={regionBusy} stopped={Boolean(turn.stopped)}
           linkAllowed={chat.linkAllowed} attachments={turn.attachments ?? []} names={chat.names} />
       ) : <ConnectStep pending compact />}
-      {offersPlans ? <PlanOffer onActive={chat.retry} /> : null}
+      {offersPlans ? <PlanOffer onActive={chat.retry} weekUsed={chat.refusal === 'free_week_used'} /> : null}
       {turn && invites ? <FreeInvitation answered={Boolean(turn.answer)} /> : null}
       {chat.error && !offersPlans && !invites ? (
         <AnswerError error={chat.error} spent={usedUp(chat.refusal)} onRetry={chat.retry} />
