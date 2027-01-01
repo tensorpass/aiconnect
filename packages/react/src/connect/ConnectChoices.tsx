@@ -41,7 +41,9 @@ function Choice({ option, tagged, link, primary, onPick }: ChoiceProps) {
   const tracking = useActionAttribute(tagged ? 'install' : 'connect');
   const copy = webMessages.connect;
   const { name, line } = wordsOf(option, copy, client.walletHost !== null && client.walletHost !== 'extension');
-  const tag = client.walletRoute.kind === 'install' ? copy.byExtension : copy.byApp;
+  const isInstall = client.walletRoute.kind === 'install';
+  const tag = isInstall ? copy.byExtension : copy.byApp;
+  const tagHint = isInstall ? copy.byExtensionHint : copy.byAppHint;
   const row = {
     className: 'aic-choice', 'data-primary': primary || undefined, 'data-provider': option.id,
     onClick: () => onPick(option), ...tracking,
@@ -53,7 +55,7 @@ function Choice({ option, tagged, link, primary, onPick }: ChoiceProps) {
         {name}
         {line ? <small>{line}</small> : null}
       </span>
-      {tagged ? <span className="aic-choice-tag">{tag}</span> : null}
+      {tagged ? <span className="aic-choice-tag" title={tagHint}>{tag}</span> : null}
     </>
   );
   return (

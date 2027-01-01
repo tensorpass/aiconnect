@@ -64,6 +64,16 @@ test('the Arabic line after installing the extension calls it the extension', ()
   assert.ok(!line.includes('AI Wallet'), line);
 });
 
+test('every language explains the extension and app badges for the connect choices', () => {
+  for (const [locale, copy] of Object.entries(builtInConnectMessages)) {
+    assert.ok(copy.byExtensionHint.length > 0, `${locale}: byExtensionHint`);
+    assert.ok(copy.byAppHint.length > 0, `${locale}: byAppHint`);
+    assert.notEqual(copy.byExtensionHint, copy.byExtension, `${locale}: byExtensionHint`);
+    assert.notEqual(copy.byAppHint, copy.byApp, `${locale}: byAppHint`);
+  }
+  assert.equal(builtInConnectMessages.en.byExtensionHint, 'Requires browser extension');
+});
+
 test('the install step names the visitor\'s browser, or says their browser for one the wallet does not name', () => {
   assert.equal(
     installText(builtInMessages.en, 'chrome'),

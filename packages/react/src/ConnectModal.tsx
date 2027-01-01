@@ -60,8 +60,19 @@ function WalletStep() {
         </Step>
       );
     }
-    default:
-      return <ConnectChoices><p className="aic-hint">{webMessages.connect.text}</p></ConnectChoices>;
+    default: {
+      const tagHint = state.status === 'noWallet'
+        ? (client.walletRoute.kind === 'install'
+          ? webMessages.connect.byExtensionHint
+          : webMessages.connect.byAppHint)
+        : null;
+      return (
+        <ConnectChoices>
+          <p className="aic-hint">{webMessages.connect.text}</p>
+          {tagHint ? <p className="aic-choice-note">{tagHint}</p> : null}
+        </ConnectChoices>
+      );
+    }
   }
 }
 

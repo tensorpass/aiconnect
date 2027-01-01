@@ -12,9 +12,12 @@ export interface ConnectChoiceMessages {
   // The row of the wallet the page has, when it runs in the TensorPass app, and the line under that row.
   withApp: string;
   walletLine: string;
-  // The tag of a row that goes through the AI Wallet extension on a computer, or the TensorPass app on a phone.
+  // The tag of a row that goes through the AI Wallet extension on a computer, or the TensorPass app on a phone,
+  // and its tooltip or muted explanation.
   byExtension: string;
+  byExtensionHint: string;
   byApp: string;
+  byAppHint: string;
   more: string;
   // Under the rows, once the visitor followed one to the extension's page.
   afterInstall: string;
@@ -29,7 +32,9 @@ const en: ConnectChoiceMessages = {
   withApp: 'Continue with the TensorPass app',
   walletLine: 'The accounts you added there',
   byExtension: 'Extension',
+  byExtensionHint: 'Requires browser extension',
   byApp: 'App',
+  byAppHint: 'Requires the TensorPass app',
   more: 'More providers',
   afterInstall: 'After you add the extension, reload this page.',
   reload: 'Reload the page',
@@ -43,7 +48,9 @@ const fr: ConnectChoiceMessages = {
   withApp: 'Continuer avec l\'app TensorPass',
   walletLine: 'Les comptes que vous y avez ajoutés',
   byExtension: 'Extension',
+  byExtensionHint: 'Nécessite l\'extension du navigateur',
   byApp: 'App',
+  byAppHint: 'Nécessite l\'app TensorPass',
   more: 'Autres fournisseurs',
   afterInstall: 'Après l\'ajout de l\'extension, rechargez cette page.',
   reload: 'Recharger la page',
@@ -57,7 +64,9 @@ const he: ConnectChoiceMessages = {
   withApp: 'המשך עם אפליקציית TensorPass',
   walletLine: 'החשבונות שהוספתם שם',
   byExtension: 'תוסף',
+  byExtensionHint: 'דורש תוסף לדפדפן',
   byApp: 'אפליקציה',
+  byAppHint: 'דורש את אפליקציית TensorPass',
   more: 'ספקים נוספים',
   afterInstall: 'אחרי הוספת התוסף, טענו את הדף מחדש.',
   reload: 'טעינת הדף מחדש',
@@ -71,7 +80,9 @@ const ar: ConnectChoiceMessages = {
   withApp: 'المتابعة باستخدام تطبيق TensorPass',
   walletLine: 'الحسابات التي أضفتها هناك',
   byExtension: 'إضافة',
+  byExtensionHint: 'يتطلب إضافة للمتصفح',
   byApp: 'تطبيق',
+  byAppHint: 'يتطلب تطبيق TensorPass',
   more: 'مزوّدون آخرون',
   afterInstall: 'بعد تثبيت الإضافة، أعد تحميل هذه الصفحة.',
   reload: 'إعادة تحميل الصفحة',
@@ -85,7 +96,9 @@ const zh: ConnectChoiceMessages = {
   withApp: '使用 TensorPass 应用继续',
   walletLine: '你在其中添加的账户',
   byExtension: '扩展',
+  byExtensionHint: '需要浏览器扩展',
   byApp: '应用',
+  byAppHint: '需要 TensorPass 应用',
   more: '更多提供商',
   afterInstall: '添加扩展后，请重新加载此页面。',
   reload: '重新加载页面',

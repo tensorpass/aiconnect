@@ -40,21 +40,43 @@
   text-align: start;
   text-decoration: none;
   cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
 }
 
 .aic-choice:hover {
   border-color: var(--aic-ink);
+  background: var(--aic-ground);
+  box-shadow: 0 4px 12px -4px rgba(11, 13, 18, 0.16);
+  transform: translateY(-1px);
+}
+
+.aic-choice:active {
+  box-shadow: none;
+  transform: translateY(0);
 }
 
 .aic-choice:focus-visible {
   outline: 2px solid var(--aic-focus);
-  outline-offset: 3px;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--aic-halo);
 }
 
 .aic-choice[data-primary] {
   border-color: var(--aic-accent);
   background: var(--aic-accent);
   color: var(--aic-accent-ink);
+}
+
+.aic-choice[data-primary]:hover {
+  background: var(--aic-accent);
+  opacity: 0.92;
+}
+
+.aic-choice-note {
+  margin: -6px 0 0;
+  color: var(--aic-muted);
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .aic-choice-mark {
@@ -100,6 +122,43 @@
 
 .aic-choice-more {
   justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  color: var(--aic-muted);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: color 140ms ease;
+}
+
+.aic-choice-more::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-inline-end: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-1px) rotate(45deg);
+  transition: transform 140ms ease;
+}
+
+.aic-choice-more[aria-expanded='true']::after {
+  transform: translateY(2px) rotate(225deg);
+}
+
+.aic-choice-more:hover {
+  color: var(--aic-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--aic-border);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 4px;
+}
+
+.aic-choice-more:focus-visible {
+  outline: 2px solid var(--aic-focus);
+  outline-offset: 2px;
 }
 
 .aic-choice-after {
@@ -115,4 +174,12 @@
 
 .aic-choice-after p {
   margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aic-choice,
+  .aic-choice-more,
+  .aic-choice-more::after {
+    transition: none;
+  }
 }
