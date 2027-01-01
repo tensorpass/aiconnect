@@ -309,3 +309,13 @@
     padding: 0 12px max(10px, env(safe-area-inset-bottom));
   }
 }
+
+
+/* A fixed box repeats on every printed sheet, over the page's own text. */
+@media print {
+  .aic-page,
+  .aic-panel,
+  .aic-popup {
+    display: none;
+  }
+}
