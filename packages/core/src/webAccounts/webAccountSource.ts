@@ -65,7 +65,7 @@ interface Attempt {
 export interface WebAccountSourceDeps {
   options: WebAccountOptions;
   // Called whenever the state the source answers changes.
-  onChange: (refusedSignIn?: string) => void;
+  onChange: () => void;
   store?: WebAccountStore;
   fetch?: HttpFetch;
 }
@@ -123,7 +123,7 @@ export class WebAccountSource {
   // The key the last sign out left working, until the next sign in.
   private activeKey: ActiveWebKey | undefined;
   private attempt: Attempt | null = null;
-  private readonly onChange: WebAccountSourceDeps['onChange'];
+  private readonly onChange: () => void;
   private readonly store: WebAccountStore;
   private readonly signInCallback?: string;
   // TensorPass's free answers, on a site that set its site key and did not turn them off.
@@ -272,9 +272,11 @@ export class WebAccountSource {
   planAccess(): PlanAccess | null {
     const held = this.store.read();
     const account = held ? this.accounts.get(held.account) : undefined;
-    return account?.plan
-      ? account.plan(heldBy(this.store, this.store.signInId(), account.name), (refused) => this.signedOut(refused))
-      : null;
+    if (!account?.plan) {
+      return null;
+    }
+    const id = this.store.signInId();
+    return account.plan(heldBy(this.store, id, account.name), (refused) => this.signedOut(refused, id));
   }
 
   // Ends a sign in in progress too, so an exchange that finishes later saves no credential. An account whose
@@ -378,8 +380,10 @@ export class WebAccountSource {
 
   // The credential stopped opening its account: the visitor signs in again. A credential another tab
   // stored meanwhile stays.
-  private signedOut(refused: WebCredential): void {
-    this.onChange(this.store.forgetRefused(refused));
+  private signedOut(refused: WebCredential, signInId: string | null): void {
+    if (this.store.forgetRefused(refused, signInId)) {
+      this.onChange();
+    }
   }
 
   private begin(popup: Window | null): AbortSignal {
@@ -429,7 +433,8 @@ export class WebAccountSource {
     if (made?.signInId === signInId) {
       return made.session;
     }
-    const session = account.session(heldBy(this.store, signInId, account.name), (refused) => this.signedOut(refused));
+    const session = account.session(heldBy(this.store, signInId, account.name),
+      (refused) => this.signedOut(refused, signInId));
     this.sessions.set(account.id, { signInId, session });
     return session;
   }

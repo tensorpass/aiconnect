@@ -11,7 +11,7 @@
 
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import {
-  appendAnswer, failureCodeOf, GuardStop, isToolError, runConversation, takesToolImages, toolResultsForModel,
+  appendAnswer, failureCodeOf, GuardStop, runConversation, takesToolImages, toolResultsForModel,
 } from '@tensorpass/aiconnect';
 import type {
   AiConnect, ApprovalMemory, ApprovalSetting, ChatGuard, ChatMessage, ConnectionState, ContentPart,
@@ -19,9 +19,10 @@ import type {
 } from '@tensorpass/aiconnect';
 import { partsForModel, UNKNOWN_READS } from '@tensorpass/aiconnect/attachments';
 import { runApproval, withActivity } from './chatApproval.ts';
+import { approvedOutcome, signOutText } from './failures/signInEnded.ts';
 import { withInterruptedResults } from './interruptedCalls.ts';
 import { failureText } from './messages.ts';
-import type { FailureMessages, ModuleMessages } from './messages.ts';
+import type { FailureMessages, Locale, ModuleMessages } from './messages.ts';
 import { recordedGuard, recordedSession, RunRecord } from './runRecord.ts';
 import { withSettledCosigns } from './settledCosigns.ts';
 import { withinRequestBudget } from './transcriptBudget.ts';
@@ -45,7 +46,7 @@ export interface RunningAnswer {
   controller: AbortController;
   ended: Promise<void>;
   asKept?: (turn: ChatTurn) => ChatTurn;
-  refusal?: (signInId: string) => AnswerFailure | null;
+  signOut?: (id: string, wallet: boolean) => void;
 }
 
 interface TurnWrites {
@@ -227,7 +228,7 @@ export interface SendContext {
   setFailure: Dispatch<SetStateAction<AnswerFailure | null>>;
   setBusy: Dispatch<SetStateAction<boolean>>;
   copy: ModuleMessages;
-  failures: { client: AiConnect; messages: FailureMessages };
+  failures: { client: AiConnect; messages: FailureMessages; locale: Locale };
   // The id of the conversation the chat keeps (useKeptConversation.ts), absent for a chat that keeps none.
   conversationId?: string;
 }
@@ -242,26 +243,27 @@ function answerFailure(reason: unknown, { connection, failures }: SendContext): 
   };
 }
 
-// A provider can end the sign in before the request throws. The chat drops the turn then, so carry only
-// the failure and the outcome of visible, approved calls across that reset. A tool error leaves room for
-// an action that went through on the site before the error.
-function signInRefusal(context: SendContext, signInId: string): AnswerFailure | null {
-  if (context.connection.signInId !== signInId) {
-    return null;
-  }
-  const failure = answerFailure({ code: 'account_signed_out' }, context);
-  let outcome;
-  for (const { visible, approval, result } of context.turns.current.at(-1)?.tools ?? []) {
-    if (visible === false || approval?.status !== 'approved') {
-      continue;
+// The sign out clears the turn before the provider's refusal reaches the run. Keep only a possible
+// explanation until that request settles. A stop, another reset, another run or a new sign in cancels it.
+function signOutNotice(context: SendContext, answer: RunningAnswer) {
+  const { connection, restarts, running, failures, turns, approval } = context;
+  let notice: AnswerFailure | undefined;
+  const started = restarts.current;
+  answer.signOut = (id, wallet) => {
+    if (answer.controller.signal.aborted || id !== connection.signInId) {
+      return;
     }
-    if (result === null || isToolError(result)) {
-      outcome = context.copy.checkApproved;
-      break;
+    const outcome = approvedOutcome(turns.current.at(-1), approval?.memory.approvedKinds);
+    const failure = answerFailure({ code: 'account_signed_out' }, context);
+    const text = signOutText(failures.locale, failure.text, wallet ? connection.providerName : undefined, outcome);
+    notice = { ...failure, text };
+  };
+  return (reason: unknown) => {
+    if (notice && answer.signOut && running.current === answer && restarts.current === started + 1
+      && failureCodeOf(reason) === 'account_signed_out') {
+      context.setFailure(notice);
     }
-    outcome = context.copy.approvedDone;
-  }
-  return outcome ? { ...failure, text: failure.text + ' ' + outcome } : failure;
+  };
 }
 
 // The visitor's message: the text, then the attachments as the account that answers reads them.
@@ -417,11 +419,12 @@ async function runAnswer(context: SendContext, answer: RunningAnswer, opening: T
   const run: QuestionRun = { session: connection.session, shownCalls, toolImages: false, tools, guard, signal, writes,
     turn, record, approval, ...(conversationId && { conversationId }) };
   answer.asKept = (shown) => keptTurn(shown, run);
-  answer.refusal = (id) => signal.aborted ? null : signInRefusal(context, id);
+  const explainSignOut = signOutNotice(context, answer);
   try {
     await work(run);
   } catch (reason) {
     showEnd(reason, run, context);
+    explainSignOut(reason);
   }
 }
 

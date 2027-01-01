@@ -173,7 +173,7 @@ type ChatState = ReturnType<typeof useChatState>;
 // moment, unless an answer runs or the chat left the page.
 function useRunContext(options: UseAiChatOptions, chat: ChatState, left: RefObject<boolean>,
   { keep, conversationId }: { keep: () => void; conversationId: () => string | undefined }) {
-  const { client, moduleMessages, failureMessages } = useAiConnect();
+  const { client, moduleMessages, failureMessages, locale = 'en' } = useAiConnect();
   const { tools, guards, foreignAddresses, toolImages = true, approval } = options;
   const { transcriptRef, turnStartsRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef } = chat;
   const { setGuard, setTurns, setFailure, setBusy, latestTurnsRef, cancelledFailureRef } = chat;
@@ -196,9 +196,9 @@ function useRunContext(options: UseAiChatOptions, chat: ChatState, left: RefObje
     return { connection, toolImages, guard: activeGuardRef.current, tools, approval: chatApproval,
       transcript: transcriptRef, turns: latestTurnsRef, turnStarts: turnStartsRef, keep, restarts: restartsRef,
       running: runningRef, cancelledFailure: cancelledFailureRef, setTurns, setFailure, setBusy, copy: moduleMessages,
-      failures: { client, messages: failureMessages }, ...(conversation && { conversationId: conversation }) };
-  }, [client, tools, guards, foreignAddresses, toolImages, approval, moduleMessages, failureMessages, left, keep,
-    conversationId, transcriptRef, latestTurnsRef, turnStartsRef, restartsRef, runningRef, cancelledFailureRef,
+      failures: { client, messages: failureMessages, locale }, ...(conversation && { conversationId: conversation }) };
+  }, [client, tools, guards, foreignAddresses, toolImages, approval, moduleMessages, failureMessages, locale, left,
+    keep, conversationId, transcriptRef, latestTurnsRef, turnStartsRef, restartsRef, runningRef, cancelledFailureRef,
     activeGuardRef, approvalMemoryRef, setGuard, setTurns, setFailure, setBusy]);
 }
 
@@ -309,20 +309,23 @@ function useSignInEnd(end: () => void, chat?: ChatState): void {
   const { runningRef, latestTurnsRef, setFailure } = chat ?? {};
   const previous = useRef<ConnectionState>(client.state);
   useLayoutEffect(() => {
-    const follow = (next: ConnectionState, refusedSignIn?: string) => {
+    const follow = (next: ConnectionState) => {
       const before = previous.current;
-      // A refusal ends the old sign in even while a second sign in is open.
-      const refused = refusedSignIn && before.status === 'connected' && before.signInId === refusedSignIn;
-      if (next.status !== 'signingIn' || refused) {
+      if (next.status !== 'signingIn') {
         previous.current = next;
       }
-      if (refused || signInEnded(before, next)) {
-        const failure = refused && next.status !== 'connected' && runningRef?.current?.refusal?.(refusedSignIn);
-        end();
-        if (failure) {
-          setFailure?.(failure);
+      if (signInEnded(before, next)) {
+        if (before.status === 'connected' && before.signInId) {
+          const wallet = next.status === 'connected' && !next.account && before.otherSource === 'wallet';
+          if (wallet || next.status !== 'connected') {
+            runningRef?.current?.signOut?.(before.signInId, wallet);
+          }
         }
+        end();
       } else if (next.status === 'connected' && before.status !== 'connected' && !latestTurnsRef?.current.length) {
+        if (runningRef?.current) {
+          runningRef.current.signOut = undefined;
+        }
         setFailure?.(null);
       }
     };

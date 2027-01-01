@@ -34,44 +34,74 @@ test('a search refused at the first question explains how to sign in without off
   await expect(page.getByRole('button', { name: 'Continue with OpenRouter' })).toBeVisible();
 });
 
-for (const [status, title] of [[200, 'Piranesi'], [503, 'Piranesi'], [401, 'Piranesi'], [401, 'Missing']] as const) {
-  test(`an approved order for ${title} has an explanation after the provider answers ${status}`, async ({
+async function withWallet(page: Page) {
+  await page.addInitScript(() => {
+    localStorage.setItem('aiconnect:answers-with', 'web');
+    const link = { connected: true, providerName: 'Book Wallet', model: 'm' };
+    Object.assign(window, { aiwallet: {
+      isAIWallet: true, host: 'extension', onLink: () => () => undefined,
+      request: async (method: string) => method === 'status' ? link : {},
+    } });
+  });
+}
+
+for (const [status, title, second, wallet] of [
+  [200, 'Piranesi'], [503, 'Piranesi'], [401, 'Piranesi'], [401, 'Missing'],
+  [401, 'Piranesi', 'Missing'], [401, 'Missing', 'Piranesi'],
+  [401, 'Piranesi', undefined, true],
+] as const) {
+  const titles = second ? [title, second] : [title];
+  const fallback = wallet ? ' with a connected wallet' : '';
+  test(`ordering ${titles.join(' and ')} has an explanation after HTTP ${status}${fallback}`, async ({
     page, context,
   }) => {
+    if (wallet) {
+      await withWallet(page);
+    }
     const followUps: unknown[] = [];
     await context.route('https://openrouter.ai/api/v1/chat/completions', (route) => {
       if (route.request().method() === 'OPTIONS') {
         return route.fulfill({ status: 204, headers: CORS });
       }
       const { messages } = route.request().postDataJSON() as PlayedRequest;
-      const result = messages.find((message) => message.role === 'tool' && message.tool_call_id === 'o1');
-      if (!result) {
-        const call = { id: 'o1', name: 'place_order', arguments: { title } };
+      const results = messages.filter((message) => message.role === 'tool');
+      const last = results.at(-1);
+      if (last) {
+        followUps.push(last.content);
+      }
+      if (results.length < titles.length) {
+        const call = { id: 'o' + results.length, name: 'place_order', arguments: { title: titles[results.length] } };
         return route.fulfill({ headers, body: streamedCalls({ calls: [call] }) });
       }
-      followUps.push(result.content);
       return status === 200 ? route.fulfill({ headers, body: streamed('Your order is placed.') })
         : route.fulfill({ status, headers: CORS, json: { error: { message: 'Fixture provider refusal' } } });
     });
 
     await page.goto('/?module=inline&approval=ask&siteKey=');
     const question = page.getByRole('textbox', { name: 'Ask a question' });
-    await question.fill('Order one ' + title);
+    await question.fill('Order ' + titles.join(' and '));
     await question.press('Enter');
-    const approve = page.getByRole('button', { name: 'Approve', exact: true });
+    const approve = page.getByRole('button', { name: second ? 'Always approve in this chat' : 'Approve', exact: true });
     await expect(approve).toBeVisible();
     expect(await orders(page)).toBe(0);
     await approve.click();
-    await expect.poll(() => followUps.length).toBe(1);
-    const placed = title === 'Piranesi';
-    expect(followUps[0]).toContain(placed ? '{"order":1,"title":"Piranesi","copies":1}' : 'Tool error:');
+    await expect.poll(() => followUps.length).toBe(titles.length);
+    for (const [index, book] of titles.entries()) {
+      const result = book === 'Piranesi' ? '{"order":1,"title":"Piranesi","copies":1}' : 'Tool error:';
+      expect(followUps[index]).toContain(result);
+    }
 
     if (status === 401) {
       await expect.poll(() => page.evaluate(() => localStorage.getItem('aiconnect:web-account') === null)).toBe(true);
       await expect(page.locator('.aic-tool')).toHaveCount(0);
       await expect(page.getByText(/OpenRouter signed you out/)).toBeVisible();
       const notice = page.locator('.aic-error');
-      await expect(notice).toContainText(placed ? 'The site reported success' : 'Check the outcome');
+      if (wallet) {
+        await expect(notice).toContainText('Your wallet is connected');
+        await expect(notice).not.toContainText('Connect your AI again');
+      }
+      const outcome = titles.includes('Missing') ? 'Check the outcome' : 'The site reported success';
+      await expect(notice).toContainText(outcome);
       await expect(notice).not.toContainText(title);
       await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
     } else {
@@ -79,7 +109,7 @@ for (const [status, title] of [[200, 'Piranesi'], [503, 'Piranesi'], [401, 'Pira
       const outcome = status === 200 ? 'Your order is placed.' : 'OpenRouter is not answering right now.';
       await expect(page.locator(status === 200 ? '.aic-answer' : '.aic-error')).toContainText(outcome);
     }
-    expect(await orders(page)).toBe(placed ? 1 : 0);
-    expect(followUps).toHaveLength(1);
+    expect(await orders(page)).toBe(titles.includes('Piranesi') ? 1 : 0);
+    expect(followUps).toHaveLength(titles.length);
   });
 }

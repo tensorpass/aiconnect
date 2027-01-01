@@ -36,10 +36,6 @@ export interface ModuleMessages extends LauncherMessages, ApprovalMessages {
   // Optional, so a site that words the modules itself keeps typechecking. The provider lays the site's words over the
   // built in ones, which fill this line.
   toolsDone?: string;
-  // When a sign in ends during an answer. The chat forgets the tools and their results, so these lines
-  // say only what to check before repeating an approved action. Optional as toolsDone is.
-  approvedDone?: string;
-  checkApproved?: string;
   toolFailed: string;
   toolStopped: string;
   connect: string;
@@ -114,8 +110,6 @@ const enModules: ModuleWords = {
   toolRunning: 'running',
   toolDone: 'done',
   toolsDone: '{count} steps done',
-  approvedDone: 'The site reported success for the actions you approved. Check before repeating them.',
-  checkApproved: 'Check the outcome before repeating any action you approved.',
   toolFailed: 'Failed',
   toolStopped: 'Outcome unknown',
   connect: 'Connect your AI',
@@ -175,8 +169,6 @@ const frModules: ModuleWords = {
   toolRunning: 'en cours',
   toolDone: 'terminé',
   toolsDone: '{count} étapes terminées',
-  approvedDone: 'Le site indique que les actions approuvées ont réussi. Vérifiez avant de les répéter.',
-  checkApproved: 'Vérifiez le résultat avant de répéter une action approuvée.',
   toolFailed: 'Échec',
   toolStopped: 'Résultat inconnu',
   connect: 'Connecter votre IA',
@@ -237,8 +229,6 @@ const heModules: ModuleWords = {
   toolRunning: 'פועל',
   toolDone: 'הסתיים',
   toolsDone: '{count} שלבים הושלמו',
-  approvedDone: 'האתר דיווח שהפעולות שאישרת הצליחו. כדאי לבדוק לפני שחוזרים עליהן.',
-  checkApproved: 'כדאי לבדוק את התוצאה לפני שחוזרים על פעולה שאישרת.',
   toolFailed: 'נכשל',
   toolStopped: 'התוצאה לא ידועה',
   connect: 'חיבור הבינה המלאכותית',
@@ -298,8 +288,6 @@ const arModules: ModuleWords = {
   toolRunning: 'قيد التشغيل',
   toolDone: 'تم',
   toolsDone: 'الخطوات المنجزة: {count}',
-  approvedDone: 'أفاد الموقع بنجاح الإجراءات التي وافقت عليها. تحقّق قبل تكرارها.',
-  checkApproved: 'تحقّق من النتيجة قبل تكرار أي إجراء وافقت عليه.',
   toolFailed: 'فشل',
   toolStopped: 'النتيجة غير معروفة',
   connect: 'اربط الذكاء الاصطناعي الخاص بك',
@@ -359,8 +347,6 @@ const zhModules: ModuleWords = {
   toolRunning: '运行中',
   toolDone: '完成',
   toolsDone: '已完成 {count} 个步骤',
-  approvedDone: '网站报告你批准的操作已成功。请先核实，再决定是否重复操作。',
-  checkApproved: '再次执行已批准的操作前，请先核实结果。',
   toolFailed: '失败',
   toolStopped: '结果未知',
   connect: '连接你的 AI',

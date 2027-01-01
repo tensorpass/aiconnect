@@ -228,13 +228,13 @@ export class WebAccountStore {
 
   // Forgets the credential a provider refused while it is still the one stored. Every tab of the site
   // shares the entry, so another tab may have renewed it or signed in to another account since this page
-  // read it, and that credential stays. Returns the id of the sign in the refusal ended, if any.
-  forgetRefused(refused: WebCredential): string | undefined {
+  // read it. Even the same key can now belong to another sign in.
+  forgetRefused(refused: WebCredential, signInId: string | null): boolean {
     const held = this.held();
-    if (!held || identityOf(held.credential) !== identityOf(refused)) {
-      return undefined;
+    if (!held || !signInId || held.signInId !== signInId || identityOf(held.credential) !== identityOf(refused)) {
+      return false;
     }
     this.forget();
-    return held.signInId;
+    return true;
   }
 }

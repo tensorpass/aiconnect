@@ -18,6 +18,7 @@
 // checks the address and pays the developer their share of the subscribers the site brought.
 
 import type { WalletFailureCode } from '../failures.ts';
+import type { ProviderSession } from '../types.ts';
 import { untilStopped } from '../untilStopped.ts';
 import { WalletRequestError } from '../walletProvider.ts';
 import type { CredentialStore, SignedOut, WebAccount, WebAccountContext } from './webAccount.ts';
@@ -171,6 +172,24 @@ function tokenReader(endpoint: TokenEndpoint, store: CredentialStore, onSignedOu
   };
 }
 
+// Ending the sign in aborts the chat while it still waits for the renewal. Preserve the gateway's
+// refusal for that chat instead of reporting the cancellation it caused. A visitor's Stop stays a stop.
+function withRenewal(session: ProviderSession, refused: () => boolean): ProviderSession {
+  return {
+    ...session,
+    async chat(request) {
+      try {
+        return await session.chat(request);
+      } catch (error) {
+        if (refused() && request.signal?.aborted && error === request.signal.reason) {
+          throw new WalletRequestError('TensorPass refused the renewal', 401, undefined, 'account_signed_out');
+        }
+        throw error;
+      }
+    },
+  };
+}
+
 export function tensorPassAccount(options: TensorPassOptions): WebAccount {
   // The browser's fetch called as a method of another object throws, so it is wrapped. Every call to the
   // gateway outside the chat goes through `send`, so one the page cannot send fails as a chat call does.
@@ -195,8 +214,12 @@ export function tensorPassAccount(options: TensorPassOptions): WebAccount {
       }, signal));
     },
     session(store, onSignedOut) {
-      const token = tokenReader(endpoint, store, onSignedOut);
-      return webSession({
+      let refused = false;
+      const token = tokenReader(endpoint, store, (held) => {
+        refused = true;
+        onSignedOut(held);
+      });
+      const session = webSession({
         providerId: 'tensorpass',
         providerName: NAME,
         model: options.level,
@@ -207,6 +230,7 @@ export function tensorPassAccount(options: TensorPassOptions): WebAccount {
         renew: token.renewed,
         onRefused: onSignedOut,
       });
+      return withRenewal(session, () => refused);
     },
     plan(store, onSignedOut) {
       const token = tokenReader(endpoint, store, onSignedOut);

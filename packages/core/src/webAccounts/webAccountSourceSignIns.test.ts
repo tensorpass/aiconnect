@@ -39,6 +39,33 @@ function source(store: WebAccountStore, fetch = noGateway) {
 // The state's sign in, or null for a state that names none.
 const signInOf = (state: ConnectionState) => (state.status === 'connected' ? state.signInId ?? null : null);
 
+test('a late 401 cannot sign out a newer sign in with the same key', async () => {
+  const store = new WebAccountStore(null);
+  const credential = { account: 'openrouter', key: 'same-key' } as const;
+  store.save(credential);
+  const sent = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const { web } = source(store, async (url) => {
+    if (url.includes('/models/')) {
+      return Response.json({});
+    }
+    sent.resolve();
+    await release.promise;
+    return new Response(null, { status: 401 });
+  });
+  const first = web.state();
+  assert.ok(first.status === 'connected');
+  const request = first.session.chat({ messages: [{ role: 'user', content: 'A book?' }] });
+  await sent.promise;
+  store.save(credential);
+  const second = signInOf(web.state());
+  assert.notEqual(second, first.signInId);
+  release.resolve();
+  await assert.rejects(request, { code: 'account_signed_out' });
+  assert.equal(signInOf(web.state()), second);
+  assert.deepEqual(store.read(), credential);
+});
+
 test('the connected state names the sign in, which a TensorPass renewal keeps and the next sign in replaces',
   async () => {
     const store = new WebAccountStore(mapStorage());
