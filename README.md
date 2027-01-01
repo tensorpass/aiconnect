@@ -725,6 +725,15 @@ The colours, the font, the radii and the sizes of the connect window and the mod
 
 15 of the 29 tokens have a dark value, which an element with `data-aic-theme="dark"` takes. If your site changes one of them, set it again under `[data-aic-theme='dark']`. The README of `@tensorpass/aiconnect-design` lists every token, and the [theming guide](https://tensorpass.app/docs/guides/theming) gives its default.
 
+The popup's floating button sits 20px from the corner of the page. Where a badge or a cookie banner covers that corner, move the button, and the popup opens above its new place. In Hebrew and Arabic, `--aic-launcher-side` counts from the left edge:
+
+```css
+:root {
+  --aic-launcher-side: 20px;
+  --aic-launcher-bottom: 88px;
+}
+```
+
 ## Languages and right to left
 
 The connect window and the modules are available in English, French, Hebrew, Arabic and Chinese. The provider's `locale` sets the language. Hebrew and Arabic lay the modules out right to left, and the side panel and the popup move to the left edge.

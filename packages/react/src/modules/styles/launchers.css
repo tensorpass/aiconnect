@@ -30,11 +30,14 @@
 }
 
 /* The floating button: the TensorPass mark, and the wallet's ripples while the visitor's AI answers. What the
-   buttons show while their chat is open is in forms.css, since the loader has no use for it. */
+   buttons show while their chat is open is in forms.css, since the loader has no use for it. A site moves the button
+   with --aic-launcher-side and --aic-launcher-bottom, off a badge or a banner that covers its corner, and the popup
+   follows it (forms.css). The side is the right one, and the left one in Hebrew and Arabic, whose button has its own
+   `dir`. The defaults stand here and not in tokens.css, since the loader carries both files within 10,000 bytes. */
 .aic-fab {
   position: fixed;
-  right: 20px;
-  bottom: max(20px, env(safe-area-inset-bottom));
+  inset-inline-end: var(--aic-launcher-side, 20px);
+  bottom: max(var(--aic-launcher-bottom, 20px), env(safe-area-inset-bottom));
   z-index: calc(var(--aic-layer) - 1);
   display: grid;
   place-items: center;
@@ -48,11 +51,6 @@
   color: var(--aic-accent-ink);
   cursor: pointer;
   transition: transform 240ms var(--aic-m-ease);
-}
-
-.aic-fab[dir='rtl'] {
-  right: auto;
-  left: 20px;
 }
 
 .aic-fab:hover {

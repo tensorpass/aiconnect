@@ -127,13 +127,15 @@
   transform: none;
 }
 
+/* The popup stands over the floating button wherever the site puts it (launchers.css), and gives up the width and the
+   height the button's place takes, so it stays inside the window. */
 .aic-popup {
   position: fixed;
-  right: 20px;
-  bottom: calc(max(20px, env(safe-area-inset-bottom)) + 64px);
+  right: var(--aic-launcher-side, 20px);
+  bottom: calc(max(var(--aic-launcher-bottom, 20px), env(safe-area-inset-bottom)) + 64px);
   z-index: var(--aic-layer);
-  width: min(var(--aic-popup-width), calc(100vw - 32px));
-  height: min(var(--aic-popup-height), calc(100dvh - 110px));
+  width: min(var(--aic-popup-width), calc(100vw - var(--aic-launcher-side, 20px) - 12px));
+  height: min(var(--aic-popup-height), calc(100dvh - var(--aic-launcher-bottom, 20px) - 90px));
   overflow: hidden;
   border: 1px solid var(--aic-border);
   border-radius: var(--aic-radius);
@@ -147,7 +149,7 @@
    Hebrew and Arabic, and a site's rule of one class loaded after this stylesheet still wins over both. */
 .aic-popup:where([dir='rtl']) {
   right: auto;
-  left: 20px;
+  left: var(--aic-launcher-side, 20px);
   transform-origin: bottom left;
 }
 
