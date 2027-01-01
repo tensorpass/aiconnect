@@ -46,14 +46,18 @@ for (const [lang, { answer }] of Object.entries(ANSWERS)) {
   });
 }
 
-// The visitor's question that opens with a Latin name begins at the right, in an English module and in an Arabic one.
-// Its words follow the hidden label a screen reader says first, so they are the last text of the bubble.
+// The visitor's question that opens with a Latin name begins at the right, in the question box while it is typed,
+// in its bubble once sent, and in the search bar, in an English module and in an Arabic one. Its words follow the
+// hidden label a screen reader says first, so they are the last text of the bubble.
 for (const lang of ['en', 'ar']) {
   test(`${lang}: an Arabic question that opens with a Latin name begins at the right`, async ({ page, context }) => {
     await playGateway(context, { active: true, answer: 'نعم.' });
     await signedIn(page);
     await page.goto(`/?module=inline&lang=${lang}&siteKey=${SITE_KEY}`);
-    await page.locator('.aic-field-input').fill('AI Wallet ما هو وكيف أثبته؟');
+    const field = page.locator('.aic-field-input');
+    await field.fill('AI Wallet ما هو وكيف أثبته؟');
+    await expect(field).toHaveAttribute('dir', 'rtl');
+    await expect(field).toHaveCSS('direction', 'rtl');
     await page.keyboard.press('Enter');
     const question = page.locator('.aic-question');
     await expect(question).toHaveAttribute('dir', 'rtl');
@@ -70,6 +74,25 @@ for (const lang of ['en', 'ar']) {
       };
       return at(0) - at(node.textContent!.length - 1);
     })).toBeGreaterThan(0);
+  });
+
+  test(`${lang}: the search bar lays out an Arabic query that opens with a Latin name right to left`, async ({
+    page, context,
+  }) => {
+    await playGateway(context, { active: true, answer: 'نعم.' });
+    await signedIn(page);
+    await page.goto(`/?module=search&lang=${lang}&siteKey=${SITE_KEY}`);
+    const field = page.locator('.aic-search-input');
+    await field.fill('AI Wallet ما هو وكيف أثبته؟');
+    await expect(field).toHaveAttribute('dir', 'rtl');
+    await expect(field).toHaveCSS('direction', 'rtl');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.aic-answer')).toHaveText('نعم.');
+    await expect(field).toHaveCSS('direction', 'rtl');
+    // An English query in the same bar still reads left to right.
+    await field.fill('What is SKU-12?');
+    await expect(field).toHaveAttribute('dir', 'auto');
+    await expect(field).toHaveCSS('direction', 'ltr');
   });
 }
 
