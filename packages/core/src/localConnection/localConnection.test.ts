@@ -244,6 +244,34 @@ test('while Chrome asks the visitor, the first socket waits, and the limit start
     assert.equal(app.sockets.length, 2);
   });
 
+test('a visitor who allows the site after the waiting socket went dead still connects', async () => {
+  const { permissions, change } = playedPermission('prompt');
+  const { app, connection } = await handedOver({ permissions });
+  app.plays = { [LOCAL_PORTS[0]]: 'stall' };
+  const connecting = connection.connect();
+  await app.socketCount(1);
+  await new Promise(setImmediate);
+  app.plays = { [LOCAL_PORTS[0]]: 'greet' };
+  change('granted');
+  app.sockets[0].close();
+  assert.equal((await connecting)?.host, 'local');
+  assert.equal(new URL(app.socket.url).port, String(LOCAL_PORTS[0]));
+  assert.equal(app.sockets.length, LOCAL_PORTS.length + 1);
+});
+
+test('a visitor who blocks the site is not tried again', async () => {
+  const { permissions, change } = playedPermission('prompt');
+  const { app, connection } = await handedOver({ permissions });
+  app.plays = { [LOCAL_PORTS[0]]: 'stall' };
+  const connecting = connection.connect();
+  await app.socketCount(1);
+  await new Promise(setImmediate);
+  change('denied');
+  app.sockets[0].close();
+  assert.equal(await connecting, null);
+  assert.equal(app.sockets.length, LOCAL_PORTS.length);
+});
+
 test('a request and a streamed chat travel in sealed frames numbered from 1', async () => {
   const { app, connection } = await handedOver();
   const wallet = (await connection.connect())!;
@@ -368,6 +396,24 @@ test('the page connects when it becomes visible and announces the wallet as wall
   page.document.visibilityState = 'visible';
   page.document.dispatchEvent(new Event('visibilitychange'));
   assert.equal(await announced, connection.provider);
+});
+
+test('a page the app sends the visitor back to before Chrome hid it connects', async () => {
+  const { app, connection } = setup();
+  const page = Object.assign(new EventTarget(), {
+    document: Object.assign(new EventTarget(), { visibilityState: 'visible' }),
+  });
+  connection.watch(page as unknown as Window);
+  page.dispatchEvent(new Event('focus'));
+  await new Promise(setImmediate);
+  assert.equal(app.sockets.length, 0);
+  app.handedOver(await connection.handOver(PAGE));
+  const announced = new Promise((resolve) => page.addEventListener('aiwallet:announce', (event) => {
+    resolve((event as CustomEvent).detail);
+  }));
+  page.dispatchEvent(new Event('focus'));
+  assert.equal(await announced, connection.provider);
+  assert.equal(app.sockets.length, 1);
 });
 
 test('a tab Chrome froze drops its socket, opens none while frozen, and connects again once resumed', async () => {

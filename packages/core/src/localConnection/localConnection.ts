@@ -25,9 +25,9 @@ import type { PermissionQuery } from './localAccess.ts';
 import { isSameDocument, landingOf, returnPathOf, returnUrlOf, withoutFragment } from './landing.ts';
 import type { PageAddress } from './landing.ts';
 import { openChannel } from './localChannel.ts';
-import type { ChannelOpener, LocalChannel, SocketFactory } from './localChannel.ts';
+import type { ChannelOpener, ChannelRequest, LocalChannel, SocketFactory } from './localChannel.ts';
 import { handOverAddress, SessionStore } from './localSession.ts';
-import type { HandOverContext } from './localSession.ts';
+import type { HandOverContext, LocalSession } from './localSession.ts';
 import { LocalWallet } from './localWallet.ts';
 import { BindingStore } from './originBinding.ts';
 
@@ -133,8 +133,9 @@ export class LocalConnection {
   }
 
   /**
-   * Takes a landing in the page's address, then connects when the page becomes visible or resumes and once now,
-   * and answers a page's request for its wallet while connected. A tab without a session does nothing on any.
+   * Takes a landing in the page's address, then connects when the page becomes visible, resumes or gets the focus
+   * back from the app, and once now, and answers a page's request for its wallet while connected. A tab without a
+   * session does nothing on any.
    */
   watch(page: Window): void {
     if (this.watched) {
@@ -148,6 +149,12 @@ export class LocalConnection {
     page.document.addEventListener('visibilitychange', () => {
       if (page.document.visibilityState === 'visible' && !this.frozen) {
         this.wallet.awake();
+        void this.connect();
+      }
+    });
+    // The app may send the visitor back before Chrome hides the page, which then gets no visibilitychange (#2196).
+    page.addEventListener('focus', () => {
+      if (this.awaitingApp && page.document.visibilityState === 'visible' && !this.frozen) {
         void this.connect();
       }
     });
@@ -223,12 +230,7 @@ export class LocalConnection {
     if (!session) {
       return null;
     }
-    const channel = await openChannel({
-      session,
-      events: { onMessage: (message) => this.wallet.receive(message), onClose: (closed) => this.closed(closed) },
-      opener: this.opener,
-      readyFrame: (appPoint) => this.bindings.readyFrame(session, appPoint),
-    });
+    const channel = await this.reach(session);
     if (!channel) {
       // Sockets a freeze failed say nothing of the app. Otherwise the app declined or ended the session it was
       // handed, so the next tap hands a new one.
@@ -244,6 +246,24 @@ export class LocalConnection {
     this.wallet.connected(channel.liveness);
     this.announce();
     return channel;
+  }
+
+  // Tries the app's ports, and once more when the visitor tapped Allow meanwhile. Chrome holds the first socket while
+  // it asks, and after about 10 seconds that socket is dead, so it fails right after the tap (#2196).
+  private async reach(session: LocalSession): Promise<LocalChannel | null> {
+    const request: ChannelRequest = {
+      session,
+      events: { onMessage: (message) => this.wallet.receive(message), onClose: (closed) => this.closed(closed) },
+      opener: this.opener,
+      readyFrame: (appPoint) => this.bindings.readyFrame(session, appPoint),
+    };
+    let asked = false;
+    void this.access.read().then((state) => {
+      asked = state === 'prompt';
+    });
+    const channel = await openChannel(request);
+    const allowedSince = asked && this.access.state === 'granted' && !this.frozen;
+    return channel ?? (allowedSince ? openChannel(request) : null);
   }
 
   private closed(channel: LocalChannel): void {
