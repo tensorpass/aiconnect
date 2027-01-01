@@ -273,19 +273,26 @@
 
 .aic-link {
   align-self: center;
-  margin-top: 6px;
-  padding: 6px;
+  margin-top: 8px;
+  padding: 6px 10px;
   border: 0;
+  border-radius: 8px;
   background: none;
-  color: var(--aic-ink);
+  color: var(--aic-muted);
   font: inherit;
-  font-size: 14px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 140ms ease;
+}
+
+.aic-link:hover {
+  color: var(--aic-ink);
   text-decoration: underline;
   text-decoration-color: var(--aic-border);
-  text-decoration-thickness: 2px;
+  text-decoration-thickness: 1.5px;
   text-underline-offset: 4px;
-  cursor: pointer;
 }
 
 .aic-about {
@@ -313,5 +320,9 @@
   .aic-card,
   .aic-ring[data-live] .aic-arcs path {
     animation: none;
+  }
+
+  .aic-link {
+    transition: none;
   }
 }
