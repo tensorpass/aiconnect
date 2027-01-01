@@ -21,7 +21,8 @@ import type { HttpFetch } from './openAiCompatibleSession.ts';
 import { openRouterAccount, OPENROUTER_DEFAULT_MODEL } from './openRouterAccount.ts';
 import {
   SIGN_IN_WAIT_MS, callbackAddress, cleanAddress, pageAddress, forgetRedirected, keepForRedirect, listenForResult,
-  markWindow, openedBySite, openSignInWindow, redirectedSignIn, returnAnswer, returnToOpener, windowMark,
+  markWindow, onReturnPage, openedBySite, openSignInWindow, redirectedSignIn, returnAnswer, returnToOpener, windowMark,
+  withAnswer,
 } from './signInWindow.ts';
 import type { PendingSignIn, SignInResult } from './signInWindow.ts';
 import { PLAN_GATEWAY, tensorPassAccount } from './tensorPassAccount.ts';
@@ -195,8 +196,9 @@ export class WebAccountSource {
   }
 
   // A page loaded as a sign in's callback: a popup hands the answer to its opener and closes, and a page
-  // that went to the sign in itself finishes it. Answers what the page was, or null for any other page. Without a
-  // `signInCallback`, the callback is the site's page itself, which reads OpenRouter's bare refusal (`returnAnswer`).
+  // that went to the sign in itself finishes it. Answers what the page was, or null for any other page. A page that
+  // is about to leave, the site's return page in the tab, answers as the popup does. Without a `signInCallback`, the
+  // callback is the site's page itself, which reads OpenRouter's bare refusal (`returnAnswer`).
   takeCallback(): 'window' | 'redirect' | null {
     const answer = returnAnswer(location.href, windowMark(), openedBySite());
     if (answer) {
@@ -207,6 +209,12 @@ export class WebAccountSource {
     const result = returnAnswer(location.href, pending);
     if (!pending || !result) {
       return null;
+    }
+    // The return page has a client too where the site's layout holds the provider. It sends the tab back to the page
+    // the visitor left, as `finishSignIn` does, and the client of that page finishes the sign in.
+    if (onReturnPage(pending)) {
+      location.replace(withAnswer(pending.returnTo, result));
+      return 'window';
     }
     forgetRedirected();
     cleanAddress();

@@ -84,6 +84,12 @@ export function callbackAddress(signInCallback?: string): string {
   return url.toString();
 }
 
+// Whether the page is the site's return page of a sign in that started on another page.
+export function onReturnPage({ redirectUri, returnTo }: PendingSignIn): boolean {
+  const pathOf = (address: string) => new URL(address).pathname.replace(/\/$/, '');
+  return pathOf(location.href) === pathOf(redirectUri) && pathOf(redirectUri) !== pathOf(returnTo);
+}
+
 // The page a sign in started from, with the answer for its client to finish.
 export function withAnswer(address: string, answer: SignInResult): string {
   const url = new URL(address);

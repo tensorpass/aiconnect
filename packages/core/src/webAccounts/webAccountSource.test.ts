@@ -349,6 +349,29 @@ test('OpenRouter\'s bare return to the page itself in the tab that left for it i
   assert.equal(isSignInReturn(location.href), false);
 });
 
+// A layout that holds the provider gives the return page a client too, built before the page's own script runs.
+for (const [script, runsFinish] of [['runs finishSignIn', true], ['runs nothing', false]] as const) {
+  test(`a client on a return page that ${script} sends the tab back to the page it left, which finishes`, async () => {
+    const browser = installBrowser({ href: `${ORIGIN}/books?page=2`, popups: false });
+    const store = new WebAccountStore(mapStorage());
+    await source(store, undefined, CALLBACK).web.signIn('openrouter');
+    const state = new URL(browser.assigned[0]).searchParams.get('state');
+    location.href = `${ORIGIN}${CALLBACK}?code=code-6&state=${state}`;
+    source(store, undefined, CALLBACK).web.takeCallback();
+    if (runsFinish) {
+      assert.equal(finishSignIn(), 'redirect');
+    }
+    const back = `${ORIGIN}/books?page=2&state=${state}&code=code-6`;
+    assert.deepEqual(browser.replaced, runsFinish ? [back, back] : [back]);
+    location.href = back;
+    const returned = source(store, undefined, CALLBACK);
+    assert.equal(returned.web.takeCallback(), 'redirect');
+    await until(returned.changes, 'connected');
+    assert.equal(location.href, `${ORIGIN}/books?page=2`);
+    assert.deepEqual(store.read(), { account: 'openrouter', key: 'sk-or-1' });
+  });
+}
+
 // A fetch whose first code exchange waits until the test answers it, keeping the signal it was given.
 function slowFirstExchange() {
   const first: { answer?: (response: Response) => void; signal?: AbortSignal | null } = {};
