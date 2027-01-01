@@ -304,22 +304,31 @@ function useTakeBacks(chat: ChatState, restart: () => void, forget: () => void) 
 // again as it is shown, before the page paints, and compares it with the last one it saw. A second sign in tells
 // nothing while it runs, so the chat compares the state after it with the one before it: a visitor who cancels it
 // goes on with the sign in that answered. A sign out that leaves the wallet's check on the page starts it at once.
-function useSignInEnd(end: () => void): void {
+function useSignInEnd(end: () => void, chat?: ChatState): void {
   const { client } = useAiConnect();
+  const { runningRef, latestTurnsRef, setFailure } = chat ?? {};
   const previous = useRef<ConnectionState>(client.state);
   useLayoutEffect(() => {
-    const follow = (next: ConnectionState) => {
+    const follow = (next: ConnectionState, refusedSignIn?: string) => {
       const before = previous.current;
-      if (next.status !== 'signingIn') {
+      // A refusal ends the old sign in even while a second sign in is open.
+      const refused = refusedSignIn && before.status === 'connected' && before.signInId === refusedSignIn;
+      if (next.status !== 'signingIn' || refused) {
         previous.current = next;
       }
-      if (signInEnded(before, next)) {
+      if (refused || signInEnded(before, next)) {
+        const failure = refused && next.status !== 'connected' && runningRef?.current?.refusal?.(refusedSignIn);
         end();
+        if (failure) {
+          setFailure?.(failure);
+        }
+      } else if (next.status === 'connected' && before.status !== 'connected' && !latestTurnsRef?.current.length) {
+        setFailure?.(null);
       }
     };
     follow(client.state);
     return client.subscribe(follow);
-  }, [client, end]);
+  }, [client, end, runningRef, latestTurnsRef, setFailure]);
 }
 
 // Runs `end` once the visitor signed in to the site's own accounts leaves (siteVisitor.ts), before the page paints.
@@ -336,8 +345,8 @@ function useVisitorEnd(visitor: SiteVisitor, end: () => void): void {
 
 // Runs `end` once the person the conversation belongs to leaves: the sign in of the web account that answered it
 // ends, or the visitor signed in to the site does.
-export function useConversationEnd(visitor: SiteVisitor, end: () => void): void {
-  useSignInEnd(end);
+export function useConversationEnd(visitor: SiteVisitor, end: () => void, chat?: ChatState): void {
+  useSignInEnd(end, chat);
   useVisitorEnd(visitor, end);
 }
 
@@ -365,7 +374,7 @@ export function useChatKeptUnder(options: UseAiChatOptions, key: string | null, 
   const { reset, dropFailedTurn } = useTakeBacks(chat, restart, forget);
   // The turns, the running answer, the approvals and the conversation the tab kept belong to the sign in that answered
   // them and to the visitor signed in to the site.
-  useConversationEnd(visitor, reset);
+  useConversationEnd(visitor, reset, chat);
 
   const answering = answeringState(state);
   const aiChat = {

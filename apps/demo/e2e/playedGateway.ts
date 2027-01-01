@@ -57,7 +57,7 @@ export interface PlayedGateway {
   release: () => Promise<void>;
 }
 
-const streamed = (content: string) => (
+export const streamed = (content: string) => (
   `data: ${JSON.stringify({ choices: [{ delta: { content }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`
 );
 
@@ -66,7 +66,7 @@ const event = (delta: unknown, finishReason: string | null) => (
 );
 
 // The tool calls of an answer as the stream gives them, after the text the model writes first.
-function streamedCalls({ text, calls }: { text?: string; calls: PlayedCall[] }): string {
+export function streamedCalls({ text, calls }: { text?: string; calls: PlayedCall[] }): string {
   const toolCalls = calls.map((call, index) => ({
     index, id: call.id, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.arguments) },
   }));

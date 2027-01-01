@@ -53,7 +53,7 @@ export interface SdkOptions {
   dangerouslyAllowBrowser: true;
 }
 
-type Listener = (state: ConnectionState) => void;
+type Listener = (state: ConnectionState, refusedSignIn?: string) => void;
 
 const SDK_API_KEY = 'aiwallet';
 
@@ -207,7 +207,7 @@ export class AiConnect {
   private announce: (event: SiteEvent) => void = () => undefined;
 
   constructor(options: AiConnectOptions = {}) {
-    this.web = new WebAccountSource({ options, onChange: () => this.webChanged() });
+    this.web = new WebAccountSource({ options, onChange: (refusedSignIn) => this.publish(refusedSignIn) });
     this.devId = options.devId?.trim() || undefined;
     this.linkParams = this.devId ? { devId: this.devId } : undefined;
     // A client built during a server render stays in the checking state, and so does a sign in's popup,
@@ -280,6 +280,8 @@ export class AiConnect {
     return (this.foundWallet ?? presentWallet())?.opensOnAccount === true;
   }
 
+  // Only the change that ends a sign in because its provider refused it carries that sign in's id. A chat
+  // can explain why its answer stopped without leaving the refusal in the next visitor's state.
   subscribe(listener: Listener): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -460,10 +462,6 @@ export class AiConnect {
     this.publish();
   }
 
-  private webChanged(): void {
-    this.publish();
-  }
-
   private setWalletState(state: ConnectionState): void {
     this.walletState = state;
     this.publish();
@@ -471,16 +469,16 @@ export class AiConnect {
 
   // The state the page shows: the web accounts' without the wallet, and with it, the source `sourceState` picks once
   // the wallet answered its status check.
-  private publish(): void {
+  private publish(refusedSignIn?: string): void {
     if (this.walletMissing) {
-      this.setState(this.web.state());
+      this.setState(this.web.state(), refusedSignIn);
     } else if (this.walletState) {
       const web = this.web.state();
       // A late wallet must leave a sign in already on screen there until the visitor finishes or cancels it.
-      if (this.current.status === 'signingIn' && web.status === 'signingIn') {
+      if (this.current.status === 'signingIn' && web.status === 'signingIn' && !refusedSignIn) {
         return;
       }
-      this.setState(sourceState(this.walletState, web, this.web.chosen()));
+      this.setState(sourceState(this.walletState, web, this.web.chosen()), refusedSignIn);
     }
   }
 
@@ -501,13 +499,13 @@ export class AiConnect {
     });
   }
 
-  private setState(state: ConnectionState): void {
+  private setState(state: ConnectionState, refusedSignIn?: string): void {
     this.current = state;
     if (state.status === 'connected') {
       this.announce('connect');
     }
     for (const listener of this.listeners) {
-      listener(state);
+      listener(state, refusedSignIn);
     }
   }
 }

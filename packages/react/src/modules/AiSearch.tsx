@@ -47,18 +47,16 @@ function SearchResult(view: TurnView & { chat: ModuleChat }) {
   const offersPlans = offersPlan(chat.refusal, state);
   const turn = chat.turns.at(-1);
   const invites = endedFree(chat.refusal) && freeEnded(state);
-  if (!turn && !chat.pendingQuestion) {
-    return null;
-  }
   return (
     <div className="aic-search-result" role="region" aria-live="polite" aria-busy={regionBusy}>
+      {!turn && !chat.pendingQuestion && chat.error ? <AnswerError error={chat.error} spent={false} /> : null}
       {turn ? (
         <ModuleTurnBody turn={turn} view={view} live={chat.busy} regionBusy={regionBusy} stopped={Boolean(turn.stopped)}
           linkAllowed={chat.linkAllowed} attachments={turn.attachments ?? []} names={chat.names} />
-      ) : <ConnectStep pending compact />}
+      ) : <ConnectStep pending={Boolean(chat.pendingQuestion)} compact />}
       {offersPlans ? <PlanOffer onActive={chat.retry} /> : null}
       {turn && invites ? <FreeInvitation answered={Boolean(turn.answer)} /> : null}
-      {chat.error && !offersPlans && !invites ? (
+      {turn && chat.error && !offersPlans && !invites ? (
         <AnswerError error={chat.error} spent={usedUp(chat.refusal)} onRetry={chat.retry} />
       ) : null}
       {state.status === 'connected' ? (
@@ -164,7 +162,7 @@ export function AiSearch({ ref, ...props }: AiSearchProps) {
   // The search field, which the module's controls hand the focus to when they leave.
   const input = useRef<HTMLInputElement>(null);
   useModuleHandle(ref, bar.search);
-  const started = chat.turns.length > 0 || Boolean(chat.pendingQuestion);
+  const started = chat.turns.length > 0 || Boolean(chat.pendingQuestion || chat.error);
   return (
     <ModuleAnalytics.Provider value={props.analytics}>
       <ModuleField.Provider value={input}>

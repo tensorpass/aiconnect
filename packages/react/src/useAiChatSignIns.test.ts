@@ -66,14 +66,46 @@ const signedIn = (session: ProviderSession, signInId: string): ConnectionState =
 function signedInPage(state: ConnectionState) {
   connect(bookSession().session);
   const { client } = cells.context as { client: AiConnect & { state: ConnectionState } };
-  const listeners = new Set<(next: ConnectionState) => void>();
-  const subscribe = (listener: (next: ConnectionState) => void) => {
+  type Listener = Parameters<AiConnect['subscribe']>[0];
+  const listeners = new Set<Listener>();
+  const subscribe = (listener: Listener) => {
     listeners.add(listener);
     return () => void listeners.delete(listener);
   };
   Object.assign(client, { state, settledState: async () => client.state, subscribe });
-  const tell = (next: ConnectionState) => [...listeners].forEach((listener) => listener(client.state = next));
+  const tell: Listener = (next, refusedSignIn) => {
+    client.state = next;
+    [...listeners].forEach((listener) => listener(next, refusedSignIn));
+  };
   return { client, tell };
+}
+
+for (const refusal of [undefined, 'old', 'current']) {
+  test(`only the answering sign in's refusal explains a lost question (refused: ${refusal ?? 'none'})`, async (t) => {
+    const tab = openTab(t);
+    const session: ProviderSession = { providerId: 'openrouter', model: 'm', chat: async () => {
+      tell({ status: 'signingIn', account: 'openrouter' });
+      tell({ status: 'signingIn', account: 'openrouter' }, refusal);
+      tell({ status: 'noWallet' });
+      throw new Error('Private provider response');
+    } };
+    const { tell } = signedInPage(signedIn(session, 'current'));
+    useRenderedChat(options);
+    await settle();
+    await useRenderedChat(options).send('My file number is 4411');
+    const chat = useRenderedChat(options);
+    const refused = refusal === 'current';
+    assert.equal(chat.error, refused ? 'OpenRouter signed you out. Connect your AI again to sign in.' : null);
+    assert.equal(chat.refusal, refused ? 'account_signed_out' : null);
+    assert.deepEqual(chat.turns, []);
+    assert.equal(tab.size, 0);
+    const next = bookSession();
+    tell(signedIn(next.session, 'next'));
+    assert.equal(useRenderedChat(options).error, null);
+    assert.deepEqual(next.requests, []);
+    await useRenderedChat(options).send('A book?');
+    assert.deepEqual(questionsOf(next.requests[0]), ['A book?']);
+  });
 }
 
 test('a chat that missed the sign out and the next sign in, as one React kept hidden, starts again as it shows',

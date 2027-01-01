@@ -65,7 +65,7 @@ interface Attempt {
 export interface WebAccountSourceDeps {
   options: WebAccountOptions;
   // Called whenever the state the source answers changes.
-  onChange: () => void;
+  onChange: (refusedSignIn?: string) => void;
   store?: WebAccountStore;
   fetch?: HttpFetch;
 }
@@ -123,7 +123,7 @@ export class WebAccountSource {
   // The key the last sign out left working, until the next sign in.
   private activeKey: ActiveWebKey | undefined;
   private attempt: Attempt | null = null;
-  private readonly onChange: () => void;
+  private readonly onChange: WebAccountSourceDeps['onChange'];
   private readonly store: WebAccountStore;
   private readonly signInCallback?: string;
   // TensorPass's free answers, on a site that set its site key and did not turn them off.
@@ -379,8 +379,7 @@ export class WebAccountSource {
   // The credential stopped opening its account: the visitor signs in again. A credential another tab
   // stored meanwhile stays.
   private signedOut(refused: WebCredential): void {
-    this.store.forgetRefused(refused);
-    this.onChange();
+    this.onChange(this.store.forgetRefused(refused));
   }
 
   private begin(popup: Window | null): AbortSignal {

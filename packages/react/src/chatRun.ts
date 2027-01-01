@@ -11,7 +11,7 @@
 
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import {
-  appendAnswer, failureCodeOf, GuardStop, runConversation, takesToolImages, toolResultsForModel,
+  appendAnswer, failureCodeOf, GuardStop, isToolError, runConversation, takesToolImages, toolResultsForModel,
 } from '@tensorpass/aiconnect';
 import type {
   AiConnect, ApprovalMemory, ApprovalSetting, ChatGuard, ChatMessage, ConnectionState, ContentPart,
@@ -45,6 +45,7 @@ export interface RunningAnswer {
   controller: AbortController;
   ended: Promise<void>;
   asKept?: (turn: ChatTurn) => ChatTurn;
+  refusal?: (signInId: string) => AnswerFailure | null;
 }
 
 interface TurnWrites {
@@ -241,6 +242,28 @@ function answerFailure(reason: unknown, { connection, failures }: SendContext): 
   };
 }
 
+// A provider can end the sign in before the request throws. The chat drops the turn then, so carry only
+// the failure and the outcome of visible, approved calls across that reset. A tool error leaves room for
+// an action that went through on the site before the error.
+function signInRefusal(context: SendContext, signInId: string): AnswerFailure | null {
+  if (context.connection.signInId !== signInId) {
+    return null;
+  }
+  const failure = answerFailure({ code: 'account_signed_out' }, context);
+  let outcome;
+  for (const { visible, approval, result } of context.turns.current.at(-1)?.tools ?? []) {
+    if (visible === false || approval?.status !== 'approved') {
+      continue;
+    }
+    if (result === null || isToolError(result)) {
+      outcome = context.copy.checkApproved;
+      break;
+    }
+    outcome = context.copy.approvedDone;
+  }
+  return outcome ? { ...failure, text: failure.text + ' ' + outcome } : failure;
+}
+
 // The visitor's message: the text, then the attachments as the account that answers reads them.
 async function askedMessage(
   question: AskedQuestion, reads: ReadableParts, updateTurn: RunWrites['updateTurn'],
@@ -394,6 +417,7 @@ async function runAnswer(context: SendContext, answer: RunningAnswer, opening: T
   const run: QuestionRun = { session: connection.session, shownCalls, toolImages: false, tools, guard, signal, writes,
     turn, record, approval, ...(conversationId && { conversationId }) };
   answer.asKept = (shown) => keptTurn(shown, run);
+  answer.refusal = (id) => signal.aborted ? null : signInRefusal(context, id);
   try {
     await work(run);
   } catch (reason) {
