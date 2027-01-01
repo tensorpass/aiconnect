@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ChatMessage, ChatRequest, ProviderSession, ToolDefinition } from '../types.ts';
+import type { ChatMessage, ChatRequest, JsonSchema, ProviderSession, ToolDefinition } from '../types.ts';
 import { classifierInput, classifierRequest, classifyCall, NO_VERDICT, readVerdict } from './classifier.ts';
 
 const SEARCH: ToolDefinition = {
@@ -122,6 +122,19 @@ test('the classifier\'s request holds no tool result and none of the model\'s ow
   assert.ok(!text.includes('Let me search') && !text.includes('I will email it'), 'the model\'s text stays out');
   assert.equal(request.messages.length, 2);
   assert.deepEqual(request.options?.responseFormat?.type, 'json');
+});
+
+// Asked only for "the language of the visitor's messages", real models wrote reasons to English visitors in German,
+// Portuguese or Vietnamese, and at times answered twice, which reads as no verdict and blocks the call.
+test('the model names the visitor\'s language before its reason, and the verdict keeps allow and reason alone', () => {
+  const { messages, options } = classifierRequest(INPUT);
+  const { schema, strict } = options?.responseFormat as { schema: JsonSchema; strict: boolean };
+  assert.deepEqual(Object.keys(schema.properties as object), ['language', 'allow', 'reason']);
+  assert.deepEqual(schema.required, ['language', 'allow', 'reason'], 'a strict schema requires each property');
+  assert.equal(strict, true);
+  assert.match(messages[0].content as string, /\{"language": string, "allow": boolean, "reason": string\}/);
+  assert.deepEqual(readVerdict('{"language": "English", "allow": true, "reason": "You asked for it."}'),
+    { allow: true, reason: 'You asked for it.' });
 });
 
 test('text in the input cannot close the element the classifier reads as data', () => {
