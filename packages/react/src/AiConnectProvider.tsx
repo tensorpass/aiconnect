@@ -8,11 +8,13 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, u
 import type { ReactNode } from 'react';
 import type { AiConnect, ConnectionState } from '@tensorpass/aiconnect';
 import { ConnectModal } from './ConnectModal.tsx';
+import { walletNameOf } from './failures/failureMessages.ts';
 import { builtInFailureMessages, builtInMessages, failureCopyOf } from './messages.ts';
 import type { FailureMessages, Locale, ModuleMessages, PickerMessages } from './messages.ts';
 import { ModuleCopyContext, moduleCopyOf } from './ModuleCopyContext.ts';
 import { forgetEndedSignIns } from './savedConversation.ts';
-import { builtInWebMessages, webCopyOf } from './webAccountMessages.ts';
+import { builtInWebMessages, webCopyOf, withSiteConnectWords } from './webAccountMessages.ts';
+import { namedWalletHost } from './walletStep.ts';
 import type { WebAccountMessages, WebAccountWords } from './webAccountMessages.ts';
 
 interface AiConnectContextValue {
@@ -82,7 +84,8 @@ export function AiConnectProvider(props: AiConnectProviderProps) {
     state,
     ...copy,
     messages: messages ?? builtInMessages[shipped],
-    webMessages: webMessages ? webCopyOf(shipped, webMessages) : builtInWebMessages[shipped],
+    webMessages: withSiteConnectWords(webMessages ? webCopyOf(shipped, webMessages) : builtInWebMessages[shipped],
+      messages, webMessages, () => walletNameOf(namedWalletHost(client.walletHost, client.walletRoute))),
     failureMessages: failureMessages ? failureCopyOf(shipped, failureMessages) : builtInFailureMessages[shipped],
     isPickerOpen,
     openPicker,
