@@ -9,6 +9,8 @@ import { createContext } from 'react';
 export interface ModuleLayerState {
   shown: boolean;
   watched: boolean;
+  // Only a layer that holds the page's scroll needs to close for a link to a section of the page.
+  closeCover?: () => void;
 }
 
 export const ALWAYS_SHOWN: ModuleLayerState = { shown: true, watched: false };

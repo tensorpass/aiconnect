@@ -182,6 +182,8 @@ export function useOverlay(props: AiOverlayProps, cover: OverlayCover, kept: Kep
   useFocusInside(open && covers, { layerRef, fieldRef });
   // After the focus moved, since an element made inert loses the focus the module gives back on close.
   usePageBehind(layerRef, open && covers);
-  const layer = useMemo(() => ({ shown: open, watched }), [open, watched]);
+  const layer = useMemo(() => ({
+    shown: open, watched, closeCover: covers ? close : undefined,
+  }), [open, watched, covers, close]);
   return { open, covers, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId, layer };
 }
