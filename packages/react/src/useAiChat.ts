@@ -92,6 +92,9 @@ export interface ChatTurn {
   // failed turn adds nothing to the conversation the model reads. An answer that failed after the model asked for
   // tools is no failed turn: the conversation keeps their calls and results, and the turn shows them.
   failed?: boolean;
+  // The turns before this one gave way to the size the tab keeps (savedConversation.ts), so the conversation the page
+  // took back begins here, for the visitor and for the model.
+  earlierDropped?: boolean;
 }
 
 export interface UseAiChatOptions {

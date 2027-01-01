@@ -47,8 +47,9 @@
 // interrupted result (interruptedCalls.ts), unless the chat's tool source can resume it: the calls of the last answer
 // then read back waiting for their result. A call that repeats the id of an earlier answer's call, as 0.1.26 could
 // keep one, reads back under an id of its own (keptCallIds.ts). Past `SAVED_CONVERSATION_LIMIT` characters the oldest
-// turns give way with their exchanges. A conversation that does not read back, or that another version of this format
-// wrote, is dropped.
+// turns give way with their exchanges, and the oldest one kept is marked `earlierDropped`, so the page that takes the
+// conversation back says its start is gone. The mark goes with that turn from page to page. A conversation that does
+// not read back, or that another version of this format wrote, is dropped.
 
 import { forgetConversationTasks, toolResultsForModel } from '@tensorpass/aiconnect';
 import type { ChatMessage, ConnectionState, WebAccountId } from '@tensorpass/aiconnect';
@@ -197,9 +198,13 @@ function joined(head: Omit<StoredConversation, 'turns' | 'exchanges'>, turns: st
   return `${fields},"turns":[${turns.toReversed().join(',')}],"exchanges":[${exchanges.toReversed().join(',')}]}`;
 }
 
+// What marks the oldest turn kept as `earlierDropped`, written over the end of its JSON.
+const EARLIER_DROPPED = ',"earlierDropped":true}';
+
 // The conversation as stored, with as many of its newest turns as fit `limit`, each with its exchange. Each turn and
 // message is serialized once, and none past the first turn that does not fit, so a long conversation costs the size
-// it keeps. Null when the record does not fit even empty of them.
+// it keeps. A turn with older ones before it needs room for the mark it takes when they do not fit. That room costs no
+// older turn its place, since every turn is longer than the mark. Null when the record does not fit even empty of them.
 export function storedText(conversation: SavedConversation, limit = SAVED_CONVERSATION_LIMIT): string | null {
   const { turns, exchanges, open, account, signInId, free, conversationId, visitor } = conversation;
   const head = {
@@ -209,14 +214,20 @@ export function storedText(conversation: SavedConversation, limit = SAVED_CONVER
   const base = joined(head, [], []).length;
   const keptTurns = new JoinedList();
   const keptExchanges = new JoinedList();
-  for (let index = turns.length - 1; index >= 0; index -= 1) {
+  let index = turns.length - 1;
+  for (; index >= 0; index -= 1) {
     const turnText = [JSON.stringify(turns[index])];
     const exchangeText = [`[${exchanges[index].map((message) => JSON.stringify(message)).join(',')}]`];
-    if (base + keptTurns.lengthWith(turnText) + keptExchanges.lengthWith(exchangeText) > limit) {
+    const mark = index > 0 ? EARLIER_DROPPED.length - 1 : 0;
+    if (base + keptTurns.lengthWith(turnText) + keptExchanges.lengthWith(exchangeText) + mark > limit) {
       break;
     }
     keptTurns.add(turnText);
     keptExchanges.add(exchangeText);
+  }
+  const oldest = keptTurns.pieces.at(-1);
+  if (index >= 0 && oldest) {
+    keptTurns.pieces.splice(-1, 1, oldest.slice(0, -1) + EARLIER_DROPPED);
   }
   return base > limit ? null : joined(head, keptTurns.pieces, keptExchanges.pieces);
 }

@@ -3,15 +3,17 @@
 // questions it was sent, so an answer after the reload shows the model read the conversation of the page before. The
 // popup the visitor left open opens again on a wide screen and stays closed on a phone, where it would cover the
 // page, New chat forgets the conversation, and two chats of one page each keep their own. A page the visitor leaves
-// while its answer runs keeps that question for the next page, and a failure the wallet names keeps none.
+// while its answer runs keeps that question for the next page, and a failure the wallet names keeps none. A
+// conversation too long for the tab comes back with a line that says its start is gone.
 
 import { devices, expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
 const IPHONE = devices['iPhone 15'];
 
-async function playWallet(page: Page) {
-  await page.addInitScript(() => {
+// `words` follow the count in each answer.
+async function playWallet(page: Page, words = '') {
+  await page.addInitScript((after) => {
     Object.assign(window, {
       aiwallet: {
         isAIWallet: true,
@@ -26,14 +28,14 @@ async function playWallet(page: Page) {
             return {};
           }
           const asked = params.messages.filter((message) => message.role === 'user').length;
-          const text = `You asked ${asked} questions.`;
+          const text = `You asked ${asked} questions.${after}`;
           onEvent?.({ kind: 'start', providerName: 'Claude', model: 'claude-test' });
           onEvent?.({ kind: 'text', delta: text });
           return { message: { role: 'assistant', content: text }, finishReason: 'stop', model: 'claude-test' };
         },
       },
     });
-  });
+  }, words);
 }
 
 // A played wallet whose answer streams its first words and then never ends, as an answer the page goes in the middle
@@ -140,6 +142,35 @@ test('New chat forgets the kept conversation, and the next page starts empty', a
   await ask(page.locator('body'), 'A funny book', 'You asked 1 questions.');
   await expect(page.locator('.aic-question')).toHaveText([/A funny book$/]);
 });
+
+test('a conversation too long for the tab comes back with a line that says its start is gone, until New chat',
+  async ({ page }) => {
+    // The tab keeps an answer twice, in its turn and in the message the model reads, so three of these fit and four
+    // do not. The pages a site's tools return, which the tab keeps twice too, reach that size with short answers.
+    await playWallet(page, ` ${'Piranesi is calm. '.repeat(8_000)}`);
+    const start = page.getByText('The start of this conversation is no longer available.');
+    const askNext = async (question: string, count: number) => {
+      await page.getByRole('textbox', { name: 'Ask a question' }).fill(question);
+      await page.getByRole('button', { name: 'Send' }).click();
+      await expect(page.locator('.aic-answer').last()).toContainText(`You asked ${count} questions.`);
+      await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0);
+    };
+    await page.goto('/?module=inline');
+    await askNext('First book?', 1);
+    await askNext('Second book?', 2);
+    await askNext('Third book?', 3);
+    await page.reload();
+    await expect(page.locator('.aic-question')).toHaveText([/First book\?$/, /Second book\?$/, /Third book\?$/]);
+    await expect(start).toHaveCount(0);
+    await askNext('Fourth book?', 4);
+    await expect(start).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator('.aic-question')).toHaveText([/Second book\?$/, /Third book\?$/, /Fourth book\?$/]);
+    await expect(page.locator('.aic-turn').first()).toContainText(/^The start of this conversation is no longer/);
+    await expect(start).toHaveCount(1);
+    await page.getByRole('button', { name: 'New chat' }).click();
+    await expect(start).toHaveCount(0);
+  });
 
 test('a question the page leaves with its answer running is kept, and the next page shows it', async ({ page }) => {
   await playUnfinishedWallet(page);

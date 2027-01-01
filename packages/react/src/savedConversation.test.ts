@@ -50,6 +50,10 @@ const order: PreparedAttachment = {
 
 const turn = (question: string, answer: string): ChatTurn => ({ question, answer, tools: [] });
 
+// The turns as they are kept once older ones gave way: the first of them says so.
+const afterDropped = (turns: ChatTurn[]) => turns.map((each, index) => (
+  index === 0 ? { ...each, earlierDropped: true } : each));
+
 const system: ChatMessage = { role: 'system', content: 'You answer about books.' };
 
 const SHOP = conversationKey({ variant: 'popup', system: 'You answer about books.' });
@@ -123,6 +127,27 @@ test('past the limit the oldest turns give way with their exchanges, down to non
   assert.equal(fitted.open, true);
   assert.deepEqual((JSON.parse(storedText(conversation, 100)!) as SavedConversation).turns, []);
   assert.equal(storedText(conversation, 40), null);
+});
+
+test('the oldest turn kept past the limit says the ones before it are gone, on every later page, and none says so '
+  + 'while they all fit', () => {
+  const storage = mapStorage();
+  const long = 'x'.repeat(200_000);
+  const questions = ['First?', 'Second?', 'Third?', 'Fourth?'];
+  const conversation = (asked: string[]): SavedConversation => ({ turns: asked.map((question) => turn(question, long)),
+    exchanges: asked.map((question) => exchange(question, long)), open: false, account: null });
+  const marks = () => readConversation(SHOP, storage)!.turns.map(({ question, earlierDropped }) => (
+    [question, earlierDropped]));
+  writeConversation(SHOP, conversation(questions.slice(0, 2)), storage);
+  assert.deepEqual(marks(), [['First?', undefined], ['Second?', undefined]]);
+  writeConversation(SHOP, conversation(questions.slice(0, 3)), storage);
+  assert.deepEqual(marks(), [['Second?', true], ['Third?', undefined]]);
+  keepOpen(SHOP, true, storage);
+  assert.deepEqual(marks(), [['Second?', true], ['Third?', undefined]], 'the next page opens the chat');
+  const { turns, exchanges, ...next } = readConversation(SHOP, storage)!;
+  writeConversation(SHOP, { ...next, turns: [...turns, turn('Fourth?', long)],
+    exchanges: [...exchanges, exchange('Fourth?', long)] }, storage);
+  assert.deepEqual(marks(), [['Third?', true], ['Fourth?', undefined]], 'the next page drops a turn too');
 });
 
 test('a kept conversation reads back as it was written, and forgetting it leaves nothing', () => {
@@ -264,9 +289,10 @@ test('the newest exchanges that fit are kept, written as JSON.stringify writes t
     assert.ok(text.length <= limit, `${limit}`);
     assert.equal(text, JSON.stringify(kept));
     const from = conversation.turns.length - kept.turns.length;
-    assert.deepEqual(kept.turns, conversation.turns.slice(from));
+    const turnsFrom = (at: number) => (at > 0 ? afterDropped(conversation.turns.slice(at)) : conversation.turns);
+    assert.deepEqual(kept.turns, turnsFrom(from));
     assert.deepEqual(kept.exchanges, conversation.exchanges.slice(from));
-    const oneMore = { format: 2, account: null, open: false, turns: conversation.turns.slice(from - 1),
+    const oneMore = { format: 2, account: null, open: false, turns: turnsFrom(from - 1),
       exchanges: conversation.exchanges.slice(from - 1) };
     assert.ok(from === 0 || JSON.stringify(oneMore).length > limit, `${limit}`);
   }
@@ -312,7 +338,8 @@ test('each turn keeps the messages from where it began, none for one stopped, fa
   assert.deepEqual(kept.exchanges, [exchange('First?', 'One.'), [], [], exchange('Answer stopped?', 'I cannot.'),
     denied, exchange('Kept?', 'Yes.')]);
   const saved: SavedConversation = { ...kept, open: false, account: null };
-  const limit = storedText({ ...saved, turns: saved.turns.slice(4), exchanges: saved.exchanges.slice(4) })!.length;
+  const limit = storedText({ ...saved, turns: afterDropped(saved.turns.slice(4)),
+    exchanges: saved.exchanges.slice(4) })!.length;
   const fitted = JSON.parse(storedText(saved, limit)!) as SavedConversation;
   assert.deepEqual(fitted.turns.map(({ question }) => question), ['Delete my account', 'Kept?']);
   assert.deepEqual(fitted.exchanges, [denied, exchange('Kept?', 'Yes.')]);
@@ -352,7 +379,7 @@ test('a stopped turn whose order ran before the stop takes its exchange, and goe
     open: false,
     account: null,
   };
-  const limit = storedText({ ...conversation, turns: conversation.turns.slice(2),
+  const limit = storedText({ ...conversation, turns: afterDropped(conversation.turns.slice(2)),
     exchanges: conversation.exchanges.slice(2) })!.length;
   const fitted = JSON.parse(storedText(conversation, limit)!) as SavedConversation;
   assert.deepEqual(fitted.turns.map(({ question }) => question), ['Order Piranesi', 'Next?']);

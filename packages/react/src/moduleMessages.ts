@@ -20,6 +20,9 @@ export interface ModuleMessages extends LauncherMessages, ApprovalMessages {
   send: string;
   stop: string;
   stopped: string;
+  // The line above the first turn of a conversation the page took back without its oldest turns, which gave way to the
+  // size the tab keeps. Optional, as `toolsDone` is.
+  earlierDropped?: string;
   newChat: string;
   close: string;
   clear: string;
@@ -99,6 +102,7 @@ const enModules: ModuleWords = {
   send: 'Send',
   stop: 'Stop',
   stopped: 'Answer stopped',
+  earlierDropped: 'The start of this conversation is no longer available.',
   newChat: 'New chat',
   close: 'Close',
   clear: 'Clear',
@@ -158,6 +162,7 @@ const frModules: ModuleWords = {
   send: 'Envoyer',
   stop: 'Arrêter',
   stopped: 'Réponse arrêtée',
+  earlierDropped: 'Le début de cette conversation n\'est plus disponible.',
   newChat: 'Nouvelle conversation',
   close: 'Fermer',
   clear: 'Effacer',
@@ -218,6 +223,7 @@ const heModules: ModuleWords = {
   send: 'שליחה',
   stop: 'עצירה',
   stopped: 'התשובה נעצרה',
+  earlierDropped: 'תחילת השיחה הזו כבר אינה זמינה.',
   newChat: 'שיחה חדשה',
   close: 'סגירה',
   clear: 'ניקוי',
@@ -277,6 +283,7 @@ const arModules: ModuleWords = {
   send: 'إرسال',
   stop: 'إيقاف',
   stopped: 'توقفت الإجابة',
+  earlierDropped: 'لم تعد بداية هذه المحادثة متاحة.',
   newChat: 'محادثة جديدة',
   close: 'إغلاق',
   clear: 'مسح',
@@ -336,6 +343,7 @@ const zhModules: ModuleWords = {
   send: '发送',
   stop: '停止',
   stopped: '回答已停止',
+  earlierDropped: '此对话的开头部分已不再可用。',
   newChat: '新对话',
   close: '关闭',
   clear: '清除',

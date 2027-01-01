@@ -26,6 +26,17 @@
   text-align: start;
 }
 
+/* The line above the first turn kept, when the ones before it gave way to the size the tab keeps. */
+.aic-earlier-dropped {
+  justify-self: center;
+  margin: 0 0 6px;
+  color: var(--aic-muted);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+}
+
 .aic-question {
   justify-self: end;
   max-width: 86%;

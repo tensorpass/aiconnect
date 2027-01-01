@@ -1,6 +1,7 @@
 // The conversation of a chat module. Empty, it shows its heading, under the wallet's ring in the full page
-// mode, then the connection step and the suggested questions. Then each turn shows the visitor's question with
-// its files, the site's tools as they run, the answer as it streams and the site's own result cards, and the last
+// mode, then the connection step and the suggested questions. A conversation the page took back without its oldest
+// turns opens with a line that says so. Then each turn shows the visitor's question with its files, the site's tools
+// as they run, the answer as it streams and the site's own result cards, and the last
 // answer's error comes with a way to ask again, or, for a TensorPass account without a plan, the offer to
 // subscribe. On a site with a site key, the free answers left show under the last answer, and the invitation to sign
 // in once they ended (FreeAnswers.tsx), which takes the place of the error of an answer the end of the free answers
@@ -164,7 +165,7 @@ export interface ConversationProps extends TurnView {
 }
 
 export function Conversation({ chat, intro, suggestions, ...view }: ConversationProps) {
-  const { state } = useAiConnect();
+  const { moduleMessages, state } = useAiConnect();
   const offersPlans = offersPlan(chat.refusal, state);
   const regionBusy = useRegionBusy(chat);
   // The last free answer ends the free answers as it starts, so the invitation waits for its end, and for the log
@@ -183,6 +184,7 @@ export function Conversation({ chat, intro, suggestions, ...view }: Conversation
       <ol className="aic-turns">
         {chat.turns.map((turn, index) => (
           <li key={index} className="aic-turn">
+            {turn.earlierDropped ? <p className="aic-earlier-dropped">{moduleMessages.earlierDropped}</p> : null}
             <Question text={turn.question} attachments={turn.attachments} unread={turn.unread} />
             <ModuleTurnBody turn={turn} view={view} stopped={Boolean(turn.stopped)} linkAllowed={chat.linkAllowed}
               live={chat.busy && index === last} regionBusy={regionBusy && index === last}
