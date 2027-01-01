@@ -526,8 +526,15 @@ function body(response: ChatResponse, context: AnswerContext) {
   return chunk(context, response.model, parts, response);
 }
 
+// Google's `error.code` is the HTTP status, so the wallet's failure code goes where Google's own errors name their
+// cause, in an ErrorInfo detail. Google's Gen AI SDK gives the site the whole body as the message of its error.
 function errorBody(error: WalletRequestError) {
-  return { error: { code: error.status, message: error.message, status: GOOGLE_STATUSES[error.status] ?? 'INTERNAL' } };
+  const body = { code: error.status, message: error.message, status: GOOGLE_STATUSES[error.status] ?? 'INTERNAL' };
+  if (!error.code) {
+    return { error: body };
+  }
+  const info = { '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: error.code, domain: 'tensorpass.app' };
+  return { error: { ...body, details: [info] } };
 }
 
 // A failure once the stream began is one more event of it, in the error's own shape, which Google's Gen AI SDK
