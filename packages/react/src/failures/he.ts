@@ -4,15 +4,15 @@ import type { FailureMessages } from './failureMessages.ts';
 
 export const heFailures: FailureMessages = {
   codes: {
-    plan_inactive: 'המסלול שלכם ב TensorPass אינו פעיל. בחרו מסלול בתוך {wallet} כדי להמשיך להשתמש בו.',
-    plan_budget_spent: 'המסלול שלכם ב TensorPass ניצל את התקציב של החודש. עברו למסלול גדול יותר בתוך {wallet}, או '
+    plan_inactive: 'המנוי שלכם ב TensorPass אינו פעיל. בחרו מנוי בתוך {wallet} כדי להמשיך להשתמש בו.',
+    plan_budget_spent: 'המנוי שלכם ב TensorPass ניצל את התקציב של החודש. עברו למנוי גדול יותר בתוך {wallet}, או '
       + 'המתינו לחודש הבא.',
-    plan_level_not_included: 'המסלול שלכם ב TensorPass אינו כולל את רמת הבינה הזו. בחרו רמה אחרת בתוך {wallet}, או '
-      + 'עברו למסלול גדול יותר.',
+    plan_level_not_included: 'המנוי שלכם ב TensorPass אינו כולל את רמת הבינה הזו. בחרו רמה אחרת בתוך {wallet}, או '
+      + 'עברו למנוי גדול יותר.',
     free_used: 'השתמשתם בתשובות החינמיות באתר הזה. התחברו כדי להמשיך לשאול.',
     free_busy: 'התשובות החינמיות באתר הזה מושהות להיום. התחברו כדי להמשיך לשאול.',
     free_refused: 'תשובות חינמיות אינן זמינות כאן. התחברו כדי להמשיך לשאול.',
-    free_week_used: 'השתמשתם בתשובות החינמיות של השבוע. בחרו מסלול TensorPass כדי להמשיך לשאול.',
+    free_week_used: 'השתמשתם בתשובות החינמיות של השבוע. בחרו מנוי TensorPass כדי להמשיך לשאול.',
     account_signed_out: '{account} ניתק אתכם. התחברו שוב ל {account} בתוך {wallet}, ואז נסו שוב.',
     account_key_invalid: '{account} דחה את מפתח הגישה שלכם. החליפו אותו בתוך {wallet}, ואז נסו שוב.',
     account_no_credit: 'בחשבון {account} שלכם לא נשאר קרדיט. הוסיפו קרדיט אצל {account}, או בחרו חשבון אחר בתוך '
@@ -52,10 +52,10 @@ export const heFailures: FailureMessages = {
     wallet_stopped: 'TensorPass הפסיק להגיב בטלפון הזה. פתחו את TensorPass, ואז נסו שוב.',
   },
   web: {
-    plan_inactive: 'המסלול שלכם ב TensorPass אינו פעיל. בחרו מסלול כדי להמשיך להשתמש בו.',
-    plan_budget_spent: 'המסלול שלכם ב TensorPass ניצל את התקציב של החודש. עברו למסלול גדול יותר, או המתינו לחודש '
+    plan_inactive: 'המנוי שלכם ב TensorPass אינו פעיל. בחרו מנוי כדי להמשיך להשתמש בו.',
+    plan_budget_spent: 'המנוי שלכם ב TensorPass ניצל את התקציב של החודש. עברו למנוי גדול יותר, או המתינו לחודש '
       + 'הבא.',
-    plan_level_not_included: 'המסלול שלכם ב TensorPass אינו כולל את רמת הבינה הזו. עברו למסלול גדול יותר כדי '
+    plan_level_not_included: 'המנוי שלכם ב TensorPass אינו כולל את רמת הבינה הזו. עברו למנוי גדול יותר כדי '
       + 'להשתמש בה.',
     account_signed_out: '{account} ניתק אתכם. חברו שוב את הבינה המלאכותית כדי להתחבר.',
     account_no_credit: 'בחשבון {account} שלכם לא נשאר קרדיט. הוסיפו קרדיט בכתובת '
