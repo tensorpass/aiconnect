@@ -3,7 +3,8 @@
 // the Auto classifier blocked runs once with `allowAnyway` while the model's answer to it continues the turn. When that
 // answer fails, the turn stays, since its exchange is already in the transcript, and when the visitor stopped the
 // turn before the next request, its question and its block stay in the transcript for the model to read. A Stop
-// while the classifier answers late starts no tool, and the call leaves the conversation as one that never started.
+// while the classifier answers late starts no tool, and the call leaves the conversation as one that never started. A
+// block offers to run its call only while the same call has not run in the turn, whatever block or answer it ran from.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -359,4 +360,119 @@ test('Allow anyway after a Stop while the next call waited gives the model the q
   assert.deepEqual(read.map(({ role }) => role), ['system', 'user', 'assistant', 'tool', 'assistant', 'tool']);
   assert.equal(read[1].content, 'Order Piranesi');
   assert.deepEqual(read[2].role === 'assistant' && read[2].toolCalls?.map(({ id }) => id), ['o1']);
+});
+
+// A session that asks for each of `orders` in an answer of its own to one question, and whose classifier allows the
+// orders `allowed` says, in turn.
+function ordersInOneTurn(orders: Record<string, unknown>[], allowed: boolean[]): ProviderSession {
+  const asks = orders.map((args, index) => ({ id: `o${index + 1}`, name: 'place_order', arguments: args }));
+  return {
+    providerId: 'aiwallet', model: 'm',
+    chat: async (request) => {
+      if (request.options?.responseFormat) {
+        return answer(request, JSON.stringify({ allow: allowed.shift(), reason: 'You did not name a book.' }));
+      }
+      const call = asks.shift();
+      return call ? { message: { role: 'assistant', content: '', toolCalls: [call] }, finishReason: 'toolCalls',
+        model: 'm' } : answer(request, 'Done.');
+    },
+  };
+}
+
+// Whether each call of the turn offers to run it anyway.
+const offers = () => turns()[0].tools.map(({ allowAnyway }) => allowAnyway !== undefined);
+
+test('a block no longer offers to run its call once the same call ran in a later answer of the turn', async () => {
+  const { tools, ran } = shop();
+  const session = ordersInOneTurn([{ title: 'Piranesi', copies: 1 }, { copies: 1, title: 'Piranesi' }], [false, true]);
+  await useChatWith(session, tools, 'auto').send('Order the second one');
+  assert.deepEqual(ran, ['place_order']);
+  assert.deepEqual(offers(), [false, false]);
+});
+
+test('Allow anyway on one of two blocks of the same call takes the offer off the other', async () => {
+  const { tools, ran } = shop();
+  const session = ordersInOneTurn([{ title: 'Piranesi' }, { title: 'Piranesi' }], [false, false]);
+  await useChatWith(session, tools, 'auto').send('Order the second one');
+  assert.deepEqual(offers(), [true, true]);
+  turns()[0].tools[1].allowAnyway?.();
+  await until(() => turns()[0].tools[1].result);
+  assert.deepEqual(ran, ['place_order']);
+  assert.deepEqual(offers(), [false, false]);
+});
+
+test('a block keeps its offer when another call of the same tool ran', async () => {
+  const { tools, ran } = shop();
+  const session = ordersInOneTurn([{ title: 'Piranesi' }, { title: 'Gilead' }], [false, true]);
+  await useChatWith(session, tools, 'auto').send('Order the second one');
+  assert.deepEqual(ran, ['place_order']);
+  assert.deepEqual(offers(), [true, false]);
+});
+
+test('a block offers nothing once the same call ran before it in the turn', async () => {
+  const { tools, ran } = shop();
+  const session = ordersInOneTurn([{ title: 'Piranesi', copies: 1 }, { copies: 1, title: 'Piranesi' }], [true, false]);
+  await useChatWith(session, tools, 'auto').send('Order Piranesi');
+  assert.deepEqual(ran, ['place_order']);
+  assert.equal(turns()[0].tools[1].approval?.status, 'blocked');
+  assert.deepEqual(offers(), [false, false]);
+});
+
+test('a block offers nothing once the visitor allowed the same call anyway and the model repeats it', async () => {
+  const { tools, ran } = shop();
+  const session = ordersInOneTurn([{ title: 'Piranesi' }], [false, false]);
+  const again = ordersInOneTurn([{ title: 'Piranesi' }], [false]);
+  let pressed = false;
+  const both: ProviderSession = { ...session, chat: (request) => (pressed ? again : session).chat(request) };
+  await useChatWith(both, tools, 'auto').send('Order the second one');
+  assert.deepEqual(offers(), [true]);
+  pressed = true;
+  turns()[0].tools[0].allowAnyway?.();
+  await until(() => turns()[0].tools[1]?.approval?.status === 'blocked');
+  assert.deepEqual(ran, ['place_order']);
+  assert.deepEqual(offers(), [false, false]);
+});
+
+test('a block keeps its offer when another call of the same tool ran before it', async () => {
+  const { tools, ran } = shop();
+  const session = ordersInOneTurn([{ title: 'Gilead' }, { title: 'Piranesi' }], [true, false]);
+  await useChatWith(session, tools, 'auto').send('Order both');
+  assert.deepEqual(ran, ['place_order']);
+  assert.deepEqual(offers(), [false, true]);
+});
+
+test('a block offers nothing once the same call started before it and was stopped with no result', async () => {
+  const { tools, ran } = shop();
+  let hangs = true;
+  const slow: ToolSource = { ...tools, callTool: (name, args) => {
+    const result = tools.callTool(name, args);
+    return hangs ? new Promise(() => {}) : result;
+  } };
+  const orders = [{ title: 'Gilead' }, { title: 'Piranesi' }, { title: 'Piranesi' }];
+  const chat = useChatWith(ordersInOneTurn(orders, [false, true, false]), slow, 'auto');
+  const sent = chat.send('Order both');
+  await until(() => ran.length === 1);
+  chat.stop();
+  await sent;
+  assert.deepEqual(offers(), [true, false]);
+  hangs = false;
+  turns()[0].tools[0].allowAnyway?.();
+  await until(() => turns()[0].tools[2]?.approval?.status === 'blocked');
+  assert.equal(turns()[0].tools[1].result, null);
+  assert.deepEqual(offers(), [false, false, false]);
+});
+
+test('a block keeps its offer when the same call ran for an earlier question', async () => {
+  const { tools, ran } = shop();
+  const first = ordersInOneTurn([{ title: 'Piranesi' }], [true]);
+  const second = ordersInOneTurn([{ title: 'Piranesi' }], [false]);
+  const session: ProviderSession = {
+    ...first, chat: (request) => (turns().length > 1 ? second : first).chat(request),
+  };
+  const chat = useChatWith(session, tools, 'auto');
+  await chat.send('Order Piranesi');
+  await chat.send('Order one more');
+  assert.deepEqual(ran, ['place_order']);
+  assert.equal(turns()[1].tools[0].approval?.status, 'blocked');
+  assert.notEqual(turns()[1].tools[0].allowAnyway, undefined);
 });

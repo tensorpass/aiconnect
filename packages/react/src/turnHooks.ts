@@ -4,7 +4,7 @@
 
 import { appendAnswer } from '@tensorpass/aiconnect';
 import type { ChatGuard, ConversationHooks } from '@tensorpass/aiconnect';
-import { withActivity } from './chatApproval.ts';
+import { withActivity, withoutOffersOf } from './chatApproval.ts';
 import type { UpdateTurn } from './chatApproval.ts';
 import type { ChatTurn } from './useAiChat.ts';
 
@@ -84,8 +84,8 @@ export function lastTurnHooks(updateTurn: UpdateTurn, guard: ChatGuard): TurnHoo
     },
     onToolCall: (call) => {
       callShown();
-      updateTurn((turn) => withActivity(turn, call, (activity) => ({ ...activity, call, result: null }),
-        guard.toolVisible(call.name)));
+      updateTurn((turn) => withActivity(withoutOffersOf(turn, call), call,
+        (activity) => ({ ...activity, call, result: null }), guard.toolVisible(call.name)));
     },
     onToolResult: (call, result) => updateTurn((turn) => ({
       ...turn, tools: turn.tools.map((activity) => (activity.call.id === call.id ? { ...activity, result } : activity)),

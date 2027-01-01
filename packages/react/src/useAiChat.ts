@@ -61,7 +61,8 @@ export interface ToolActivity {
   approval?: ToolApproval;
   // Answers the card while it waits.
   decide?: (answer: ApprovalAnswer) => void;
-  // Runs a blocked call once, the visitor having allowed it anyway. It is offered on the last turn alone.
+  // Runs a blocked call once, the visitor having allowed it anyway. It is offered on the last turn alone, and
+  // only while the same call has not run in it.
   allowAnyway?: () => void;
   // Withdraws the request of a call that waits for a second person, while the chat follows it (cosignWatch.ts).
   withdraw?: () => void;

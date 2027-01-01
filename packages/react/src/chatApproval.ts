@@ -1,7 +1,7 @@
 // Tool approval in a chat: the conversation's memory of its approvals, and the approval a question's run takes, which
 // writes each card and each settled call into the turn's tool activity. A card carries `decide` while it waits, and a
-// call the Auto classifier blocked carries `allowAnyway` while it is the last turn's, so a site that draws its own
-// interface renders both from the activity alone.
+// call the Auto classifier blocked carries `allowAnyway` while it is the last turn's and no same call ran in that turn,
+// so a site that draws its own interface renders both from the activity alone.
 
 import type {
   ApprovalAnswer, ApprovalMemory, ApprovalRequest, ApprovalSetting, ApprovalStatus, ChatGuard, ConversationApproval,
@@ -45,6 +45,29 @@ export function withActivity(turn: ChatTurn, call: ToolCall, change: (activity: 
     ? turn.tools.map((activity) => (activity.call.id === call.id ? change(activity) : activity))
     : [...turn.tools, change({ call, result: null, visible, answerBefore: turn.answer.length })];
   return { ...turn, tools };
+}
+
+// A call by its tool and arguments, whatever the order of their keys, as the conversation loop tells two calls apart
+// (`actionOf` in toolLoop.ts of the core).
+const actionOf = ({ name, arguments: args }: ToolCall): string => JSON.stringify([name, args], (_key, value) => (
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value
+));
+
+// The turn once `call` runs: a block of the same action no longer offers to run it, since that would run it twice. The
+// model may ask for a blocked call again in the same answer, and the classifier may allow it then.
+export function withoutOffersOf(turn: ChatTurn, call: ToolCall): ChatTurn {
+  const action = actionOf(call);
+  return { ...turn, tools: turn.tools.map((activity) => (
+    activity.allowAnyway && actionOf(activity.call) === action ? { ...activity, allowAnyway: undefined } : activity)) };
+}
+
+// Whether the same action as `call` started in the turn, as another call. The gate gives every call it refuses a status
+// of its own, so a call with no status or an approved one went to its tool, and may have acted even with no result.
+function startedIn(turn: ChatTurn, call: ToolCall): boolean {
+  const action = actionOf(call);
+  return turn.tools.some(({ call: other, approval }) => other.id !== call.id
+    && (!approval || approval.status === 'approved') && actionOf(other) === action);
 }
 
 export interface RunApprovalOptions {
@@ -148,7 +171,7 @@ export function runApproval({ setting, memory, guard, updateTurn, allowAnyway, c
           ...settledFrom(activity.approval), status, reason, title: titleOf(tool), ...(ticket && { ticket }),
         },
         decide: undefined,
-        allowAnyway: status === 'blocked' ? () => allowAnyway(call) : undefined,
+        allowAnyway: status === 'blocked' && !startedIn(turn, call) ? () => allowAnyway(call) : undefined,
       }), guard.toolVisible(call.name)));
     },
   };
