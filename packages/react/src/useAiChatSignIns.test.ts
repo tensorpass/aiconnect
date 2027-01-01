@@ -6,6 +6,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { WalletRequestError } from '@tensorpass/aiconnect';
 import type {
   AiConnect, ChatRequest, ChatResponse, ConnectionState, ProviderSession, ToolCall, ToolCallOptions, ToolSource,
 } from '@tensorpass/aiconnect';
@@ -76,13 +77,17 @@ function signedInPage(state: ConnectionState) {
   return { client, tell };
 }
 
-for (const reason of ['manual', 'new account', 'refused'] as const) {
+for (const reason of ['manual', 'new account', 'refused', 'popup'] as const) {
   test(`only the answering sign in's refusal explains a lost question (${reason})`, async (t) => {
     const tab = openTab(t);
     const next = bookSession();
     const session: ProviderSession = { providerId: 'openrouter', model: 'm', chat: async () => {
       tell({ status: 'signingIn', account: 'openrouter' });
       tell({ status: 'noWallet' });
+      if (reason === 'popup') {
+        tell({ status: 'signingIn', account: 'openrouter' });
+        throw new WalletRequestError('Private provider response', 401, undefined, 'account_key_invalid');
+      }
       if (reason === 'new account') {
         tell(signedIn(next.session, 'next'));
       }
@@ -93,8 +98,11 @@ for (const reason of ['manual', 'new account', 'refused'] as const) {
     useRenderedChat(options);
     await settle();
     await useRenderedChat(options).send('My file number is 4411');
+    if (reason === 'popup') {
+      tell({ status: 'noWallet' });
+    }
     const chat = useRenderedChat(options);
-    const refused = reason === 'refused';
+    const refused = reason === 'refused' || reason === 'popup';
     assert.equal(chat.error, refused ? 'OpenRouter signed you out. Connect your AI again to sign in.' : null);
     assert.equal(chat.refusal, refused ? 'account_signed_out' : null);
     assert.deepEqual(chat.turns, []);

@@ -207,7 +207,7 @@ export class AiConnect {
   private announce: (event: SiteEvent) => void = () => undefined;
 
   constructor(options: AiConnectOptions = {}) {
-    this.web = new WebAccountSource({ options, onChange: () => this.webChanged() });
+    this.web = new WebAccountSource({ options, onChange: (change) => this.webChanged(change) });
     this.devId = options.devId?.trim() || undefined;
     this.linkParams = this.devId ? { devId: this.devId } : undefined;
     // A client built during a server render stays in the checking state, and so does a sign in's popup,
@@ -460,7 +460,12 @@ export class AiConnect {
     this.publish();
   }
 
-  private webChanged(): void {
+  private webChanged(change?: 'signedOut'): void {
+    // A replacement popup masks the loss of the account answering now. End its conversation while
+    // the refused request is still running, then leave the visitor free to finish or cancel the popup.
+    if (change === 'signedOut' && this.current.status === 'signingIn') {
+      this.setState(this.walletState ?? { status: 'noWallet' });
+    }
     this.publish();
   }
 

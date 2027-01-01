@@ -11,7 +11,7 @@
 
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import {
-  appendAnswer, failureCodeOf, GuardStop, runConversation, takesToolImages, toolResultsForModel,
+  appendAnswer, failureCodeOf, GuardStop, runConversation, takesToolImages, toolResultsForModel, WalletRequestError,
 } from '@tensorpass/aiconnect';
 import type {
   AiConnect, ApprovalMemory, ApprovalSetting, ChatGuard, ChatMessage, ConnectionState, ContentPart,
@@ -259,8 +259,10 @@ function signOutNotice(context: SendContext, answer: RunningAnswer) {
     notice = { ...failure, text };
   };
   return (reason: unknown) => {
-    if (notice && answer.signOut && running.current === answer && restarts.current === started + 1
-      && failureCodeOf(reason) === 'account_signed_out') {
+    // A provider's own code (such as invalid_api_key) takes precedence over the HTTP status.
+    const refused = failureCodeOf(reason) === 'account_signed_out'
+      || (reason instanceof WalletRequestError && reason.status === 401);
+    if (refused && notice && answer.signOut && running.current === answer && restarts.current === started + 1) {
       context.setFailure(notice);
     }
   };

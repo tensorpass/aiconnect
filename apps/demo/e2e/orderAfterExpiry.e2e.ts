@@ -22,9 +22,9 @@ test.beforeEach(async ({ page, context }) => {
 test('a search refused at the first question explains how to sign in without offering a retry', async ({
   page, context,
 }) => {
-  await context.route('https://openrouter.ai/api/v1/chat/completions', (route) => route.fulfill({
-    status: route.request().method() === 'OPTIONS' ? 204 : 401, headers: CORS,
-  }));
+  await context.route('https://openrouter.ai/api/v1/chat/completions', (route) => route.request().method() === 'OPTIONS'
+    ? route.fulfill({ status: 204, headers: CORS })
+    : route.fulfill({ status: 401, headers: CORS, json: { error: { code: 'invalid_api_key' } } }));
   await page.goto('/?module=search&siteKey=');
   const question = page.getByRole('searchbox');
   await question.fill('Is SKU 4411 in stock?');
