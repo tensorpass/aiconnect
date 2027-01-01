@@ -35,3 +35,8 @@ test('the description says that a search with no arguments lists every book', ()
   assert.match(BOOK_TOOLS[0].description, /With no arguments it lists every book\./);
   assert.deepEqual(titles(searchBooks({})), BOOKS.map((book) => book.title));
 });
+
+test('a mood with spaces around it still finds its books', () => {
+  assert.deepEqual(titles(searchBooks({ mood: ' calm ' })), ['Piranesi', 'Gilead']);
+  assert.deepEqual(titles(searchBooks({ mood: 'CALM' })), ['Piranesi', 'Gilead']);
+});

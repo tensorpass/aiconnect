@@ -59,6 +59,6 @@ export function searchBooks(args) {
   if ('error' in limit) {
     return limit;
   }
-  const mood = typeof args.mood === 'string' ? args.mood.toLowerCase() : null;
+  const mood = typeof args.mood === 'string' ? args.mood.trim().toLowerCase() : null;
   return { books: BOOKS.filter((book) => (!mood || book.mood.includes(mood)) && book.pages <= limit.maxPages) };
 }
