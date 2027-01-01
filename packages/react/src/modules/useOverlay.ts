@@ -43,11 +43,26 @@ function useOpenState({ open, defaultOpen = false, onOpenChange }: AiOverlayProp
   const setOpen = useCallback((next: boolean, restored = false) => {
     setOwn(next);
     onOpenChange?.(next, { restored });
-    if (key) {
-      keepOpen(key, next);
+  }, [onOpenChange]);
+  const shown = open ?? own;
+  useKeepOpen(shown, key);
+  return [shown, setOpen] as const;
+}
+
+// Keeps whether the module is open each time that changes, from the module's own button or from the site's, so the
+// next page shows it as the visitor left it. The state a page starts with writes nothing, since useReopen reads there
+// what the page before kept.
+function useKeepOpen(open: boolean, key: string | null) {
+  const kept = useRef(open);
+  useEffect(() => {
+    if (open === kept.current) {
+      return;
     }
-  }, [onOpenChange, key]);
-  return [open ?? own, setOpen] as const;
+    kept.current = open;
+    if (key) {
+      keepOpen(key, open);
+    }
+  }, [open, key]);
 }
 
 // Opens the module again once the page took back a conversation the visitor left open, where the module leaves

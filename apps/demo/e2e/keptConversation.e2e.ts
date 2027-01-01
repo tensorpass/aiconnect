@@ -201,6 +201,27 @@ test('the Web Components popup takes its conversation back after a reload', asyn
   await expect(popup.locator('.aic-question')).toHaveText([/A calm book for tonight$/]);
 });
 
+// The page's own button calls the element's `show()` and `hide()`, which open and close the popup as the visitor asked.
+for (const opens of [true, false]) {
+  const last = opens ? 'opened' : 'closed';
+  test(`the next page shows the popup as the visitor last ${last} it with the page's own button`, async ({ page }) => {
+    await playWallet(page);
+    await page.goto('/elements.html');
+    const popup = page.locator('aiconnect-chat[variant="popup"]');
+    const call = (name: 'show' | 'hide') => popup.evaluate(
+      (element, action) => (element as HTMLElement & Record<'show' | 'hide', () => void>)[action](), name);
+    await (opens ? call('show') : popup.locator('.aic-fab').click());
+    await ask(popup, 'A calm book for tonight', 'You asked 1 questions.');
+    if (!opens) {
+      await call('hide');
+      await expect(popup.locator('.aic-popup')).toBeHidden();
+    }
+    await page.reload();
+    await expect(popup.locator('.aic-question')).toHaveCount(1);
+    await expect(popup.locator('.aic-popup')).toBeVisible({ visible: opens });
+  });
+}
+
 test('the inline chat and the popup of one page, with the same instructions, each keep their own conversation',
   async ({ page }) => {
     await playWallet(page);
