@@ -1,7 +1,8 @@
 // The stand-ins of React's state, of `useAiConnect` and of `useModuleCopy` that `useAiChat.ts`,
-// `useKeptConversation.ts`, `cosignWatch.ts` and the modules' `useModuleChat.ts` with its `usePageNames.ts` run on in
-// the tests of the hooks, with the sessions and the connected page the tests share. A test module, left out of the
-// build: it loads the hooks once its stand-ins are in place, so a test imports a hook from here.
+// `useKeptConversation.ts`, `cosignWatch.ts` and the modules' `useModuleChat.ts` with its `usePageNames.ts` and
+// `useModuleTools.ts` run on in the tests of the hooks, with the sessions and the connected page the tests share. A
+// test module, left out of the build: it loads the hooks once its stand-ins are in place, so a test imports a hook from
+// here.
 
 import { registerHooks } from 'node:module';
 import type { AiConnect, ChatRequest, ChatResponse, ConnectionState, ProviderSession } from '@tensorpass/aiconnect';
@@ -67,7 +68,7 @@ const copyStandIn = `export function useModuleCopy() {
 // The files whose React and provider the stand-ins replace.
 const HOOK_FILES = [
   '/useAiChat.ts', '/useKeptConversation.ts', '/cosignWatch.ts', '/modules/parts/useModuleChat.ts',
-  '/modules/parts/usePageNames.ts',
+  '/modules/parts/usePageNames.ts', '/modules/parts/useModuleTools.ts',
 ];
 
 registerHooks({

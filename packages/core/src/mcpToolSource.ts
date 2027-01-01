@@ -66,14 +66,20 @@ const CLIENT_VERSION = '0.1.0';
 // The status a server of the Streamable HTTP transport answers a request with when it no longer holds its session.
 const SESSION_NOT_FOUND = 404;
 
+// How long a connection stays open after its last call once the visitor's login changed. A call stopped with the login
+// tells the server so on this connection, and closing it at once would drop that message.
+const LAST_MESSAGE_MS = 1_000;
+
 // A connection to the server, with whether the server gave it a session and the count of its requests
-// still running. Once the server ended its session, the connection is closed when that count reaches zero. A server
+// still running. Once the server ended its session, the connection is closed when that count reaches zero, and
+// `LAST_MESSAGE_MS` later when the visitor's login changed. A server
 // of the 2026-07-28 revision that offers tasks gets its tool calls on a task channel of the connection's own.
 interface Connection {
   client: Client;
   hasSession: boolean;
   running: number;
   ended: boolean;
+  closesAfterMs?: number;
   channel?: TaskChannel;
 }
 
@@ -87,19 +93,29 @@ function sessionEnded(connection: Connection, error: unknown): boolean {
 // Closing ends the connection's event stream, which a browser on HTTP/1.1 counts among its 6 connections
 // to one site. A failure to close a connection the server already forgot leaves nothing for the page to do.
 function closeIfDone(connection: Connection): void {
+  const close = () => {
+    if (connection.running === 0) {
+      connection.client.close().catch(() => {});
+      connection.channel?.close().catch(() => {});
+    }
+  };
   if (connection.ended && connection.running === 0) {
-    connection.client.close().catch(() => {});
-    connection.channel?.close().catch(() => {});
+    if (connection.closesAfterMs) {
+      setTimeout(close, connection.closesAfterMs);
+    } else {
+      close();
+    }
   }
 }
 
-// Marks the connection whose session the server ended. Requests made at once each see the 404, and the
-// first one marks it, so the connection is closed once.
-function endConnection(connection: Connection): void {
+// Marks a connection no later request uses: the server ended its session, or the visitor's login changed. Requests
+// made at once each see the 404, and the first one marks it, so the connection is closed once.
+function endConnection(connection: Connection, closesAfterMs?: number): void {
   if (connection.ended) {
     return;
   }
   connection.ended = true;
+  connection.closesAfterMs = closesAfterMs;
   closeIfDone(connection);
 }
 
@@ -182,9 +198,6 @@ export class McpToolSource implements ToolSource {
   // The validator the MCP client checks an ordinary call's result with, which checks a task's result the same way.
   private readonly validator = new DefaultJsonSchemaValidator();
   private readonly output = new OutputCheck(this.validator);
-  // The count of the visitor's sign ins and sign outs the site reported, and the one the last list was read in.
-  private authorization = 0;
-  private listedFor = 0;
 
   constructor(url: string | URL, clientName = 'aiconnect', options: McpToolSourceOptions = {}) {
     this.url = mcpServerAddress(url);
@@ -196,10 +209,16 @@ export class McpToolSource implements ToolSource {
 
   // The connection is kept once made. A failed attempt is forgotten, so the next call asks the server again.
   private connected(): Promise<Connection> {
-    this.connection ??= this.connect().catch((error: unknown) => {
-      this.connection = null;
-      throw error;
-    });
+    if (!this.connection) {
+      const attempt = this.connect().catch((error: unknown) => {
+        // A login that changed meanwhile has a connection of its own, which stays.
+        if (this.connection === attempt) {
+          this.connection = null;
+        }
+        throw error;
+      });
+      this.connection = attempt;
+    }
     return this.connection;
   }
 
@@ -221,7 +240,7 @@ export class McpToolSource implements ToolSource {
   // transport asks a client to start a new session then, and runs once more on a new one. Requests made at once
   // that get the same 404 share that new connection. A request whose answer a restart cut gets no 404: it fails
   // at the client's timeout of 60 seconds, and the dropped connection is closed once it has.
-  private async request<T>(send: (client: Client) => Promise<T>): Promise<T> {
+  private async request<T>(send: (client: Client, connection: Connection) => Promise<T>): Promise<T> {
     const current = this.connected();
     const connection = await current;
     try {
@@ -238,35 +257,35 @@ export class McpToolSource implements ToolSource {
     }
   }
 
-  private async runOn<T>(connection: Connection, send: (client: Client) => Promise<T>): Promise<T> {
+  private async runOn<T>(connection: Connection,
+    send: (client: Client, connection: Connection) => Promise<T>): Promise<T> {
     connection.running += 1;
     try {
-      return await send(connection.client);
+      return await send(connection.client, connection);
     } finally {
       connection.running -= 1;
       closeIfDone(connection);
     }
   }
 
-  // Says the visitor signed in or out on the site, so the next reading of the catalog asks the server again. A
-  // server of the 2026-07-28 revision may give its list a cache lifetime, and the client then answers from its cache
-  // without a request. The site's cookie, or the token its own `fetch` adds, is out of the client's sight, so the
-  // client would keep the list of the previous login until that lifetime ends. The MCP specification forbids a
-  // private entry to serve another authorization, and only the site knows when its login changed.
+  // Says the visitor signed in or out on the site, so the next request opens a new connection. A server with sessions
+  // made its session for the earlier login, and one that checks who sends each request, as the MCP specification asks,
+  // refuses the new login on it. A server of the 2026-07-28 revision may give its list a cache lifetime, and the
+  // earlier client would answer from its cache with the list of the earlier login. The site's cookie, or the token its
+  // own `fetch` adds, is out of the client's sight, so only the site knows when its login changed. The calls that
+  // already run end on the earlier connection, which then closes.
   authorizationChanged(): void {
-    this.authorization += 1;
+    const earlier = this.connection;
+    this.connection = null;
+    earlier?.then((connection) => endConnection(connection, LAST_MESSAGE_MS), () => {});
   }
 
   // The catalog is read at each question, on the kept connection. The server lists the tools of the caller's level.
   // A server that sets no cache lifetime is asked each time. One that sets a lifetime is answered from the client's
-  // cache while it lasts and the login stays the same; the first reading after `authorizationChanged` asks it again
-  // and stores the new list. A reading that fails leaves that refresh to the next one. A stopped answer aborts the
-  // request for the list. The connection is shared by every call, so its handshake runs on.
+  // cache while it lasts and the login stays the same. A stopped answer aborts the request for the list. The
+  // connection is shared by every call, so its handshake runs on.
   async listTools({ signal }: ToolListOptions = {}): Promise<ToolDefinition[]> {
-    const authorization = this.authorization;
-    const cacheMode = authorization === this.listedFor ? 'use' : 'refresh';
-    const { tools } = await this.request((client) => client.listTools(undefined, { signal, cacheMode }));
-    this.listedFor = authorization;
+    const { tools } = await this.request((client) => client.listTools(undefined, { signal }));
     this.output.remember(tools);
     this.taskSupport.clear();
     for (const tool of tools) {
@@ -298,21 +317,22 @@ export class McpToolSource implements ToolSource {
   // A call a server of 2025-11-25 runs as a task. Only the request that starts the task runs again on a new session,
   // when the server refused it for its own, and the wait for the result sends no `tools/call`.
   private async asLegacyTask({ params, signal, onTask }: CallPlan): Promise<CallOutcome> {
-    const started = await this.request(
-      (client) => unlessSilent(startTask(client, params, callOptions(signal)), signal),
-    );
+    const { connection, started } = await this.request(async (client, startedOn) => ({
+      connection: startedOn, started: await unlessSilent(startTask(client, params, callOptions(signal)), signal),
+    }));
     if (!started || !('task' in started)) {
       return started;
     }
     onTask(started.task.taskId);
-    return legacyResult((await this.connected()).client, started.task, signal);
+    return this.runOn(connection, (client) => legacyResult(client, started.task, signal));
   }
 
   // The call as the server runs it: on the task channel, as a task of 2025-11-25, or as an ordinary call.
   private async outcome(plan: CallPlan): Promise<CallOutcome> {
     const connection = await this.connected();
     if (offersTasks(connection.client)) {
-      return this.checked(plan.name, await callOnChannel(this.channelOf(connection), plan));
+      return this.checked(plan.name,
+        await this.runOn(connection, () => callOnChannel(this.channelOf(connection), plan)));
     }
     if (runsAsTask(connection.client, this.taskSupport.get(plan.name))) {
       return this.checked(plan.name, await this.asLegacyTask(plan));
@@ -388,10 +408,13 @@ export class McpToolSource implements ToolSource {
     const task = resumedTask(taskId);
     const outcome = await this.tracked(call, signal, async () => {
       if (offersTasks(client)) {
-        return this.checked(name, await awaitTask(this.channelOf(connection), task, signal));
+        return this.checked(name, await this.runOn(connection,
+          () => awaitTask(this.channelOf(connection), task, signal)));
       }
       const legacy = client.getServerCapabilities()?.tasks !== undefined;
-      return legacy ? this.checked(name, await legacyResult(client, task, signal)) : null;
+      return legacy
+        ? this.checked(name, await this.runOn(connection, () => legacyResult(client, task, signal)))
+        : null;
     });
     return readOutcome(outcome, images);
   }

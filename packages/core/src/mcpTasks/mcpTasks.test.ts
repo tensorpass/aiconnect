@@ -65,6 +65,37 @@ function pageLeftAtEnd(t: Context): AbortSignal {
 
 const SERVERS = [['2026-07-28', modernTaskServer], ['2025-11-25', legacyTaskServer]] as const;
 
+const LOGIN_SERVERS = [...SERVERS, ['2025-11-25 with sessions', sessionedLegacyTaskServer]] as const;
+
+for (const [revision, serve] of LOGIN_SERVERS) {
+  test(`${revision}: a task goes on to its result when the visitor signs in on the page as it starts`, async (t) => {
+    openTab(t);
+    const server = serve();
+    const source = await sourceOn(await listening(server.http, t));
+    const call = source.callTool('report', {}, { ...CHAT, callId: 'c1' });
+    await server.created;
+    source.authorizationChanged();
+    await source.listTools();
+    server.finish('The report is ready');
+    assert.equal(await call, 'The report is ready');
+  });
+
+  test(`${revision}: a sign out that stops the answer still cancels its task on the server`, async (t) => {
+    openTab(t);
+    const server = serve();
+    const source = await sourceOn(await listening(server.http, t));
+    const stop = new AbortController();
+    const call = source.callTool('report', {}, { ...CHAT, callId: 'c1', signal: stop.signal });
+    const taskId = await server.created;
+    await settle();
+    source.authorizationChanged();
+    stop.abort();
+    await assert.rejects(call);
+    await settle();
+    assert.deepEqual(server.cancels(), [taskId]);
+  });
+}
+
 for (const [revision, serve] of SERVERS) {
   test(`a ${revision} task is followed to its result and recorded under its conversation and call id while it runs`,
     async (t) => {
