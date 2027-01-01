@@ -18,8 +18,8 @@ export interface PageNames {
 const TITLE_FIELDS = ['title', 'name', 'heading', 'label'] as const;
 const LONGEST_TITLE = 80;
 // A path as a text holds it: after the start, a space or a mark that opens, and never inside a word, an address or a
-// date such as 24/12.
-const PATH = /(?<![\p{L}\p{N}/.:_~-])\/[\p{L}\p{N}][\p{L}\p{N}\-._~%/]*/gu;
+// date such as 24/12. Nor right after `<`, where the slash opens an HTML closing tag such as `</p>`.
+const PATH = /(?<![\p{L}\p{N}/.:_~<-])\/[\p{L}\p{N}][\p{L}\p{N}\-._~%/]*/gu;
 const PATH_ALONE = /^\/[\p{L}\p{N}][\p{L}\p{N}\-._~%/]*$/u;
 const LINK = /\[([^\]\n]{1,200})\]\(\s*<?((?:https?:\/)?\/[^\s)>]+)/g;
 // What marks a path as an address of an API: the method written before it, or how it starts.
@@ -33,7 +33,7 @@ const GLUED = /(?:[\p{L}\p{N}/.:_~)\]}”’\p{Sc}%-]|[\p{L}\p{N}]["'])$/u;
 // A file: under a folder at the root of a disk, or with the extension of a source or a data file.
 const DISK_FOLDER = /^\/(?:bin|dev|etc|home|opt|private|proc|root|src|tmp|usr|users|var)(?:\/|$)/i;
 const FILE_NAME = /\.(?!html?$|php$|pdf$|aspx?$)[a-z]\w{0,4}$/i;
-const PARTIAL_PATH = /(?<![\p{L}\p{N}/.:_~-])\/[\p{L}\p{N}\-._~%/]*$/u;
+const PARTIAL_PATH = /(?<![\p{L}\p{N}/.:_~<-])\/[\p{L}\p{N}\-._~%/]*$/u;
 
 // The path without the dots and slashes it ends on, which belong to the sentence.
 function withoutEnd(path: string): string {
