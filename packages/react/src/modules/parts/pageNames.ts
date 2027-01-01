@@ -16,6 +16,8 @@ export interface PageNames {
 }
 
 const TITLE_FIELDS = ['title', 'name', 'heading', 'label'] as const;
+// The fields that hold an item's own address, as opposed to its category's, its author's or its picture's.
+const OWN_ADDRESS_FIELDS = ['url', 'href', 'link', 'permalink', 'path'] as const;
 const LONGEST_TITLE = 80;
 // A path as a text holds it: after the start, a space or a mark that opens, and never inside a word, an address or a
 // date such as 24/12.
@@ -73,6 +75,17 @@ function titleIn(fields: Record<string, unknown>): string | null {
   return text && text.length <= LONGEST_TITLE && !text.startsWith('/') ? text : null;
 }
 
+// The page an object's title names: the one of its own address, wherever that field stands, since the order of the
+// fields says nothing. Without such a field, it is the object's only page, and two pages leave the title to neither.
+function ownPage(fields: Record<string, unknown>): string | null {
+  const isAddress = (value: unknown): value is string => typeof value === 'string' && ADDRESS.test(value);
+  const own = OWN_ADDRESS_FIELDS.map((name) => fields[name]).filter(isAddress);
+  const addresses = own.length > 0 ? own : Object.values(fields).filter(isAddress);
+  const pages = new Set(addresses.map(sitePath).filter((path) => path !== null && isPage(path)));
+  const [page = null] = pages;
+  return own.length > 0 || pages.size === 1 ? page : null;
+}
+
 type Titles = Map<string, string | null>;
 
 function note(titles: Titles, path: string | null, title: string | null): void {
@@ -104,8 +117,7 @@ function readValue(titles: Titles, value: unknown): void {
     value.forEach((item) => readValue(titles, item));
   } else if (typeof value === 'object' && value !== null) {
     const fields = value as Record<string, unknown>;
-    const address = Object.values(fields).find((field) => typeof field === 'string' && sitePath(field));
-    note(titles, typeof address === 'string' ? sitePath(address) : null, titleIn(fields));
+    note(titles, ownPage(fields), titleIn(fields));
     Object.values(fields).forEach((field) => readValue(titles, field));
   }
 }
