@@ -38,7 +38,8 @@ import {
 import type { ResumedWait } from './toolLoopCalls.ts';
 import { toolResultsForModel } from './toolResults.ts';
 import type {
-  AssistantMessage, ChatMessage, ChatResponse, ProviderSession, ToolCall, ToolDefinition, ToolSource,
+  AssistantMessage, ChatMessage, ChatResponse, ProviderSession, ToolCall, ToolCallOutcome, ToolDefinition,
+  ToolSource,
 } from './types.ts';
 import { untilStopped } from './untilStopped.ts';
 import { WalletRequestError } from './walletProvider.ts';
@@ -265,9 +266,10 @@ interface OfferedTools {
   definitions: ToolDefinition[];
 }
 
-// The result the model reads for a call that did not run.
-const refusalMessage = (call: ToolCall, content: string): ChatMessage => (
-  { role: 'tool', toolCallId: call.id, name: call.name, content }
+// The result the model reads for a call that did not run, with what became of it, or none while it waits for a second
+// person.
+const refusalMessage = (call: ToolCall, content: string, outcome: ToolCallOutcome | undefined): ChatMessage => (
+  { role: 'tool', toolCallId: call.id, name: call.name, content, ...(outcome && { outcome }) }
 );
 
 // Where the calls of one answer stand: the ids already answered, and how many of its calls ran.
@@ -281,7 +283,7 @@ interface AnswerCount {
 // offered, its arguments are not an object, or the answer already ran its share of tools. The words are fixed, since a
 // name or a value the model wrote is no tool result for an answer to repeat.
 function refusalOf(call: ToolCall, offered: ToolDefinition[], count: AnswerCount): ChatMessage | null {
-  const refuse = (content: string): ChatMessage => refusalMessage(call, content);
+  const refuse = (content: string): ChatMessage => refusalMessage(call, content, 'failed');
   if (count.answered.has(call.id)) {
     return refuse(REPEATED_CALL);
   }
@@ -316,7 +318,7 @@ async function approvalOf(
   const action = actionOf(call);
   const earlier = run.turnedDown.get(action);
   if (earlier !== undefined) {
-    return { refusal: refusalMessage(call, earlier) };
+    return { refusal: refusalMessage(call, earlier, 'declined') };
   }
   const outcome = await gateToolCall({
     approval: options.approval, memory: approvalMemory, classifier: options.approval.classifier ?? options.session,
@@ -333,7 +335,7 @@ async function approvalOf(
   if (outcome.turnedDown) {
     run.turnedDown.set(action, outcome.refusal);
   }
-  return { refusal: refusalMessage(call, outcome.refusal) };
+  return { refusal: refusalMessage(call, outcome.refusal, outcome.outcome) };
 }
 
 // The call as the gate, the hooks and the tool read it. With approval, the model's word on a tool labelled read only
@@ -372,7 +374,7 @@ async function answerToolCalls(run: ConversationRun, calls: ToolCall[], tools: O
     // A refused call never reaches `onToolCall`, so the page opens no paragraph for it, and nor does the guard.
     run.watch?.toolCalled();
     const result = await runToolCall(tools.source, call, run,
-      { approvalToken: approved.approvalToken, resumed: held?.waited });
+      { approvalToken: approved.approvalToken, resumed: held ?? undefined });
     options.guard?.remember([result]);
     results.push(result);
   }
@@ -404,7 +406,7 @@ function unheldResults(calls: ToolCall[]): ChatMessage[] {
   return calls.map((call) => {
     const repeated = seen.has(call.id);
     seen.add(call.id);
-    return repeated ? refusalMessage(call, REPEATED_CALL) : interruptedResultOf(call);
+    return repeated ? refusalMessage(call, REPEATED_CALL, 'failed') : interruptedResultOf(call);
   });
 }
 

@@ -6,7 +6,7 @@
 import { hasMcpTask } from '@tensorpass/aiconnect';
 import type { ToolSource } from '@tensorpass/aiconnect';
 import type { McpToolSource } from '@tensorpass/aiconnect/mcp';
-import { INTERRUPTED_RESULT } from '../../interruptedCalls.ts';
+import { interruptedFor } from '../../interruptedCalls.ts';
 import { loadMcp } from './mcpModule.ts';
 
 // The part of the MCP client's module that this file reads.
@@ -63,12 +63,12 @@ export function mcpTools(url: string, load: () => Promise<McpClientModule> = loa
       if (conversationId === undefined || !hasMcpTask(url, { callId, conversationId })) {
         return null;
       }
-      return connected().then((loaded) => loaded.resume(name, callId, options) ?? INTERRUPTED_RESULT,
+      return connected().then((loaded) => loaded.resume(name, callId, options) ?? interruptedFor(options),
         (error: unknown) => {
           if (options.signal?.aborted) {
             throw error;
           }
-          return INTERRUPTED_RESULT;
+          return interruptedFor(options);
         });
     },
   };

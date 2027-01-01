@@ -39,6 +39,18 @@ test('a decision takes the place of the wait of its own call, and a call that wa
   assert.deepEqual(read.slice(0, 3), messages.slice(0, 3));
 });
 
+test('each decision writes what became of the call, and a call that waits has no outcome', () => {
+  const outcomeAfter = (status: ApprovalStatus) => {
+    const read = withSettledCosigns(conversation('a'), turnOf(handed('a', status))).at(-1);
+    return read?.role === 'tool' ? read.outcome : null;
+  };
+  assert.equal(outcomeAfter('cosigning'), undefined);
+  assert.equal(outcomeAfter('cosigned'), 'completed');
+  assert.equal(outcomeAfter('refused'), 'declined');
+  assert.equal(outcomeAfter('withdrawn'), 'declined');
+  assert.equal(outcomeAfter('expired'), undefined, 'the second person may have approved it in time');
+});
+
 test('a conversation no second person settled, or whose decisions are written, keeps its messages', () => {
   const messages = conversation('a');
   assert.equal(withSettledCosigns(messages, turnOf(handed('a', 'cosigning'))), messages);

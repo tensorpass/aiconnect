@@ -87,3 +87,11 @@ test('dictation needs both a wallet that dictates and an account that transcribe
   assert.equal(live?.mode, 'live');
   assert.equal(typeof live?.start, 'function');
 });
+
+test('a chat keeps what became of each call out of what the wallet receives', async () => {
+  const { wallet, calls } = fakeWallet();
+  const session = walletSession(wallet, { connected: true, providerName: 'Test Provider', model: 'm' }, undefined);
+  const result = { role: 'tool' as const, toolCallId: 'o1', name: 'place_order', content: 'order 42 placed' };
+  await session.chat({ messages: [{ ...result, outcome: 'completed' }] });
+  assert.deepEqual((calls[0].params as { messages: unknown }).messages, [result]);
+});

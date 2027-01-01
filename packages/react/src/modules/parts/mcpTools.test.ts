@@ -1,10 +1,11 @@
 // The tool source of a module given `mcp` (mcpTools.ts), with a stand in for the MCP client that counts its loads: a
 // call the tab holds a task for loads the client and gets the task's result, any other call gets null at once and loads
-// nothing, and a source already loaded answers by itself.
+// nothing, and a source already loaded answers by itself. A call that reads as interrupted is recorded with no outcome.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ToolResumeOptions } from '@tensorpass/aiconnect';
+import { runConversation } from '@tensorpass/aiconnect';
+import type { ChatMessage, ProviderSession, ToolResumeOptions } from '@tensorpass/aiconnect';
 import { mcpTools } from './mcpTools.ts';
 
 const SERVER = 'https://shop.example/api/mcp';
@@ -142,4 +143,28 @@ test('a held call whose client fails to load reads as interrupted, and the next 
   await assert.rejects(tools.listTools(), /Failed to fetch/, 'the catalog');
   offline = false;
   assert.equal(await tools.resume!('report', 'c1', CHAT), 'Report: 12 pages');
+});
+
+test('a held call that reads as interrupted is recorded with no outcome, since its tool may have acted', async (t) => {
+  openPage(t, { entries: { [TASK_KEY]: 'task-1' } });
+  const session: ProviderSession = {
+    providerId: 'test', model: 'm',
+    chat: async () => ({ message: { role: 'assistant', content: 'Done.' }, finishReason: 'stop', model: 'm' }),
+  };
+  const messages: ChatMessage[] = [{ role: 'user', content: 'Write the report' },
+    { role: 'assistant', content: '', toolCalls: [{ id: 'c1', name: 'report', arguments: {} }] }];
+  const offline: Load = async () => {
+    throw new TypeError('Failed to fetch dynamically imported module');
+  };
+  for (const [load, content, outcome] of [
+    [client().load, 'Report: 12 pages', 'completed'], [client(() => null).load, INTERRUPTED, undefined],
+    [offline, INTERRUPTED, undefined],
+  ] as const) {
+    const { resume } = mcpTools(SERVER, load);
+    const listTools = async () => [{ name: 'report', description: 'Write a report', inputSchema: {} }];
+    const tools = { listTools, callTool: async () => 'called', resume };
+    const [result] = await runConversation({ session, tools, messages, ...CHAT });
+    assert.ok(result.role === 'tool');
+    assert.deepEqual([result.content, result.outcome], [content, outcome]);
+  }
 });

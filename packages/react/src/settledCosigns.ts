@@ -6,30 +6,44 @@
 // person for it again, who could then approve it twice.
 
 import { toolError } from '@tensorpass/aiconnect';
-import type { ChatMessage } from '@tensorpass/aiconnect';
+import type { ChatMessage, ToolCallOutcome } from '@tensorpass/aiconnect';
 import type { ToolApproval } from './chatApproval.ts';
 import type { ChatTurn } from './useAiChat.ts';
 
 const ONLY_WHEN_ASKED = 'so it did not run. Call it again only if the visitor asks you to.';
 
-// The result of the call once its request is settled, or null while it waits and for a call no second person was asked
-// about. An approved call ran on the site's server, whose result the card shows. A ticket expires by the clock of the
-// page too, so the second person may have approved it in time while the visitor was away: its outcome is unknown.
-function settledResult({ status, ticket, result }: ToolApproval): string | null {
+interface Settled {
+  content: string;
+  outcome?: ToolCallOutcome;
+}
+
+// The result of the call, with what became of it, once its request is settled, or null while it waits and for a call no
+// second person was asked about. An approved call ran on the site's server, whose result the card shows. A ticket
+// expires by the clock of the page too, so the second person may have approved it in time while the visitor was away:
+// its outcome is unknown, and none is written.
+function settledResult({ status, ticket, result }: ToolApproval): Settled | null {
   if (!ticket) {
     return null;
   }
   const { approver } = ticket;
   switch (status) {
     case 'cosigned':
-      return `${approver} has approved this action since, and it ran.${result ? ` Its result: ${result}` : ''}`;
+      return {
+        content: `${approver} has approved this action since, and it ran.${result ? ` Its result: ${result}` : ''}`,
+        outcome: 'completed',
+      };
     case 'refused':
-      return toolError(`${approver} refused this action, ${ONLY_WHEN_ASKED}`);
+      return { content: toolError(`${approver} refused this action, ${ONLY_WHEN_ASKED}`), outcome: 'declined' };
     case 'withdrawn':
-      return toolError(`the visitor withdrew the request for approval by ${approver}, ${ONLY_WHEN_ASKED}`);
+      return {
+        content: toolError(`the visitor withdrew the request for approval by ${approver}, ${ONLY_WHEN_ASKED}`),
+        outcome: 'declined',
+      };
     case 'expired':
-      return toolError(`the time for approval by ${approver} passed with no answer in this chat. The action's outcome `
-        + 'is unknown; check before doing it again.');
+      return {
+        content: toolError(`the time for approval by ${approver} passed with no answer in this chat. The action's `
+          + 'outcome is unknown; check before doing it again.'),
+      };
     default:
       return null;
   }
@@ -38,7 +52,7 @@ function settledResult({ status, ticket, result }: ToolApproval): string | null 
 // The conversation with the result of each call `turns` show as settled by a second person in place of its wait. A
 // message whose result is written already stays the same object, since the guard remembers each message once.
 export function withSettledCosigns(messages: ChatMessage[], turns: ChatTurn[]): ChatMessage[] {
-  const results = new Map<string, string>();
+  const results = new Map<string, Settled>();
   for (const { call, approval } of turns.flatMap((turn) => turn.tools)) {
     const result = approval && settledResult(approval);
     if (result) {
@@ -52,7 +66,7 @@ export function withSettledCosigns(messages: ChatMessage[], turns: ChatTurn[]): 
     if (message.role !== 'tool') {
       return message;
     }
-    const content = results.get(message.toolCallId) ?? message.content;
-    return content === message.content ? message : { ...message, content };
+    const settled = results.get(message.toolCallId);
+    return !settled || settled.content === message.content ? message : { ...message, ...settled };
   });
 }

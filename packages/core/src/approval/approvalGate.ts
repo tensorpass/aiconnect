@@ -9,7 +9,7 @@
 
 import { eitherSignal } from '../eitherSignal.ts';
 import { toolError } from '../toolError.ts';
-import type { ChatMessage, ProviderSession, ToolCall, ToolDefinition } from '../types.ts';
+import type { ChatMessage, ProviderSession, ToolCall, ToolCallOutcome, ToolDefinition } from '../types.ts';
 import { untilStopped } from '../untilStopped.ts';
 import { DEFAULT_APPROVAL_TIMEOUT_MS, readApprovalAnswer } from './approvalPolicy.ts';
 import type {
@@ -189,12 +189,13 @@ async function classify(context: GateContext, call: ToolCall, tool: ToolDefiniti
 }
 
 // What the gate settles for a call: the content the model reads in place of its run, or the run, with the approval
-// token of a call the visitor's factor confirmed. `turnedDown` marks a card the visitor declined or let expire, and
+// token of a call the visitor's factor confirmed. `outcome` is what the conversation records of a refused call, absent
+// for one that waits for a second person. `turnedDown` marks a card the visitor declined or let expire, and
 // not a factor that failed, since the visitor meant to approve that call.
-export type GateOutcome = { refusal: string; turnedDown?: true } | { approvalToken?: string };
+export type GateOutcome = { refusal: string; outcome?: ToolCallOutcome; turnedDown?: true }
+  | { approvalToken?: string };
 
 const RUN: GateOutcome = {};
-const outcomeOf = (refusal: string | null): GateOutcome => (refusal === null ? RUN : { refusal });
 
 // The site's check of the factor, within what is left of the card's delay: the token its server issued, or the
 // reason the call was declined. The signal the site receives aborts when the delay ends, so a passkey prompt left
@@ -230,7 +231,7 @@ async function verifyVisitor(context: GateContext, call: ToolCall, tool: ToolDef
   const { approval, signal } = context;
   const { verifyAction, factor } = approval.policy;
   if (!verifyAction) {
-    return { refusal: NO_FACTOR };
+    return { refusal: NO_FACTOR, outcome: 'failed' };
   }
   const timeoutMs = approval.policy.timeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS;
   const deadline = Date.now() + timeoutMs;
@@ -238,17 +239,17 @@ async function verifyVisitor(context: GateContext, call: ToolCall, tool: ToolDef
   const answer = await cardAnswer(context, request, timeoutMs);
   if (answer === EXPIRED) {
     approval.onUpdate?.(call, { status: 'expired' }, tool);
-    return { refusal: expired(timeoutMs), turnedDown: true };
+    return { refusal: expired(timeoutMs), outcome: 'declined', turnedDown: true };
   }
   if (answer === 'decline') {
     approval.onUpdate?.(call, { status: 'declined' }, tool);
-    return { refusal: DECLINED, turnedDown: true };
+    return { refusal: DECLINED, outcome: 'declined', turnedDown: true };
   }
   const code = typeof answer === 'object' ? answer.code : undefined;
   const checked = await checkFactor(context, verifyAction, { call, tool, code }, deadline);
   if ('declined' in checked) {
     approval.onUpdate?.(call, { status: 'declined', reason: checked.declined }, tool);
-    return { refusal: DECLINED };
+    return { refusal: DECLINED, outcome: 'declined' };
   }
   approval.onUpdate?.(call, { status: 'approved' }, tool);
   return { approvalToken: checked.token };
@@ -264,7 +265,7 @@ async function askSecondPerson(context: GateContext, call: ToolCall, tool: ToolD
   const { policy } = approval;
   const { requestCosign, cosignTimeoutMs = DEFAULT_COSIGN_TIMEOUT_MS } = policy;
   if (!requestCosign) {
-    return { refusal: NO_COSIGN };
+    return { refusal: NO_COSIGN, outcome: 'failed' };
   }
   signal?.throwIfAborted();
   const expiresAt = Date.now() + cosignTimeoutMs;
@@ -277,12 +278,12 @@ async function askSecondPerson(context: GateContext, call: ToolCall, tool: ToolD
       sent.then((late) => withdrawDropped(policy, late, expiresAt), () => undefined);
     }
     signal?.throwIfAborted();
-    return { refusal: UNSENT_COSIGN };
+    return { refusal: UNSENT_COSIGN, outcome: 'failed' };
   }
   const ticket = cosignTicketOf(asked, expiresAt);
   if (!ticket) {
     withdrawDropped(policy, asked, expiresAt);
-    return { refusal: UNSENT_COSIGN };
+    return { refusal: UNSENT_COSIGN, outcome: 'failed' };
   }
   approval.onUpdate?.(call, { status: 'cosigning', ticket }, tool);
   return { refusal: waitingForApproval(ticket.approver) };
@@ -310,20 +311,22 @@ export async function gateToolCall(context: GateContext, call: ToolCall, changes
   const policy = policyNow(context.approval, memory);
   const decision = decideApproval({ call, tool, policy, approvedKinds: memory.approvedKinds, changesData });
   if (!tool) {
-    return { refusal: DENIED };
+    return { refusal: DENIED, outcome: 'failed' };
   }
   switch (decision.verdict) {
     case 'run':
       return RUN;
     case 'deny':
-      return { refusal: DENIED };
-    case 'classify':
-      return outcomeOf(await classify(context, call, tool));
+      return { refusal: DENIED, outcome: 'failed' };
+    case 'classify': {
+      const refusal = await classify(context, call, tool);
+      return refusal === null ? RUN : { refusal, outcome: 'blocked' };
+    }
     case 'ask': {
       const reason = decision.reason === 'rule' || decision.reason === 'readOnlyClaim' ? decision.reason : 'mode';
       const fellBack = reason === 'mode' && memory.fellBack;
       const refusal = await askVisitor(context, { call, tool, reason, fellBack, signal: context.signal });
-      return refusal === null ? RUN : { refusal, turnedDown: true };
+      return refusal === null ? RUN : { refusal, outcome: 'declined', turnedDown: true };
     }
     case 'verify':
       return verifyVisitor(context, call, tool);

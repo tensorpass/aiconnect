@@ -12,8 +12,9 @@
 //    second person joins it with its wait as the site takes the request, since that person may approve it once the run
 //    ended.
 // 3. Each request to the model carries every message of the run so far, as the loop holds them: they take the place
-//    of what the record saved, the results of the calls the loop refused and the tools' images included. The guard
-//    puts the request in its envelopes, so the record reads it as the guard receives it (`recordedGuard`).
+//    of what the record saved, the results of the calls the loop refused, the tools' images and the outcome of each
+//    call included. The guard puts the request in its envelopes, so the record reads it as the guard receives it
+//    (`recordedGuard`).
 // 4. At the run's end, the messages the loop returns take their place. A run that fails or stops keeps what it saved:
 //    a call that started and has no result gets the interrupted result (interruptedCalls.ts), a blocked call keeps its
 //    block and a call handed to a second person its wait, any other call that never started leaves its answer, and an
@@ -24,7 +25,7 @@
 // closed right after a write keeps it.
 
 import type {
-  AssistantMessage, ChatGuard, ChatMessage, ProviderSession, ToolCall,
+  AssistantMessage, ChatGuard, ChatMessage, ProviderSession, ToolCall, ToolCallOutcome,
 } from '@tensorpass/aiconnect';
 import { withUniqueCallIds } from '@tensorpass/aiconnect';
 import { blocked, waitingForApproval } from '@tensorpass/aiconnect/approval';
@@ -111,7 +112,7 @@ export class RunRecord {
   // A call the Auto classifier blocked, with the block the model reads in place of its run, in the words of the
   // approval gate (approval/approvalGate.ts of the core).
   blocked(call: ToolCall, reason: string): void {
-    this.settled(call, blocked(reason));
+    this.settled(call, blocked(reason), 'blocked');
   }
 
   // A call handed to the second person `approver`, with the wait the model reads in place of its run, in the words of
@@ -168,9 +169,10 @@ export class RunRecord {
   }
 
   // A call the gate settled without running it, which stays in its answer with what the model reads of it.
-  private settled(call: ToolCall, content: string): void {
+  private settled(call: ToolCall, content: string, outcome?: ToolCallOutcome): void {
     this.settledIds.add(call.id);
-    this.save([...this.entries, { role: 'tool', toolCallId: call.id, name: call.name, content }]);
+    this.save([...this.entries,
+      { role: 'tool', toolCallId: call.id, name: call.name, content, ...(outcome && { outcome }) }]);
   }
 
   private save(entries: ChatMessage[], keep = true): void {

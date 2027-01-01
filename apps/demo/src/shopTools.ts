@@ -4,7 +4,7 @@
 // server at /api/shop-actions, which runs each one only with its approval token, and the emptying of the cart, which
 // that server labels read only although it writes.
 
-import { McpToolSource, toolError } from '@tensorpass/aiconnect';
+import { McpToolSource } from '@tensorpass/aiconnect';
 import type { ToolSource } from '@tensorpass/aiconnect';
 import { BOOK_TOOLS } from './bookCatalog.ts';
 import { ORDER_TOOL, PLACE_ORDER, readOrder } from './bookOrder.ts';
@@ -22,7 +22,7 @@ export const shopTools: ToolSource = {
     }
     const order = readOrder(args);
     if ('error' in order) {
-      return toolError(order.error);
+      throw new Error(order.error);
     }
     const placed = { order: placedOrders.length + 1, ...order };
     placedOrders.push(placed);

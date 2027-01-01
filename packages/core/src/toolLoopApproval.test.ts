@@ -114,7 +114,7 @@ test('a declined card runs nothing, and the model reads that the visitor decline
   assert.equal(ran.length, 0);
   assert.deepEqual(updates, ['o1:declined']);
   assert.deepEqual(requests[1].messages.at(-1), { role: 'tool', toolCallId: 'o1', name: 'place_order',
-    content: DECLINED });
+    content: DECLINED, outcome: 'declined' });
 });
 
 test('a card answered with anything but approve fails closed: false, undefined or deny run nothing', async () => {
@@ -581,7 +581,7 @@ test('a blocked call the visitor allows anyway runs once with its arguments, the
   const [call, result] = requests[0].messages.slice(-2);
   assert.deepEqual(call, { role: 'assistant', content: '', toolCalls: [{ ...ORDER, id: 'o1_allowed' }] });
   assert.deepEqual(result, { role: 'tool', toolCallId: 'o1_allowed', name: 'place_order',
-    content: 'place_order done' });
+    content: 'place_order done', outcome: 'completed' });
 });
 
 test('verify, cosign and combined rules of a policy with no factor or cosign fail closed with no card and no run',

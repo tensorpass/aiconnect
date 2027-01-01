@@ -3,7 +3,7 @@
 // account that answers, when that account has a transcription service.
 
 import type { Dictation } from './dictation.ts';
-import type { ChatRequest, ChatResponse, ProviderSession, WalletLink } from './types.ts';
+import type { ChatMessage, ChatRequest, ChatResponse, ProviderSession, WalletLink } from './types.ts';
 import type { ChatEvent, WalletChatParams, WalletProvider } from './walletProvider.ts';
 
 // Hands each event the wallet streams to the request's hook for it.
@@ -17,6 +17,16 @@ function chatListener(request: ChatRequest): (event: ChatEvent) => void {
   };
 }
 
+// The messages as the wallet's chat takes them, without what became of each call, which is the page's own record.
+const forWallet = (messages: ChatMessage[]): ChatMessage[] => messages.map((message) => {
+  if (message.role !== 'tool' || message.outcome === undefined) {
+    return message;
+  }
+  const sent = { ...message };
+  delete sent.outcome;
+  return sent;
+});
+
 // The wallet's chat on this site. `devId` goes with each chat when the site carries one, so the wallet can send it
 // to the TensorPass plan with the site's origin.
 export function walletSession(
@@ -27,7 +37,8 @@ export function walletSession(
     model: link.model ?? '',
     chat: async (request) => {
       const params: WalletChatParams = {
-        messages: request.messages, tools: request.tools, options: request.options, ...(devId ? { devId } : {}),
+        messages: forWallet(request.messages), tools: request.tools, options: request.options,
+        ...(devId ? { devId } : {}),
       };
       return (await wallet.request('chat', params, chatListener(request), request.signal)) as ChatResponse;
     },

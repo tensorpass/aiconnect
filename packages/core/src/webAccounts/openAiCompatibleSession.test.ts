@@ -104,6 +104,7 @@ test('the conversation loop runs a tool the account asks for, then streams its f
   });
   assert.deepEqual(added[1], {
     role: 'tool', toolCallId: 'call_1', name: 'search', content: 'search found Piranesi for calm',
+    outcome: 'completed',
   });
   assert.equal(streamed, 'Read Piranesi.');
   const second = calls[1].body.messages as Record<string, unknown>[];

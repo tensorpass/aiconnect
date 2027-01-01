@@ -13,6 +13,8 @@ import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { McpToolSource } from './mcpToolSource.ts';
 import { TASKS_EXTENSION } from './mcpTasks/taskShapes.ts';
+import { withOutcomeNote } from './outcomeNote.ts';
+import type { OutcomeNote } from './outcomeNote.ts';
 import { runConversation } from './toolLoop.ts';
 import type { ChatMessage, ProviderSession } from './types.ts';
 
@@ -130,7 +132,9 @@ for (const [name, server] of SERVERS) {
       const shop = shopServer({ ...server, lose });
       const source = new McpToolSource(await listening(shop.http, context));
       await source.listTools();
-      assert.equal(await source.callTool('place_order', {}), INTERRUPTED);
+      const note: OutcomeNote = { outcome: 'completed' };
+      assert.equal(await source.callTool('place_order', {}, withOutcomeNote({}, note)), INTERRUPTED);
+      assert.equal(note.outcome, undefined, 'the source marks that the outcome is unknown');
       assert.equal(shop.placed(), 1, 'the call is not sent again');
     });
   }

@@ -345,7 +345,7 @@ test('a stopped turn whose order ran before the stop takes its exchange, and goe
     tools: [{ call, result: '{"order":1}' }] };
   const orderExchange: ChatMessage[] = [{ role: 'user', content: 'Order Piranesi' },
     { role: 'assistant', content: 'Ordering.', toolCalls: [call] },
-    { role: 'tool', toolCallId: 'o1', name: 'place_order', content: '{"order":1}' }];
+    { role: 'tool', toolCallId: 'o1', name: 'place_order', content: '{"order":1}', outcome: 'completed' }];
   const conversation: SavedConversation = {
     turns: [turn('First?', 'One.'), { ...turn('Stopped?', 'Hal'), stopped: true }, ordered, turn('Next?', 'Two.')],
     exchanges: [exchange('First?', 'One.'), [], orderExchange, exchange('Next?', 'Two.')],

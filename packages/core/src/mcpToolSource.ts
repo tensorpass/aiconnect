@@ -39,6 +39,7 @@ import { stoppedByVisitor, TASKS_EXTENSION } from './mcpTasks/taskShapes.ts';
 import type { CallOutcome, TaskState, ToolCallParams } from './mcpTasks/taskShapes.ts';
 import { toolResultContent, toolResultText } from './mcpToolResult.ts';
 import { answerLost } from './neverAnswered.ts';
+import { noteOutcome } from './outcomeNote.ts';
 import { INTERRUPTED, toolError } from './toolError.ts';
 import type {
   ToolAnnotations, ToolCallOptions, ToolDefinition, ToolListOptions, ToolResultPart, ToolResumeOptions, ToolSource,
@@ -152,9 +153,13 @@ interface CallPlan {
 }
 
 // The model reads what a call gave: the tool's result, a task's failure as a tool error, or the interrupted result.
-function readOutcome(outcome: CallOutcome, images: boolean): string | ToolResultPart[] {
+function readOutcome(outcome: CallOutcome, images: boolean, options: ToolCallOptions): string | ToolResultPart[] {
   if (!outcome) {
+    noteOutcome(options, undefined);
     return INTERRUPTED;
+  }
+  if ('error' in outcome || outcome.result.isError) {
+    noteOutcome(options, 'failed');
   }
   if ('error' in outcome) {
     return toolError(outcome.error);
@@ -345,9 +350,9 @@ export class McpToolSource implements ToolSource {
   // the visitor's second factor confirmed carries its approval token in `_meta`, for the server to verify before it
   // writes. Every call carries an idempotency key there, drawn once per call. Each copy of the request holds the same
   // one, whether the browser or this source sends it again, so the server can run the action once.
-  async callTool(name: string, args: Record<string, unknown>,
-    { signal, images = false, approvalToken, callId, conversationId }: ToolCallOptions = {},
+  async callTool(name: string, args: Record<string, unknown>, options: ToolCallOptions = {},
   ): Promise<string | ToolResultPart[]> {
+    const { signal, images = false, approvalToken, callId, conversationId } = options;
     const _meta = {
       [IDEMPOTENCY_KEY_META]: randomToken(IDEMPOTENCY_KEY_BYTES),
       ...(approvalToken && { [APPROVAL_TOKEN_META]: approvalToken }),
@@ -358,7 +363,7 @@ export class McpToolSource implements ToolSource {
     const call = callId !== undefined && conversationId !== undefined ? { callId, conversationId } : null;
     const onTask = (taskId: string) => call && this.tasks.set(call, taskId);
     const outcome = await this.tracked(call, signal, () => this.outcome({ name, params, signal, onTask }));
-    return readOutcome(outcome, images);
+    return readOutcome(outcome, images, options);
   }
 
   // The outcome of a call that did not come through `Client.callTool`, its result checked against the tool's output
@@ -374,7 +379,8 @@ export class McpToolSource implements ToolSource {
   // task started before this wait, so a server the page cannot connect to leaves its outcome unknown: the call reads as
   // interrupted, where a `callTool` whose handshake failed is an error, since its tool never ran.
   private async resumeHeld(name: string, call: CallAddress, taskId: string,
-    { signal, images = false }: ToolResumeOptions): Promise<string | ToolResultPart[]> {
+    options: ToolResumeOptions): Promise<string | ToolResultPart[]> {
+    const { signal, images = false } = options;
     const connection = await this.connected().catch((error: unknown) => {
       if (signal?.aborted) {
         throw error;
@@ -382,6 +388,7 @@ export class McpToolSource implements ToolSource {
       return null;
     });
     if (!connection) {
+      noteOutcome(options, undefined);
       return INTERRUPTED;
     }
     const { client } = connection;
@@ -393,7 +400,7 @@ export class McpToolSource implements ToolSource {
       const legacy = client.getServerCapabilities()?.tasks !== undefined;
       return legacy ? this.checked(name, await legacyResult(client, task, signal)) : null;
     });
-    return readOutcome(outcome, images);
+    return readOutcome(outcome, images, options);
   }
 
   // Gives null at once, before any request, when the source recorded no task for the call `callId` of the conversation

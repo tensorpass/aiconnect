@@ -100,6 +100,7 @@ test('a tool\'s image reaches a model that reads images, drawn again at 1568 pix
   const drawn = { type: 'image', url: `data:image/webp;base64,${btoa('1568x784')}` };
   assert.deepEqual(session.requests[1].messages.at(-1), {
     role: 'tool', toolCallId: 'call_1', name: 'cover', content: [COVER_PARTS[0], drawn],
+    outcome: 'completed',
   });
   assert.deepEqual(JSON.parse(results[0]), { content: [
     { title: 'Piranesi' }, { type: 'image', mimeType: 'image/webp', size: 8, data: 'not included' },

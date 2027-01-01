@@ -50,7 +50,8 @@ test('runs requested tools and returns the final answer', async () => {
   ]);
   const added = await runConversation({ session, tools, messages: [{ role: 'user', content: 'a calm book' }] });
   assert.equal(added.length, 3);
-  assert.deepEqual(added[1], { role: 'tool', toolCallId: 'a', name: 'search', content: 'search:{"q":"calm"}' });
+  assert.deepEqual(added[1], { role: 'tool', toolCallId: 'a', name: 'search', content: 'search:{"q":"calm"}',
+    outcome: 'completed' });
   assert.equal(finalAnswer(added)?.content, 'Try Piranesi.');
   assert.equal(session.requests[1].messages.at(-1)?.role, 'tool');
 });
@@ -186,6 +187,7 @@ test('a tool the model was not offered gets a tool error and never runs', async 
   assert.deepEqual(shown, ['search']);
   assert.deepEqual(added[1], {
     role: 'tool', toolCallId: 'a', name: 'delete_account', content: 'Tool error: this tool is not available',
+    outcome: 'failed',
   });
   assert.equal(added[2].role === 'tool' && added[2].content, 'found');
 });

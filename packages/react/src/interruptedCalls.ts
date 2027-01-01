@@ -17,6 +17,18 @@ export function interruptedResult(call: ToolCall): ChatMessage {
   return { role: 'tool', toolCallId: call.id, name: call.name, content: INTERRUPTED_RESULT };
 }
 
+// The interrupted result as a tool source of this package gives it, with the call's outcome marked as unknown in the
+// note the conversation loop reads (outcomeNote.ts of the core, whose registered key is no part of its interface).
+const OUTCOME_NOTE = Symbol.for('@tensorpass/aiconnect.outcomeNote');
+
+export function interruptedFor(options: object): string {
+  const { [OUTCOME_NOTE]: note } = options as { [OUTCOME_NOTE]?: { outcome?: string } };
+  if (note) {
+    note.outcome = undefined;
+  }
+  return INTERRUPTED_RESULT;
+}
+
 // The ids of the calls that have a result in `messages`.
 function answeredIds(messages: ChatMessage[]): Set<string> {
   return new Set(messages.flatMap((message) => (message.role === 'tool' ? [message.toolCallId] : [])));
