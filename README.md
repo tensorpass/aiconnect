@@ -644,7 +644,44 @@ The interface modules are ready made AI interfaces that connect to the visitor's
 | A floating button that opens a chat popup | `AiChatPopup` | `<aiconnect-chat variant="popup">` |
 | A chat inline in the page | `AiChatInline` | `<aiconnect-chat variant="inline">` |
 | A full page AI mode | `AiChatPage` | `<aiconnect-chat variant="page">` |
-| A search bar that answers | `AiSearch` | `<aiconnect-search>` |
+| A search bar that answers | `AiSearch` | `<aiconnect-search>` 
+
+|### Visual guide: which interface to pick
+
+Pick by where you want the AI to live on the page:
+
+```text
+Visitor lands on your page
+        |
+        v
+Do you want a full page?  ---- YES ----> AiChatPage  (full page AI mode)
+        |
+        NO
+        |
+        v
+Do you want it always visible? -- YES --> AiChatInline (chat inline in the page)
+        |
+        NO
+        |
+        v
+Do you want a side panel? ----- YES ----> AiChatPanel (chat docked in a side panel)
+        |
+        NO
+        |
+        v
+Do you want a button? --------- YES ----> AiChatPopup (floating button that opens a chat popup)
+        |
+        NO
+        |
+        v
+You just need quick answers ---------> AiSearch (a search bar that answers)
+```
+**What the visitor sees:**
+- **Panel / Inline / Popup / Page:** a chat window where they type, the answer streams in, and each tool call shows while it runs.
+- **Search:** a search bar, they type a question, the answer streams in below.
+- **Approval:** when a tool needs approval, an approval card appears. Finished calls fold into one line like `5 steps done`. A failed call stays open so the visitor can see why.
+
+**Try it live:** run the demo with `npm run dev` in `apps/demo` and open `http://localhost:4685` — it shows the Bookshop demo with Chat hook / SDK mode switching.
 
 Each module streams the answer and shows each tool call while it runs. Once the answer ends, two finished calls or more fold into one line, such as "5 steps done", which opens their list. A call that failed, that the visitor approved or whose outcome is unknown keeps its own line. A web address in the answer becomes a link labelled with its host and path, and the guards check it as they check every link. The header names the account and the model that answer. Since 0.1.11, a fenced code block in an answer is drawn as a monospaced block with its language and a Copy code button, and it scrolls sideways inside the module. A Stop button ends an answer early. When neither the visitor's AI nor [free answers](#free-answers-need-the-site-key) are available, the modules offer to connect. A question asked then stays on screen and goes out once the visitor connects.
 
