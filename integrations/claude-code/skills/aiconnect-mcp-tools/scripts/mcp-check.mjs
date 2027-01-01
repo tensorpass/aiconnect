@@ -17,9 +17,22 @@ const TOOL_NAME = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/;
 const URL_LIKE = /(?:url|uri|link|href|endpoint|webhook|callback)s?$/i;
 const MAX_RESULT_BYTES = 20_000;
 
+// An argument that may be null, such as Python's `str | None`, read as its other type. A date or a fixed choice needs no
+// limit, so it stays as it is.
+function withoutNull(schema) {
+  const forms = (schema.anyOf ?? [schema]).filter((form) => form.type !== 'null');
+  const types = [forms[0]?.type].flat().filter((type) => type !== 'null');
+  if (typeof schema.type === 'string' || forms.length !== 1 || types.length !== 1) {
+    return schema;
+  }
+  const form = { ...forms[0], ...schema, type: types[0] };
+  return form.enum || form.const !== undefined || (form.format && form.format !== 'uri') ? schema : form;
+}
+
 function propertyFindings(tool) {
   const schema = tool.inputSchema ?? {};
-  return Object.entries(schema.properties ?? {}).flatMap(([key, property]) => {
+  return Object.entries(schema.properties ?? {}).flatMap(([key, argument]) => {
+    const property = withoutNull(argument);
     const label = `${tool.name}.${key}`;
     const findings = [];
     if (!property.description) {

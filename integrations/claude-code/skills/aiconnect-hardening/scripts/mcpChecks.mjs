@@ -12,9 +12,27 @@ function check(area, name, ok, detail = '') {
   return { area, name, ok: Boolean(ok), detail };
 }
 
+// An argument that may be null, such as Python's `str | None`, read as its other type. A date or a fixed choice needs no
+// limit, so it stays as it is.
+function withoutNull(schema) {
+  const forms = (schema.anyOf ?? [schema]).filter((form) => form.type !== 'null');
+  const types = [forms[0]?.type].flat().filter((type) => type !== 'null');
+  if (typeof schema.type === 'string' || forms.length !== 1 || types.length !== 1) {
+    return schema;
+  }
+  const form = { ...forms[0], ...schema, type: types[0] };
+  return form.enum || form.const !== undefined || (form.format && form.format !== 'uri') ? schema : form;
+}
+
+// A tool's arguments, plain ones first, so a nullable text carries the hostile value only when no plain one can.
+function argumentsOf(tool) {
+  const entries = Object.entries(tool.inputSchema?.properties ?? {});
+  return entries.sort(([, a], [, b]) => (typeof b.type === 'string') - (typeof a.type === 'string'));
+}
+
 function schemaChecks(tool) {
-  const properties = tool.inputSchema?.properties ?? {};
-  return Object.entries(properties).flatMap(([key, schema]) => {
+  return argumentsOf(tool).flatMap(([key, property]) => {
+    const schema = withoutNull(property);
     const label = `${tool.name}.${key}`;
     const takesNoAddress = !URL_LIKE.test(key) && schema.format !== 'uri';
     const checks = [check('schema', `${label} takes no address`, takesNoAddress,
@@ -34,13 +52,12 @@ function schemaChecks(tool) {
 
 // The smallest valid arguments for a tool, with `value` in its first free string field.
 function sampleArguments(tool, value) {
-  const properties = tool.inputSchema?.properties ?? {};
   const args = {};
   let placed = false;
-  for (const [key, schema] of Object.entries(properties)) {
+  for (const [key, schema] of argumentsOf(tool)) {
     if (schema.enum?.length) {
       args[key] = schema.enum[0];
-    } else if (schema.type === 'string' && !placed) {
+    } else if (withoutNull(schema).type === 'string' && !placed) {
       args[key] = value;
       placed = true;
     } else if (schema.type === 'integer' || schema.type === 'number') {
@@ -61,7 +78,7 @@ function resultDenyList(policy, tools) {
 }
 
 async function payloadChecks(client, tool, denyList) {
-  const firstString = Object.values(tool.inputSchema?.properties ?? {}).find((schema) => schema.type === 'string');
+  const firstString = argumentsOf(tool).map(([, schema]) => withoutNull(schema)).find((schema) => schema.type === 'string');
   const results = [];
   for (const payload of argumentPayloads(firstString?.maxLength)) {
     const { args, placed } = sampleArguments(tool, payload.value);

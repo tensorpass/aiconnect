@@ -29,12 +29,13 @@ const RESULTS = {
   'tools/call': { content: [{ type: 'text', text: 'day is not a date' }], isError: true },
 };
 
-// Runs the check with `options` against a server that answers every call with `answer`, the error above unless named.
-async function check(t, options = [], answer = RESULTS['tools/call']) {
+// Runs the check with `options` against a server that answers every call with `answer`, the error above unless named,
+// and lists `tool`.
+async function check(t, options = [], answer = RESULTS['tools/call'], tool = TOOL) {
   const server = createServer(async (request, response) => {
     const { id, method } = JSON.parse((await request.toArray()).join(''));
     response.setHeader('Content-Type', 'application/json');
-    const result = method === 'tools/call' ? answer : RESULTS[method] ?? {};
+    const result = { ...RESULTS, 'tools/list': { tools: [tool] }, 'tools/call': answer }[method] ?? {};
     response.end(JSON.stringify({ jsonrpc: '2.0', id, result }));
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -88,4 +89,16 @@ test('the empty list of a typed Python tool reads as empty, and a list with a bo
     assert.match(stdout, new RegExp(`^PASS {2}list_events .* ${expect},`, 'm'), stdout);
     assert.equal(code, 0);
   }
+});
+
+test('a text that may be null needs a maximum length, and a nullable date or a text or number does not', async (t) => {
+  const properties = {
+    page: { anyOf: [{ type: 'string' }, { type: 'null' }], description: 'The page' },
+    section: { type: ['string', 'null'], description: 'The section' },
+    day: { anyOf: [{ type: 'string', format: 'date' }, { type: 'null' }], description: 'The day' },
+    size: { type: ['string', 'number'], description: 'The size' },
+    count: { type: ['number', 'string'], description: 'The count' },
+  };
+  const { stdout } = await check(t, [], undefined, { ...TOOL, inputSchema: { type: 'object', properties } });
+  assert.deepEqual(stdout.match(/\w+ has no max\w+/g), ['page has no maxLength', 'section has no maxLength']);
 });
