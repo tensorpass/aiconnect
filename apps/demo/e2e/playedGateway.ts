@@ -170,13 +170,16 @@ export async function signedIn(page: Page) {
 
 // TensorPass's free answers as the gateway gives them to a visitor signed in to nothing, on a site with its site key:
 // a proof of work the page solves, a pass, and `left` answers, after which the gateway refuses with
-// `plan_free_used`. `busy` refuses every challenge for the day instead.
+// `plan_free_used`. `busy` refuses every challenge for the day instead, and `addressRefused` stops each request
+// as the browser does when the gateway refuses the preflight of an address the site key does not name. Playwright gives
+// a fulfilled response the CORS headers it lacks, so the refusal itself cannot be played.
 export interface PlayedFree {
   left: number;
   answer?: string;
   // Answers each request in place of `answer`, as `PlayedPlan.script` does.
   script?: (request: PlayedRequest) => PlayedAnswer;
   busy?: boolean;
+  addressRefused?: boolean;
   // The requests the gateway received, by path.
   calls?: string[];
 }
@@ -234,9 +237,14 @@ async function answerFree(route: Route, free: PlayedFree) {
 
 // The free answers' routes of the gateway; the other routes answer as `playGateway` plays them.
 export async function playFreeAnswers(context: BrowserContext, free: PlayedFree): Promise<void> {
-  await context.route(`${GATEWAY}/_plan/free/**`, (route) => (route.request().method() === 'OPTIONS'
-    ? route.fulfill({ status: 204, headers: FREE_CORS })
-    : answerFree(route, free)));
+  await context.route(`${GATEWAY}/_plan/free/**`, (route) => {
+    if (free.addressRefused) {
+      return route.abort('failed');
+    }
+    return route.request().method() === 'OPTIONS'
+      ? route.fulfill({ status: 204, headers: FREE_CORS })
+      : answerFree(route, free);
+  });
 }
 
 // A browser that does not say a program drives it, as a visitor's does: Playwright's Chromium sets

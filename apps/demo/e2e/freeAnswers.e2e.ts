@@ -1,13 +1,14 @@
-// TensorPass's free answers on a site with its site key, the gateway played: a visitor signed in to nothing gets
-// the free answers with the count left under each, then the invitation to sign in, TensorPass first; a page opened
-// later shows the invitation at once; free answers that end in the middle of an answer show the invitation alone,
-// and the answer ends once the visitor signs in; a site without a key keeps the connection step; a page that loads
-// its chat on the visitor's click answers the question of that click; a browser a program drives gets no free answer;
-// and a TensorPass account whose week of free answers is used gets the plans.
+// TensorPass's free answers on a site with its site key, the gateway played: a visitor signed in to nothing gets the
+// free answers with the count left under each, then the invitation to sign in, TensorPass first; a page opened later
+// shows the invitation at once; an address the site key does not name shows the other accounts; free answers that end
+// in the middle of an answer show the invitation alone, and the answer ends once the visitor signs in; a site without
+// a key keeps the connection step; a page that loads its chat on the visitor's click answers the question of that
+// click; a browser a program drives gets no free answer; and a TensorPass account whose week of free answers is used
+// gets the plans.
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { asVisitorBrowser, CORS, playFreeAnswers, playGateway, signedIn, SITE_KEY } from './playedGateway.ts';
+import { asVisitorBrowser, CORS, GATEWAY, playFreeAnswers, playGateway, signedIn, SITE_KEY } from './playedGateway.ts';
 import type { PlayedAnswer, PlayedRequest } from './playedGateway.ts';
 
 // A desktop Chrome's user agent, in place of the headless one Playwright's Chromium gives.
@@ -123,6 +124,31 @@ test.describe('a visitor signed in to nothing', () => {
     await expect(page.locator('.aic-invite')).not.toContainText('Keep the conversation going');
   });
 
+});
+
+test.describe('a visitor at an address the gateway refuses', () => {
+  test.use({ userAgent: CHROME });
+
+  test('an address the site key does not name shows the other accounts, and a page opened offline says so', async ({
+    page, context,
+  }) => {
+    const gateway = `${GATEWAY}/.well-known/oauth-authorization-server`;
+    await playFreeAnswers(context, { left: 3, addressRefused: true });
+    await context.route(gateway, (route) => route.fulfill({
+      headers: { 'access-control-allow-origin': '*' }, json: {},
+    }));
+    await asVisitorBrowser(page);
+    await page.goto(`/?module=inline&siteKey=${SITE_KEY}`);
+    await ask(page, 'A calm book');
+    await expect(page.locator('.aic-invite')).toContainText('Free answers are not available here.');
+    await expect(page.locator('.aic-error')).toHaveCount(0);
+
+    await context.route(gateway, (route) => route.abort('internetdisconnected'));
+    await page.reload();
+    await ask(page, 'A calm book');
+    await expect(page.locator('.aic-error')).toContainText('TensorPass could not be reached.');
+    await expect(page.locator('.aic-invite')).toHaveCount(0);
+  });
 });
 
 test.describe('a visitor whose free answers ended', () => {

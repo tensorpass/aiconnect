@@ -151,6 +151,64 @@ test('a refusal of the gateway ends the free answers with its code until its ret
   assert.ok(free.state()?.session);
 });
 
+// The gateway as a page reaches it whose requests `fails` stops, as the browser reports a refused preflight and a dead
+// network alike: a bare TypeError. Answers with the paths the page asked for.
+function reachedWhen(fails: (path: string, asked: string[]) => Error | false, storage = mapStorage()) {
+  const asked: string[] = [];
+  const reach = gateway({ left: 3, calls: [] });
+  const free = new FreeAnswers({ gateway: GATEWAY, siteKey: SITE_KEY, onChange: () => undefined, storage,
+    fetch: async (input, init) => {
+      const { pathname } = new URL(input);
+      asked.push(pathname);
+      const failure = fails(pathname, asked);
+      if (failure) {
+        throw failure;
+      }
+      return pathname === DISCOVERY ? json(200, { issuer: GATEWAY }) : reach(input, init);
+    } });
+  return { free, asked, storage };
+}
+
+const CHALLENGE = '/_plan/free/challenge';
+const DISCOVERY = '/.well-known/oauth-authorization-server';
+const blocked = () => new TypeError('Failed to fetch');
+
+test('an address the site key does not name ends the free answers for this page only, and the console says why',
+  async (t) => {
+    const warn = t.mock.method(console, 'warn', () => undefined);
+    const { free, asked, storage } = reachedWhen((path) => path === CHALLENGE && blocked());
+    await assert.rejects(free.state()!.session!.chat(question), { code: 'free_refused' });
+    assert.deepEqual(free.state(), { left: 0, ended: 'free_refused' });
+    assert.deepEqual(asked, [CHALLENGE, DISCOVERY, CHALLENGE]);
+    assert.equal(warn.mock.callCount(), 1);
+    assert.match(String(warn.mock.calls[0].arguments[0]), /refused the free answers to this page's origin/);
+
+    // The owner registers the address: the next page asks the gateway again.
+    assert.equal(storage.getItem(FREE_ANSWERS_KEY), null);
+    const next = reachedWhen(() => false, storage);
+    assert.equal((await next.free.state()!.session!.chat(question)).message.content, 'Try Piranesi.');
+  });
+
+test('a gateway out of reach keeps the free answers and says it could not be reached', async () => {
+  const { free, asked } = reachedWhen(blocked);
+  await assert.rejects(free.state()!.session!.chat(question), { code: 'provider_unreachable' });
+  assert.deepEqual(asked, [CHALLENGE, DISCOVERY]);
+  assert.ok(free.state()?.session);
+});
+
+test('a network that drops for one request still gets the free answer', async () => {
+  const { free } = reachedWhen((path, asked) => asked.length === 1 && blocked());
+  assert.equal((await free.state()!.session!.chat(question)).message.content, 'Try Piranesi.');
+});
+
+test('a challenge that takes too long is no refusal of the address', async () => {
+  const late = new DOMException('The operation timed out.', 'TimeoutError');
+  const { free, asked } = reachedWhen((path) => path === CHALLENGE && late);
+  await assert.rejects(free.state()!.session!.chat(question), { code: 'provider_unreachable' });
+  assert.deepEqual(asked, [CHALLENGE]);
+  assert.ok(free.state()?.session);
+});
+
 test('a pass the gateway no longer takes is replaced once', async () => {
   const played: Played = { left: 3, calls: [] };
   const { free } = freeAnswers(played);
