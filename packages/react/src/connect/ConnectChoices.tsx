@@ -131,7 +131,12 @@ export function ConnectChoices({ children, leads = false }: ConnectChoicesProps)
   return (
     <div className="aic-choices">
       {children}
-      <ul className="aic-choice-list" ref={list}>
+      {/* A held Enter repeats on the row that took the focus from More providers, and would pick that AI. */}
+      <ul className="aic-choice-list" ref={list} onKeyDown={(event) => {
+        if (event.key === 'Enter' && event.repeat) {
+          event.preventDefault();
+        }
+      }}>
         {[...first, ...(open ? more : [])].map((option) => {
           const tagged = missing && !option.account;
           return (

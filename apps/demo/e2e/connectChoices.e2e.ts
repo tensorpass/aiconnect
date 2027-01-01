@@ -92,6 +92,21 @@ test('with the wallet on the page, a row opens the wallet on the AI picked', asy
   expect(asked.at(-1)).toEqual(['connect', { provider: 'claude' }]);
 });
 
+test('an Enter held on More providers does not pick the row that takes the focus', async ({ page }) => {
+  await walletNotConnected(page);
+  await page.goto('/?module=inline');
+  await page.getByRole('button', { name: 'More providers' }).focus();
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(row(page, 'gemini')).toBeFocused();
+  const asked = await page.evaluate(() => (window as unknown as { asked: unknown[] }).asked);
+  expect(asked.filter((call) => (call as unknown[])[0] === 'connect')).toEqual([]);
+  await page.keyboard.press('Enter');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { asked: unknown[] }).asked.at(-1)))
+    .toEqual(['connect', { provider: 'gemini' }]);
+});
+
 test('a wallet that does not open on an account shows its own row alone, and connects with none named', async ({
   page,
 }) => {
