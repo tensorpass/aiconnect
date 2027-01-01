@@ -4,6 +4,11 @@
 // around it, and what the site had made inert itself stays as the site left it. A modal <dialog> escapes the inert
 // of its ancestors in the browser, so the connect window and a site's own dialogs stay usable over the module. A
 // popover does not, so one the site opens over the module is left out here.
+//
+// Turbo, which swaps the pages of a Ruby on Rails site, copies the page a visitor leaves and shows the copy on Back. A
+// copy made while a module covered the page keeps the `inert`, with nothing to say whose it is. So each element made
+// inert here carries a mark, which the copy keeps too, and a module that finds marks while no module covers the page
+// gives those elements back.
 
 import { useEffect } from 'react';
 import type { RefObject } from 'react';
@@ -19,6 +24,13 @@ interface PageBehind {
 }
 
 type CoveredDocument = Document & { [PAGE_BEHIND]?: PageBehind };
+
+const MARK = 'data-aic-behind';
+
+function setBehind(element: HTMLElement, behind: boolean) {
+  element.inert = behind;
+  element.toggleAttribute(MARK, behind);
+}
 
 // The node and what holds it on screen, up to the body: a slot before the element whose child it is, and a shadow
 // root's host after the root.
@@ -45,14 +57,14 @@ function coverPage(layer: HTMLElement): () => void {
       .filter((element) => !kept.has(element)));
     for (const element of inerted) {
       if (!beside.has(element)) {
-        element.inert = false;
+        setBehind(element, false);
         inerted.delete(element);
       }
     }
     for (const element of beside) {
       // Undefined in a browser without `inert` and on an element that is not HTML.
       if (element.inert === false) {
-        element.inert = true;
+        setBehind(element, true);
         inerted.add(element);
       }
     }
@@ -78,9 +90,7 @@ function coverPage(layer: HTMLElement): () => void {
   return () => {
     ownerDocument.removeEventListener('toggle', onToggle, true);
     added.disconnect();
-    inerted.forEach((element) => {
-      element.inert = false;
-    });
+    inerted.forEach((element) => setBehind(element, false));
   };
 }
 
@@ -93,12 +103,18 @@ function coverWithLast(behind: PageBehind) {
 export function usePageBehind(layerRef: RefObject<HTMLElement | null>, covering: boolean) {
   useEffect(() => {
     const layer = layerRef.current;
-    if (!covering || !layer) {
+    if (!layer) {
       return undefined;
     }
     const owner = layer.ownerDocument as CoveredDocument;
     const behind = owner[PAGE_BEHIND] ?? { layers: [], release: () => undefined };
     owner[PAGE_BEHIND] = behind;
+    if (!covering) {
+      if (behind.layers.length === 0) {
+        owner.querySelectorAll<HTMLElement>(`[${MARK}]`).forEach((element) => setBehind(element, false));
+      }
+      return undefined;
+    }
     behind.layers.push(layer);
     coverWithLast(behind);
     return () => {
