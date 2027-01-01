@@ -81,3 +81,7 @@ export const frFailures: FailureMessages = {
   },
   generic: 'Une erreur est survenue. Réessayez dans un instant.',
 };
+
+// La phrase de `provider_unreachable` quand le navigateur se dit en ligne (failureMessages.ts).
+export const frUnreachableOnline = '{account} est injoignable depuis ce réseau. Ce réseau le bloque peut-être, '
+  + 'ou n\'a pas accès à internet. Essayez-en un autre, comme le Wi-Fi ou les données mobiles.';

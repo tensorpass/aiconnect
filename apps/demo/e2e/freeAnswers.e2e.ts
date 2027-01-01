@@ -1,13 +1,14 @@
 // TensorPass's free answers on a site with its site key, the gateway played: a visitor signed in to nothing gets
 // the free answers with the count left under each, then the invitation to sign in, TensorPass first; a page opened
 // later shows the invitation at once; free answers that end in the middle of an answer show the invitation alone,
-// and the answer ends once the visitor signs in; a site without a key keeps the connection step; a page that loads
-// its chat on the visitor's click answers the question of that click; a browser a program drives gets no free answer;
-// and a TensorPass account whose week of free answers is used gets the plans.
+// and the answer ends once the visitor signs in; a network that blocks the gateway reads to try another one, and a
+// device with no network to check it; a site without a key keeps the connection step; a page that loads its chat on
+// the visitor's click answers the question of that click; a browser a program drives gets no free answer; and a
+// TensorPass account whose week of free answers is used gets the plans.
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { asVisitorBrowser, CORS, playFreeAnswers, playGateway, signedIn, SITE_KEY } from './playedGateway.ts';
+import { asVisitorBrowser, CORS, GATEWAY, playFreeAnswers, playGateway, signedIn, SITE_KEY } from './playedGateway.ts';
 import type { PlayedAnswer, PlayedRequest } from './playedGateway.ts';
 
 // A desktop Chrome's user agent, in place of the headless one Playwright's Chromium gives.
@@ -123,6 +124,39 @@ test.describe('a visitor signed in to nothing', () => {
     await expect(page.locator('.aic-invite')).not.toContainText('Keep the conversation going');
   });
 
+});
+
+test.describe('a visitor on a network that blocks TensorPass alone', () => {
+  test.use({ userAgent: CHROME });
+
+  test('reads to try another network, where Try again gives the answer', async ({ page, context }) => {
+    let blocked = true;
+    await playFreeAnswers(context, { left: 3 });
+    await context.route(`${GATEWAY}/**`, (route) => (blocked ? route.abort('connectionrefused') : route.fallback()));
+    await asVisitorBrowser(page);
+    await page.goto(`/?module=inline&siteKey=${SITE_KEY}`);
+    await ask(page, 'A calm book');
+    await expect(page.locator('.aic-error p')).toHaveText('TensorPass could not be reached from this network. The '
+      + 'network may block it, or have no internet. Try another one, such as Wi-Fi or mobile data.');
+    expect(await page.evaluate(() => navigator.onLine)).toBe(true);
+    await shot(page, 'blocked');
+
+    blocked = false;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.locator('.aic-answer')).toHaveText('Try Piranesi.');
+    await expect(page.locator('.aic-error')).toHaveCount(0);
+  });
+
+  test('reads to check the connection once the device itself is offline', async ({ page, context }) => {
+    await playFreeAnswers(context, { left: 3 });
+    await asVisitorBrowser(page);
+    await page.goto(`/?module=inline&siteKey=${SITE_KEY}`);
+    await context.route(`${GATEWAY}/**`, (route) => route.abort('internetdisconnected'));
+    await context.setOffline(true);
+    await ask(page, 'A calm book');
+    await expect(page.locator('.aic-error p')).toHaveText('TensorPass could not be reached. Check your internet '
+      + 'connection, then try again.');
+  });
 });
 
 test.describe('a visitor whose free answers ended', () => {

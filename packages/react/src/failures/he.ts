@@ -69,3 +69,7 @@ export const heFailures: FailureMessages = {
   },
   generic: 'משהו השתבש. נסו שוב בעוד רגע.',
 };
+
+// השורה של `provider_unreachable` כשהדפדפן מדווח שהוא מחובר (failureMessages.ts).
+export const heUnreachableOnline = 'אין חיבור אל {account} מהרשת הזו. ייתכן שהרשת חוסמת אותו, או שאין בה '
+  + 'אינטרנט. נסו רשת אחרת, כמו Wi-Fi או נתונים סלולריים.';

@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 import { WALLET_FAILURE_CODES, WalletRequestError } from '@tensorpass/aiconnect';
 import type { WalletFailureCode } from '@tensorpass/aiconnect';
 import { builtInMessages, refusalStep } from '../messages.ts';
@@ -57,6 +58,39 @@ test('an OpenRouter account with no credit left reads where to add credit, in ev
   for (const [locale, messages] of Object.entries(builtInFailureMessages)) {
     const line = failureText(failure('account_no_credit', 402), { account: 'OpenRouter', host: null, messages });
     assert.match(line, /https:\/\/openrouter\.ai\/settings\/credits/, `${locale}: ${line}`);
+  }
+});
+
+// Has the browser say whether it is online for the rest of the test.
+function browserSays(t: TestContext, onLine: boolean): void {
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'navigator')!;
+  Object.defineProperty(globalThis, 'navigator', { value: { onLine }, configurable: true });
+  t.after(() => Object.defineProperty(globalThis, 'navigator', before));
+}
+
+test('an account online but not reached reads to try another network, in every language, and offline to check the '
+  + 'connection', (t) => {
+  const line = (messages: FailureMessages) => (
+    failureText(failure('provider_unreachable', 502), { account: 'TensorPass', host: null, messages }));
+  browserSays(t, true);
+  assert.equal(line(en), 'TensorPass could not be reached from this network. The network may block it, or have no '
+    + 'internet. Try another one, such as Wi-Fi or mobile data.');
+  const online = Object.values(builtInFailureMessages).map(line);
+  browserSays(t, false);
+  assert.equal(line(en), 'TensorPass could not be reached. Check your internet connection, then try again.');
+  for (const [index, [locale, messages]] of Object.entries(builtInFailureMessages).entries()) {
+    assert.match(online[index], /TensorPass.*Wi-Fi/, locale);
+    assert.doesNotMatch(online[index], /\{|error|undefined/i, locale);
+    assert.doesNotMatch(line(messages), /Wi-Fi/, locale);
+  }
+});
+
+test('a site\'s own words for an account not reached stay, online and offline', (t) => {
+  const own = { ...en, codes: { ...en.codes, provider_unreachable: 'No llegamos a {account}.' } };
+  const context = { account: 'TensorPass', host: null, messages: failureCopyOf('en', own) };
+  for (const onLine of [true, false]) {
+    browserSays(t, onLine);
+    assert.equal(failureText(failure('provider_unreachable', 502), context), 'No llegamos a TensorPass.');
   }
 });
 

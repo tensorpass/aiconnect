@@ -70,3 +70,7 @@ export const arFailures: FailureMessages = {
   },
   generic: 'حدث خطأ ما. حاول مرة أخرى بعد قليل.',
 };
+
+// عبارة `provider_unreachable` حين يقول المتصفّح إنه متصل (failureMessages.ts).
+export const arUnreachableOnline = 'تعذّر الوصول إلى {account} من هذه الشبكة. قد تكون الشبكة تحجبه أو بلا '
+  + 'اتصال بالإنترنت. جرّب شبكة أخرى، مثل Wi-Fi أو بيانات الهاتف.';

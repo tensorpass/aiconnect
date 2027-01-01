@@ -74,3 +74,7 @@ export const enFailures: FailureMessages = {
   },
   generic: 'Something went wrong. Try again in a moment.',
 };
+
+// The line of `provider_unreachable` while the browser says it is online (failureMessages.ts).
+export const enUnreachableOnline = '{account} could not be reached from this network. The network may block '
+  + 'it, or have no internet. Try another one, such as Wi-Fi or mobile data.';

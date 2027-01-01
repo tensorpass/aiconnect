@@ -60,3 +60,6 @@ export const zhFailures: FailureMessages = {
   },
   generic: '出了点问题。请稍后再试。',
 };
+
+// 浏览器显示在线时 `provider_unreachable` 的说法（failureMessages.ts）。
+export const zhUnreachableOnline = '从当前网络无法连接 {account}。该网络可能屏蔽了它，或者没有接入互联网。请换一个网络，例如 Wi-Fi 或移动数据。';
