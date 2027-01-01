@@ -16,7 +16,7 @@ To try it, use a desktop browser with AI Wallet installed and one account connec
 
 ## The site key
 
-Every site needs its [site key](https://github.com/tensorpass/aiconnect#the-site-key), which turns on the free answers, Sign in with TensorPass, the listing in Explore and the TensorPass connector for Claude and ChatGPT. Create it once you signed in to TensorPass in the browser the command opens, and put it in `.env.local`:
+Every site needs its [site key](https://github.com/tensorpass/aiconnect#the-site-key), which turns on the free answers, Sign in with TensorPass, the listing in Explore and the TensorPass connector for Claude and ChatGPT. Create it after signing in to TensorPass in the browser the command opens, and put it in `.env.local`:
 
 ```bash
 npx @tensorpass/aiconnect site-key shop.example
