@@ -26,6 +26,7 @@ import { handSeenOnPage, looksAutomated, watchHand } from './automation.ts';
 import { visitorFingerprint } from './fingerprint.ts';
 import { solveProof } from './proofOfWork.ts';
 import type { ProofChallenge } from './proofOfWork.ts';
+import { gatewayAnswers, warnRefusedAddress } from './refusedAddress.ts';
 
 export const FREE_ANSWERS_KEY = 'aiconnect:free-answers';
 export const FREE_LEFT_HEADER = 'x-tensorpass-free-left';
@@ -238,7 +239,7 @@ export class FreeAnswers {
 
   private async newPass(): Promise<Response | Pass> {
     const fp = await visitorFingerprint();
-    const asked = await this.post('/_plan/free/challenge', { siteKey: this.siteKey, fp });
+    const asked = await this.askChallenge(fp);
     if (!asked.ok) {
       return asked;
     }
@@ -258,6 +259,30 @@ export class FreeAnswers {
     return this.pass;
   }
 
+  // The challenge, asked once more when the browser stopped it while the gateway answers, so that a network that drops
+  // for a moment refuses nobody. Stopped twice, the gateway refuses this address (refusedAddress.ts). That ends the
+  // free answers for this page only, since the next one may open after the owner created a key for the address.
+  private async askChallenge(fp: string): Promise<Response> {
+    const ask = () => this.post('/_plan/free/challenge', { siteKey: this.siteKey, fp });
+    try {
+      return await ask();
+    } catch (error) {
+      if (!(error instanceof TypeError) || !await gatewayAnswers(this.gateway, this.send)) {
+        throw error;
+      }
+    }
+    try {
+      return await ask();
+    } catch (error) {
+      if (!(error instanceof TypeError)) {
+        throw error;
+      }
+      warnRefusedAddress();
+      this.end('free_refused', null);
+      return this.endedRefusal();
+    }
+  }
+
   private post(path: string, body: unknown): Promise<Response> {
     return this.send(`${this.gateway}${path}`, {
       method: 'POST', signal: AbortSignal.timeout(PASS_REQUEST_MS), headers: { 'Content-Type': 'application/json' },
@@ -275,7 +300,8 @@ export class FreeAnswers {
       return;
     }
     const code = refusalCodeOf(response.status, await codeOf(response));
-    if (ENDING.has(code)) {
+    // A refusal that already ended them for this page only is not kept for the site's next pages.
+    if (ENDING.has(code) && this.ended !== 'free_refused') {
       const seconds = Number(response.headers.get('retry-after'));
       const until = this.now() + (Number.isFinite(seconds) && seconds > 0 ? seconds * 1_000 : REFUSAL_KEPT_MS);
       // The gateway refused the visitor, so no step goes out with this pass again.
