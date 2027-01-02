@@ -322,7 +322,8 @@ function useSignInEnd(end: () => void, chat?: ChatState): void {
           }
         }
         end();
-      } else if (next.status === 'connected' && before.status !== 'connected' && !latestTurnsRef?.current.length) {
+      } else if (next.status === 'connected' && !latestTurnsRef?.current.length
+        && (before.status !== 'connected' || next.signInId !== before.signInId)) {
         if (runningRef?.current) {
           runningRef.current.signOut = undefined;
         }

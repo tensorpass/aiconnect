@@ -354,26 +354,27 @@ export class AiConnect {
 
   private async settledReads(): Promise<ConnectionState> {
     for (;;) {
-      const state = await this.settledStatus();
-      if (state.status !== 'connected' || !state.account) {
-        return state;
+      await this.settledStatus();
+      // A refusal can end the previous account while its replacement is still signing in.
+      // Read the state after both notifications before releasing a waiting question.
+      if (this.current.status === 'connected' && this.current.account) {
+        await this.web.readsSettled();
       }
-      await this.web.readsSettled();
       if (!SETTLING.has(this.current.status)) {
         return this.current;
       }
     }
   }
 
-  private settledStatus(): Promise<ConnectionState> {
+  private settledStatus(): Promise<void> {
     if (!SETTLING.has(this.current.status)) {
-      return Promise.resolve(this.current);
+      return Promise.resolve();
     }
     return new Promise((resolve) => {
       const unsubscribe = this.subscribe((state) => {
         if (!SETTLING.has(state.status)) {
           unsubscribe();
-          resolve(state);
+          resolve();
         }
       });
     });

@@ -194,13 +194,19 @@ test('a refusal ends the answering sign in even while its replacement waits in a
   client.subscribe((state) => changes.push(state.status));
   const request = first.session.chat({ messages: [{ role: 'user', content: 'A book?' }] });
   void client.signIn('openrouter');
+  let settledPopup = false;
+  const waiting = client.settledState().then((state) => {
+    settledPopup = true;
+    return state;
+  });
   try {
     await assert.rejects(request, { code: 'account_signed_out' });
     assert.deepEqual(changes.slice(-2), ['disconnected', 'signingIn']);
+    assert.equal(settledPopup, false, 'the replacement sign in is still open');
   } finally {
     client.cancelSignIn();
   }
-  assert.equal(client.state.status, 'disconnected');
+  assert.equal((await waiting).status, 'disconnected');
 });
 
 test('without a web account signed in, picking it changes nothing', async () => {

@@ -116,6 +116,27 @@ for (const reason of ['manual', 'new account', 'refused', 'popup'] as const) {
   });
 }
 
+test('switching back from the wallet to a new web sign in clears the old notice', async (t) => {
+  openTab(t);
+  const next = bookSession();
+  const wallet = { status: 'connected', providerName: 'Wallet', session: next.session } as const;
+  const session: ProviderSession = { providerId: 'openrouter', model: 'm', chat: async () => {
+    tell(wallet);
+    throw new WalletRequestError('Expired', 401, undefined, 'account_signed_out');
+  } };
+  const first = signedIn(session, 'current');
+  assert.ok(first.status === 'connected');
+  const { tell } = signedInPage({ ...first, otherSource: 'wallet' });
+  useRenderedChat(options);
+  await settle();
+  await useRenderedChat(options).send('My file number is 4411');
+  assert.match(useRenderedChat(options).error ?? '', /Your wallet is connected/);
+  tell({ ...wallet, otherSource: 'openrouter' });
+  tell(signedIn(next.session, 'next'));
+  assert.equal(useRenderedChat(options).error, null);
+  assert.deepEqual(next.requests, []);
+});
+
 test('a chat that missed the sign out and the next sign in, as one React kept hidden, starts again as it shows',
   async (t) => {
     const tab = openTab(t);
