@@ -17,7 +17,7 @@ import { useOverlay } from './useOverlay.ts';
 export interface AiChatPopupProps extends AiModuleProps, AiOverlayProps {}
 
 export function AiChatPopup({ ref, ...props }: AiChatPopupProps) {
-  const { moduleMessages } = useAiConnect();
+  const { locale, moduleMessages } = useAiConnect();
   const chat = useModuleChat({ ...props, variant: 'popup' });
   const {
     open, covers, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId, layer,
@@ -27,7 +27,8 @@ export function AiChatPopup({ ref, ...props }: AiChatPopupProps) {
   return (
     <>
       <section ref={layerRef} id={layerId} className={moduleClass('popup', props.className)}
-        dir={moduleMessages.dir} role="dialog" aria-modal={covers || undefined} aria-labelledby={titleId} tabIndex={-1}
+        dir={moduleMessages.dir} lang={locale} role="dialog" aria-modal={covers || undefined}
+        aria-labelledby={titleId} tabIndex={-1}
         hidden={!open}>
         <ChatFrame module={props} chat={chat} title={props.title ?? moduleMessages.title} titleId={titleId}
           fieldRef={fieldRef} onClose={close} layer={layer} />
