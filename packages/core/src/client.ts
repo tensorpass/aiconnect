@@ -186,8 +186,8 @@ export class AiConnect {
   private readonly listeners = new Set<Listener>();
   private readonly notifications: ConnectionState[] = [];
   private current: ConnectionState = { status: 'checking' };
-  // A popup keeps the last answering sign in until it ends or another account replaces it.
-  private answeringSignIn?: string;
+  // A hidden chat may still belong to this sign in after the page switches to the wallet.
+  private lastWebSignIn?: string;
   private wallet: Promise<WalletProvider | null> | null = null;
   // The wallet once found, kept before the state it brings is set, so `walletHost` changes with that state.
   private foundWallet: WalletProvider | null = null;
@@ -477,14 +477,18 @@ export class AiConnect {
     }
     const web = this.web.state();
     // A late wallet or a change of the stored choice cannot take a question waiting for this popup.
-    const waiting = web.status === 'signingIn' && (this.current.status === 'signingIn' || this.answeringSignIn);
+    const waiting = web.status === 'signingIn' && (this.current.status === 'signingIn'
+      || (this.current.status === 'connected' && this.current.account));
     const next = this.walletMissing || !this.walletState || waiting
       ? web : sourceState(this.walletState, web, this.web.chosen());
     // Neither a popup nor a wallet with another source names the web sign in. Check it before
     // publishing either state, even when the popup finishes before another tab's storage event.
     const hidden = next.status === 'signingIn' || (next.status === 'connected' && !next.account && next.otherSource);
-    if (hidden && this.answeringSignIn && this.answeringSignIn !== this.web.signInId()) {
-      const ended: ConnectionState = this.walletMissing ? { status: 'noWallet' } : { status: 'disconnected' };
+    if (hidden && this.lastWebSignIn && this.lastWebSignIn !== this.web.signInId()) {
+      // A wallet that already took over stays connected. Only its old alternative went away.
+      const wallet = this.current.status === 'connected' && !this.current.account && this.walletState;
+      const ended: ConnectionState = wallet
+        || (this.walletMissing ? { status: 'noWallet' } : { status: 'disconnected' });
       this.setState(ended);
       // A listener can cancel the popup and publish the state that replaces it.
       if (this.current !== ended) {
@@ -515,7 +519,10 @@ export class AiConnect {
 
   private setState(state: ConnectionState): void {
     if (state.status !== 'signingIn') {
-      this.answeringSignIn = state.status === 'connected' ? state.signInId : undefined;
+      this.lastWebSignIn = state.status === 'connected' ? state.signInId : undefined;
+      if (state.status === 'connected' && !state.account && state.otherSource) {
+        this.lastWebSignIn = this.web.signInId() ?? undefined;
+      }
     }
     this.current = state;
     // A listener may cancel a popup on disconnect. Every chat must see that disconnect

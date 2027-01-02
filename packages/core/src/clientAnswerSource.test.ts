@@ -84,6 +84,22 @@ const session = {} as ProviderSession;
 const WEB: ConnectionState = { status: 'connected', providerName: 'OpenRouter', session, account: 'openrouter' };
 const WALLET: ConnectionState = { status: 'connected', providerName: 'Claude', session };
 
+test('a replacement beside the selected wallet ends the old sign in without disconnecting the wallet', async (t) => {
+  const stored = new Map([[WEB_ACCOUNT_KEY, SIGNED_IN], [WEB_CHOICE_KEY, 'web']]);
+  pageWithWallet(stored, CLAUDE);
+  Object.assign(globalThis, { addEventListener: window.addEventListener.bind(window) });
+  t.after(() => { Reflect.deleteProperty(globalThis, 'addEventListener'); });
+  const client = new AiConnect();
+  assert.equal(answering(await settled(client)), 'openrouter (or wallet)');
+  client.answerWith('wallet');
+  assert.equal(answering(client.state), 'Claude (or openrouter)');
+  const seen: string[] = [];
+  client.subscribe((state) => seen.push(answering(state)));
+  stored.set(WEB_ACCOUNT_KEY, JSON.stringify({ account: 'openrouter', key: 'replacement' }));
+  window.dispatchEvent(Object.assign(new Event('storage'), { key: WEB_ACCOUNT_KEY }));
+  assert.deepEqual(seen.slice(0, 2), ['Claude', 'Claude (or openrouter)']);
+});
+
 test('a subscriber canceling the popup on sign out leaves the wallet answering', async (t) => {
   const stored = new Map([[WEB_ACCOUNT_KEY, SIGNED_IN], [WEB_CHOICE_KEY, 'web']]);
   pageWithWallet(stored, CLAUDE);
