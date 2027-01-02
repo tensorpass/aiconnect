@@ -185,6 +185,8 @@ export class AiConnect {
   readonly sdkOptions: SdkOptions = { apiKey: SDK_API_KEY, fetch: this.fetch, dangerouslyAllowBrowser: true };
   private readonly listeners = new Set<Listener>();
   private current: ConnectionState = { status: 'checking' };
+  // A popup keeps the last answering sign in until it ends or another account replaces it.
+  private answeringSignIn?: string;
   private wallet: Promise<WalletProvider | null> | null = null;
   // The wallet once found, kept before the state it brings is set, so `walletHost` changes with that state.
   private foundWallet: WalletProvider | null = null;
@@ -207,7 +209,7 @@ export class AiConnect {
   private announce: (event: SiteEvent) => void = () => undefined;
 
   constructor(options: AiConnectOptions = {}) {
-    this.web = new WebAccountSource({ options, onChange: (change) => this.webChanged(change) });
+    this.web = new WebAccountSource({ options, onChange: () => this.publish() });
     this.devId = options.devId?.trim() || undefined;
     this.linkParams = this.devId ? { devId: this.devId } : undefined;
     // A client built during a server render stays in the checking state, and so does a sign in's popup,
@@ -461,22 +463,6 @@ export class AiConnect {
     this.publish();
   }
 
-  private webChanged(change?: 'signedOut'): void {
-    // A replacement popup masks the loss of the account answering now. End its conversation while
-    // the refused request is still running, then leave the visitor free to finish or cancel the popup.
-    if (change === 'signedOut' && this.current.status === 'signingIn') {
-      // The old account no longer answers, but the wallet must not take a waiting question
-      // before the visitor finishes or cancels the sign in already on screen.
-      this.setState(this.walletMissing ? { status: 'noWallet' } : { status: 'disconnected' });
-      const web = this.web.state();
-      if (web.status === 'signingIn') {
-        this.setState(web);
-      }
-      return;
-    }
-    this.publish();
-  }
-
   private setWalletState(state: ConnectionState): void {
     this.walletState = state;
     this.publish();
@@ -485,18 +471,22 @@ export class AiConnect {
   // The state the page shows: the web accounts' without the wallet, and with it, the source `sourceState` picks once
   // the wallet answered its status check.
   private publish(): void {
-    if (this.walletMissing) {
-      this.setState(this.web.state());
-    } else if (this.walletState) {
-      const web = this.web.state();
-      // A late wallet must leave a sign in already on screen there until the visitor finishes or cancels it.
-      if (this.current.status === 'signingIn' && web.status === 'signingIn') {
-        return;
-      }
-      // The visitor started the popup on the web account shown here. Another tab can already
-      // have cleared the stored choice while its sign-out notification is still on the way.
-      const replacing = web.status === 'signingIn' && this.current.status === 'connected' && !!this.current.account;
-      this.setState(sourceState(this.walletState, web, replacing || this.web.chosen()));
+    if (!this.walletMissing && !this.walletState) {
+      return;
+    }
+    const web = this.web.state();
+    // A late wallet or a change of the stored choice cannot take a question waiting for this popup.
+    const waiting = web.status === 'signingIn' && (this.current.status === 'signingIn' || this.answeringSignIn);
+    const next = this.walletMissing || !this.walletState || waiting
+      ? web : sourceState(this.walletState, web, this.web.chosen());
+    // Neither a popup nor a wallet with another source names the web sign in. Check it before
+    // publishing either state, even when the popup finishes before another tab's storage event.
+    const hidden = next.status === 'signingIn' || (next.status === 'connected' && !next.account && next.otherSource);
+    if (hidden && this.answeringSignIn && this.answeringSignIn !== this.web.signInId()) {
+      this.setState(this.walletMissing ? { status: 'noWallet' } : { status: 'disconnected' });
+    }
+    if (this.current.status !== 'signingIn' || next.status !== 'signingIn') {
+      this.setState(next);
     }
   }
 
@@ -518,6 +508,9 @@ export class AiConnect {
   }
 
   private setState(state: ConnectionState): void {
+    if (state.status !== 'signingIn') {
+      this.answeringSignIn = state.status === 'connected' ? state.signInId : undefined;
+    }
     this.current = state;
     if (state.status === 'connected') {
       this.announce('connect');

@@ -65,7 +65,7 @@ interface Attempt {
 export interface WebAccountSourceDeps {
   options: WebAccountOptions;
   // Called whenever the state the source answers changes.
-  onChange: (change?: 'signedOut') => void;
+  onChange: () => void;
   store?: WebAccountStore;
   fetch?: HttpFetch;
 }
@@ -119,14 +119,11 @@ export class WebAccountSource {
   private readonly readsLookups = new Map<WebAccountId, Promise<void>>();
   private pending: Watched | null = null;
   private signingIn: WebAccountId | null = null;
-  // A different tab can change storage before this page receives the event. Compare against
-  // the sign in the page last showed, not a fresh read when the replacement popup opens.
-  private shownSignInId: string | null = null;
   private failure: WebSignInFailure | undefined;
   // The key the last sign out left working, until the next sign in.
   private activeKey: ActiveWebKey | undefined;
   private attempt: Attempt | null = null;
-  private readonly onChange: WebAccountSourceDeps['onChange'];
+  private readonly onChange: () => void;
   private readonly store: WebAccountStore;
   private readonly signInCallback?: string;
   // TensorPass's free answers, on a site that set its site key and did not turn them off.
@@ -141,14 +138,14 @@ export class WebAccountSource {
       gateway: options.planGateway ?? PLAN_GATEWAY, siteKey: options.siteKey, onChange, fetch: fetchImpl }) : null;
     globalThis.addEventListener?.('storage', (event: StorageEvent) => {
       if (event.key === WEB_ACCOUNT_KEY || event.key === WEB_CHOICE_KEY) {
-        this.accountChanged();
+        this.onChange();
       }
     });
     // A page the browser gives back from its back/forward cache missed the sign ins and sign outs of the pages that
     // followed it in the tab, so its state is read again from the store.
     globalThis.addEventListener?.('pageshow', (event: PageTransitionEvent) => {
       if (event.persisted) {
-        this.accountChanged();
+        this.onChange();
       }
     });
   }
@@ -156,6 +153,11 @@ export class WebAccountSource {
   // The accounts the connect window offers, TensorPass first when the site has a key.
   get ids(): WebAccountId[] {
     return [...this.accounts.keys()];
+  }
+
+  // A popup can hide the old account from state() until it finishes or the visitor cancels.
+  signInId(): string | null {
+    return this.store.signInId();
   }
 
   state(): ConnectionState {
@@ -167,7 +169,6 @@ export class WebAccountSource {
     if (!account) {
       // A session keeps the reasoning of its answers (reasoningDetails.ts), which is not the next account's.
       this.sessions.clear();
-      this.shownSignInId = null;
       const free = this.free?.state();
       return {
         status: 'noWallet',
@@ -178,7 +179,6 @@ export class WebAccountSource {
     }
     const reads = this.readsOf(account);
     const signInId = this.store.signInId() ?? undefined;
-    this.shownSignInId = signInId ?? null;
     return { status: 'connected', providerName: account.name, model: account.model,
       session: this.sessionOf(account, signInId ?? null), account: account.id, ...(signInId ? { signInId } : {}),
       ...(reads ? { reads } : {}),
@@ -387,19 +387,8 @@ export class WebAccountSource {
   // stored meanwhile stays.
   private signedOut(refused: WebCredential, signInId: string | null): void {
     if (this.store.forgetRefused(refused, signInId)) {
-      this.accountChanged();
+      this.onChange();
     }
-  }
-
-  // A popup hides the account it replaces. Report that sign in ending once, whether a local
-  // refusal or a change in another tab removed it. A renewal keeps the same sign in.
-  private accountChanged(): void {
-    if (this.signingIn && this.shownSignInId && this.shownSignInId !== this.store.signInId()) {
-      this.shownSignInId = null;
-      this.onChange('signedOut');
-      return;
-    }
-    this.onChange();
   }
 
   private begin(popup: Window | null): AbortSignal {
