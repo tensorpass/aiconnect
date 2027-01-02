@@ -56,6 +56,10 @@ export interface ToolActivity {
   // anyway: the text from there on is what the model wrote after it, so an interface can leave out an announcement the
   // visitor's decision made out of date.
   answerBefore?: number;
+  // The model response that asked for the call, when the runner records one. Calls of one response share it, so a
+  // later question can tell them from the next response even when no text came between. A call without it keeps the
+  // `answerBefore` grouping.
+  step?: number;
   // How the call was approved, for a chat with `approval`: a card that waits, a call approved, declined, left to
   // expire or blocked by the Auto classifier with its reason. A call that ran with no card has none.
   approval?: ToolApproval;
