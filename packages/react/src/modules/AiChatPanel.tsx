@@ -16,7 +16,7 @@ import { useOverlay } from './useOverlay.ts';
 export interface AiChatPanelProps extends AiModuleProps, AiOverlayProps {}
 
 export function AiChatPanel({ ref, ...props }: AiChatPanelProps) {
-  const { moduleMessages } = useAiConnect();
+  const { locale, moduleMessages } = useAiConnect();
   const chat = useModuleChat({ ...props, variant: 'panel' });
   const {
     open, covers, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId, layer,
@@ -30,7 +30,8 @@ export function AiChatPanel({ ref, ...props }: AiChatPanelProps) {
           launcherRef={launcherRef} />
       )}
       <section ref={layerRef} id={layerId} className={moduleClass('panel', props.className)}
-        dir={moduleMessages.dir} role="dialog" aria-modal={covers || undefined} aria-labelledby={titleId} tabIndex={-1}
+        dir={moduleMessages.dir} lang={locale} role="dialog" aria-modal={covers || undefined}
+        aria-labelledby={titleId} tabIndex={-1}
         hidden={!open}>
         <ChatFrame module={props} chat={chat} title={title} titleId={titleId} fieldRef={fieldRef}
           onClose={close} layer={layer} />

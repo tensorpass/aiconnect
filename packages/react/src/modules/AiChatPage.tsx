@@ -14,7 +14,7 @@ import { useOverlay } from './useOverlay.ts';
 export interface AiChatPageProps extends AiModuleProps, AiOverlayProps {}
 
 export function AiChatPage({ ref, ...props }: AiChatPageProps) {
-  const { moduleMessages } = useAiConnect();
+  const { locale, moduleMessages } = useAiConnect();
   const chat = useModuleChat({ ...props, variant: 'page' });
   const {
     open, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId, layer,
@@ -28,7 +28,7 @@ export function AiChatPage({ ref, ...props }: AiChatPageProps) {
           launcherRef={launcherRef} />
       )}
       <section ref={layerRef} id={layerId} className={moduleClass('page', props.className)}
-        dir={moduleMessages.dir} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
+        dir={moduleMessages.dir} lang={locale} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
         hidden={!open}>
         <div className="aic-page-column">
           <ChatFrame module={props} chat={chat} title={title} titleId={titleId} fieldRef={fieldRef}

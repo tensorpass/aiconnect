@@ -12,13 +12,13 @@ import type { AiModuleProps } from './types.ts';
 export type AiChatInlineProps = AiModuleProps;
 
 export function AiChatInline({ ref, ...props }: AiChatInlineProps) {
-  const { moduleMessages } = useAiConnect();
+  const { locale, moduleMessages } = useAiConnect();
   const chat = useModuleChat({ ...props, variant: 'inline' });
   useModuleHandle(ref, chat.ask);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const titleId = useId();
   return (
-    <section className={moduleClass('inline', props.className)} dir={moduleMessages.dir}
+    <section className={moduleClass('inline', props.className)} dir={moduleMessages.dir} lang={locale}
       aria-labelledby={titleId}>
       <ChatFrame module={props} chat={chat} title={props.title ?? moduleMessages.title} titleId={titleId}
         fieldRef={fieldRef} />

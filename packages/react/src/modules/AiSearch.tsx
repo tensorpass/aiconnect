@@ -157,7 +157,7 @@ function SearchBar({ bar, input, chat, started, placeholder, analytics, voice }:
 }
 
 export function AiSearch({ ref, ...props }: AiSearchProps) {
-  const { moduleMessages } = useAiConnect();
+  const { locale, moduleMessages } = useAiConnect();
   // A search answers one question at a time, so it keeps none across pages, even from props spread in for a chat.
   const chat = useModuleChat({ ...props, variant: null });
   const bar = useSearchBar(chat, props.visitor);
@@ -168,7 +168,7 @@ export function AiSearch({ ref, ...props }: AiSearchProps) {
   return (
     <ModuleAnalytics.Provider value={props.analytics}>
       <ModuleField.Provider value={input}>
-        <div className={moduleClass('search', props.className)} dir={moduleMessages.dir}>
+        <div className={moduleClass('search', props.className)} dir={moduleMessages.dir} lang={locale}>
           <SearchBar bar={bar} input={input} chat={chat} started={started} placeholder={props.placeholder}
             analytics={props.analytics} voice={Boolean(props.attachments) && props.attachments?.voice !== false} />
           {started ? (

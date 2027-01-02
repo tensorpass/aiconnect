@@ -1,7 +1,8 @@
 // Gives the conversation parts their copy in a host that draws them in its own pages and has no AiConnect
 // client: the question box, a turn's tools and answer, and the files of a question. The host supplies the
 // turns and the callbacks. The provider draws the element the parts stand in, which carries the class
-// their styles read their shades from and the reading direction of the language.
+// their styles read their shades from, the reading direction of the language and the language itself, so
+// assistive tech reads the copy in its own voice on a page in another language.
 
 import { useMemo } from 'react';
 import type { ReactNode } from 'react';
@@ -23,7 +24,7 @@ export function PartsProvider({ locale, moduleMessages, className, children }: P
   const copy = useMemo(() => moduleCopyOf(locale, moduleMessages), [locale, moduleMessages]);
   return (
     <ModuleCopyContext.Provider value={copy}>
-      <div className={moduleClass('parts', className)} dir={copy.moduleMessages.dir}>{children}</div>
+      <div className={moduleClass('parts', className)} dir={copy.moduleMessages.dir} lang={copy.locale}>{children}</div>
     </ModuleCopyContext.Provider>
   );
 }
