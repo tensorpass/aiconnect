@@ -156,13 +156,14 @@ function useChatState(system: string) {
   const turnStartsRef = useRef<number[]>([]);
   // Whether the last answer failed with an error a browser's cancellation as the page goes gives (chatRun.ts).
   const cancelledFailureRef = useRef(false);
+  const webOwnerRef = useRef<string | null | undefined>(null);
   const setTurns = useCallback((change: SetStateAction<ChatTurn[]>) => {
     latestTurnsRef.current = typeof change === 'function' ? change(latestTurnsRef.current) : change;
     setShownTurns(latestTurnsRef.current);
   }, [latestTurnsRef, setShownTurns]);
   return {
     transcriptRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef, guard, setGuard, turns, setTurns, busy,
-    setBusy, failure, setFailure, latestTurnsRef, turnStartsRef, cancelledFailureRef,
+    setBusy, failure, setFailure, latestTurnsRef, turnStartsRef, cancelledFailureRef, webOwnerRef,
   };
 }
 
@@ -262,10 +263,12 @@ function useResumedCalls(restored: boolean, chat: ChatState,
 // one that answer stopped keep nothing, and the running answer stops with `reason`. A page the back/forward cache gives
 // back calls it before it takes back what the tab keeps (useKeptConversation.ts).
 function useRestart(chat: ChatState, system: string) {
+  const { client } = useAiConnect();
   const { transcriptRef, turnStartsRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef } = chat;
-  const { setGuard, setTurns, setFailure } = chat;
+  const { setGuard, setTurns, setFailure, webOwnerRef } = chat;
   return useCallback((reason?: unknown) => {
     restartsRef.current += 1;
+    webOwnerRef.current = webSignInOf(client.state) ?? null;
     runningRef.current?.controller.abort(reason);
     transcriptRef.current = [{ role: 'system', content: system }];
     turnStartsRef.current = [];
@@ -275,7 +278,7 @@ function useRestart(chat: ChatState, system: string) {
     setTurns([]);
     setFailure(null);
   }, [system, restartsRef, runningRef, transcriptRef, turnStartsRef, activeGuardRef, approvalMemoryRef, setGuard,
-    setTurns, setFailure]);
+    setTurns, setFailure, webOwnerRef, client]);
 }
 
 // `reset` starts the conversation again and forgets the one the tab kept. `dropFailedTurn` takes back the last turn
@@ -321,25 +324,27 @@ function observedSignIn(client: AiConnect) {
 // again as it is shown, before the page paints, and compares it with the last one it saw. A second sign in tells
 // nothing while it runs, so the chat compares the state after it with the one before it: a visitor who cancels it
 // goes on with the sign in that answered. A sign out that leaves the wallet's check on the page starts it at once.
-function useSignInEnd(end: () => void, chat?: ChatState): void {
+function useSignInEnd(end: () => void, ownerRef: RefObject<string | null | undefined>, chat?: ChatState): void {
   const { client } = useAiConnect();
-  const { runningRef, latestTurnsRef, restartsRef, setFailure } = chat ?? {};
   const previous = useRef<ConnectionState>(client.state);
-  // Choosing the wallet keeps this conversation. A different web sign in cannot take it back.
-  const handed = useRef<{ id: string; restart?: number } | null>(null);
+  const { runningRef, latestTurnsRef, setFailure } = chat ?? {};
   useLayoutEffect(() => {
     const follow = (next: ConnectionState, observed?: string | null) => {
       const before = previous.current;
-      const owner = handed.current;
-      const replaced = owner && owner.restart === restartsRef?.current && next.status === 'connected'
-        && next.account && next.signInId !== owner.id;
+      const owner = ownerRef.current;
+      const web = next.status === 'connected' && next.account;
+      // An older wallet record has no known owner. Only the wallet may resume those turns.
+      const replaced = web && owner !== null && (!owner || next.signInId !== owner);
       const missedEnd = observed !== undefined && before.status === 'connected' && before.signInId
         && webSignInOf(next) === undefined && before.signInId !== observed;
       if (missedEnd || next.status !== 'signingIn') {
         previous.current = next;
       }
-      if (replaced || missedEnd || signInEnded(before, next)) {
-        handed.current = null;
+      const ended = replaced || missedEnd || signInEnded(before, next);
+      if (ended || web) {
+        ownerRef.current = webSignInOf(next) ?? null;
+      }
+      if (ended) {
         if (before.status === 'connected' && before.signInId) {
           const wallet = next.status === 'connected' && !next.account && before.otherSource === 'wallet';
           if (wallet || next.status !== 'connected') {
@@ -347,11 +352,7 @@ function useSignInEnd(end: () => void, chat?: ChatState): void {
           }
         }
         end();
-      } else if (before.status === 'connected' && before.signInId && next.status === 'connected' && !next.account) {
-        handed.current = { id: before.signInId, restart: restartsRef?.current };
-      } else if (next.status === 'connected' && next.account
-        && (before.status !== 'connected' || next.signInId !== before.signInId)) {
-        handed.current = null;
+      } else if (web && (before.status !== 'connected' || next.signInId !== before.signInId)) {
         if (latestTurnsRef?.current.length) {
           // A wallet handoff can leave the notice beside a retained turn.
           setFailure?.((failure) => failure && 'reconnect' in failure ? null : failure);
@@ -365,7 +366,7 @@ function useSignInEnd(end: () => void, chat?: ChatState): void {
     };
     follow(client.state, observedSignIn(client));
     return client.subscribe(follow);
-  }, [client, end, runningRef, latestTurnsRef, restartsRef, setFailure]);
+  }, [client, end, runningRef, latestTurnsRef, ownerRef, setFailure]);
 }
 
 // Runs `end` once the visitor signed in to the site's own accounts leaves (siteVisitor.ts), before the page paints.
@@ -383,7 +384,9 @@ function useVisitorEnd(visitor: SiteVisitor, end: () => void): void {
 // Runs `end` once the person the conversation belongs to leaves: the sign in of the web account that answered it
 // ends, or the visitor signed in to the site does.
 export function useConversationEnd(visitor: SiteVisitor, end: () => void, chat?: ChatState): void {
-  useSignInEnd(end, chat);
+  // The chat restores its web owner with the wallet's turns. A draft stays on this page.
+  const draftOwnerRef = useRef<string | null>(null);
+  useSignInEnd(end, chat?.webOwnerRef ?? draftOwnerRef, chat);
   useVisitorEnd(visitor, end);
 }
 
@@ -402,7 +405,7 @@ export function useChatKeptUnder(options: UseAiChatOptions, key: string | null, 
   const { restored, forget, keep, conversationId } = useKeptConversation({ key, client, system, guards,
     foreignAddresses: options.foreignAddresses, visitor, transcript: transcriptRef,
     turnStarts: turnStartsRef, resumes: options.tools?.resume !== undefined, activeGuard: activeGuardRef, setGuard,
-    setTurns, restart,
+    setTurns, restart, webOwner: chat.webOwnerRef,
     running: { turns, busy, latestTurns: latestTurnsRef, answer: runningRef, cancelledFailure: cancelledFailureRef } });
   const contextOf = useRunContext(options, chat, left, { keep, conversationId });
   const { send, continueLast } = useRuns(contextOf, left);

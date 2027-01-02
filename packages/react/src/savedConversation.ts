@@ -76,6 +76,9 @@ export interface SavedConversation {
   account: WebAccountId | null;
   // The sign in of that web account, absent for the wallet and the free answers.
   signInId?: string;
+  // The web sign in that handed its chat to the wallet. Null for a wallet's own chat.
+  // Earlier wallet records have no field and cannot identify a web sign in to return to.
+  handedFrom?: string | null;
   // True when TensorPass's free answers answered it, which `account` names as the TensorPass account.
   free?: boolean;
   // The id the chat drew as the conversation started, absent in a record an earlier version kept.
@@ -203,7 +206,8 @@ function joined(head: Omit<StoredConversation, 'turns' | 'exchanges'>, turns: st
 export function storedText(conversation: SavedConversation, limit = SAVED_CONVERSATION_LIMIT): string | null {
   const { turns, exchanges, open, account, signInId, free, conversationId, visitor } = conversation;
   const head = {
-    format: CONVERSATION_FORMAT, account, ...(signInId && { signInId }), open, ...(free === true && { free }),
+    format: CONVERSATION_FORMAT, account, ...(signInId && { signInId }), handedFrom: conversation.handedFrom,
+    open, ...(free === true && { free }),
     ...(conversationId && { conversationId }), ...(visitor && { visitor }),
   };
   const base = joined(head, [], []).length;
@@ -267,6 +271,7 @@ function isStored(value: unknown): value is StoredConversation {
   return isRecord(value) && value.format === CONVERSATION_FORMAT && typeof value.open === 'boolean'
     && (value.account === null || typeof value.account === 'string')
     && (value.signInId === undefined || typeof value.signInId === 'string')
+    && (value.handedFrom === undefined || value.handedFrom === null || typeof value.handedFrom === 'string')
     && (value.conversationId === undefined || typeof value.conversationId === 'string')
     && (value.visitor === undefined || typeof value.visitor === 'string')
     && Array.isArray(value.turns) && value.turns.every(isTurn)
@@ -295,6 +300,7 @@ export function readConversation(key: string, storage: Storage | null = tabStora
     (exchange, index) => withInterruptedResults(exchange, leavesWaiting && index === last),
   );
   return { turns, exchanges: completed, open, account, ...(signInId && { signInId }), ...(free === true && { free }),
+    ...(stored.handedFrom !== undefined && { handedFrom: stored.handedFrom }),
     ...(conversationId && { conversationId }), ...(visitor && { visitor }) };
 }
 
