@@ -321,6 +321,26 @@ test('a question that failed before any tool ran is failed, keeps nothing and is
   assert.deepEqual(shop.transcript().map(({ role }) => role), ['system', 'user', 'assistant']);
 });
 
+test('a question whose answer failed after some of its words is asked again in its place, without them', async () => {
+  let fails = true;
+  const shop = useOrderingChat((last, request) => {
+    if (fails) {
+      fails = false;
+      request.onText?.('Piranesi is a novel by');
+      throw down();
+    }
+    return answer(request, 'Piranesi is a novel by Susanna Clarke.');
+  });
+  await shop.chat.send('Who wrote Piranesi?');
+  assert.deepEqual(shop.turns().map(({ answer: text, failed }) => [text, failed]), [['Piranesi is a novel by', true]]);
+  assert.equal(shop.transcript().length, 1);
+  shop.chat.dropFailedTurn();
+  await shop.chat.send('Who wrote Piranesi?');
+  assert.deepEqual(shop.turns().map(({ question, answer: text }) => [question, text]),
+    [['Who wrote Piranesi?', 'Piranesi is a novel by Susanna Clarke.']]);
+  assert.deepEqual(shop.transcript().map(({ role }) => role), ['system', 'user', 'assistant']);
+});
+
 // The played shop, whose answer to the order's result is `afterOrder`, and whose later questions are answered from
 // the conversation: a model that reads no order places it again.
 function useShopAfterOrder(afterOrder: (request: ChatRequest) => ChatResponse | Promise<ChatResponse>) {
