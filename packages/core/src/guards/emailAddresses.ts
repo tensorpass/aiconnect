@@ -69,11 +69,90 @@ export function readEmails(text: string, read: EmailReading): { found: FoundEmai
     EMAIL_DOMAIN.lastIndex = at;
     const domain = start < at ? EMAIL_DOMAIN.exec(text) : null;
     if (domain) {
+      const floor = end;
       end = at + domain[0].length;
-      found.push({ value: text.slice(start, end).toLowerCase(), end });
+      const item = { value: text.slice(start, end).toLowerCase(), end };
+      if (resume === null && pendingEmphasis(text, item)) {
+        resume = { from: at, floor };
+      }
+      found.push(item);
     }
   }
   return { found, read: resume ?? { from: text.length, floor: end } };
+}
+
+// OUTSIDE_ASCII_NAME matches a character that an ASCII name of an address does not hold: neither RFC 5322's atext nor
+// the dot. The name after the last one is read by splitting, whose time follows the length of the text. An expression
+// anchored at the end took 345 ms on 16,000 letters before an accented one.
+const OUTSIDE_ASCII_NAME = /[^a-z\d!#$%&'*+/=?^_\x60{|}~.-]/u;
+
+// UNSPACED_END matches a text that ends with a letter of a script that may put no space before an address, or with
+// full-width punctuation, such as the colon of `邮箱：`.
+const UNSPACED_END = new RegExp('[\\p{sc=Han}\\p{sc=Hira}\\p{sc=Kana}\\p{sc=Hang}\\p{sc=Thai}\\p{sc=Lao}\\p{sc=Khmr}'
+  + '\\p{sc=Mymr}\\p{sc=Hebr}\\u3001-\\u303f\\uff01-\\uff0f\\uff1a-\\uff20\\uff3b-\\uff3d\\uff5b-\\uff65]$', 'u');
+
+// unspacedForms returns the address as scanned and, right after an unspaced script, the address from its ASCII name on.
+// Chinese, Japanese and Thai write no space before an address, and Hebrew may not, so the scan reads
+// `我的邮箱是jane@shop.example` whole, with the words before the address in its name. The scan keeps reading every
+// letter, since an address whose name is in another script, such as `数据@attacker.example`, is an address too. A
+// Latin, Greek or Cyrillic letter belongs to the name, as in `andré.martin@shop.example`, whose end
+// `martin@shop.example` is another mailbox. So does the dot after any letter.
+function unspacedForms(address: string): string[] {
+  const at = address.lastIndexOf('@');
+  const name = address.slice(0, at).split(OUTSIDE_ASCII_NAME).at(-1) ?? '';
+  const before = address.slice(0, at - name.length);
+  if (!name || name.startsWith('.') || !UNSPACED_END.test(before)) {
+    return [address];
+  }
+  return [address, `${name}${address.slice(at)}`];
+}
+
+// The leading `*` characters of Markdown emphasis before the address's name, or 0 when none precede a non-empty name.
+function emphasisStars(address: string): number {
+  const at = address.lastIndexOf('@');
+  let count = 0;
+  while (count < at && address[count] === '*') {
+    count += 1;
+  }
+  return count > 0 && count < at ? count : 0;
+}
+
+// The consecutive `*` characters that close Markdown emphasis right after the address in `text`.
+export function trailingStars(text: string, end: number): number {
+  let count = 0;
+  while (text[end + count] === '*') {
+    count += 1;
+  }
+  return count;
+}
+
+// Whether an address's closing emphasis asterisks may still be arriving at the end of a streamed answer.
+export function pendingEmphasis(text: string, found: FoundEmail): boolean {
+  const trailing = trailingStars(text, found.end);
+  if (found.end + trailing < text.length) {
+    return false;
+  }
+  const needed = Math.max(...unspacedForms(found.value).map(emphasisStars));
+  return trailing < needed;
+}
+
+// emailForms returns the addresses a scanned value may stand for: the whole address, after words of an unspaced
+// script (#415), and without leading `*` emphasis when at least as many `*` immediately follow the address (#1783).
+// Underscores are kept, since an underscore commonly starts a real mailbox name, and `mailto:` links pass 0 trailing
+// stars so `mailto:**help@shop.example` stays blocked.
+export function emailForms(address: string, trailing = 0): string[] {
+  const base = unspacedForms(address);
+  if (trailing <= 0) {
+    return base;
+  }
+  const forms = [...base];
+  for (const form of base) {
+    const leading = emphasisStars(form);
+    if (leading > 0 && trailing >= leading) {
+      forms.push(form.slice(leading));
+    }
+  }
+  return forms;
 }
 
 // The start of a name read back from `at` across quotes, `,`, `;` and `:`, after the quotes that open it.

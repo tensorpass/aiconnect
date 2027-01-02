@@ -76,6 +76,29 @@ test('a streamed answer gets, at every piece, the verdict a check of the whole a
   }
 });
 
+test('a streamed answer with asterisk-emphasized emails matches whole-answer checks at every character (#1783)', () => {
+  const cases = [
+    'Write to **help@shop.example**, please.',
+    'Write to *help@shop.example* and ***hello@cafe-noa.example***.',
+    '请发到**help@shop.example**。',
+    'Write to **help@shop.example* and wait.',
+    'Write to **help@shop.example today.',
+    'Write to **evil@attacker.example**.',
+    'Write to **help@shop.example**, then **help@shop.example today.',
+  ];
+  for (const answer of cases) {
+    const stream = createAnswerStream(() => ({ ...SITE, partial: true }));
+    for (let at = 1; at <= answer.length; at += 1) {
+      const streamed = stream.add(answer[at - 1]);
+      const whole = validateAnswer(answer.slice(0, at), { ...SITE, partial: true });
+      assert.deepEqual(streamed, whole, `${JSON.stringify(answer.slice(0, at))}`);
+      if (!whole.ok) {
+        break;
+      }
+    }
+  }
+});
+
 const FILLER = 'More words follow here. '.repeat(40);
 // LEAKS lists answers that stream to the page whole when a guard reads only the new text of each piece. Beside each
 // answer stands the text whose arrival completes what must stop it.
