@@ -15,6 +15,7 @@ import { COVERS_SCREEN, pointsByTouch, useMediaQuery } from './mediaQuery.ts';
 import { isImeKey } from './inputMethod.ts';
 import { usePageBehind } from './pageBehind.ts';
 import { useCoveringLayer } from './pageLock.ts';
+import { useSectionLink } from './sectionLink.ts';
 import { useFocusTrap } from './useFocusTrap.ts';
 import { useTopLayer } from './topLayer.ts';
 import { keepOpen, reopens } from '../savedConversation.ts';
@@ -182,6 +183,8 @@ export function useOverlay(props: AiOverlayProps, cover: OverlayCover, kept: Kep
   useFocusInside(open && covers, { layerRef, fieldRef });
   // After the focus moved, since an element made inert loses the focus the module gives back on close.
   usePageBehind(layerRef, open && covers);
+  // Last, so its scroll comes after the page is given back.
+  useSectionLink(layerRef, open && covers, close);
   const layer = useMemo(() => ({ shown: open, watched }), [open, watched]);
   return { open, covers, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId, layer };
 }
