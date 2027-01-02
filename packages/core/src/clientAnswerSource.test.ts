@@ -212,25 +212,33 @@ for (const connected of [false, true]) {
   });
 }
 
-test('a sign out in another tab ends the old chat even while a replacement popup is open', async (t) => {
-  const stored = new Map([[WEB_ACCOUNT_KEY, SIGNED_IN]]);
-  pageWithWallet(stored, { connected: false });
-  Object.assign(window, { open: () => ({ close: () => undefined, closed: false, location: { href: '' } }) });
-  Object.assign(globalThis, { addEventListener: window.addEventListener.bind(window) });
-  t.after(() => { Reflect.deleteProperty(globalThis, 'addEventListener'); });
-  const client = new AiConnect();
-  await settled(client);
-  const changes: string[] = [];
-  client.subscribe((state) => changes.push(state.status));
-  void client.signIn('openrouter');
-  try {
-    stored.delete(WEB_ACCOUNT_KEY);
-    window.dispatchEvent(Object.assign(new Event('storage'), { key: WEB_ACCOUNT_KEY }));
-    assert.deepEqual(changes.slice(-2), ['disconnected', 'signingIn']);
-  } finally {
-    client.cancelSignIn();
-  }
-});
+for (const [when, connected] of [['before', false], ['before', true], ['after', false], ['after', true]] as const) {
+  test(`cross-tab sign out ${when} the popup clears the chat (wallet connected: ${connected})`, async (t) => {
+    const stored = new Map([[WEB_ACCOUNT_KEY, SIGNED_IN], [WEB_CHOICE_KEY, 'web']]);
+    pageWithWallet(stored, connected ? CLAUDE : { connected: false });
+    Object.assign(window, { open: () => ({ close: () => undefined, closed: false, location: { href: '' } }) });
+    Object.assign(globalThis, { addEventListener: window.addEventListener.bind(window) });
+    t.after(() => { Reflect.deleteProperty(globalThis, 'addEventListener'); });
+    const client = new AiConnect();
+    const first = await settled(client);
+    assert.ok(first.status === 'connected' && first.account === 'openrouter');
+    const changes: string[] = [];
+    client.subscribe((state) => changes.push(state.status));
+    if (when === 'before') {
+      stored.clear();
+    }
+    void client.signIn('openrouter');
+    try {
+      if (when === 'after') {
+        stored.clear();
+      }
+      window.dispatchEvent(Object.assign(new Event('storage'), { key: WEB_ACCOUNT_KEY }));
+      assert.deepEqual(changes, ['signingIn', 'disconnected', 'signingIn']);
+    } finally {
+      client.cancelSignIn();
+    }
+  });
+}
 
 test('without a web account signed in, picking it changes nothing', async () => {
   const stored = new Map<string, string>();

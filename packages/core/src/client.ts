@@ -493,7 +493,10 @@ export class AiConnect {
       if (this.current.status === 'signingIn' && web.status === 'signingIn') {
         return;
       }
-      this.setState(sourceState(this.walletState, web, this.web.chosen()));
+      // The visitor started the popup on the web account shown here. Another tab can already
+      // have cleared the stored choice while its sign-out notification is still on the way.
+      const replacing = web.status === 'signingIn' && this.current.status === 'connected' && !!this.current.account;
+      this.setState(sourceState(this.walletState, web, replacing || this.web.chosen()));
     }
   }
 

@@ -60,7 +60,6 @@ interface Watched extends PendingSignIn {
 interface Attempt {
   controller: AbortController;
   popup: Window | null;
-  replacing: string | null;
 }
 
 export interface WebAccountSourceDeps {
@@ -120,6 +119,9 @@ export class WebAccountSource {
   private readonly readsLookups = new Map<WebAccountId, Promise<void>>();
   private pending: Watched | null = null;
   private signingIn: WebAccountId | null = null;
+  // A different tab can change storage before this page receives the event. Compare against
+  // the sign in the page last showed, not a fresh read when the replacement popup opens.
+  private shownSignInId: string | null = null;
   private failure: WebSignInFailure | undefined;
   // The key the last sign out left working, until the next sign in.
   private activeKey: ActiveWebKey | undefined;
@@ -165,6 +167,7 @@ export class WebAccountSource {
     if (!account) {
       // A session keeps the reasoning of its answers (reasoningDetails.ts), which is not the next account's.
       this.sessions.clear();
+      this.shownSignInId = null;
       const free = this.free?.state();
       return {
         status: 'noWallet',
@@ -175,6 +178,7 @@ export class WebAccountSource {
     }
     const reads = this.readsOf(account);
     const signInId = this.store.signInId() ?? undefined;
+    this.shownSignInId = signInId ?? null;
     return { status: 'connected', providerName: account.name, model: account.model,
       session: this.sessionOf(account, signInId ?? null), account: account.id, ...(signInId ? { signInId } : {}),
       ...(reads ? { reads } : {}),
@@ -390,8 +394,8 @@ export class WebAccountSource {
   // A popup hides the account it replaces. Report that sign in ending once, whether a local
   // refusal or a change in another tab removed it. A renewal keeps the same sign in.
   private accountChanged(): void {
-    if (this.signingIn && this.attempt?.replacing && this.attempt.replacing !== this.store.signInId()) {
-      this.attempt.replacing = null;
+    if (this.signingIn && this.shownSignInId && this.shownSignInId !== this.store.signInId()) {
+      this.shownSignInId = null;
       this.onChange('signedOut');
       return;
     }
@@ -399,7 +403,7 @@ export class WebAccountSource {
   }
 
   private begin(popup: Window | null): AbortSignal {
-    this.attempt = { controller: new AbortController(), popup, replacing: this.store.signInId() };
+    this.attempt = { controller: new AbortController(), popup };
     return this.attempt.controller.signal;
   }
 
