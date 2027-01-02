@@ -129,6 +129,62 @@ for (const reason of ['manual', 'new account', 'refused', 'popup'] as const) {
   });
 }
 
+for (const code of ['account_signed_out', 'account_key_invalid'] as const) {
+  test(`a web refusal after the visitor selected the wallet keeps the chat and explains the sign out (${code})`,
+    async (t) => {
+      openTab(t);
+      const next = bookSession('Another book.');
+      const wallet = { status: 'connected', providerName: 'Wallet', session: next.session } as const;
+      const started = Promise.withResolvers<void>();
+      const refused = Promise.withResolvers<ChatResponse>();
+      const web = signedIn({ providerId: 'openrouter', model: 'm', chat: async (request) => {
+        if (questionsOf(request).length === 1) {
+          return answer(request, 'Noted.');
+        }
+        started.resolve();
+        return refused.promise;
+      } }, 'current');
+      assert.ok(web.status === 'connected');
+      const { tell } = signedInPage({ ...web, otherSource: 'wallet' });
+      useRenderedChat(options);
+      await settle();
+      await useRenderedChat(options).send('A calm book?');
+      const sending = useRenderedChat(options).send('And another?');
+      await started.promise;
+      tell({ ...wallet, otherSource: 'openrouter' });
+      tell(wallet);
+      refused.reject(new WalletRequestError('Private provider response', 401, undefined, code));
+      await sending;
+      const chat = useRenderedChat(options);
+      assert.deepEqual(chat.turns.map(({ question }) => question), ['A calm book?', 'And another?']);
+      assert.equal(chat.refusal, 'account_signed_out');
+      assert.equal(chat.error, 'OpenRouter signed you out. Your wallet is connected for your next question.');
+      const cause = chat.failure?.cause;
+      assert.ok(cause instanceof WalletRequestError && cause.stack);
+      assert.doesNotMatch(cause.message + cause.stack, /Private provider response/);
+      assert.deepEqual(next.requests, []);
+      tell({ status: 'disconnected' });
+      assert.equal(useRenderedChat(options).error, 'OpenRouter signed you out. Connect your AI again to sign in.');
+      tell(wallet);
+      await useRenderedChat(options).send('A short one?');
+      assert.deepEqual(questionsOf(next.requests[0]), ['A calm book?', 'A short one?']);
+      assert.equal(useRenderedChat(options).error, null);
+    });
+}
+
+test('a wallet refusal still uses the original wallet error', async (t) => {
+  openTab(t);
+  const error = new WalletRequestError('Wallet key', 401, undefined, 'account_key_invalid');
+  const session: ProviderSession = { providerId: 'aiwallet', model: 'm', chat: async () => { throw error; } };
+  signedInPage({ status: 'connected', providerName: 'Wallet', session });
+  useRenderedChat(options);
+  await settle();
+  await useRenderedChat(options).send('A book?');
+  const chat = useRenderedChat(options);
+  assert.equal(chat.refusal, 'account_key_invalid');
+  assert.equal(chat.failure?.cause, error);
+});
+
 test('a request that settles on the web account after Send explains its refusal by name', async (t) => {
   openTab(t);
   const wallet = bookSession();

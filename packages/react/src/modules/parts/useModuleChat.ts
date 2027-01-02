@@ -244,7 +244,7 @@ export function useModuleChat(options: ModuleChatOptions) {
     conversationId !== undefined && hasMcpTask(mcp, { callId: call.id, conversationId })
   )), [tools, mcp]);
   const keptAs = useConversationKey(variant, system);
-  const { chat, continueTurn } = useChatKeptUnder(
+  const { chat, continueTurn, signedOut } = useChatKeptUnder(
     // AnswerText draws a link only where `linkAllowed` says so, and no image and no HTML of an answer.
     { system, tools: toolSource, guards, foreignAddresses: 'text', toolImages, approval, visitor }, keptAs, holds,
   );
@@ -286,8 +286,10 @@ export function useModuleChat(options: ModuleChatOptions) {
   }, [turns, ask, dropFailedTurn, continueTurn]);
 
   const names = usePageNames(system, turns);
-  const failureOf = useTurnFailures(chat);
-  return { ...chat, ask, reset, retry, pendingQuestion, draft, keptAs, names, failureOf };
+  // A sign-out notice describes the current connection, not a permanent error on the order card.
+  const failureOf = useTurnFailures(signedOut ? { ...chat, error: null } : chat);
+  const retryAnswer = signedOut ? undefined : retry;
+  return { ...chat, ask, reset, retry, retryAnswer, pendingQuestion, draft, keptAs, names, failureOf };
 }
 
 export type ModuleChat = ReturnType<typeof useModuleChat>;

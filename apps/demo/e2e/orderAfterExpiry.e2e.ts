@@ -45,6 +45,48 @@ async function withWallet(page: Page) {
   });
 }
 
+test('an order stays with the selected wallet when the web account refuses the pending follow-up',
+  async ({ page, context }) => {
+    await withWallet(page);
+    let release!: () => void;
+    const selected = new Promise<void>((resolve) => { release = resolve; });
+    let requests = 0;
+    await context.route('https://openrouter.ai/api/v1/chat/completions', async (route) => {
+      if (route.request().method() === 'OPTIONS') {
+        return route.fulfill({ status: 204, headers: CORS });
+      }
+      requests += 1;
+      if (requests === 1) {
+        const call = { id: 'o1', name: 'place_order', arguments: { title: 'Piranesi' } };
+        return route.fulfill({ headers, body: streamedCalls({ calls: [call] }) });
+      }
+      await selected;
+      return route.fulfill({ status: 401, headers: CORS, json: { error: { code: 'invalid_api_key' } } });
+    });
+    await page.goto('/?module=inline&approval=ask&siteKey=');
+    const field = page.getByRole('textbox', { name: 'Ask a question' });
+    await field.fill('Order Piranesi');
+    await field.press('Enter');
+    await page.getByRole('button', { name: 'Approve', exact: true }).click();
+    try {
+      await expect.poll(() => requests).toBe(2);
+      expect(await orders(page)).toBe(1);
+      await page.getByRole('button', { name: 'Account', exact: true }).click();
+      await page.getByRole('menuitemradio', { name: 'AI Wallet' }).click();
+      await expect(page.locator('.aic-account')).toContainText('Answers with Book Wallet');
+    } finally {
+      release();
+    }
+    const notice = page.locator('.aic-error');
+    await expect(notice).toContainText('OpenRouter signed you out. Your wallet is connected');
+    await expect(notice).toContainText('The site reported success');
+    await expect(notice).not.toContainText('Piranesi');
+    await expect(page.locator('.aic-tool[data-status="done"]')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    expect(await orders(page)).toBe(1);
+    expect(requests).toBe(2);
+  });
+
 for (const [status, title, second, wallet] of [
   [200, 'Piranesi'], [503, 'Piranesi'], [401, 'Piranesi'], [401, 'Missing'],
   [401, 'Piranesi', 'Missing'], [401, 'Missing', 'Piranesi'],

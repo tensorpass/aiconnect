@@ -24,6 +24,7 @@ import { withInterruptedResults } from './interruptedCalls.ts';
 import { builtInFailureMessages, failureText } from './messages.ts';
 import type { FailureMessages, Locale, ModuleMessages } from './messages.ts';
 import { recordedGuard, recordedSession, RunRecord } from './runRecord.ts';
+import { webSignInOf } from './savedConversation.ts';
 import { withSettledCosigns } from './settledCosigns.ts';
 import { withinRequestBudget } from './transcriptBudget.ts';
 import { lastTurnHooks } from './turnHooks.ts';
@@ -248,32 +249,39 @@ function answerFailure(reason: unknown, { connection }: QuestionRun, failures: S
   };
 }
 
-// The sign out clears the turn before the provider's refusal reaches the run. Keep only a possible
+// A provider's own code (such as invalid_api_key) can take precedence over the HTTP status.
+function refusedSignIn(reason: unknown): boolean {
+  return failureCodeOf(reason) === 'account_signed_out'
+    || (reason instanceof WalletRequestError && reason.status === 401);
+}
+
+function signOutFailure(run: QuestionRun, { failures, turns, approval }: SendContext): ChatFailure {
+  const account = run.connection.providerName;
+  const outcome = approvedOutcome(turns.current, approval?.memory.approvedKinds);
+  // Keep a diagnostic stack without retaining the provider's response across visitors.
+  const cause = new WalletRequestError('The answering account signed out.', 401, undefined, 'account_signed_out');
+  const failure = answerFailure(cause, run, failures);
+  const custom = failure.text !== failureText(cause, {
+    account, host: null, messages: builtInFailureMessages[failures.locale],
+  });
+  const text = signOutText(failures.locale, failure.text, { account, custom }, outcome);
+  return { reconnect: { ...failure, text: text.reconnect }, wallet: { ...failure, text: text.wallet } };
+}
+
+// A sign out that clears the turn can precede the provider's refusal. Keep only a possible
 // explanation until that request settles. A stop, another reset, another run or a new sign in cancels it.
 function signOutNotice(context: SendContext, answer: RunningAnswer, run: QuestionRun) {
-  const { restarts, running, failures, turns, approval } = context;
+  const { restarts, running } = context;
   let notice: ChatFailure | undefined;
   const started = restarts.current;
   answer.signOut = (id) => {
-    const { connection } = run;
-    if (answer.controller.signal.aborted || id !== connection.signInId) {
-      return;
+    if (!run.signal.aborted && id === run.connection.signInId) {
+      notice = signOutFailure(run, context);
     }
-    const outcome = approvedOutcome(turns.current, approval?.memory.approvedKinds);
-    // Keep a diagnostic stack without retaining the provider's response across visitors.
-    const cause = new WalletRequestError('The answering account signed out.', 401, undefined, 'account_signed_out');
-    const failure = answerFailure(cause, run, failures);
-    const custom = failure.text !== failureText(cause, {
-      account: connection.providerName, host: null, messages: builtInFailureMessages[failures.locale],
-    });
-    const text = signOutText(failures.locale, failure.text, { account: connection.providerName, custom }, outcome);
-    notice = { reconnect: { ...failure, text: text.reconnect }, wallet: { ...failure, text: text.wallet } };
   };
   return (reason: unknown) => {
-    // A provider's own code (such as invalid_api_key) takes precedence over the HTTP status.
-    const refused = failureCodeOf(reason) === 'account_signed_out'
-      || (reason instanceof WalletRequestError && reason.status === 401);
-    if (refused && notice && answer.signOut && running.current === answer && restarts.current === started + 1) {
+    if (notice && answer.signOut && running.current === answer && restarts.current === started + 1
+      && refusedSignIn(reason)) {
       context.setFailure(notice);
     }
   };
@@ -321,8 +329,12 @@ const CANCELLED_CODES = new Set<WalletFailureCode | null>([null, 'answer_interru
 // nothing to the conversation leaves its turn failed, and Try again asks it again. A run that continues a turn, after
 // Allow anyway or Try again, continues an exchange the conversation already holds.
 function showFailure(cause: unknown, run: QuestionRun, context: SendContext) {
-  const failure = answerFailure(cause, run, context.failures);
-  context.cancelledFailure.current = CANCELLED_CODES.has(failure.code);
+  // The visitor may have selected the wallet while the web request was in flight. The
+  // wallet keeps the turn, but the provider that lost its sign in still needs to be named.
+  const signedOut = run.connection.signInId && refusedSignIn(cause)
+    && webSignInOf(context.failures.client.state) === null;
+  const failure = signedOut ? signOutFailure(run, context) : answerFailure(cause, run, context.failures);
+  context.cancelledFailure.current = 'code' in failure && CANCELLED_CODES.has(failure.code);
   run.record.interrupted();
   if (run.record.asked && !run.record.kept) {
     run.writes.updateTurn((turn) => ({ ...turn, failed: true }));

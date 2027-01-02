@@ -111,7 +111,7 @@ interface AnswerErrorProps {
   onRetry?: () => void;
 }
 
-// Once a sign in ends the question goes with it, so the notice has no Try again.
+// A sign-out notice has no Try again, even when the wallet kept the turn.
 export function AnswerError({ error, spent, onRetry }: AnswerErrorProps) {
   const { moduleMessages } = useAiConnect();
   const handoff = useFocusHandoff<HTMLButtonElement>();
@@ -208,7 +208,7 @@ export function Conversation({ chat, intro, suggestions, ...view }: Conversation
       {invites ? <FreeInvitation answered={answered} /> : null}
       {offersPlans ? <PlanOffer onActive={chat.retry} weekUsed={chat.refusal === 'free_week_used'} /> : null}
       {chat.turns.length > 0 && chat.error && !offersPlans && !(invites && endedFree(chat.refusal)) ? (
-        <AnswerError error={chat.error} spent={usedUp(chat.refusal)} onRetry={chat.retry} />
+        <AnswerError error={chat.error} spent={usedUp(chat.refusal)} onRetry={chat.retryAnswer} />
       ) : null}
     </div>
   );

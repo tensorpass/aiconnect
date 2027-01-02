@@ -340,12 +340,17 @@ function useSignInEnd(end: () => void, chat?: ChatState): void {
           }
         }
         end();
-      } else if (next.status === 'connected' && next.account && !latestTurnsRef?.current.length
+      } else if (next.status === 'connected' && next.account
         && (before.status !== 'connected' || next.signInId !== before.signInId)) {
-        if (runningRef?.current) {
-          runningRef.current.signOut = undefined;
+        if (latestTurnsRef?.current.length) {
+          // A wallet handoff can leave the notice beside a retained turn.
+          setFailure?.((failure) => failure && 'reconnect' in failure ? null : failure);
+        } else {
+          if (runningRef?.current) {
+            runningRef.current.signOut = undefined;
+          }
+          setFailure?.(null);
         }
-        setFailure?.(null);
       }
     };
     follow(client.state, observedSignIn(client));
@@ -399,9 +404,11 @@ export function useChatKeptUnder(options: UseAiChatOptions, key: string | null, 
   useConversationEnd(visitor, reset, chat);
 
   const answering = answeringState(state);
-  const failure = chat.failure && 'reconnect' in chat.failure
-    ? (state.status === 'connected' && !state.account ? chat.failure.wallet : chat.failure.reconnect)
-    : chat.failure;
+  const currentFailure = chat.failure;
+  const signedOut = currentFailure !== null && 'reconnect' in currentFailure;
+  const failure = signedOut
+    ? (state.status === 'connected' && !state.account ? currentFailure.wallet : currentFailure.reconnect)
+    : currentFailure;
   const aiChat = {
     turns, send, stop, reset, dropFailedTurn, busy, error: failure?.text ?? null,
     refusal: failure?.code ?? null,
@@ -419,7 +426,7 @@ export function useChatKeptUnder(options: UseAiChatOptions, key: string | null, 
     // The page took back the conversation an earlier page kept.
     restored,
   };
-  return { chat: aiChat, continueTurn: continueLast };
+  return { chat: aiChat, continueTurn: continueLast, signedOut };
 }
 
 export function useAiChat(options: UseAiChatOptions) {

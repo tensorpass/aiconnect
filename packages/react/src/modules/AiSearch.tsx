@@ -57,7 +57,7 @@ function SearchResult(view: TurnView & { chat: ModuleChat }) {
       {offersPlans ? <PlanOffer onActive={chat.retry} /> : null}
       {turn && invites ? <FreeInvitation answered={Boolean(turn.answer)} /> : null}
       {turn && chat.error && !offersPlans && !invites ? (
-        <AnswerError error={chat.error} spent={usedUp(chat.refusal)} onRetry={chat.retry} />
+        <AnswerError error={chat.error} spent={usedUp(chat.refusal)} onRetry={chat.retryAnswer} />
       ) : null}
       {state.status === 'connected' ? (
         <footer className="aic-search-foot"><AccountBadge live={chat.busy} /><AccountMenu placement="above" /></footer>
