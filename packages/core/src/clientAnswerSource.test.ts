@@ -182,31 +182,54 @@ test('a sign in that runs while the visitor picked the web account shows on the 
   assert.equal(answering(client.state), 'Claude (or openrouter)');
 });
 
-test('a refusal ends the answering sign in even while its replacement waits in a popup', async (t) => {
+for (const connected of [false, true]) {
+  test(`a refusal leaves the replacement popup waiting with the wallet ${connected ? 'on' : 'off'}`, async (t) => {
+    const stored = new Map([[WEB_ACCOUNT_KEY, SIGNED_IN], [WEB_CHOICE_KEY, 'web']]);
+    pageWithWallet(stored, connected ? CLAUDE : { connected: false });
+    Object.assign(window, { open: () => ({ close: () => undefined, closed: false, location: { href: '' } }) });
+    t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 401 }));
+    const client = new AiConnect();
+    const first = await settled(client);
+    assert.ok(first.status === 'connected' && first.account === 'openrouter');
+    const changes: string[] = [];
+    client.subscribe((state) => changes.push(state.status));
+    const request = first.session.chat({ messages: [{ role: 'user', content: 'A book?' }] });
+    void client.signIn('openrouter');
+    let settledPopup = false;
+    const waiting = client.settledState().then((state) => {
+      settledPopup = true;
+      return state;
+    });
+    try {
+      await assert.rejects(request, { code: 'account_signed_out' });
+      assert.ok(!changes.includes('connected'), 'the wallet does not take a waiting question');
+      assert.deepEqual(changes.slice(-2), ['disconnected', 'signingIn']);
+      assert.equal(settledPopup, false, 'the replacement sign in is still open');
+    } finally {
+      client.cancelSignIn();
+    }
+    assert.equal(answering(await waiting), connected ? 'Claude' : 'disconnected');
+  });
+}
+
+test('a sign out in another tab ends the old chat even while a replacement popup is open', async (t) => {
   const stored = new Map([[WEB_ACCOUNT_KEY, SIGNED_IN]]);
   pageWithWallet(stored, { connected: false });
   Object.assign(window, { open: () => ({ close: () => undefined, closed: false, location: { href: '' } }) });
-  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 401 }));
+  Object.assign(globalThis, { addEventListener: window.addEventListener.bind(window) });
+  t.after(() => { Reflect.deleteProperty(globalThis, 'addEventListener'); });
   const client = new AiConnect();
-  const first = await settled(client);
-  assert.ok(first.status === 'connected');
+  await settled(client);
   const changes: string[] = [];
   client.subscribe((state) => changes.push(state.status));
-  const request = first.session.chat({ messages: [{ role: 'user', content: 'A book?' }] });
   void client.signIn('openrouter');
-  let settledPopup = false;
-  const waiting = client.settledState().then((state) => {
-    settledPopup = true;
-    return state;
-  });
   try {
-    await assert.rejects(request, { code: 'account_signed_out' });
+    stored.delete(WEB_ACCOUNT_KEY);
+    window.dispatchEvent(Object.assign(new Event('storage'), { key: WEB_ACCOUNT_KEY }));
     assert.deepEqual(changes.slice(-2), ['disconnected', 'signingIn']);
-    assert.equal(settledPopup, false, 'the replacement sign in is still open');
   } finally {
     client.cancelSignIn();
   }
-  assert.equal((await waiting).status, 'disconnected');
 });
 
 test('without a web account signed in, picking it changes nothing', async () => {

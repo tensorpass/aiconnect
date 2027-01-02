@@ -73,7 +73,14 @@ function signedInPage(state: ConnectionState) {
     return () => void listeners.delete(listener);
   };
   Object.assign(client, { state, settledState: async () => client.state, subscribe });
-  const tell = (next: ConnectionState) => [...listeners].forEach((listener) => listener(client.state = next));
+  const tell = (next: ConnectionState) => {
+    client.state = next;
+    Object.assign(cells.context, { state: next });
+    for (const listener of [...listeners]) {
+      listener(next);
+    }
+  };
+  Object.assign(cells.context, { state });
   return { client, tell };
 }
 
@@ -130,6 +137,10 @@ test('switching back from the wallet to a new web sign in clears the old notice'
   useRenderedChat(options);
   await settle();
   await useRenderedChat(options).send('My file number is 4411');
+  assert.match(useRenderedChat(options).error ?? '', /Your wallet is connected/);
+  tell({ status: 'disconnected' });
+  assert.equal(useRenderedChat(options).error, 'OpenRouter signed you out. Connect your AI again to sign in.');
+  tell(wallet);
   assert.match(useRenderedChat(options).error ?? '', /Your wallet is connected/);
   tell({ ...wallet, otherSource: 'openrouter' });
   tell(signedIn(next.session, 'next'));

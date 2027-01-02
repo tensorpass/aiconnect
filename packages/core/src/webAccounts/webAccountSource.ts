@@ -60,6 +60,7 @@ interface Watched extends PendingSignIn {
 interface Attempt {
   controller: AbortController;
   popup: Window | null;
+  replacing: string | null;
 }
 
 export interface WebAccountSourceDeps {
@@ -138,14 +139,14 @@ export class WebAccountSource {
       gateway: options.planGateway ?? PLAN_GATEWAY, siteKey: options.siteKey, onChange, fetch: fetchImpl }) : null;
     globalThis.addEventListener?.('storage', (event: StorageEvent) => {
       if (event.key === WEB_ACCOUNT_KEY || event.key === WEB_CHOICE_KEY) {
-        this.onChange();
+        this.accountChanged();
       }
     });
     // A page the browser gives back from its back/forward cache missed the sign ins and sign outs of the pages that
     // followed it in the tab, so its state is read again from the store.
     globalThis.addEventListener?.('pageshow', (event: PageTransitionEvent) => {
       if (event.persisted) {
-        this.onChange();
+        this.accountChanged();
       }
     });
   }
@@ -382,12 +383,23 @@ export class WebAccountSource {
   // stored meanwhile stays.
   private signedOut(refused: WebCredential, signInId: string | null): void {
     if (this.store.forgetRefused(refused, signInId)) {
-      this.onChange('signedOut');
+      this.accountChanged();
     }
   }
 
+  // A popup hides the account it replaces. Report that sign in ending once, whether a local
+  // refusal or a change in another tab removed it. A renewal keeps the same sign in.
+  private accountChanged(): void {
+    if (this.signingIn && this.attempt?.replacing && this.attempt.replacing !== this.store.signInId()) {
+      this.attempt.replacing = null;
+      this.onChange('signedOut');
+      return;
+    }
+    this.onChange();
+  }
+
   private begin(popup: Window | null): AbortSignal {
-    this.attempt = { controller: new AbortController(), popup };
+    this.attempt = { controller: new AbortController(), popup, replacing: this.store.signInId() };
     return this.attempt.controller.signal;
   }
 

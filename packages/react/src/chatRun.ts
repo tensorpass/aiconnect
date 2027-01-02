@@ -46,7 +46,7 @@ export interface RunningAnswer {
   controller: AbortController;
   ended: Promise<void>;
   asKept?: (turn: ChatTurn) => ChatTurn;
-  signOut?: (id: string, wallet: boolean) => void;
+  signOut?: (id: string) => void;
 }
 
 interface TurnWrites {
@@ -205,6 +205,10 @@ export interface AnswerFailure {
   cause: unknown;
 }
 
+// The wallet can connect or disconnect after a refusal. Keep both versions of the notice
+// so the current connection decides the advice without losing the approved action warning.
+export type ChatFailure = AnswerFailure | { reconnect: AnswerFailure; wallet: AnswerFailure };
+
 // What a question's run needs from the hook besides the question.
 export interface SendContext {
   connection: Extract<ConnectionState, { status: 'connected' }>;
@@ -225,7 +229,7 @@ export interface SendContext {
   // Whether the last answer failed with an error a browser's cancellation as the page goes gives (showFailure).
   cancelledFailure: RefObject<boolean>;
   setTurns: Dispatch<SetStateAction<ChatTurn[]>>;
-  setFailure: Dispatch<SetStateAction<AnswerFailure | null>>;
+  setFailure: Dispatch<SetStateAction<ChatFailure | null>>;
   setBusy: Dispatch<SetStateAction<boolean>>;
   copy: ModuleMessages;
   failures: { client: AiConnect; messages: FailureMessages; locale: Locale };
@@ -247,16 +251,18 @@ function answerFailure(reason: unknown, { connection, failures }: SendContext): 
 // explanation until that request settles. A stop, another reset, another run or a new sign in cancels it.
 function signOutNotice(context: SendContext, answer: RunningAnswer) {
   const { connection, restarts, running, failures, turns, approval } = context;
-  let notice: AnswerFailure | undefined;
+  let notice: ChatFailure | undefined;
   const started = restarts.current;
-  answer.signOut = (id, wallet) => {
+  answer.signOut = (id) => {
     if (answer.controller.signal.aborted || id !== connection.signInId) {
       return;
     }
     const outcome = approvedOutcome(turns.current.at(-1), approval?.memory.approvedKinds);
     const failure = answerFailure({ code: 'account_signed_out' }, context);
-    const text = signOutText(failures.locale, failure.text, wallet ? connection.providerName : undefined, outcome);
-    notice = { ...failure, text };
+    const message = (account?: string) => ({
+      ...failure, text: signOutText(failures.locale, failure.text, account, outcome),
+    });
+    notice = { reconnect: message(), wallet: message(connection.providerName) };
   };
   return (reason: unknown) => {
     // A provider's own code (such as invalid_api_key) takes precedence over the HTTP status.

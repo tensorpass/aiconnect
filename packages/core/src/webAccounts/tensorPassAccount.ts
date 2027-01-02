@@ -23,8 +23,9 @@ import { untilStopped } from '../untilStopped.ts';
 import { WalletRequestError } from '../walletProvider.ts';
 import type { CredentialStore, SignedOut, WebAccount, WebAccountContext } from './webAccount.ts';
 import { jsonOf, replyMessage, WEB_ACCOUNT_NAMES } from './webAccount.ts';
-import { bearerOf, reaching, webSession } from './openAiCompatibleSession.ts';
-import type { HttpFetch } from './openAiCompatibleSession.ts';
+import { bearerOf, reaching, webChat } from './openAiCompatibleSession.ts';
+import type { HttpFetch, WebSessionConfig } from './openAiCompatibleSession.ts';
+import { SessionReasoning } from './reasoningDetails.ts';
 import { planAccess } from './tensorPassPlan.ts';
 import type { TensorPassCredential, WebCredential } from './webAccountStore.ts';
 
@@ -172,16 +173,25 @@ function tokenReader(endpoint: TokenEndpoint, store: CredentialStore, onSignedOu
   };
 }
 
-// Ending the sign in aborts the chat while it still waits for the renewal. Preserve the gateway's
-// refusal for that chat instead of reporting the cancellation it caused. A visitor's Stop stays a stop.
-function withRenewal(session: ProviderSession, refused: () => boolean): ProviderSession {
+function planSession(endpoint: TokenEndpoint, store: CredentialStore,
+  config: Omit<WebSessionConfig, 'credential' | 'renew'>): ProviderSession {
+  const reasoning = new SessionReasoning();
   return {
-    ...session,
+    providerId: config.providerId,
+    model: config.model,
     async chat(request) {
+      // Signing out can abort the question waiting for this renewal. Only that question
+      // should report the refusal. Other questions keep their own cancellation reasons.
+      let refused = false;
+      const token = tokenReader(endpoint, store, (held) => {
+        const active = !request.signal?.aborted;
+        config.onRefused(held);
+        refused = active && request.signal?.aborted === true;
+      });
       try {
-        return await session.chat(request);
+        return await webChat({ ...config, credential: token.current, renew: token.renewed }, reasoning, request);
       } catch (error) {
-        if (refused() && request.signal?.aborted && error === request.signal.reason) {
+        if (refused && request.signal?.aborted && error === request.signal.reason) {
           throw new WalletRequestError('TensorPass refused the renewal', 401, undefined, 'account_signed_out');
         }
         throw error;
@@ -214,23 +224,15 @@ export function tensorPassAccount(options: TensorPassOptions): WebAccount {
       }, signal));
     },
     session(store, onSignedOut) {
-      let refused = false;
-      const token = tokenReader(endpoint, store, (held) => {
-        refused = true;
-        onSignedOut(held);
-      });
-      const session = webSession({
+      return planSession(endpoint, store, {
         providerId: 'tensorpass',
         providerName: NAME,
         model: options.level,
         endpoint: `${options.gateway}/v1/chat/completions`,
         headers: devHeaders,
         fetch: options.fetch,
-        credential: token.current,
-        renew: token.renewed,
         onRefused: onSignedOut,
       });
-      return withRenewal(session, () => refused);
     },
     plan(store, onSignedOut) {
       const token = tokenReader(endpoint, store, onSignedOut);

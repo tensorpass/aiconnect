@@ -39,7 +39,7 @@ import { allowCall, continueTurn, PAGE_LEFT, resumeWaitingCalls, sendQuestion } 
 import { useCosignWatch } from './cosignWatch.ts';
 import { waitingCalls, withInterruptedResults } from './interruptedCalls.ts';
 import { signInEnded } from './savedConversation.ts';
-import type { AnswerFailure, ChatApproval, RunningAnswer, SendContext } from './chatRun.ts';
+import type { ChatApproval, ChatFailure, RunningAnswer, SendContext } from './chatRun.ts';
 import { visitorLeft } from './siteVisitor.ts';
 import type { SiteVisitor } from './siteVisitor.ts';
 import { useConversationKey, useKeptConversation } from './useKeptConversation.ts';
@@ -149,7 +149,7 @@ function useChatState(system: string) {
   const [guard, setGuard] = useState<ChatGuard | null>(null);
   const [turns, setShownTurns] = useState<ChatTurn[]>([]);
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<AnswerFailure | null>(null);
+  const [failure, setFailure] = useState<ChatFailure | null>(null);
   const approvalMemoryRef = useRef<ApprovalMemory>(createApprovalMemory());
   const restartsRef = useRef(0);
   const latestTurnsRef = useRef<ChatTurn[]>(turns);
@@ -318,11 +318,11 @@ function useSignInEnd(end: () => void, chat?: ChatState): void {
         if (before.status === 'connected' && before.signInId) {
           const wallet = next.status === 'connected' && !next.account && before.otherSource === 'wallet';
           if (wallet || next.status !== 'connected') {
-            runningRef?.current?.signOut?.(before.signInId, wallet);
+            runningRef?.current?.signOut?.(before.signInId);
           }
         }
         end();
-      } else if (next.status === 'connected' && !latestTurnsRef?.current.length
+      } else if (next.status === 'connected' && next.account && !latestTurnsRef?.current.length
         && (before.status !== 'connected' || next.signInId !== before.signInId)) {
         if (runningRef?.current) {
           runningRef.current.signOut = undefined;
@@ -381,11 +381,14 @@ export function useChatKeptUnder(options: UseAiChatOptions, key: string | null, 
   useConversationEnd(visitor, reset, chat);
 
   const answering = answeringState(state);
+  const failure = chat.failure && 'reconnect' in chat.failure
+    ? (state.status === 'connected' && !state.account ? chat.failure.wallet : chat.failure.reconnect)
+    : chat.failure;
   const aiChat = {
-    turns, send, stop, reset, dropFailedTurn, busy, error: chat.failure?.text ?? null,
-    refusal: chat.failure?.code ?? null,
+    turns, send, stop, reset, dropFailedTurn, busy, error: failure?.text ?? null,
+    refusal: failure?.code ?? null,
     // The last answer's failure, whose `cause` the site logs and the visitor never sees.
-    failure: chat.failure,
+    failure,
     connected: state.status === 'connected',
     // Whether a question sent now gets an answer: the wallet or an account is connected, or TensorPass's free answers
     // answer the visitor (answeringState).

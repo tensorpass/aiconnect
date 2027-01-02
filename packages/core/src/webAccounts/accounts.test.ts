@@ -202,6 +202,9 @@ test('a refused renewal reports the sign out even when clearing the chat stops t
   const session = tensorPassAccount({ ...PLAN, fetch }).session(store, () => controller.abort());
   await assert.rejects(session.chat({ messages: [], signal: controller.signal }), { code: 'account_signed_out' });
   assert.ok(controller.signal.aborted);
+  const stopped = new Error('Stopped a later question');
+  const signal = AbortSignal.abort(stopped);
+  await assert.rejects(session.chat({ messages: [], signal }), (error) => error === stopped);
 });
 
 test('a refused refresh token that is still the one stored signs the visitor out of it', async () => {

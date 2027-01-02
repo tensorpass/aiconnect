@@ -465,7 +465,14 @@ export class AiConnect {
     // A replacement popup masks the loss of the account answering now. End its conversation while
     // the refused request is still running, then leave the visitor free to finish or cancel the popup.
     if (change === 'signedOut' && this.current.status === 'signingIn') {
-      this.setState(this.walletState ?? { status: 'noWallet' });
+      // The old account no longer answers, but the wallet must not take a waiting question
+      // before the visitor finishes or cancels the sign in already on screen.
+      this.setState(this.walletMissing ? { status: 'noWallet' } : { status: 'disconnected' });
+      const web = this.web.state();
+      if (web.status === 'signingIn') {
+        this.setState(web);
+      }
+      return;
     }
     this.publish();
   }
