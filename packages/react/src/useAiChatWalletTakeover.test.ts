@@ -119,6 +119,77 @@ test('a sign out of the account beside the wallet before the wallet answered lea
     assert.deepEqual(keptChats(tab), [{ account: null, questions: ['A calm book?', 'Another one?'] }]);
   });
 
+for (const target of ['original', 'replacement', 'legacy'] as const) {
+  test(`a wallet chat restored after reload goes back only to its original web sign in (${target})`, async (t) => {
+    const tab = openTab(t);
+    const wallet = bookSession('Try Circe.');
+    const { signedIn, beside, alone } = walletBeside(bookSession('Noted.').session, wallet.session);
+    const first = signedInPage(signedIn);
+    useRenderedChat(options);
+    await settle();
+    await useRenderedChat(options).send('My file number is 4411');
+    useRenderedChat(options);
+    await settle();
+    first.tell(beside);
+    if (target !== 'original') {
+      first.tell(alone);
+    }
+    if (target === 'legacy') {
+      for (const [key, text] of tab) {
+        const record = JSON.parse(text);
+        delete record.handedFrom;
+        tab.set(key, JSON.stringify(record));
+      }
+    }
+
+    // The wallet can restore the chat and continue it. A second reload must keep the same boundary.
+    const state = target === 'original' ? beside : alone;
+    signedInPage(state);
+    useRenderedChat(options);
+    await settle();
+    await useRenderedChat(options).send('Another book?');
+    assert.deepEqual(questionsOf(wallet.requests[0]), ['My file number is 4411', 'Another book?']);
+    useRenderedChat(options);
+    await settle();
+    const page = signedInPage(state);
+    useRenderedChat(options);
+    await settle();
+    assert.equal(useRenderedChat(options).turns.length, 2);
+    const web = bookSession('A new answer.');
+    page.tell(beside);
+    page.tell({ status: 'connected', account: 'openrouter', providerName: 'OpenRouter', session: web.session,
+      signInId: target === 'original' ? 'first-visitor' : 'second-visitor', otherSource: 'wallet' });
+    const chat = useRenderedChat(options);
+    assert.equal(chat.turns.length, target === 'original' ? 2 : 0);
+    await chat.send('A short one?');
+    assert.deepEqual(questionsOf(web.requests[0]), target === 'original'
+      ? ['My file number is 4411', 'Another book?', 'A short one?'] : ['A short one?']);
+  });
+}
+
+test('New chat on the wallet drops the earlier web owner, including after reload', async (t) => {
+  openTab(t);
+  const { signedIn, beside, alone } = walletBeside(bookSession('Noted.').session, bookSession('Try Circe.').session);
+  const { tell } = signedInPage(signedIn);
+  useRenderedChat(options);
+  await settle();
+  await useRenderedChat(options).send('My file number is 4411');
+  tell(beside);
+  tell(alone);
+  useRenderedChat(options).reset();
+  await useRenderedChat(options).send('A calm book?');
+  useRenderedChat(options);
+  await settle();
+  const page = signedInPage(alone);
+  useRenderedChat(options);
+  await settle();
+  const web = bookSession('Another book.');
+  page.tell({ status: 'connected', account: 'openrouter', providerName: 'OpenRouter', session: web.session,
+    signInId: 'second-visitor', otherSource: 'wallet' });
+  await useRenderedChat(options).send('A short one?');
+  assert.deepEqual(questionsOf(web.requests[0]), ['A calm book?', 'A short one?']);
+});
+
 test('a sign out of the account the visitor picked back over the wallet still starts the chat again', async (t) => {
   const tab = openTab(t);
   const account = bookSession('Noted.');

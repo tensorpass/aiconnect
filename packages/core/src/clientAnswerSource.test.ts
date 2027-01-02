@@ -84,6 +84,50 @@ const session = {} as ProviderSession;
 const WEB: ConnectionState = { status: 'connected', providerName: 'OpenRouter', session, account: 'openrouter' };
 const WALLET: ConnectionState = { status: 'connected', providerName: 'Claude', session };
 
+test('a replacement beside the selected wallet ends the old sign in without disconnecting the wallet', async (t) => {
+  const stored = new Map([[WEB_ACCOUNT_KEY, SIGNED_IN], [WEB_CHOICE_KEY, 'web']]);
+  pageWithWallet(stored, CLAUDE);
+  Object.assign(globalThis, { addEventListener: window.addEventListener.bind(window) });
+  t.after(() => { Reflect.deleteProperty(globalThis, 'addEventListener'); });
+  const client = new AiConnect();
+  assert.equal(answering(await settled(client)), 'openrouter (or wallet)');
+  client.answerWith('wallet');
+  assert.equal(answering(client.state), 'Claude (or openrouter)');
+  const seen: string[] = [];
+  client.subscribe((state) => seen.push(answering(state)));
+  stored.set(WEB_ACCOUNT_KEY, JSON.stringify({ account: 'openrouter', key: 'replacement' }));
+  window.dispatchEvent(Object.assign(new Event('storage'), { key: WEB_ACCOUNT_KEY }));
+  assert.deepEqual(seen.slice(0, 2), ['Claude', 'Claude (or openrouter)']);
+});
+
+test('a subscriber canceling the popup on sign out leaves the wallet answering', async (t) => {
+  const stored = new Map([[WEB_ACCOUNT_KEY, SIGNED_IN], [WEB_CHOICE_KEY, 'web']]);
+  pageWithWallet(stored, CLAUDE);
+  const popup = { closed: false, close() { this.closed = true; }, location: { href: '' } };
+  Object.assign(window, { open: () => popup });
+  Object.assign(globalThis, { addEventListener: window.addEventListener.bind(window) });
+  t.after(() => { Reflect.deleteProperty(globalThis, 'addEventListener'); });
+  const client = new AiConnect();
+  assert.equal(answering(await settled(client)), 'openrouter (or wallet)');
+  client.subscribe((state) => {
+    if (state.status === 'disconnected') {
+      client.cancelSignIn();
+    }
+  });
+  const seen: ConnectionState[] = [];
+  client.subscribe((state) => seen.push(state));
+  await client.signIn('openrouter');
+  const waiting = client.settledState();
+  stored.clear();
+  stored.set(WEB_ACCOUNT_KEY, JSON.stringify({ account: 'openrouter', key: 'replacement' }));
+  window.dispatchEvent(Object.assign(new Event('storage'), { key: WEB_ACCOUNT_KEY }));
+  assert.ok(popup.closed);
+  assert.deepEqual(seen.map(({ status }) => status), ['signingIn', 'disconnected', 'connected']);
+  assert.equal(answering(client.state), 'Claude (or openrouter)');
+  assert.equal(seen.at(-1), client.state);
+  assert.equal(answering(await waiting), 'Claude (or openrouter)');
+});
+
 test('the rule: the web account answers until the wallet connects the site, then the pick decides', () => {
   const asking: ConnectionState[] = [
     { status: 'disconnected' }, { status: 'connecting' }, { status: 'error', message: 'x' },
@@ -177,9 +221,116 @@ test('a sign in that runs while the visitor picked the web account shows on the 
 
   client.answerWith('wallet');
   void client.signIn('openrouter');
-  assert.equal(answering(client.state), 'Claude', 'the wallet the visitor picked answers during the sign in');
-  client.cancelSignIn();
+  try {
+    assert.equal(answering(client.state), 'Claude (or openrouter)',
+      'the wallet keeps answering and a hidden chat sees no sign out while the original sign in is valid');
+  } finally {
+    client.cancelSignIn();
+  }
   assert.equal(answering(client.state), 'Claude (or openrouter)');
+});
+
+test('a wallet loses its alternative if another tab signs out during the popup', async (t) => {
+  const stored = new Map([[WEB_ACCOUNT_KEY, SIGNED_IN]]);
+  pageWithWallet(stored, CLAUDE);
+  Object.assign(window, { open: () => ({ close: () => undefined, closed: false, location: { href: '' } }) });
+  Object.assign(globalThis, { addEventListener: window.addEventListener.bind(window) });
+  t.after(() => { Reflect.deleteProperty(globalThis, 'addEventListener'); });
+  const client = new AiConnect();
+  assert.equal(answering(await settled(client)), 'Claude (or openrouter)');
+  await client.signIn('openrouter');
+  try {
+    assert.equal(answering(client.state), 'Claude (or openrouter)');
+    stored.clear();
+    window.dispatchEvent(Object.assign(new Event('storage'), { key: WEB_ACCOUNT_KEY }));
+    assert.equal(answering(client.state), 'Claude');
+  } finally {
+    client.cancelSignIn();
+  }
+  assert.equal(answering(client.state), 'Claude');
+});
+
+for (const connected of [false, true]) {
+  test(`a refusal leaves the replacement popup waiting with the wallet ${connected ? 'on' : 'off'}`, async (t) => {
+    const stored = new Map([[WEB_ACCOUNT_KEY, SIGNED_IN], [WEB_CHOICE_KEY, 'web']]);
+    pageWithWallet(stored, connected ? CLAUDE : { connected: false });
+    Object.assign(window, { open: () => ({ close: () => undefined, closed: false, location: { href: '' } }) });
+    t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 401 }));
+    const client = new AiConnect();
+    const first = await settled(client);
+    assert.ok(first.status === 'connected' && first.account === 'openrouter');
+    const changes: string[] = [];
+    client.subscribe((state) => changes.push(state.status));
+    const request = first.session.chat({ messages: [{ role: 'user', content: 'A book?' }] });
+    void client.signIn('openrouter');
+    let settledPopup = false;
+    const waiting = client.settledState().then((state) => {
+      settledPopup = true;
+      return state;
+    });
+    try {
+      await assert.rejects(request, { code: 'account_signed_out' });
+      assert.ok(!changes.includes('connected'), 'the wallet does not take a waiting question');
+      assert.deepEqual(changes.slice(-2), ['disconnected', 'signingIn']);
+      assert.equal(settledPopup, false, 'the replacement sign in is still open');
+    } finally {
+      client.cancelSignIn();
+    }
+    assert.equal(answering(await waiting), connected ? 'Claude' : 'disconnected');
+  });
+}
+
+for (const [when, connected] of [['before', false], ['before', true], ['after', false], ['after', true]] as const) {
+  test(`cross-tab sign out ${when} the popup clears the chat (wallet connected: ${connected})`, async (t) => {
+    const stored = new Map([[WEB_ACCOUNT_KEY, SIGNED_IN], [WEB_CHOICE_KEY, 'web']]);
+    pageWithWallet(stored, connected ? CLAUDE : { connected: false });
+    Object.assign(window, { open: () => ({ close: () => undefined, closed: false, location: { href: '' } }) });
+    Object.assign(globalThis, { addEventListener: window.addEventListener.bind(window) });
+    t.after(() => { Reflect.deleteProperty(globalThis, 'addEventListener'); });
+    const client = new AiConnect();
+    const first = await settled(client);
+    assert.ok(first.status === 'connected' && first.account === 'openrouter');
+    const changes: string[] = [];
+    client.subscribe((state) => changes.push(state.status));
+    if (when === 'before') {
+      stored.clear();
+    }
+    void client.signIn('openrouter');
+    try {
+      if (when === 'after') {
+        stored.clear();
+      }
+      window.dispatchEvent(Object.assign(new Event('storage'), { key: WEB_ACCOUNT_KEY }));
+      assert.deepEqual(changes, when === 'before'
+        ? ['disconnected', 'signingIn'] : ['signingIn', 'disconnected', 'signingIn']);
+    } finally {
+      client.cancelSignIn();
+    }
+  });
+}
+
+test('a popup that finishes before the storage event ends the old chat before the wallet answers', async (t) => {
+  const stored = new Map([[WEB_ACCOUNT_KEY, SIGNED_IN], [WEB_CHOICE_KEY, 'web']]);
+  pageWithWallet(stored, CLAUDE);
+  const popup = { close: () => undefined, closed: false, location: { href: '' } };
+  Object.assign(window, { open: () => popup });
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ key: 'replacement' }));
+  const client = new AiConnect();
+  assert.equal(answering(await settled(client)), 'openrouter (or wallet)');
+  const changes: string[] = [];
+  client.subscribe((state) => changes.push(state.status));
+  try {
+    await client.signIn('openrouter');
+    stored.clear();
+    const state = new URL(popup.location.href).searchParams.get('state');
+    const waiting = client.settledState();
+    window.dispatchEvent(new MessageEvent('message', { origin: location.origin,
+      data: { type: 'aiconnect:sign-in', state, code: 'fixture' } }));
+    assert.equal(answering(await waiting), 'Claude (or openrouter)');
+    assert.deepEqual(changes.slice(0, 3), ['signingIn', 'disconnected', 'connected']);
+  } finally {
+    client.cancelSignIn();
+  }
 });
 
 test('without a web account signed in, picking it changes nothing', async () => {

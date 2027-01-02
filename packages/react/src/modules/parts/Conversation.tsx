@@ -57,6 +57,7 @@ function Question({ text, attachments, unread }: QuestionProps) {
 
 interface EmptyConversationProps {
   intro: string;
+  error: string | null;
   suggestions?: string[];
   onPick: (question: string) => void;
 }
@@ -87,12 +88,12 @@ export function Suggestions({ items, onPick }: { items?: string[]; onPick: (ques
 // without scrolling in a popup on a laptop's screen (1366 by 657 pixels of page). The step appears once the first
 // wallet check ends, and the questions with it, so they never move down when the step arrives; until then the
 // heading shows alone, as it does in a page rendered on the server.
-function EmptyConversation({ intro, suggestions, onPick }: EmptyConversationProps) {
+function EmptyConversation({ intro, error, suggestions, onPick }: EmptyConversationProps) {
   const { state } = useAiConnect();
   return (
     <div className="aic-empty">
       <div className="aic-empty-ring"><ConnectRing live={false} /></div>
-      <h3 className="aic-intro">{intro}</h3>
+      {error ? <AnswerError error={error} spent={false} /> : <h3 className="aic-intro">{intro}</h3>}
       {state.status === 'checking' ? null : (
         <>
           <ConnectStep pending={false} compact />
@@ -107,17 +108,21 @@ interface AnswerErrorProps {
   error: string;
   // Something is used up and nothing broke, so the words come without the red of a failure.
   spent: boolean;
-  onRetry: () => void;
+  onRetry?: () => void;
 }
 
-// The last answer's error and Try again, which asks again and takes the error away; the field gets the focus.
+// A sign-out notice has no Try again, even when the wallet kept the turn.
 export function AnswerError({ error, spent, onRetry }: AnswerErrorProps) {
   const { moduleMessages } = useAiConnect();
   const handoff = useFocusHandoff<HTMLButtonElement>();
   return (
     <div className="aic-error" data-spent={spent || undefined} role={spent ? 'status' : 'alert'}>
       <p>{error}</p>
-      <button ref={handoff} type="button" className="aic-text-button" onClick={onRetry}>{moduleMessages.retry}</button>
+      {onRetry ? (
+        <button ref={handoff} type="button" className="aic-text-button" onClick={onRetry}>
+          {moduleMessages.retry}
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -179,7 +184,9 @@ export function Conversation({ chat, intro, suggestions, ...view }: Conversation
   const last = chat.turns.length - 1;
   return (
     <div ref={logRef} className="aic-log" role="log" aria-busy={regionBusy} onScroll={onScroll}>
-      {empty ? <EmptyConversation intro={intro} suggestions={suggestions} onPick={chat.ask} /> : null}
+      {empty ? (
+        <EmptyConversation intro={intro} error={chat.error} suggestions={suggestions} onPick={chat.ask} />
+      ) : null}
       <ol className="aic-turns">
         {chat.turns.map((turn, index) => (
           <li key={index} className="aic-turn">
@@ -200,8 +207,8 @@ export function Conversation({ chat, intro, suggestions, ...view }: Conversation
       {chat.turns.length > 0 && !regionBusy && !chat.pendingQuestion ? <FreeLeft /> : null}
       {invites ? <FreeInvitation answered={answered} /> : null}
       {offersPlans ? <PlanOffer onActive={chat.retry} weekUsed={chat.refusal === 'free_week_used'} /> : null}
-      {chat.error && !offersPlans && !(invites && endedFree(chat.refusal)) ? (
-        <AnswerError error={chat.error} spent={usedUp(chat.refusal)} onRetry={chat.retry} />
+      {chat.turns.length > 0 && chat.error && !offersPlans && !(invites && endedFree(chat.refusal)) ? (
+        <AnswerError error={chat.error} spent={usedUp(chat.refusal)} onRetry={chat.retryAnswer} />
       ) : null}
     </div>
   );

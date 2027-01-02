@@ -56,11 +56,11 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 // running answer, the guard's ref and state and the turns; whether the page took the conversation back follows the
 // ref of the conversation's approvals, the count of its restarts, the ref of the turns as written last, the ref of
 // where each turn's messages begin, the ref of whether the last answer failed with an error the module cannot name,
-// the ref of whether the chat left the page and the six refs of the kept conversation: what answered the page,
+// the web owner, whether the chat left the page and the six refs of the kept conversation: what answered the page,
 // whether this chat holds the key, the latest values of the hook, the conversation's id, the sign in it was kept for
 // last and what the tab kept as the page went.
 const turnsCell = 5;
-const restoredCell = 20;
+const restoredCell = 21;
 
 const BOOKS = 'You answer about books.';
 const options: UseAiChatOptions = { system: BOOKS };

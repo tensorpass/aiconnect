@@ -18,12 +18,14 @@
 // checks the address and pays the developer their share of the subscribers the site brought.
 
 import type { WalletFailureCode } from '../failures.ts';
+import type { ProviderSession } from '../types.ts';
 import { untilStopped } from '../untilStopped.ts';
 import { WalletRequestError } from '../walletProvider.ts';
 import type { CredentialStore, SignedOut, WebAccount, WebAccountContext } from './webAccount.ts';
 import { jsonOf, replyMessage, WEB_ACCOUNT_NAMES } from './webAccount.ts';
-import { bearerOf, reaching, webSession } from './openAiCompatibleSession.ts';
-import type { HttpFetch } from './openAiCompatibleSession.ts';
+import { bearerOf, reaching, webChat } from './openAiCompatibleSession.ts';
+import type { HttpFetch, WebSessionConfig } from './openAiCompatibleSession.ts';
+import { SessionReasoning } from './reasoningDetails.ts';
 import { planAccess } from './tensorPassPlan.ts';
 import type { TensorPassCredential, WebCredential } from './webAccountStore.ts';
 
@@ -133,8 +135,11 @@ async function renewalWithin(
   }
 }
 
-// The stored credential renewed, or null once the gateway refuses the refresh token: the visitor signs in
-// again. A credential that replaced the one sent is returned as it is. `stale` is the access token the
+function refusedRenewal() {
+  return new WalletRequestError('TensorPass refused the renewal', 401, undefined, 'account_signed_out');
+}
+
+// A credential that replaced the one sent is returned as it is. `stale` is the access token the
 // caller found too old or refused.
 function renewer(endpoint: TokenEndpoint, store: CredentialStore, onSignedOut: SignedOut) {
   return (stale: string | null) => underLock(async () => {
@@ -150,7 +155,8 @@ function renewer(endpoint: TokenEndpoint, store: CredentialStore, onSignedOut: S
     }
     if (!renewed) {
       onSignedOut(held);
-      return null;
+      // The wallet may have taken over without aborting the question. Never send it without a token.
+      throw refusedRenewal();
     }
     // The same sign in goes on, so the conversations the tab kept for it stay its own.
     store.renew(renewed);
@@ -168,6 +174,33 @@ function tokenReader(endpoint: TokenEndpoint, store: CredentialStore, onSignedOu
         ? renew(credential.accessToken) : credential;
     },
     renewed: (refused: WebCredential | null) => renew(refused?.account === 'tensorpass' ? refused.accessToken : null),
+  };
+}
+
+function planSession(endpoint: TokenEndpoint, store: CredentialStore,
+  config: Omit<WebSessionConfig, 'credential' | 'renew'>): ProviderSession {
+  const reasoning = new SessionReasoning();
+  return {
+    providerId: config.providerId,
+    model: config.model,
+    async chat(request) {
+      // Signing out can abort the question waiting for this renewal. Only that question
+      // should report the refusal. Other questions keep their own cancellation reasons.
+      let refused = false;
+      const token = tokenReader(endpoint, store, (held) => {
+        const active = !request.signal?.aborted;
+        config.onRefused(held);
+        refused = active && request.signal?.aborted === true;
+      });
+      try {
+        return await webChat({ ...config, credential: token.current, renew: token.renewed }, reasoning, request);
+      } catch (error) {
+        if (refused && request.signal?.aborted && error === request.signal.reason) {
+          throw refusedRenewal();
+        }
+        throw error;
+      }
+    },
   };
 }
 
@@ -195,16 +228,13 @@ export function tensorPassAccount(options: TensorPassOptions): WebAccount {
       }, signal));
     },
     session(store, onSignedOut) {
-      const token = tokenReader(endpoint, store, onSignedOut);
-      return webSession({
+      return planSession(endpoint, store, {
         providerId: 'tensorpass',
         providerName: NAME,
         model: options.level,
         endpoint: `${options.gateway}/v1/chat/completions`,
         headers: devHeaders,
         fetch: options.fetch,
-        credential: token.current,
-        renew: token.renewed,
         onRefused: onSignedOut,
       });
     },

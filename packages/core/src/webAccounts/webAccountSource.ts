@@ -155,6 +155,11 @@ export class WebAccountSource {
     return [...this.accounts.keys()];
   }
 
+  // A popup can hide the old account from state() until it finishes or the visitor cancels.
+  signInId(): string | null {
+    return this.store.signInId();
+  }
+
   state(): ConnectionState {
     if (this.signingIn) {
       return { status: 'signingIn', account: this.signingIn };
@@ -272,9 +277,11 @@ export class WebAccountSource {
   planAccess(): PlanAccess | null {
     const held = this.store.read();
     const account = held ? this.accounts.get(held.account) : undefined;
-    return account?.plan
-      ? account.plan(heldBy(this.store, this.store.signInId(), account.name), (refused) => this.signedOut(refused))
-      : null;
+    if (!account?.plan) {
+      return null;
+    }
+    const id = this.store.signInId();
+    return account.plan(heldBy(this.store, id, account.name), (refused) => this.signedOut(refused, id));
   }
 
   // Ends a sign in in progress too, so an exchange that finishes later saves no credential. An account whose
@@ -378,9 +385,10 @@ export class WebAccountSource {
 
   // The credential stopped opening its account: the visitor signs in again. A credential another tab
   // stored meanwhile stays.
-  private signedOut(refused: WebCredential): void {
-    this.store.forgetRefused(refused);
-    this.onChange();
+  private signedOut(refused: WebCredential, signInId: string | null): void {
+    if (this.store.forgetRefused(refused, signInId)) {
+      this.onChange();
+    }
   }
 
   private begin(popup: Window | null): AbortSignal {
@@ -430,7 +438,8 @@ export class WebAccountSource {
     if (made?.signInId === signInId) {
       return made.session;
     }
-    const session = account.session(heldBy(this.store, signInId, account.name), (refused) => this.signedOut(refused));
+    const session = account.session(heldBy(this.store, signInId, account.name),
+      (refused) => this.signedOut(refused, signInId));
     this.sessions.set(account.id, { signInId, session });
     return session;
   }

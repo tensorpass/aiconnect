@@ -89,6 +89,7 @@ export interface KeptChat {
   foreignAddresses?: ForeignAddresses;
   // The visitor signed in to the site's own accounts.
   visitor: SiteVisitor;
+  webOwner: RefObject<string | null | undefined>;
   transcript: RefObject<ChatMessage[]>;
   // Where the messages of each turn begin in the transcript, turn by turn.
   turnStarts: RefObject<number[]>;
@@ -157,6 +158,9 @@ function startsOf(exchanges: ChatMessage[][]): number[] {
 // turn with its exchange, and goes on under its id. Its guard reads what the visitor wrote and what the tools
 // returned, so the answers taken back draw their links.
 function putBack(saved: SavedConversation, kept: KeptChat, conversationRef: RefObject<string | null>): void {
+  if (saved.account === null && saved.turns.length > 0) {
+    kept.webOwner.current = saved.handedFrom;
+  }
   conversationRef.current = saved.conversationId ?? conversationRef.current;
   const messages = saved.exchanges.flat();
   kept.transcript.current = [
@@ -201,6 +205,7 @@ function save(key: string, kept: KeptChat, { answered, conversationId, left = fa
   const { account, signInId, free } = answering;
   writeConversation(key,
     { ...conversation, open, account, ...(signInId && { signInId }), ...(free && { free }), conversationId,
+      ...(account === null && { handedFrom: kept.webOwner.current }),
       ...(kept.visitor && { visitor: kept.visitor }) });
   return answering;
 }

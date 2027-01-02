@@ -251,7 +251,7 @@ function brokenStream(config: WebSessionConfig, failure: unknown, started: boole
 // neither was cut off: the text already streamed stays, and the answer is interrupted.
 const NO_FINISH_SIGNAL = 'the answer ended without a finish signal';
 
-async function chat(
+export async function webChat(
   config: WebSessionConfig, reasoning: SessionReasoning | undefined, request: ChatRequest,
 ): Promise<ChatResponse> {
   const silence = new ProviderSilence(request.signal);
@@ -308,5 +308,5 @@ async function streamedAnswer(
 
 export function webSession(config: WebSessionConfig): ProviderSession {
   const reasoning = config.mixesProviders ? undefined : new SessionReasoning();
-  return { providerId: config.providerId, model: config.model, chat: (request) => chat(config, reasoning, request) };
+  return { providerId: config.providerId, model: config.model, chat: (request) => webChat(config, reasoning, request) };
 }
