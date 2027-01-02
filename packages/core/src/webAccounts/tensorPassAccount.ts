@@ -135,8 +135,11 @@ async function renewalWithin(
   }
 }
 
-// The stored credential renewed, or null once the gateway refuses the refresh token: the visitor signs in
-// again. A credential that replaced the one sent is returned as it is. `stale` is the access token the
+function refusedRenewal() {
+  return new WalletRequestError('TensorPass refused the renewal', 401, undefined, 'account_signed_out');
+}
+
+// A credential that replaced the one sent is returned as it is. `stale` is the access token the
 // caller found too old or refused.
 function renewer(endpoint: TokenEndpoint, store: CredentialStore, onSignedOut: SignedOut) {
   return (stale: string | null) => underLock(async () => {
@@ -152,7 +155,8 @@ function renewer(endpoint: TokenEndpoint, store: CredentialStore, onSignedOut: S
     }
     if (!renewed) {
       onSignedOut(held);
-      return null;
+      // The wallet may have taken over without aborting the question. Never send it without a token.
+      throw refusedRenewal();
     }
     // The same sign in goes on, so the conversations the tab kept for it stay its own.
     store.renew(renewed);
@@ -192,7 +196,7 @@ function planSession(endpoint: TokenEndpoint, store: CredentialStore,
         return await webChat({ ...config, credential: token.current, renew: token.renewed }, reasoning, request);
       } catch (error) {
         if (refused && request.signal?.aborted && error === request.signal.reason) {
-          throw new WalletRequestError('TensorPass refused the renewal', 401, undefined, 'account_signed_out');
+          throw refusedRenewal();
         }
         throw error;
       }

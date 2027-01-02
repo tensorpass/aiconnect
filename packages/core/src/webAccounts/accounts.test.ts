@@ -192,6 +192,22 @@ test('a refresh token another tab spent while the renewal was on its way keeps t
   assert.equal(store.read()?.account === 'tensorpass' && store.read()?.refreshToken, 'tpr-2');
 });
 
+test('a refused renewal before the question sends nothing even when the wallet keeps the chat running', async () => {
+  const { fetch, calls } = played((call) => call.url.endsWith('/oauth/token')
+    ? Response.json({ error: 'invalid_grant' }, { status: 400 })
+    : new Response(null, { status: 401 }));
+  const store = new WebAccountStore(null);
+  store.save({ account: 'tensorpass', accessToken: 'tpp-1', refreshToken: 'tpr-1', expiresAt: Date.now() - 1 });
+  let refused = 0;
+  const session = tensorPassAccount({ ...PLAN, fetch }).session(store, () => { refused += 1; });
+  const { signal } = new AbortController();
+  await assert.rejects(session.chat({ messages: [{ role: 'user', content: 'A book?' }], signal }),
+    { code: 'account_signed_out' });
+  assert.equal(signal.aborted, false);
+  assert.equal(refused, 1);
+  assert.deepEqual(calls.map((call) => call.url), ['https://gateway.test/oauth/token']);
+});
+
 test('a refused renewal reports the sign out even when clearing the chat stops the request', async () => {
   const { fetch } = played((call) => call.url.endsWith('/oauth/token')
     ? Response.json({ error: 'invalid_grant' }, { status: 400 })

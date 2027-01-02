@@ -24,7 +24,6 @@ import { withInterruptedResults } from './interruptedCalls.ts';
 import { builtInFailureMessages, failureText } from './messages.ts';
 import type { FailureMessages, Locale, ModuleMessages } from './messages.ts';
 import { recordedGuard, recordedSession, RunRecord } from './runRecord.ts';
-import { webSignInOf } from './savedConversation.ts';
 import { withSettledCosigns } from './settledCosigns.ts';
 import { withinRequestBudget } from './transcriptBudget.ts';
 import { lastTurnHooks } from './turnHooks.ts';
@@ -234,7 +233,7 @@ export interface SendContext {
   setFailure: Dispatch<SetStateAction<ChatFailure | null>>;
   setBusy: Dispatch<SetStateAction<boolean>>;
   copy: ModuleMessages;
-  failures: { client: AiConnect; messages: FailureMessages; locale: Locale };
+  failures: { client: AiConnect; messages: FailureMessages; locale: Locale; webSignedOut: () => boolean };
   // The id of the conversation the chat keeps (useKeptConversation.ts), absent for a chat that keeps none.
   conversationId?: string;
 }
@@ -331,8 +330,8 @@ const CANCELLED_CODES = new Set<WalletFailureCode | null>([null, 'answer_interru
 function showFailure(cause: unknown, run: QuestionRun, context: SendContext) {
   // The visitor may have selected the wallet while the web request was in flight. The
   // wallet keeps the turn, but the provider that lost its sign in still needs to be named.
-  const signedOut = run.connection.signInId && refusedSignIn(cause)
-    && webSignInOf(context.failures.client.state) === null;
+  // A replacement can already be offered beside the wallet by the time the refusal's body arrives.
+  const signedOut = run.connection.signInId && refusedSignIn(cause) && context.failures.webSignedOut();
   const failure = signedOut ? signOutFailure(run, context) : answerFailure(cause, run, context.failures);
   context.cancelledFailure.current = 'code' in failure && CANCELLED_CODES.has(failure.code);
   run.record.interrupted();

@@ -172,6 +172,63 @@ for (const code of ['account_signed_out', 'account_key_invalid'] as const) {
     });
 }
 
+for (const replacement of ['during refusal', 'after disconnect', 'before the answer ends'] as const) {
+  test(`the wallet keeps the chat but a new web sign in never receives it (${replacement})`, async (t) => {
+    openTab(t);
+    const next = bookSession('A new answer.');
+    const wallet = { status: 'connected', providerName: 'Wallet', session: bookSession().session } as const;
+    const web = signedIn({ providerId: 'openrouter', model: 'm', chat: async (request) => {
+      if (questionsOf(request).length === 1) {
+        return answer(request, 'Noted.');
+      }
+      tell({ ...wallet, otherSource: 'openrouter' });
+      tell(wallet);
+      if (replacement !== 'after disconnect') {
+        tell({ ...wallet, otherSource: 'openrouter' });
+      }
+      if (replacement === 'before the answer ends') {
+        tell(signedIn(next.session, 'new'));
+      }
+      throw new WalletRequestError('Private response', 401, undefined, 'account_key_invalid');
+    } }, 'old');
+    assert.ok(web.status === 'connected');
+    const { tell } = signedInPage({ ...web, otherSource: 'wallet' });
+    useRenderedChat(options);
+    await settle();
+    await useRenderedChat(options).send('My file number is 4411');
+    await useRenderedChat(options).send('Another book?');
+    if (replacement !== 'before the answer ends') {
+      const chat = useRenderedChat(options);
+      assert.equal(chat.turns.length, 2);
+      assert.equal(chat.error, 'OpenRouter signed you out. Your wallet is connected for your next question.');
+      assert.doesNotMatch(String(chat.failure?.cause), /Private response/);
+      if (replacement === 'after disconnect') {
+        tell({ status: 'disconnected' });
+      }
+      tell(signedIn(next.session, 'new'));
+    }
+    assert.deepEqual(useRenderedChat(options).turns, []);
+    assert.equal(useRenderedChat(options).failure, null);
+    await useRenderedChat(options).send('A new question');
+    assert.deepEqual(questionsOf(next.requests[0]), ['A new question']);
+  });
+}
+
+test('a stream error with code 401 leaves the web sign in offered beside the wallet', async (t) => {
+  openTab(t);
+  const error = new WalletRequestError('Upstream model refused', 401, undefined, 'account_signed_out');
+  const web = signedIn({ providerId: 'openrouter', model: 'm', chat: async () => {
+    tell({ status: 'connected', providerName: 'Wallet', session: bookSession().session, otherSource: 'openrouter' });
+    throw error;
+  } }, 'same');
+  assert.ok(web.status === 'connected');
+  const { tell } = signedInPage({ ...web, otherSource: 'wallet' });
+  useRenderedChat(options);
+  await settle();
+  await useRenderedChat(options).send('A book?');
+  assert.equal(useRenderedChat(options).failure?.cause, error);
+});
+
 test('a wallet refusal still uses the original wallet error', async (t) => {
   openTab(t);
   const error = new WalletRequestError('Wallet key', 401, undefined, 'account_key_invalid');

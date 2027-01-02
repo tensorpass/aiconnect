@@ -196,7 +196,8 @@ function useRunContext(options: UseAiChatOptions, chat: ChatState, left: RefObje
     return { connection, toolImages, guard: activeGuardRef.current, tools, approval: chatApproval,
       transcript: transcriptRef, turns: latestTurnsRef, turnStarts: turnStartsRef, keep, restarts: restartsRef,
       running: runningRef, cancelledFailure: cancelledFailureRef, setTurns, setFailure, setBusy, copy: moduleMessages,
-      failures: { client, messages: failureMessages, locale }, ...(conversation && { conversationId: conversation }) };
+      failures: { client, messages: failureMessages, locale, webSignedOut: () => observedSignIn(client) === null },
+      ...(conversation && { conversationId: conversation }) };
   }, [client, tools, guards, foreignAddresses, toolImages, approval, moduleMessages, failureMessages, locale, left,
     keep, conversationId, transcriptRef, latestTurnsRef, turnStartsRef, restartsRef, runningRef, cancelledFailureRef,
     activeGuardRef, approvalMemoryRef, setGuard, setTurns, setFailure, setBusy]);
@@ -322,17 +323,23 @@ function observedSignIn(client: AiConnect) {
 // goes on with the sign in that answered. A sign out that leaves the wallet's check on the page starts it at once.
 function useSignInEnd(end: () => void, chat?: ChatState): void {
   const { client } = useAiConnect();
-  const { runningRef, latestTurnsRef, setFailure } = chat ?? {};
+  const { runningRef, latestTurnsRef, restartsRef, setFailure } = chat ?? {};
   const previous = useRef<ConnectionState>(client.state);
+  // Choosing the wallet keeps this conversation. A different web sign in cannot take it back.
+  const handed = useRef<{ id: string; restart?: number } | null>(null);
   useLayoutEffect(() => {
     const follow = (next: ConnectionState, observed?: string | null) => {
       const before = previous.current;
+      const owner = handed.current;
+      const replaced = owner && owner.restart === restartsRef?.current && next.status === 'connected'
+        && next.account && next.signInId !== owner.id;
       const missedEnd = observed !== undefined && before.status === 'connected' && before.signInId
         && webSignInOf(next) === undefined && before.signInId !== observed;
       if (missedEnd || next.status !== 'signingIn') {
         previous.current = next;
       }
-      if (missedEnd || signInEnded(before, next)) {
+      if (replaced || missedEnd || signInEnded(before, next)) {
+        handed.current = null;
         if (before.status === 'connected' && before.signInId) {
           const wallet = next.status === 'connected' && !next.account && before.otherSource === 'wallet';
           if (wallet || next.status !== 'connected') {
@@ -340,8 +347,11 @@ function useSignInEnd(end: () => void, chat?: ChatState): void {
           }
         }
         end();
+      } else if (before.status === 'connected' && before.signInId && next.status === 'connected' && !next.account) {
+        handed.current = { id: before.signInId, restart: restartsRef?.current };
       } else if (next.status === 'connected' && next.account
         && (before.status !== 'connected' || next.signInId !== before.signInId)) {
+        handed.current = null;
         if (latestTurnsRef?.current.length) {
           // A wallet handoff can leave the notice beside a retained turn.
           setFailure?.((failure) => failure && 'reconnect' in failure ? null : failure);
@@ -355,7 +365,7 @@ function useSignInEnd(end: () => void, chat?: ChatState): void {
     };
     follow(client.state, observedSignIn(client));
     return client.subscribe(follow);
-  }, [client, end, runningRef, latestTurnsRef, setFailure]);
+  }, [client, end, runningRef, latestTurnsRef, restartsRef, setFailure]);
 }
 
 // Runs `end` once the visitor signed in to the site's own accounts leaves (siteVisitor.ts), before the page paints.
