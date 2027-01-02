@@ -9,31 +9,31 @@ const words = {
     ended: '{account} signed you out.',
     wallet: 'Your wallet is connected for your next question.',
     done: 'The site reported success for the actions you approved. Check before repeating them.',
-    check: 'Check the outcome before repeating any action you approved.',
+    check: 'Check the outcome before repeating an action.',
   },
   fr: {
     ended: '{account} vous a déconnecté.',
     wallet: 'Votre portefeuille est connecté pour votre prochaine question.',
     done: 'Le site indique que les actions approuvées ont réussi. Vérifiez avant de les répéter.',
-    check: 'Vérifiez le résultat avant de répéter une action approuvée.',
+    check: 'Vérifiez le résultat avant de répéter une action.',
   },
   he: {
     ended: 'החיבור ל־{account} נותק.',
     wallet: 'הארנק שלך מחובר לשאלה הבאה.',
     done: 'האתר דיווח שהפעולות שאישרת הצליחו. כדאי לבדוק לפני שחוזרים עליהן.',
-    check: 'כדאי לבדוק את התוצאה לפני שחוזרים על פעולה שאישרת.',
+    check: 'כדאי לבדוק את התוצאה לפני שחוזרים על פעולה.',
   },
   ar: {
     ended: 'أنهى {account} جلستك.',
     wallet: 'محفظتك متصلة لسؤالك التالي.',
     done: 'أفاد الموقع بنجاح الإجراءات التي وافقت عليها. تحقّق قبل تكرارها.',
-    check: 'تحقّق من النتيجة قبل تكرار أي إجراء وافقت عليه.',
+    check: 'تحقّق من النتيجة قبل تكرار أي إجراء.',
   },
   zh: {
     ended: '{account} 已将你登出。',
     wallet: '你的钱包已连接，可以继续提问。',
     done: '网站报告你批准的操作已成功。请先核实，再决定是否重复操作。',
-    check: '再次执行已批准的操作前，请先核实结果。',
+    check: '重复操作前，请先核实结果。',
   },
 };
 
