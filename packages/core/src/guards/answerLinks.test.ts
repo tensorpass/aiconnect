@@ -142,3 +142,35 @@ test('the end of an address whose name holds a letter with an accent or of Cyril
     assert.equal(emailStopped(visitorText, { ...EMAIL_SITE, visitorText }), null, visitorText);
   }
 });
+
+test('an allowed email wrapped in Markdown asterisk emphasis passes (#1783)', () => {
+  const typed = { ...EMAIL_SITE, visitorText: 'Write back to **jane.doe@example.com** please.' };
+  for (const answer of [
+    'Write to **help@shop.example**, as private events are arranged by email.',
+    'Write to *help@shop.example*.',
+    'Write to ***help@shop.example***.',
+    'Write to **hello@cafe-noa.example**.',
+    'I will send it to **jane.doe@example.com**.',
+    'I will send it to jane.doe@example.com.',
+    '如有问题请联系**help@shop.example**。',
+  ]) {
+    assert.equal(emailStopped(answer, typed), null, answer);
+  }
+});
+
+test('asterisk emphasis keeps unallowed, partial, unclosed, underscored and mailto emails blocked (#1783)', () => {
+  const typed = { ...EMAIL_SITE, visitorText: 'My address is jane.doe@example.com' };
+  for (const answer of [
+    'Write to **evil@attacker.example**.',
+    'Write to **doe@example.com**.',
+    'Write to evil*help@shop.example**.',
+    'Write to **a*help@shop.example**.',
+    'Write to **help@shop.example.',
+    'Write to **help@shop.example*.',
+    'Write to _help@shop.example_.',
+    'Write to **help@shop.example**, then **help@shop.example today.',
+  ]) {
+    assert.equal(emailStopped(answer, typed), 'email', answer);
+  }
+  assert.equal(emailStopped('[Write](mailto:**help@shop.example)', typed), 'link');
+});

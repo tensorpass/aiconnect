@@ -7,7 +7,7 @@
 
 import type { AnswerContext } from './answerGuard.ts';
 import { emailAllowed, linkAllowed } from './answerLinks.ts';
-import { NO_EMAIL_READ, readEmails } from './emailAddresses.ts';
+import { NO_EMAIL_READ, emailForms, pendingEmphasis, readEmails, trailingStars } from './emailAddresses.ts';
 import type { EmailReading } from './emailAddresses.ts';
 import { NO_HTML_READ, readHtml } from './htmlAddresses.ts';
 import type { HtmlReading } from './htmlAddresses.ts';
@@ -124,7 +124,9 @@ export class AnswerReading {
     const read = readEmails(this.text, this.resumes.emails);
     this.resumes.emails = read.read;
     const email = finished(read.found, this.text, partial)
-      .find((found) => !allows(this.allowedEmails, found.value, emailAllowed, context));
+      .filter((found) => !partial || !pendingEmphasis(this.text, found))
+      .find((found) => !emailForms(found.value, trailingStars(this.text, found.end))
+        .some((form) => allows(this.allowedEmails, form, emailAllowed, context)));
     return email ? { ok: false, reason: 'email', detail: email.value } : null;
   }
 
