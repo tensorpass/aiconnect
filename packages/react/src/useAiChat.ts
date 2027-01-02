@@ -28,7 +28,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { RefObject, SetStateAction } from 'react';
 import { answeringState, createApprovalMemory, createChatGuard } from '@tensorpass/aiconnect';
 import type {
-  ApprovalAnswer, ApprovalMemory, ApprovalSetting, ChatGuard, ChatMessage, ConnectionState, ForeignAddresses,
+  AiConnect, ApprovalAnswer, ApprovalMemory, ApprovalSetting, ChatGuard, ChatMessage, ConnectionState, ForeignAddresses,
   GuardPolicy, ToolCall, ToolSource,
 } from '@tensorpass/aiconnect';
 import { UNKNOWN_READS } from '@tensorpass/aiconnect/attachments';
@@ -38,7 +38,7 @@ import type { ToolApproval } from './chatApproval.ts';
 import { allowCall, continueTurn, PAGE_LEFT, resumeWaitingCalls, sendQuestion } from './chatRun.ts';
 import { useCosignWatch } from './cosignWatch.ts';
 import { waitingCalls, withInterruptedResults } from './interruptedCalls.ts';
-import { signInEnded } from './savedConversation.ts';
+import { signInEnded, webSignInOf } from './savedConversation.ts';
 import type { ChatApproval, ChatFailure, RunningAnswer, SendContext } from './chatRun.ts';
 import { visitorLeft } from './siteVisitor.ts';
 import type { SiteVisitor } from './siteVisitor.ts';
@@ -298,6 +298,22 @@ function useTakeBacks(chat: ChatState, restart: () => void, forget: () => void) 
   return { reset, dropFailedTurn };
 }
 
+// One observer per client keeps only the last known web sign in, even while React has
+// detached every chat. A popup or a wallet with a web alternative cannot identify it.
+const signIns = new WeakMap<AiConnect, string | null>();
+function observedSignIn(client: AiConnect) {
+  if (!signIns.has(client)) {
+    signIns.set(client, webSignInOf(client.state) ?? null);
+    client.subscribe((state) => {
+      const id = webSignInOf(state);
+      if (id !== undefined) {
+        signIns.set(client, id);
+      }
+    });
+  }
+  return signIns.get(client);
+}
+
 // Runs `end` once the sign in of the web account that answered the chat ends, by the visitor, because its credential
 // stopped opening the account, or because another sign in replaced it (`signInEnded`). React unmounts the effects of a
 // chat it keeps hidden, as in an Activity, which Next.js uses for the pages a visitor left, so the chat reads the state
@@ -308,19 +324,15 @@ function useSignInEnd(end: () => void, chat?: ChatState): void {
   const { client } = useAiConnect();
   const { runningRef, latestTurnsRef, setFailure } = chat ?? {};
   const previous = useRef<ConnectionState>(client.state);
-  const lastSeen = useRef(client.state);
   useLayoutEffect(() => {
-    const follow = (next: ConnectionState, missed = false) => {
+    const follow = (next: ConnectionState, observed?: string | null) => {
       const before = previous.current;
-      // A live switch to the wallet keeps the chat. After a gap neither a new popup state
-      // nor the wallet's alternative account name proves that the same sign in survived.
-      const unknownOwner = missed && before.status === 'connected' && before.account
-        && (next.status === 'signingIn' || (next.status === 'connected' && !next.account));
-      lastSeen.current = next;
-      if (unknownOwner || next.status !== 'signingIn') {
+      const missedEnd = observed !== undefined && before.status === 'connected' && before.signInId
+        && webSignInOf(next) === undefined && before.signInId !== observed;
+      if (missedEnd || next.status !== 'signingIn') {
         previous.current = next;
       }
-      if (unknownOwner || signInEnded(before, next)) {
+      if (missedEnd || signInEnded(before, next)) {
         if (before.status === 'connected' && before.signInId) {
           const wallet = next.status === 'connected' && !next.account && before.otherSource === 'wallet';
           if (wallet || next.status !== 'connected') {
@@ -336,7 +348,7 @@ function useSignInEnd(end: () => void, chat?: ChatState): void {
         setFailure?.(null);
       }
     };
-    follow(client.state, lastSeen.current !== client.state);
+    follow(client.state, observedSignIn(client));
     return client.subscribe(follow);
   }, [client, end, runningRef, latestTurnsRef, setFailure]);
 }

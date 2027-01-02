@@ -257,7 +257,7 @@ function signOutNotice(context: SendContext, answer: RunningAnswer) {
     if (answer.controller.signal.aborted || id !== connection.signInId) {
       return;
     }
-    const outcome = approvedOutcome(turns.current.at(-1), approval?.memory.approvedKinds);
+    const outcome = approvedOutcome(turns.current, approval?.memory.approvedKinds);
     // Keep a diagnostic stack without retaining the provider's response across visitors.
     const cause = new WalletRequestError('The answering account signed out.', 401, undefined, 'account_signed_out');
     const failure = answerFailure(cause, context);

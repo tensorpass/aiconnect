@@ -103,11 +103,13 @@ test('a subscriber canceling the popup on sign out leaves the wallet answering',
   await client.signIn('openrouter');
   const waiting = client.settledState();
   stored.clear();
+  stored.set(WEB_ACCOUNT_KEY, JSON.stringify({ account: 'openrouter', key: 'replacement' }));
   window.dispatchEvent(Object.assign(new Event('storage'), { key: WEB_ACCOUNT_KEY }));
   assert.ok(popup.closed);
-  assert.equal(answering(client.state), 'Claude');
+  assert.deepEqual(seen.map(({ status }) => status), ['signingIn', 'disconnected', 'connected']);
+  assert.equal(answering(client.state), 'Claude (or openrouter)');
   assert.equal(seen.at(-1), client.state);
-  assert.equal(answering(await waiting), 'Claude');
+  assert.equal(answering(await waiting), 'Claude (or openrouter)');
 });
 
 test('the rule: the web account answers until the wallet connects the site, then the pick decides', () => {

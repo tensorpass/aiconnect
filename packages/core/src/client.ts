@@ -184,6 +184,7 @@ export class AiConnect {
   readonly fetch: WalletFetch = createWalletFetch(() => this.connected());
   readonly sdkOptions: SdkOptions = { apiKey: SDK_API_KEY, fetch: this.fetch, dangerouslyAllowBrowser: true };
   private readonly listeners = new Set<Listener>();
+  private readonly notifications: ConnectionState[] = [];
   private current: ConnectionState = { status: 'checking' };
   // A popup keeps the last answering sign in until it ends or another account replaces it.
   private answeringSignIn?: string;
@@ -517,14 +518,23 @@ export class AiConnect {
       this.answeringSignIn = state.status === 'connected' ? state.signInId : undefined;
     }
     this.current = state;
-    if (state.status === 'connected') {
-      this.announce('connect');
+    // A listener may cancel a popup on disconnect. Every chat must see that disconnect
+    // before it sees the wallet that takes over, even when another web account is available.
+    this.notifications.push(state);
+    if (this.notifications.length > 1) {
+      return;
     }
-    for (const listener of this.listeners) {
-      if (this.current !== state) {
-        break;
+    try {
+      for (const next of this.notifications) {
+        if (next.status === 'connected') {
+          this.announce('connect');
+        }
+        for (const listener of this.listeners) {
+          listener(next);
+        }
       }
-      listener(state);
+    } finally {
+      this.notifications.length = 0;
     }
   }
 }

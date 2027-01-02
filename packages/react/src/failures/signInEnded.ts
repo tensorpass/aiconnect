@@ -39,15 +39,18 @@ const words = {
 
 // Always approve lets later calls of the same tool run without another card. Include them too, unless
 // they have a decision of their own. A tool error cannot rule out an action that reached the site.
-export function approvedOutcome(turn: ChatTurn | undefined, remembered?: ReadonlySet<string>) {
+export function approvedOutcome(turns: ChatTurn[], remembered?: ReadonlySet<string>) {
+  // A previous turn can still have a ticket awaiting a decision when this question fails.
+  if (turns.some((turn) => turn.tools.some(({ visible, approval }) => visible !== false
+    && (approval?.status === 'cosigning' || (approval?.status === 'expired' && approval.ticket))))) {
+    return 'check';
+  }
   let outcome: 'done' | 'check' | undefined;
-  for (const { visible, approval, result, call } of turn?.tools ?? []) {
+  for (const { visible, approval, result, call } of turns.at(-1)?.tools ?? []) {
     if (visible === false) {
       continue;
     }
-    // The site may execute a ticket even after the chat stops watching it.
-    if (approval?.status === 'cosigning' || approval?.status === 'cosigned'
-      || (approval?.status === 'expired' && approval.ticket)) {
+    if (approval?.status === 'cosigned') {
       return 'check';
     }
     if (!(approval ? approval.status === 'approved' : remembered?.has(call.name))) {

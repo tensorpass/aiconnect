@@ -176,6 +176,25 @@ test('switching back from the wallet to a new web sign in clears the old notice'
   assert.deepEqual(next.requests, []);
 });
 
+for (const change of ['popup', 'wallet'] as const) {
+  test(`a switch to a ${change} while hidden keeps the chat when the same sign in remains`, async (t) => {
+    openTab(t);
+    const first = signedIn(bookSession('Noted.').session, 'first-visitor');
+    const { tell } = signedInPage(first);
+    useRenderedChat(options);
+    await settle();
+    await useRenderedChat(options).send('A book?');
+    runCleanups();
+    tell(change === 'popup' ? { status: 'signingIn', account: 'openrouter' }
+      : { status: 'connected', providerName: 'Wallet', session: bookSession().session, otherSource: 'openrouter' });
+    useRenderedChat(options);
+    await settle();
+    assert.equal(useRenderedChat(options).turns.length, 1);
+    tell(first);
+    assert.equal(useRenderedChat(options).turns.length, 1);
+  });
+}
+
 test('a hidden chat that missed sign out clears before the replacement popup closes', async (t) => {
   openTab(t);
   const { tell } = signedInPage(signedIn(bookSession('Noted.').session, 'first-visitor'));
