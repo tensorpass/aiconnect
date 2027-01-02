@@ -221,9 +221,33 @@ test('a sign in that runs while the visitor picked the web account shows on the 
 
   client.answerWith('wallet');
   void client.signIn('openrouter');
-  assert.equal(answering(client.state), 'Claude', 'the wallet the visitor picked answers during the sign in');
-  client.cancelSignIn();
+  try {
+    assert.equal(answering(client.state), 'Claude (or openrouter)',
+      'the wallet keeps answering and a hidden chat sees no sign out while the original sign in is valid');
+  } finally {
+    client.cancelSignIn();
+  }
   assert.equal(answering(client.state), 'Claude (or openrouter)');
+});
+
+test('a wallet loses its alternative if another tab signs out during the popup', async (t) => {
+  const stored = new Map([[WEB_ACCOUNT_KEY, SIGNED_IN]]);
+  pageWithWallet(stored, CLAUDE);
+  Object.assign(window, { open: () => ({ close: () => undefined, closed: false, location: { href: '' } }) });
+  Object.assign(globalThis, { addEventListener: window.addEventListener.bind(window) });
+  t.after(() => { Reflect.deleteProperty(globalThis, 'addEventListener'); });
+  const client = new AiConnect();
+  assert.equal(answering(await settled(client)), 'Claude (or openrouter)');
+  await client.signIn('openrouter');
+  try {
+    assert.equal(answering(client.state), 'Claude (or openrouter)');
+    stored.clear();
+    window.dispatchEvent(Object.assign(new Event('storage'), { key: WEB_ACCOUNT_KEY }));
+    assert.equal(answering(client.state), 'Claude');
+  } finally {
+    client.cancelSignIn();
+  }
+  assert.equal(answering(client.state), 'Claude');
 });
 
 for (const connected of [false, true]) {

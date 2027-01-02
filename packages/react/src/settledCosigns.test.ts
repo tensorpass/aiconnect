@@ -29,6 +29,7 @@ test('sign out warns about actions a second person can approve or already approv
   for (const status of ['cosigning', 'cosigned', 'expired'] as const) {
     const action = handed('a', status);
     assert.equal(approvedOutcome(turnOf(action)), 'check');
+    assert.equal(approvedOutcome([...turnOf(action), ...turnOf()]), 'check');
     assert.equal(approvedOutcome(turnOf({ ...action, visible: false })), undefined);
   }
   for (const status of ['refused', 'withdrawn'] as const) {

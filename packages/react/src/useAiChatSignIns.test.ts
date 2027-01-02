@@ -129,6 +129,35 @@ for (const reason of ['manual', 'new account', 'refused', 'popup'] as const) {
   });
 }
 
+test('a request that settles on the web account after Send explains its refusal by name', async (t) => {
+  openTab(t);
+  const wallet = bookSession();
+  const fallback = { status: 'connected', providerName: 'Wallet', session: wallet.session } as const;
+  const { client, tell } = signedInPage({ ...fallback, otherSource: 'openrouter' });
+  let requests = 0;
+  const web = signedIn({ providerId: 'openrouter', model: 'm', chat: async () => {
+    requests += 1;
+    tell(fallback);
+    throw new WalletRequestError('Expired', 401, undefined, 'account_key_invalid');
+  } }, 'current');
+  assert.ok(web.status === 'connected');
+  useRenderedChat(options);
+  await settle();
+  const chat = useRenderedChat(options);
+  const ready = Promise.withResolvers<ConnectionState>();
+  Object.assign(client, { settledState: () => ready.promise });
+  const sending = chat.send('A book?');
+  tell({ ...web, otherSource: 'wallet' });
+  ready.resolve(client.state);
+  await sending;
+  const shown = useRenderedChat(options);
+  assert.equal(requests, 1);
+  assert.deepEqual(wallet.requests, []);
+  assert.deepEqual(shown.turns, []);
+  assert.equal(shown.refusal, 'account_signed_out');
+  assert.equal(shown.error, 'OpenRouter signed you out. Your wallet is connected for your next question.');
+});
+
 test('a site keeps its sign-out wording with and without a fallback wallet', async (t) => {
   openTab(t);
   const wallet = { status: 'connected', providerName: 'Wallet', session: bookSession().session } as const;

@@ -481,6 +481,13 @@ export class AiConnect {
       || (this.current.status === 'connected' && this.current.account));
     const next = this.walletMissing || !this.walletState || waiting
       ? web : sourceState(this.walletState, web, this.web.chosen());
+    // A popup can temporarily hide the wallet's alternative. Keep naming it while the
+    // original sign in still owns it, or a hidden chat will mistake cancellation for sign out.
+    if (web.status === 'signingIn' && next.status === 'connected' && this.current.status === 'connected'
+      && this.current.otherSource && this.lastWebSignIn && this.lastWebSignIn === this.web.signInId()) {
+      this.setState({ ...next, otherSource: this.current.otherSource });
+      return;
+    }
     // Neither a popup nor a wallet with another source names the web sign in. Check it before
     // publishing either state, even when the popup finishes before another tab's storage event.
     const hidden = next.status === 'signingIn' || (next.status === 'connected' && !next.account && next.otherSource);

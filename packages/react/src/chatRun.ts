@@ -15,7 +15,7 @@ import {
 } from '@tensorpass/aiconnect';
 import type {
   AiConnect, ApprovalMemory, ApprovalSetting, ChatGuard, ChatMessage, ConnectionState, ContentPart,
-  ConversationOptions, ProviderSession, ReadableParts, ToolCall, ToolSource, WalletFailureCode,
+  ConversationOptions, ReadableParts, ToolCall, ToolSource, WalletFailureCode,
 } from '@tensorpass/aiconnect';
 import { partsForModel, UNKNOWN_READS } from '@tensorpass/aiconnect/attachments';
 import { runApproval, withActivity } from './chatApproval.ts';
@@ -121,7 +121,7 @@ export interface ChatApproval {
 }
 
 interface QuestionRun {
-  session: ProviderSession;
+  connection: SendContext['connection'];
   // The ids of the calls the chat shows, in every turn, which no call of the run's answers takes.
   shownCalls: () => string[];
   // Whether the tools' images reach the model of this question.
@@ -142,11 +142,12 @@ interface QuestionRun {
 // run's record follows it. The tools' images of earlier questions count in the request as the model will read them, so
 // they give way before the visitor's attachments do.
 function conversationOf(run: QuestionRun, messages: ChatMessage[]): ConversationOptions {
-  const { session, shownCalls, tools, guard, toolImages, signal, writes, approval, turn, record, conversationId } = run;
+  const { shownCalls, tools, guard, toolImages, signal, writes, approval, turn, record, conversationId } = run;
   const { onText, callShown } = turn;
   const sent = withinRequestBudget(toolResultsForModel(messages, toolImages));
   return {
-    session: recordedSession(session, record, shownCalls), guard: recordedGuard(guard, sent.length, record),
+    session: recordedSession(run.connection.session, record, shownCalls),
+    guard: recordedGuard(guard, sent.length, record),
     tools, toolImages, signal, onText, messages: sent,
     onToolCall: (call) => {
       record.started(call);
@@ -238,7 +239,7 @@ export interface SendContext {
 }
 
 // The words of a failed answer, from its code. An account signed in on the page answers with no wallet.
-function answerFailure(reason: unknown, { connection, failures }: SendContext): AnswerFailure {
+function answerFailure(reason: unknown, { connection }: QuestionRun, failures: SendContext['failures']): AnswerFailure {
   const host = connection.account ? null : failures.client.walletHost;
   return {
     text: failureText(reason, { account: connection.providerName, host, messages: failures.messages }),
@@ -249,18 +250,19 @@ function answerFailure(reason: unknown, { connection, failures }: SendContext): 
 
 // The sign out clears the turn before the provider's refusal reaches the run. Keep only a possible
 // explanation until that request settles. A stop, another reset, another run or a new sign in cancels it.
-function signOutNotice(context: SendContext, answer: RunningAnswer) {
-  const { connection, restarts, running, failures, turns, approval } = context;
+function signOutNotice(context: SendContext, answer: RunningAnswer, run: QuestionRun) {
+  const { restarts, running, failures, turns, approval } = context;
   let notice: ChatFailure | undefined;
   const started = restarts.current;
   answer.signOut = (id) => {
+    const { connection } = run;
     if (answer.controller.signal.aborted || id !== connection.signInId) {
       return;
     }
     const outcome = approvedOutcome(turns.current, approval?.memory.approvedKinds);
     // Keep a diagnostic stack without retaining the provider's response across visitors.
     const cause = new WalletRequestError('The answering account signed out.', 401, undefined, 'account_signed_out');
-    const failure = answerFailure(cause, context);
+    const failure = answerFailure(cause, run, failures);
     const custom = failure.text !== failureText(cause, {
       account: connection.providerName, host: null, messages: builtInFailureMessages[failures.locale],
     });
@@ -300,7 +302,8 @@ async function askedMessage(
 async function settledReads(run: QuestionRun, context: SendContext): Promise<ReadableParts> {
   const settled = await context.failures.client.settledState(run.signal);
   const connection = settled.status === 'connected' ? settled : context.connection;
-  run.session = connection.session;
+  // The source can change after Send. Its sign-in ID and failure wording belong to the answering session.
+  run.connection = connection;
   run.toolImages = context.toolImages && takesToolImages(connection);
   return connection.reads ?? UNKNOWN_READS;
 }
@@ -318,7 +321,7 @@ const CANCELLED_CODES = new Set<WalletFailureCode | null>([null, 'answer_interru
 // nothing to the conversation leaves its turn failed, and Try again asks it again. A run that continues a turn, after
 // Allow anyway or Try again, continues an exchange the conversation already holds.
 function showFailure(cause: unknown, run: QuestionRun, context: SendContext) {
-  const failure = answerFailure(cause, context);
+  const failure = answerFailure(cause, run, context.failures);
   context.cancelledFailure.current = CANCELLED_CODES.has(failure.code);
   run.record.interrupted();
   if (run.record.asked && !run.record.kept) {
@@ -427,10 +430,10 @@ async function runAnswer(context: SendContext, answer: RunningAnswer, opening: T
   const turn = lastTurnHooks(writes.updateTurn, guard);
   const record = new RunRecord({ write: writes.lasting.record, settle: turn.settle, unsettle: turn.unsettle });
   const shownCalls = () => context.turns.current.flatMap((shown) => shown.tools.map((activity) => activity.call.id));
-  const run: QuestionRun = { session: connection.session, shownCalls, toolImages: false, tools, guard, signal, writes,
+  const run: QuestionRun = { connection, shownCalls, toolImages: false, tools, guard, signal, writes,
     turn, record, approval, ...(conversationId && { conversationId }) };
   answer.asKept = (shown) => keptTurn(shown, run);
-  const explainSignOut = signOutNotice(context, answer);
+  const explainSignOut = signOutNotice(context, answer, run);
   try {
     await work(run);
   } catch (reason) {
