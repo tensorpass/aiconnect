@@ -8,6 +8,7 @@
 
 import { expect, test } from '@playwright/test';
 import type { BrowserContext, Locator, Page } from '@playwright/test';
+import type { ChatRequest } from '@tensorpass/aiconnect';
 import { CORS } from './playedGateway.ts';
 
 const WALLET_ANSWER = 'From the wallet.';
@@ -35,6 +36,8 @@ async function installedWallet(page: Page, { approved = false } = {}) {
           if (method !== 'chat') {
             return {};
           }
+          const questions = (_params as ChatRequest).messages.filter(({ role }) => role === 'user');
+          sessionStorage.setItem('e2e-questions', JSON.stringify(questions.map(({ content }) => content)));
           onEvent?.({ kind: 'start', providerName: 'Claude', model: 'claude-test' });
           onEvent?.({ kind: 'text', delta: 'From the wallet.' });
           return { message: { role: 'assistant', content: 'From the wallet.' }, finishReason: 'stop' };
@@ -156,6 +159,32 @@ test('a web account keeps answering until the wallet connects, then the menu swi
   await expect(page.locator('.aic-account')).toContainText('Answers with Claude');
   await expect(menuButton(page)).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Ask a question' })).toBeFocused();
+});
+
+test('a hidden chat misses the sign out and resumes with a wallet beside a new sign in', async ({ page, context }) => {
+  await installedWallet(page, { approved: true });
+  await signedInWithOpenRouter(page, context);
+  await page.addInitScript(() => localStorage.setItem('aiconnect:answers-with', 'web'));
+  await page.goto('/?module=inline&activity&siteKey=');
+  await ask(page, 'My file number is 4411', WEB_ANSWER);
+  const form = page.getByRole('radiogroup', { name: 'Form' });
+  await form.getByRole('radio', { name: 'Popup' }).click();
+  const inline = page.locator('.aic-inline');
+  await expect(inline).toBeHidden();
+  await page.evaluate(() => {
+    const key = 'aiconnect:web-account';
+    localStorage.removeItem('aiconnect:answers-with');
+    localStorage.removeItem(key);
+    window.dispatchEvent(new StorageEvent('storage', { key }));
+    localStorage.setItem(key, JSON.stringify({ account: 'openrouter', key: 'sk-or-v1-next' }));
+    window.dispatchEvent(new StorageEvent('storage', { key }));
+  });
+  await form.getByRole('radio', { name: 'Inline' }).click();
+  await expect(inline).toBeVisible();
+  await expect(inline.locator('.aic-question')).toHaveCount(0);
+  await ask(page, 'A book?', WALLET_ANSWER);
+  expect(await page.evaluate(() => sessionStorage.getItem('e2e-questions')))
+    .toBe(JSON.stringify(['A book?']));
 });
 
 test('the chat the wallet goes on with after a sign out of the web account comes back after a reload', async ({

@@ -483,7 +483,12 @@ export class AiConnect {
     // publishing either state, even when the popup finishes before another tab's storage event.
     const hidden = next.status === 'signingIn' || (next.status === 'connected' && !next.account && next.otherSource);
     if (hidden && this.answeringSignIn && this.answeringSignIn !== this.web.signInId()) {
-      this.setState(this.walletMissing ? { status: 'noWallet' } : { status: 'disconnected' });
+      const ended: ConnectionState = this.walletMissing ? { status: 'noWallet' } : { status: 'disconnected' };
+      this.setState(ended);
+      // A listener can cancel the popup and publish the state that replaces it.
+      if (this.current !== ended) {
+        return;
+      }
     }
     if (this.current.status !== 'signingIn' || next.status !== 'signingIn') {
       this.setState(next);
@@ -516,6 +521,9 @@ export class AiConnect {
       this.announce('connect');
     }
     for (const listener of this.listeners) {
+      if (this.current !== state) {
+        break;
+      }
       listener(state);
     }
   }

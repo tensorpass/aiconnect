@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import type { ApprovalStatus, ChatMessage, ToolCall } from '@tensorpass/aiconnect';
 import { waitingForApproval } from '@tensorpass/aiconnect/approval';
 import { withSettledCosigns } from './settledCosigns.ts';
+import { approvedOutcome } from './failures/signInEnded.ts';
 import type { ChatTurn, ToolActivity } from './useAiChat.ts';
 
 const call = (id: string): ToolCall => ({ id, name: 'refund_order', arguments: { order: 7 } });
@@ -17,6 +18,17 @@ const handed = (id: string, status: ApprovalStatus, result?: string): ToolActivi
 });
 
 const turnOf = (...tools: ToolActivity[]): ChatTurn[] => [{ question: 'Refund it', answer: '', tools }];
+
+test('sign out warns about actions a second person can approve or already approved', () => {
+  for (const status of ['cosigning', 'cosigned', 'expired'] as const) {
+    const action = handed('a', status);
+    assert.equal(approvedOutcome(turnOf(action)[0]), 'check');
+    assert.equal(approvedOutcome(turnOf({ ...action, visible: false })[0]), undefined);
+  }
+  for (const status of ['refused', 'withdrawn'] as const) {
+    assert.equal(approvedOutcome(turnOf(handed('a', status))[0]), undefined);
+  }
+});
 
 const conversation = (...ids: string[]): ChatMessage[] => [
   { role: 'system', content: 'You run a shop.' },

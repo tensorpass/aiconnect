@@ -308,13 +308,19 @@ function useSignInEnd(end: () => void, chat?: ChatState): void {
   const { client } = useAiConnect();
   const { runningRef, latestTurnsRef, setFailure } = chat ?? {};
   const previous = useRef<ConnectionState>(client.state);
+  const lastSeen = useRef(client.state);
   useLayoutEffect(() => {
-    const follow = (next: ConnectionState) => {
+    const follow = (next: ConnectionState, missed = false) => {
       const before = previous.current;
-      if (next.status !== 'signingIn') {
+      // A live switch to the wallet keeps the chat. After a gap neither a new popup state
+      // nor the wallet's alternative account name proves that the same sign in survived.
+      const unknownOwner = missed && before.status === 'connected' && before.account
+        && (next.status === 'signingIn' || (next.status === 'connected' && !next.account));
+      lastSeen.current = next;
+      if (unknownOwner || next.status !== 'signingIn') {
         previous.current = next;
       }
-      if (signInEnded(before, next)) {
+      if (unknownOwner || signInEnded(before, next)) {
         if (before.status === 'connected' && before.signInId) {
           const wallet = next.status === 'connected' && !next.account && before.otherSource === 'wallet';
           if (wallet || next.status !== 'connected') {
@@ -330,7 +336,7 @@ function useSignInEnd(end: () => void, chat?: ChatState): void {
         setFailure?.(null);
       }
     };
-    follow(client.state);
+    follow(client.state, lastSeen.current !== client.state);
     return client.subscribe(follow);
   }, [client, end, runningRef, latestTurnsRef, setFailure]);
 }

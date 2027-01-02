@@ -21,7 +21,7 @@ import { partsForModel, UNKNOWN_READS } from '@tensorpass/aiconnect/attachments'
 import { runApproval, withActivity } from './chatApproval.ts';
 import { approvedOutcome, signOutText } from './failures/signInEnded.ts';
 import { withInterruptedResults } from './interruptedCalls.ts';
-import { failureText } from './messages.ts';
+import { builtInFailureMessages, failureText } from './messages.ts';
 import type { FailureMessages, Locale, ModuleMessages } from './messages.ts';
 import { recordedGuard, recordedSession, RunRecord } from './runRecord.ts';
 import { withSettledCosigns } from './settledCosigns.ts';
@@ -258,11 +258,14 @@ function signOutNotice(context: SendContext, answer: RunningAnswer) {
       return;
     }
     const outcome = approvedOutcome(turns.current.at(-1), approval?.memory.approvedKinds);
-    const failure = answerFailure({ code: 'account_signed_out' }, context);
-    const message = (account?: string) => ({
-      ...failure, text: signOutText(failures.locale, failure.text, account, outcome),
+    // Keep a diagnostic stack without retaining the provider's response across visitors.
+    const cause = new WalletRequestError('The answering account signed out.', 401, undefined, 'account_signed_out');
+    const failure = answerFailure(cause, context);
+    const custom = failure.text !== failureText(cause, {
+      account: connection.providerName, host: null, messages: builtInFailureMessages[failures.locale],
     });
-    notice = { reconnect: message(), wallet: message(connection.providerName) };
+    const text = signOutText(failures.locale, failure.text, { account: connection.providerName, custom }, outcome);
+    notice = { reconnect: { ...failure, text: text.reconnect }, wallet: { ...failure, text: text.wallet } };
   };
   return (reason: unknown) => {
     // A provider's own code (such as invalid_api_key) takes precedence over the HTTP status.

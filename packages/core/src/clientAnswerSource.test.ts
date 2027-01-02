@@ -84,6 +84,32 @@ const session = {} as ProviderSession;
 const WEB: ConnectionState = { status: 'connected', providerName: 'OpenRouter', session, account: 'openrouter' };
 const WALLET: ConnectionState = { status: 'connected', providerName: 'Claude', session };
 
+test('a subscriber canceling the popup on sign out leaves the wallet answering', async (t) => {
+  const stored = new Map([[WEB_ACCOUNT_KEY, SIGNED_IN], [WEB_CHOICE_KEY, 'web']]);
+  pageWithWallet(stored, CLAUDE);
+  const popup = { closed: false, close() { this.closed = true; }, location: { href: '' } };
+  Object.assign(window, { open: () => popup });
+  Object.assign(globalThis, { addEventListener: window.addEventListener.bind(window) });
+  t.after(() => { Reflect.deleteProperty(globalThis, 'addEventListener'); });
+  const client = new AiConnect();
+  assert.equal(answering(await settled(client)), 'openrouter (or wallet)');
+  client.subscribe((state) => {
+    if (state.status === 'disconnected') {
+      client.cancelSignIn();
+    }
+  });
+  const seen: ConnectionState[] = [];
+  client.subscribe((state) => seen.push(state));
+  await client.signIn('openrouter');
+  const waiting = client.settledState();
+  stored.clear();
+  window.dispatchEvent(Object.assign(new Event('storage'), { key: WEB_ACCOUNT_KEY }));
+  assert.ok(popup.closed);
+  assert.equal(answering(client.state), 'Claude');
+  assert.equal(seen.at(-1), client.state);
+  assert.equal(answering(await waiting), 'Claude');
+});
+
 test('the rule: the web account answers until the wallet connects the site, then the pick decides', () => {
   const asking: ConnectionState[] = [
     { status: 'disconnected' }, { status: 'connecting' }, { status: 'error', message: 'x' },
