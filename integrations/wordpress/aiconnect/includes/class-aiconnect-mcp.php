@@ -440,10 +440,12 @@ final class AIConnect_Mcp {
 	}
 
 	/**
-	 * The links of a post's shown content, each address once with the words of its first link, at most MAX_LINKS. An
-	 * address is made absolute against the post's own, and only http, https and mailto addresses are kept, the ones
-	 * the chat's answer may give; a link to a part of the same page, starting with #, stays out. The tag processor
-	 * steps over comments, so a link the author commented out stays out too.
+	 * The links of a post's shown content, each address once with the words of its first link that has any, at most
+	 * MAX_LINKS. A card links its picture, then its title, to one address, and the picture's link holds no words. An
+	 * address that only pictures link to gives the alternative text of the first one that has any. An address is made
+	 * absolute against the post's own, and only http, https and mailto addresses are kept, the ones the chat's answer
+	 * may give; a link to a part of the same page, starting with #, stays out. The tag processor steps over comments,
+	 * so a link the author commented out stays out too.
 	 *
 	 * @param string  $html The post's content as its page shows it.
 	 * @param WP_Post $post The loop's current post.
@@ -457,20 +459,30 @@ final class AIConnect_Mcp {
 			if ( 'A' === $tags->get_tag() && ! $tags->is_tag_closer() ) {
 				$href = $tags->get_attribute( 'href' );
 				$url  = is_string( $href ) && ! str_starts_with( $href, '#' ) ? WP_Http::make_absolute_url( $href, $base ) : '';
-				$open = 1 === preg_match( '#^(?:https?|mailto):#i', $url ) ? array( $url, '' ) : null;
+				$open = 1 === preg_match( '#^(?:https?|mailto):#i', $url ) ? array(
+					'text' => '',
+					'alt'  => '',
+				) : null;
 			} elseif ( 'A' === $tags->get_tag() && null !== $open ) {
-				$links[ $open[0] ] ??= trim( (string) preg_replace( '/\s+/u', ' ', $open[1] ) );
-				$open                = null;
-				if ( count( $links ) === self::MAX_LINKS ) {
+				// The list ends at the next new address, so the last address still gets the words of its later links.
+				if ( ! isset( $links[ $url ] ) && count( $links ) === self::MAX_LINKS ) {
 					break;
 				}
+				foreach ( $open as $part => $words ) {
+					if ( '' === ( $links[ $url ][ $part ] ?? '' ) ) {
+						$links[ $url ][ $part ] = trim( (string) preg_replace( '/\s+/u', ' ', $words ) );
+					}
+				}
+				$open = null;
 			} elseif ( null !== $open && '#text' === $tags->get_token_type() ) {
-				$open[1] .= $tags->get_modifiable_text();
+				$open['text'] .= $tags->get_modifiable_text();
+			} elseif ( null !== $open && 'IMG' === $tags->get_tag() && is_string( $tags->get_attribute( 'alt' ) ) ) {
+				$open['alt'] .= ' ' . $tags->get_attribute( 'alt' );
 			}
 		}
 		return array_map(
-			fn( string $url, string $text ) => array(
-				'text' => $text,
+			fn( string $url, array $words ) => array(
+				'text' => '' !== $words['text'] ? $words['text'] : $words['alt'],
 				'url'  => $url,
 			),
 			array_keys( $links ),
